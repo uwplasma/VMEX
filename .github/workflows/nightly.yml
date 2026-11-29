@@ -241,22 +241,36 @@ jobs:
           # 88 min of tests: 45-58 min serially against the 60-min cap
           # (2026-10-12..14), then two xdist workers lost the runner at 30 min
           # on 10-22 and 10-24 ("received a shutdown signal", exit 143, no
-          # timeout).  Four one-worker shards of about 25 min each.
-          - name: full-free-boundary-adjoint-1of4
+          # timeout).  One-worker shards: with four, shard 2 drew the
+          # Schur-lane and edge-response tests (42-52 min of tests plus a
+          # 7-min exit) and hit the cap; seven shards hold 1-21 min each.
+          - name: full-free-boundary-adjoint-1of7
             selector: full-free-boundary-adjoint
-            shard: "1/4"
+            shard: "1/7"
             jax: "0.11.1"
-          - name: full-free-boundary-adjoint-2of4
+          - name: full-free-boundary-adjoint-2of7
             selector: full-free-boundary-adjoint
-            shard: "2/4"
+            shard: "2/7"
             jax: "0.11.1"
-          - name: full-free-boundary-adjoint-3of4
+          - name: full-free-boundary-adjoint-3of7
             selector: full-free-boundary-adjoint
-            shard: "3/4"
+            shard: "3/7"
             jax: "0.11.1"
-          - name: full-free-boundary-adjoint-4of4
+          - name: full-free-boundary-adjoint-4of7
             selector: full-free-boundary-adjoint
-            shard: "4/4"
+            shard: "4/7"
+            jax: "0.11.1"
+          - name: full-free-boundary-adjoint-5of7
+            selector: full-free-boundary-adjoint
+            shard: "5/7"
+            jax: "0.11.1"
+          - name: full-free-boundary-adjoint-6of7
+            selector: full-free-boundary-adjoint
+            shard: "6/7"
+            jax: "0.11.1"
+          - name: full-free-boundary-adjoint-7of7
+            selector: full-free-boundary-adjoint
+            shard: "7/7"
             jax: "0.11.1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
