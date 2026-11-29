@@ -9,7 +9,7 @@ If you use VMEX in published work, please cite the article and the repository:
 .. code-block:: bibtex
 
    @article{gil2026singleshot,
-     author  = {Gil, Pedro F. and Fu, Lanke and Kaptanoglu, Alan A.},
+     author  = {Gil, Pedro F. and Fu, Lanke and Jorge, Rogerio and Kaptanoglu, Alan A.},
      title   = {Single-Shot Single-Stage Stellarators},
      journal = {arXiv preprint arXiv:2611.29090},
      year    = {2026},
