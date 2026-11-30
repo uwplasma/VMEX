@@ -1365,6 +1365,10 @@ _HOT_CACHE: weakref.WeakKeyDictionary[ImplicitConfig, SpectralState] = \
 _LAST_SOLVE: weakref.WeakKeyDictionary[ImplicitConfig, tuple[bytes, SolveResult]] = \
     weakref.WeakKeyDictionary()
 
+# cfg -> params-bytes key of the last solve when a warm seed produced it.
+_SEEDED_SOLVE: weakref.WeakKeyDictionary[ImplicitConfig, bytes] = \
+    weakref.WeakKeyDictionary()
+
 # cfg -> one-shot SpectralState seed for the NEXT host solve:
 # the optimizer's trial evaluation deposits the DESC-style first-order
 # perturbation prediction ``x_ref + sum_j (dx)_j dz_j`` (arXiv:2203.15927,
@@ -1414,7 +1418,7 @@ _COUNTERS = ("solves", "iterations", "solve_seconds", "refinements",
              "adjoint_certificate_fallbacks", "anchors", "anchor_steps",
              "anchor_krylov_iterations", "anchor_factorizations",
              "anchor_seconds", "abandoned_rungs", "block_factorizations",
-             "block_bands_reused", "block_bands_rejected")
+             "block_bands_reused", "block_bands_rejected", "cold_retries")
 # Beside the counters, ``anchor_residual`` holds ``|F|`` of the latest
 # refined state (see :func:`_anchor_certified`).
 # Nested-time accumulators of the open ``_timed`` sections.  Host callbacks run
@@ -1552,7 +1556,7 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
             finally:
                 STOP_HOOK.reset(token)
             if result is None or _fsq(trial) < _fsq(result):
-                result = trial
+                result, seeded = trial, init is not None
             if bool(result.converged):
                 break
             history = np.asarray(trial.fsq_history)[:, :3].sum(axis=1)
@@ -1565,6 +1569,10 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
         if cfg.hot_restart and bool(result.converged):
             _HOT_CACHE[cfg] = result.state
         _LAST_SOLVE[cfg] = (key, result)
+        if seeded:
+            _SEEDED_SOLVE[cfg] = key
+        else:
+            _SEEDED_SOLVE.pop(cfg, None)
         _count(cfg, solves=1, iterations=int(result.iterations))
     return result
 
@@ -2211,17 +2219,21 @@ def _host_solve_and_mask_impl(cfg: ImplicitConfig, params_np, *,
     # template inside ``runtime_from_params``.  Explicit per-leaf device_put
     # rehomes them.
     params = _device_pin(cfg, jax.tree.map(jnp.asarray, params_np))
-    try:
-        result = _host_solve(cfg, params)
-    except VmecError as exc:
-        # Relay the typed exception (module docstring, "Zero-crash typed
-        # errors through the callback"): stash it and raise a SHORT sentinel
-        # — pure_callback would otherwise bury it in a multi-KB traceback
-        # dump with the typed class lost.
-        _HOST_ERROR.append(exc)
-        raise RuntimeError(
-            f"host equilibrium solve failed with {type(exc).__name__} "
-            "(re-raised typed at the pure_callback call site)") from None
+
+    def host_solve():
+        try:
+            return _host_solve(cfg, params)
+        except VmecError as exc:
+            # Relay the typed exception (module docstring, "Zero-crash typed
+            # errors through the callback"): stash it and raise a SHORT
+            # sentinel — pure_callback would otherwise bury it in a multi-KB
+            # traceback dump with the typed class lost.
+            _HOST_ERROR.append(exc)
+            raise RuntimeError(
+                f"host equilibrium solve failed with {type(exc).__name__} "
+                "(re-raised typed at the pure_callback call site)") from None
+
+    result = host_solve()
     as_np = lambda t: jax.tree.map(  # noqa: E731
         lambda a: np.asarray(a, dtype=np.float64), t)
     # Prime the per-cfg-identity template *concretely* here (this host
@@ -2252,16 +2264,33 @@ def _host_solve_and_mask_impl(cfg: ImplicitConfig, params_np, *,
     # ``refine="certified"`` (the optimizer status lane) also skips it for a
     # trial past ``max_fsq_ratio``: that trial is rejected whatever the
     # anchor does, and the anchor was most of its cost.
-    if not refine or (refine == "certified" and not (
-            bool(result.converged) or _fsq(result) <= cfg.max_fsq_ratio * cfg.ftol)):
+    rejected = lambda: refine == "certified" and not (  # noqa: E731
+        bool(result.converged) or _fsq(result) <= cfg.max_fsq_ratio * cfg.ftol)
+    if not refine or rejected():
         return as_np(result.state), mask
     # The forward solve picks its own device (AUTO), so rehome its state
     # beside the parameters before refining: on cfg.device, or where the
     # callback payload is committed when no device is carried.
     home = cfg.device if cfg.device is not None else _params_committed_device(params)
+    dof_mask = _device_pin(cfg, jax.tree.map(jnp.asarray, mask))
     state = _refine_fixed_point(
         cfg, params, result.state if home is None else jax.device_put(result.state, home),
-        _device_pin(cfg, jax.tree.map(jnp.asarray, mask)))
+        dof_mask)
+    key = _params_key(params)
+    if _LAST_REFINED[cfg][2] and _SEEDED_SOLVE.get(cfg) == key:
+        # A warm seed can land where the anchor cannot reach refine_tol while
+        # the cold solve of the same point certifies: re-solve cold and anchor
+        # that state (the hot-restart cache then holds it).
+        _count(cfg, cold_retries=1)
+        for memo in (_LAST_SOLVE, _LAST_REFINED, _HOT_CACHE, _PERTURB_SEED,
+                     _LAST_REFINEMENT_CORRECTION):
+            memo.pop(cfg, None)
+        result = host_solve()
+        if rejected():
+            return as_np(result.state), mask
+        state = _refine_fixed_point(
+            cfg, params, result.state if home is None else jax.device_put(result.state, home),
+            dof_mask)
     return as_np(state), mask
 
 
