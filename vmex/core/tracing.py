@@ -187,8 +187,12 @@ def essos_vmec_field(source: Any, **kwargs: Any) -> Any:
     if bool(source.lasym):
         partners = {name: getattr(source, name) for name in fields.VMEC_WOUT_PARTNERS.values()
                     if getattr(source, name, None) is not None}
-    return fields.Vmec.from_arrays(source.nfp, source.ns, *(getattr(source, name) for name in fields.VMEC_WOUT_ARRAYS),
-                                   **kwargs, **partners)
+    import jax.numpy as jnp
+
+    # ESSOS keeps non-JAX attributes as static pytree metadata, where NumPy arrays cannot be compared.
+    tables = (getattr(source, name) for name in fields.VMEC_WOUT_ARRAYS)
+    tables = (jnp.asarray(t) if isinstance(t, np.ndarray) else t for t in tables)
+    return fields.Vmec.from_arrays(source.nfp, source.ns, *tables, **kwargs, **partners)
 
 
 def essos_tracing_fields(wout: Any, coils: Any = None, *, wall: float | None = 0.03, n: int | None = 48,
