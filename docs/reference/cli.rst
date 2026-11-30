@@ -102,7 +102,7 @@ Options
        square root of the density. The WOUT needs about 32 radial surfaces
        or more; VMEX warns below that.
    * - ``--alfven-config TOML`` / ``--alfven-density M3`` / ``--alfven-ion-mass AMU``
-     - An ``alfvex run`` case file (unknown keys are rejected; ``[plasma]
+     - An ``alfvex run`` (``fax run`` up to 1.2.1) case file (unknown keys are rejected; ``[plasma]
        density_profile`` gives polynomial coefficients in ``s``), the central
        ion number density (default ``1e19`` m^-3) and the ion mass (default 2 amu).
    * - ``--trace-no-scale``

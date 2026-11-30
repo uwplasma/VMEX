@@ -797,6 +797,8 @@ def import_alfvex():
     """Return ALFVEX: the module ``alfvex`` from 2.0.0, ``fax`` up to 1.2.1."""
     try:
         import alfvex
-    except ImportError:
+    except ModuleNotFoundError as exc:
+        if exc.name != "alfvex":
+            raise
         import fax as alfvex
     return alfvex

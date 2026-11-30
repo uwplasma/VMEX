@@ -49,6 +49,18 @@ def test_import_alfvex_prefers_alfvex_and_falls_back_to_fax(monkeypatch):
     assert _compat.import_alfvex() is new
     monkeypatch.setitem(sys.modules, "alfvex", None)  # None in sys.modules makes the import fail
     assert _compat.import_alfvex() is old
+    # A failure inside an installed alfvex must surface, not fall back to fax.
+    monkeypatch.delitem(sys.modules, "alfvex")
+    real = __import__
+
+    def broken(name, *args, **kwargs):
+        if name == "alfvex":
+            raise ModuleNotFoundError("No module named 'netCDF4'", name="netCDF4")
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", broken)
+    with pytest.raises(ModuleNotFoundError, match="netCDF4"):
+        _compat.import_alfvex()
 
 
 def test_alfven_cli_smoke(tmp_path, capsys, monkeypatch):
