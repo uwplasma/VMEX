@@ -51,10 +51,8 @@ jobs:
     if: inputs.job != 'full-lanes'
     runs-on: ubuntu-latest
     # Each campaign retains its converged physics contract while staying
-    # bounded to one hour on a cold hosted runner, except mirror: its
-    # two-resolution beta-observable test alone ran 48-56 min (2026-10-31,
-    # 11-14) and was cancelled at 60 on 11-07, 11-21 and 11-28.
-    timeout-minutes: ${{ matrix.campaign == 'mirror' && 90 || 60 }}
+    # bounded to one hour on a cold hosted runner.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
