@@ -2,9 +2,9 @@
 
 VMEX is a differentiable solver and optimizer for three-dimensional ideal-MHD
 equilibria of fusion plasmas. It solves fixed- and free-boundary equilibria of
-stellarators and tokamaks (NESTOR vacuum field from an MGRID table or coils)
-and differentiates the converged equilibrium through the implicit function
-theorem. The core iteration follows the VMEC2000 algorithm: VMEX reads VMEC
+stellarators, tokamaks and mirrors (NESTOR vacuum field from an MGRID table or
+coils) and differentiates the converged equilibrium through the implicit
+function theorem. The core iteration follows the VMEC2000 algorithm: VMEX reads VMEC
 input decks, reproduces VMEC2000's iterations and writes `wout_*.nc` files that
 load unchanged in simsopt and booz_xform. Its goal is fast, differentiable and
 VMEC2000-compatible equilibria for stellarator optimization, including
