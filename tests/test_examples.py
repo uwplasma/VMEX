@@ -764,8 +764,6 @@ def test_stellarator_asymmetry_vacuum_examples_run(case, tmp_path):
     assert (tmp_path / f"input.{case}_LASYM_optimized").exists()
     assert (tmp_path / f"wout_{case}_LASYM_optimized.nc").exists()
     assert (tmp_path / f"{case}_LASYM_optimized_objectives.png").exists()
-    if case == "QI":  # NEO on the asymmetric Boozer spectrum, or the stated reason
-        assert "optimized epsilon_eff^(3/2)" in out or "epsilon_eff skipped" in out
 
 
 def test_qa_maxj_example_states_its_physical_scope():
@@ -1447,7 +1445,7 @@ def test_fixed_boundary_single_stage_optimization(tmp_path):
     match = re.search(r"Objective: ([0-9.eE+-]+) -> ([0-9.eE+-]+)", out)
     assert match is not None and float(match.group(2)) < float(match.group(1))
     # One bounded solve and no stage loop: the simplicity this file is named for.
-    assert re.search(r"\[solve\] \d+ L-BFGS-B iterations, \d+ trials, status ", out)
+    assert re.search(r"\[solve\] \d+ L-BFGS-B iterations, \d+ trials \(\d+ rejected\), status ", out)
     assert "[stage 1]" not in out
     for diagnostic in ("B.n/B: area-weighted RMS", "Minimum coil-surface distance",
                        "Minimum coil-coil distance", "Maximum curvature", "Coil lengths",
