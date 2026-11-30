@@ -43,7 +43,7 @@ class TurbulenceSettings:
     The command line exposes ``s``, ``alpha``, the gradients, kinetic electrons and the ``t_max``
     cap; everything else is set here (Python API) or in the GKX decks written next to the output.
     ``nx`` and ``ny`` default to the resolution validated for the electron model; ``nz`` (points per
-    poloidal turn) to ``flux_tube_box``'s rule for the equilibrium (16 per field period, at least 48).
+    poloidal turn) to ``flux_tube_box``'s rule for the equilibrium (16 per field period, or 4 per unit of shear, at least 48).
     """
 
     s: float = 0.5  # normalized toroidal flux of the flux tube
@@ -170,16 +170,20 @@ kinetic = true
 def flux_tube_box(cfg: TurbulenceSettings, geom: dict | None = None) -> dict:
     """Box of the flux tube: the one place the parallel resolution and the ``jtwist`` / ``Lx`` rule live.
 
-    Points per poloidal turn: 16 per field period (``nfp / |iota|`` periods per turn), at least 48
-    (``cfg.nz`` overrides), capped at ``_NZ_MAX``. Below that the linear growth rate moves by 1-5% and, from about 24 per
-    turn down, jumps to a grid-scale branch (measured on five public equilibria).
+    Points per poloidal turn (``cfg.nz`` overrides), at least 48 and capped at ``_NZ_MAX``. Stellarators: 16 per field
+    period (``nfp / |iota|`` periods per turn); below that the growth rate moves by 1-5% and, from about 24 per turn
+    down, jumps to a grid-scale branch (five public equilibria). Axisymmetric: ``8 ceil(4 |s_hat|)``, since without
+    ripple the need follows the shear, not ``q``: for ``q`` 1.4 to 5 at ``s_hat`` <= 1.1, 24 to 32 points hold gamma(k_y)
+    to 2% of 96; at ``s_hat`` 1.8 and 2.7 it takes 32 and about 80 (48 is 6% off at 2.7).
     ``jtwist = None`` leaves GKX's own rule (the line is cut where ``2 s_hat gds21 / gds22`` last
     crosses an integer inside ``npol`` turns, so ``Lx = Ly``); an integer is written to the deck.
     """
     y0 = 1.0 / cfg.ky_min
     nz = cfg.nz
     if nz is None:
-        nz = max(_NZ_MIN, 8 * math.ceil(2 * int(geom["nfp"]) * abs(float(geom["q"]))))
+        nfp = int(geom["nfp"])
+        per_turn = 4 * abs(float(geom["s_hat"])) if nfp == 1 else 2 * nfp * abs(float(geom["q"]))
+        nz = max(_NZ_MIN, 8 * math.ceil(per_turn))
         capped, nz = nz, min(nz, _NZ_MAX)
     return {"y0": y0, "lx": 2 * np.pi * y0, "ly": 2 * np.pi * y0, "jtwist": None, "nz": int(nz),
             "capped_from": None if cfg.nz is not None or capped == nz else int(capped)}
@@ -367,7 +371,7 @@ def _run(wout_path: Path, outdir: Path, cfg: TurbulenceSettings, emit) -> dict:
     box = flux_tube_box(cfg, geom)
     cfg = replace(cfg, nz=box["nz"])
     if box["capped_from"]:
-        emit(f"          points per turn capped at {box['nz']} (16 per field period asks {box['capped_from']}): "
+        emit(f"          points per turn capped at {box['nz']} (the rule asks {box['capped_from']}): "
              "the line is under-resolved; check by rerunning with a larger nz in TurbulenceSettings")
     # GKX releases up to 2.9.0 have no saturation_t_min and reject it in a deck.
     has_t_min = "saturation_t_min" in {f.name for f in dataclasses.fields(TimeConfig)}
