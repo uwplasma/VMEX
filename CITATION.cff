@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use VMEX in published work, please cite the article below and this repository."
 type: software
 title: "VMEX"
-abstract: "Differentiable 3D MHD equilibrium solver in JAX for fusion plasma and stellarator optimization."
+abstract: "Differentiable 3D MHD equilibrium solver and optimizer for fusion plasmas."
 version: 0.15.0
 date-released: 2026-11-16
 license: MIT

@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "vmex"
 version = "0.15.0"
-description = "Differentiable 3D MHD equilibrium solver in JAX for fusion plasma and stellarator optimization"
+description = "Differentiable 3D MHD equilibrium solver and optimizer for fusion plasmas"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{name = "Rogerio Jorge", email = "rogerio.jorge@wisc.edu"}]
