@@ -100,8 +100,8 @@ turbulence = [
   "jax>=0.10.1",
   "jaxlib>=0.10.1",
 ]
-# Shear-Alfven continuum and global modes (``vmex --alfven``) via FAX (PyPI name
-# ``alfvex``). 1.2.0 has the local-gap ``fax.summary`` and ``fax.plot_summary``.
+# Shear-Alfven continuum and global modes (``vmex --alfven``) via ALFVEX (PyPI
+# ``alfvex``; imported as ``fax`` up to 1.2.1). 1.2.0 has the local-gap ``summary`` and ``plot_summary``.
 alfven = [
   "alfvex>=1.2.0",
   "matplotlib",

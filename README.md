@@ -492,7 +492,7 @@ summary figure, the geometry and the flux traces; the seed alone moves the flux 
 
 ## Shear-Alfvén eigenmodes
 
-`vmex --alfven` (needs `vmex[alfven]`) runs [FAX](https://github.com/uwplasma/FAX) on a solved equilibrium or a WOUT:
+`vmex --alfven` (needs `vmex[alfven]`) runs [ALFVEX](https://github.com/uwplasma/alfvex) on a solved equilibrium or a WOUT:
 the continuum of each mode family, its gaps (TAE, EAE, NAE, MAE, HAE, and BAE with pressure) and one gap eigenmode
 clear of the continuum ([options](docs/reference/cli.rst)), in about 30 s after the solve.
 

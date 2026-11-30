@@ -1,4 +1,4 @@
-"""``vmex --alfven``: the dependency message and end-to-end smoke runs (FAX)."""
+"""``vmex --alfven``: the dependency message and end-to-end smoke runs (ALFVEX)."""
 
 from __future__ import annotations
 
@@ -36,16 +36,35 @@ def test_alfven_flag_runs_after_a_solve_and_reports_missing_fax(tmp_path, monkey
     assert "alfvex>=" in str(err.value.hint)
 
 
+def test_import_alfvex_prefers_alfvex_and_falls_back_to_fax(monkeypatch):
+    """ALFVEX 2.x imports as ``alfvex``; releases up to 1.2.1 import as ``fax``."""
+    import sys
+    import types
+
+    from vmex import _compat
+
+    new, old = types.ModuleType("alfvex"), types.ModuleType("fax")
+    monkeypatch.setitem(sys.modules, "alfvex", new)
+    monkeypatch.setitem(sys.modules, "fax", old)
+    assert _compat.import_alfvex() is new
+    monkeypatch.setitem(sys.modules, "alfvex", None)  # None in sys.modules makes the import fail
+    assert _compat.import_alfvex() is old
+
+
 def test_alfven_cli_smoke(tmp_path, capsys, monkeypatch):
-    fax = pytest.importorskip("fax")
-    if not hasattr(fax, "mode_families"):
-        pytest.skip("this FAX predates the local-gap fax.summary")
     import vmex
     from vmex import _compat
+
+    try:
+        alfvex = _compat.import_alfvex()
+    except ImportError:
+        pytest.skip("ALFVEX is not installed")
+    if not hasattr(alfvex, "mode_families"):
+        pytest.skip("this ALFVEX predates the local-gap summary")
     from vmex.core import optimize as opt
     from vmex.core.input import VmecInput
 
-    monkeypatch.setitem(_compat.OPTIONAL_MINIMUMS, "alfvex", "0")  # a source checkout of FAX before its release
+    monkeypatch.setitem(_compat.OPTIONAL_MINIMUMS, "alfvex", "0")  # a source checkout of ALFVEX before its release
     inp = VmecInput.from_file(DATA_DIR / "input.shaped_tokamak_pressure")
     inp = dataclasses.replace(inp, ns_array=np.array([8]), ftol_array=np.array([1e-12]), niter_array=np.array([2000]))
     wout = vmex.write_wout(tmp_path / "wout_smoke.nc", opt.solve_equilibrium(inp).wout)
@@ -54,7 +73,7 @@ def test_alfven_cli_smoke(tmp_path, capsys, monkeypatch):
                     '[plasma]\ndensity_profile = [1.0, -0.5]\n[run]\nntheta = 16\nnzeta = 8\ncount = 3\n')
     argv = [str(wout), "--alfven", "--outdir", str(tmp_path), "--alfven-config", str(case)]
     assert main(argv) == 0
-    assert "FAX shear-Alfven continuum" in capsys.readouterr().out
+    assert "ALFVEX shear-Alfven continuum" in capsys.readouterr().out
     out = json.loads((tmp_path / "smoke_alfven.json").read_text())
     n_i, rho = np.array(out["density_m3"]), np.array(out["density_kg_m3"])
     assert n_i[0] < 1e19 and np.all(np.diff(n_i) < 0) and out["ion_mass_amu"] == 2.0 and out["sound"]  # 1 - s / 2, finite pressure
@@ -63,7 +82,7 @@ def test_alfven_cli_smoke(tmp_path, capsys, monkeypatch):
     assert out["mode"] or out["mode_reason"]
     assert (tmp_path / "smoke_alfven.png").stat().st_size > 5_000
     case.write_text('[geometry]\nmboz = 4\nnboz = 4\n[modes]\nm_max = 4\n[run]\ncount = 2\n')
-    assert main(argv) == 0  # Boozer on the half-mesh surfaces themselves; fax.alfven_harmonics picks n = 1, 2
+    assert main(argv) == 0  # Boozer on the half-mesh surfaces themselves; alfven_harmonics picks n = 1, 2
     assert {n for _, n in json.loads((tmp_path / "smoke_alfven.json").read_text())["harmonics"]} == {1, 2}
     assert len(json.loads((tmp_path / "smoke_alfven.json").read_text())["density_m3"]) == 7  # ns = 8
     case.write_text("[bogus]\nx = 1\n")

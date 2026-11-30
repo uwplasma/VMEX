@@ -791,3 +791,12 @@ def require_optional(name: str, feature: str) -> None:
     if Version(found) < Version(minimum):
         raise ImportError(f'{feature} needs {name}>={minimum} (found {found}); '
                           f'run: pip install -U "{name}>={minimum}"')
+
+
+def import_alfvex():
+    """Return ALFVEX: the module ``alfvex`` from 2.0.0, ``fax`` up to 1.2.1."""
+    try:
+        import alfvex
+    except ImportError:
+        import fax as alfvex
+    return alfvex
