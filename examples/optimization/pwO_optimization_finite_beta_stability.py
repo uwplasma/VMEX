@@ -275,7 +275,8 @@ for i, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
         group = stage_group
         inp = inp.change_resolution(mpol=group[0], ntor=group[0], ntheta=2 * group[0] + 6, nzeta=2 * group[0] + 4)
         if beta > 0:  # pressure that gives this beta on the current boundary
-            unit = opt.solve_equilibrium(replace(inp, pres_scale=1.0), initial_state=restart_state(equilibrium.wout, inp))
+            unit = opt.solve_equilibrium(replace(inp, pres_scale=1.0),
+                                         initial_state=restart_state(equilibrium.wout, inp))
             inp = replace(inp, pres_scale=beta / float(unit.wout.betatotal))
         options = dict(max_mode=max(MAX_MODES[i:]), use_ess=True, ess_alpha=ESS_ALPHA, restart_from=equilibrium)
         problem = opt.VmecProblem.from_tuples(inp, stage_terms(beta), progress=not ci_smoke, **options)
