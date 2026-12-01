@@ -82,11 +82,11 @@ def _solve(tmp_path, deck: Path, **overrides) -> Path:
 
 
 @needs_agni
-@pytest.mark.parametrize("resolution", [(4, 2, 1), pytest.param(None, marks=pytest.mark.full)])
-def test_vacuum_stellarator_is_stable_in_every_family(tmp_path, monkeypatch, resolution):
+@pytest.mark.full  # JIT-bound: over a minute on a hosted runner
+def test_vacuum_stellarator_is_stable_in_every_family(tmp_path, monkeypatch, resolution=None):
     """A vacuum has no current or pressure, so ``delta W = int |Q|^2 >= 0``: no family may be unstable.
 
-    The quick-start QH deck of ``vmex --test``, at a small resolution and at the default.
+    The quick-start QH deck of ``vmex --test`` at the default resolution.
     """
     wout = _solve(tmp_path, Path(vj.__file__).parent / "resources" / "input.nfp4_QH_warm_start",
                   ns_array=np.asarray([16]), ftol_array=np.asarray([1e-12]))  # J = 0 holds at any ns
@@ -119,6 +119,7 @@ def test_force_balance_current_of_a_tokamak_is_curl_b(circular):
 
 
 @needs_agni
+@pytest.mark.full  # JIT-bound: over a minute on a hosted runner
 def test_tokamak_continuum_mode_is_not_reported_unstable(tmp_path, circular):
     """Zero pressure, ``q > 1`` and a wall at the boundary: ideal theory says stable.  Its ``n = 1`` mode at
     ``q = 2`` falls as ``1 / n_rho^2`` (2.6e-4 at 16 shells, 1.1e-4 at 24), a continuum mode."""

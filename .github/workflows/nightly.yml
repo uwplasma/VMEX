@@ -185,8 +185,8 @@ jobs:
           FILES="$(python tools/test_manifest.py select optional)"
           pytest -q -n 2 -m "not full and not weekly" $FILES --durations=10 \
             --vmex-report=test-report-optional.json
-      # Global stability against AGNI's DSHAPE benchmark and the finite-beta QI
-      # families, at the command's default resolution (a few minutes).
+      # Global stability: the vacuum and continuum verdicts, AGNI's DSHAPE
+      # benchmark and the finite-beta QI families (a few minutes).
       - name: Run AGNI stability benchmarks
         env:
           RUN_FULL: "1"
