@@ -68,40 +68,44 @@ phase are arbitrary.
 
 ## The current density
 
-AGNI's drive is the equilibrium current. VMEX builds it from force balance on
-each flux surface: `J^rho = 0`, `J x B = grad p` and `div J = 0` fix the
-Pfirsch-Schlueter current from the pressure gradient and the geometry, mode by
-mode within the equilibrium's Fourier range, and the net current per surface
-comes from the deck's current profile (`NCURR = 1`) or from the solved field
-(`NCURR = 0`). The pointwise `curl B` of a truncated equilibrium carries
-truncation error, largest near the axis, which AGNI reads as a drive: the
-quick-start vacuum QH deck of `vmex --test` gave `gamma^2` of about `2e-3` in
-every family with `curl B` and gives below `1e-10` with the force-balance
-current. On the DSHAPE tokamak the two currents agree to `1e-3` away from the
-axis and the edge.
+AGNI's drive is the equilibrium current. The energy principle assumes
+`J x B = grad p`; the parallel current then follows from `div J = 0`, a magnetic
+differential equation on each surface (Newcomb, Phys. Fluids 2, 362, 1959).
+VMEX builds the current that way: `J^rho = 0`, `J x B = grad p` and
+`div J = 0` give the Pfirsch-Schlueter current mode by mode within the
+equilibrium's Fourier range, and the net current per surface comes from the
+deck's current profile (`NCURR = 1`) or from the solved field (`NCURR = 0`).
+TERPSICHORE reconstructs its parallel current the same way by default
+(`LCURRF = 1`), and CAS3D compares this current with the one from the metric as
+a test of the equilibrium. The alternative, `curl B` of the solved equilibrium
+(what AGNI's own DESC path uses, through DESC's spectral `curl B`), carries the
+truncation error of a VMEC-type equilibrium, largest near the axis; it remains
+available as `make_agni_map(..., force_balance=False)`.
 
-In three dimensions the force-balance current is the better of the two but not
-exact. On AGNI's QH case (its DESC export, `qh_lowres_24x12x8`), solved by VMEX
-from the same boundary and profiles at `MPOL = NTOR = 9`:
+Cross-check against DESC with AGNI's own DESC path, on the same basis and
+eigensolver (`gamma^2` per family; equilibria solved independently in both codes
+from the same boundary and profiles):
 
-| | `ns = 65` | `ns = 129` | DESC |
+| case | DESC | VMEX, force balance | VMEX, `curl B` |
 |---|---|---|---|
-| rms of the surface-varying `sqrtg J^phi`, force balance | `5.03e4` | `5.06e4` | `5.06e4` |
-| same, `curl B` | `6.26e4` | `5.09e4` | |
-| `gamma^2` on AGNI's 24 x 12 x 8 basis, force balance | `6.3e-5` | `9.2e-5` | `4.8e-5` |
-| same, `curl B` | `1.2e-5` | `7.6e-6` | |
-| `gamma^2` of families 0 and 1 at the default resolution, force balance | `4.0e-5`, `7.03e-5` | `3.8e-5`, `7.03e-5` | |
-| same, `curl B` | `2.3e-5`, `4.9e-5` | `6.9e-6`, `4.9e-5` | |
+| AGNI's DSHAPE tokamak, `n = 1, 2, 3` | `8.3e-6`, `2.72e-4`, `2.81e-4` | `6.4e-6`, `2.77e-4`, `2.89e-4` | `1.6e-4`, `4.1e-4`, `6.4e-4` |
+| AGNI's QH (`iota` prescribed), families 0, 1, 2 | `3.2e-5`, `6.6e-5`, `6.8e-5` | `3.7e-5`, `7.0e-5`, `7.8e-5` (`ns = 129`) | `4.1e-6`, `4.8e-5`, `4.7e-5` |
+| QI, NFP 2, beta 5 %, zero current, family 1 | `1.9e-4` (`M = 9`) | `1.3e-4` (`MPOL = 6`), `7e-7` (`MPOL = 9`) | `1.9e-4`, `1.6e-4` |
+| QI, NFP 4, twice its pressure, families 0, 1 | `5.8e-4`, `4.9e-4` (`M = 8`; `1.8e-3`, `1.7e-3` at `M = 5`) | `5.5e-4`, `7.7e-4` | `4.7e-4`, `4.3e-4` |
 
-The force-balance current reproduces DESC's Pfirsch-Schlueter amplitude at
-both `ns` and its growth rates change little with `ns`; `curl B` reaches that
-amplitude only at the higher `ns` and its growth rates move by factors of three.
-Neither reproduces DESC's `gamma^2` on that case better than within a factor of
-two: this mode sits near the shearless `iota = 1` surface, where the
-Pfirsch-Schlueter current is close to resonant. On the finite-beta QI case at
-`MPOL = NTOR = 5` the two currents differ by 85 % of the largest value and
-`gamma^2` of family 0 is `5.5e-4` with force balance against `4.1e-4` (`ns = 45`)
-and `4.7e-4` (`ns = 91`) with `curl B`.
+On the DSHAPE and QH cases both codes are converged and the equilibria agree
+(`iota`, `<|B|>` and `a` to four digits, the Pfirsch-Schlueter amplitude to
+0.5 %): the force-balance current is within 2 to 24 % of DESC; `curl B` is off by
+up to a factor of eight on the QH case and nineteen on DSHAPE `n = 1`, where its
+modes sit next to the axis. On the QI NFP 2 case `curl B` agrees within 15 % and the
+force-balance current does not: its family-1 growth rate falls from `1.3e-4` to
+`7e-7` when the equilibrium goes from `MPOL = 6` to `9`, where the Fourier range
+reaches the harmonic resonant on the `iota = 1/3` surface inside the plasma; the
+cause is not settled.
+The QI NFP 4 case is not converged in DESC at `M = 8`. A difference of a factor of
+two that appears on AGNI's own 24 x 12 x 8 basis comes from that basis: 12 x 8
+angular nodes alias the equilibrium coefficients, and DESC itself moves from
+`3.2e-5` to `4.8e-5` between it and the default basis.
 
 ## Resolution and cost
 

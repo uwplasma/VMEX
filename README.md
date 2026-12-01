@@ -498,6 +498,37 @@ clear of the continuum ([options](docs/reference/cli.rst)), in about 30 s after 
 
 ![vmex --alfven: continuum of one mode family coloured by dominant m with the gaps over their radial range, the mode harmonics, and the mode in the poloidal plane](docs/_static/figures/readme_alfven.webp)
 
+## Global ideal-MHD stability
+
+`vmex --stability` (needs `vmex[stability]`, Python >= 3.12) runs [AGNI](https://github.com/rahulgaur104/AGNI) on a
+solved equilibrium or a WOUT: the energy principle with a conducting wall at the plasma boundary, solved for the most
+unstable mode of each toroidal mode family (`n = q + NFP k`; one `n` per family for a tokamak). It prints `gamma^2`
+per family in units of `(v_A/a)^2`, positive when unstable, and draws `xi^rho` of each family's mode at three toroidal
+planes. The current density is solved from force balance and `div J = 0` on each flux surface, as TERPSICHORE does,
+so a vacuum gives no drive. At the defaults the QI and DSHAPE decks below take 20 to 80 s and 1 to 5 GB on a laptop
+([guide](docs/howto/global-stability.md)).
+
+```console
+vmex examples/data/input.DSHAPE_iota_axis_098 --stability
+vmex examples/data/input.nfp4_QI_finite_beta --stability
+```
+
+![vmex --stability: xi^rho of the n = 1, 2, 3 modes of AGNI's DSHAPE tokamak at three toroidal angles](docs/_static/figures/readme_stability_tokamak.webp) ![vmex --stability: xi^rho of the three distinct toroidal families of the finite-beta NFP = 4 QI at three planes of a field period](docs/_static/figures/readme_stability_stellarator.webp)
+
+Checks against AGNI's own data, on the same basis and eigensolver (`gamma^2` per family; the DESC equilibria are
+solved by DESC from the same boundary and profiles):
+
+| case | reference | `vmex --stability` |
+|---|---|---|
+| AGNI's DSHAPE tokamak, `n = 2, 3` | AGNI benchmark (96 x 96 Zernike): `2.77e-4`, `2.79e-4`; DESC: `2.72e-4`, `2.81e-4` | `2.77e-4`, `2.89e-4` |
+| AGNI's QH, families 0, 1, 2 | DESC: `3.2e-5`, `6.6e-5`, `6.8e-5` | `3.7e-5`, `7.0e-5`, `7.8e-5` |
+| QI, NFP 2, beta 5 %, family 1 | DESC: `1.9e-4` | `1.3e-4` (`MPOL = 6`); `7e-7` (`MPOL = 9`; see the guide) |
+
+A mode on the innermost shell is reported as `not resolved near the axis`, and a tokamak mode whose `gamma^2` falls
+like the ideal continuum when the radial shells grow as `not converged in radial resolution (continuum)`. Growth rates
+depend on the displacement bandwidth and the equilibrium resolution, and no instability found in the represented
+space is not a proof of stability; free-boundary (external) modes are outside the model.
+
 ## How VMEX works
 
 1. **Energy principle.** VMEX finds a stationary point of `W = ∫ (B²/2μ₀ + p/(γ−1)) dV` over

@@ -212,7 +212,7 @@ def test_cited_record_paths_exist() -> None:
      "Missing: benchmarks/missing.json\n", "benchmarks/missing.json"),
     ("check_cited_paths", "p.rst", "Generate::\n\n   write --out benchmarks/generated.json\n\n"
      "Missing: benchmarks/missing.json\n", "benchmarks/missing.json"),
-    ("check_root_limits", "README.md", "text\n" * 701, "line cap"),
+    ("check_root_limits", "README.md", "text\n" * 732, "line cap"),
     ("check_prose", "p.rst", ".. code-block:: python\n\n   robust = True\n\n``robust``\nRobust prose.\n",
      "banned phrase"),
 ])

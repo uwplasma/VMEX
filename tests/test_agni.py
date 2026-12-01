@@ -54,6 +54,11 @@ def test_stability_flag_reaches_the_driver_and_names_a_missing_agnimhd(tmp_path,
     assert (tmp_path / "a" / "b").is_dir()  # created, as the other analyses do
     assert calls[0][0] == wout and calls[0][1]["families"] == [0, 2] and calls[0][1]["resolution"] == [8, 4, 3]
     assert [kw["reconverge"] for _, kw in calls] == [True, False]
+    monkeypatch.setattr(agni, "run_stability", lambda *a, **kw: (_ for _ in ()).throw(ValueError("families are 0 ... 3")))
+    assert main([str(wout), "--stability", "--stability-families", "9"]) != 0
+    assert "--stability: families are 0 ... 3" in capsys.readouterr().out
+    monkeypatch.setattr(agni, "run_stability", lambda *a, **kw: (_ for _ in ()).throw(ImportError("no agnimhd")))
+    assert main([str(wout), "--stability"]) != 0 and "OPTIONAL DEPENDENCY" in capsys.readouterr().out
 
     monkeypatch.undo()
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
@@ -133,21 +138,10 @@ def test_tokamak_continuum_mode_is_not_reported_unstable(tmp_path, circular):
 @needs_agni
 @pytest.mark.full
 def test_dshape_matches_agni_benchmark(tmp_path, capsys):
-    """AGNI's DSHAPE case (``q(0) = 1.02``) through VMEX: ``gamma^2`` of ``n = 2, 3`` against AGNI's converged values.
-
-    AGNI exports it from a DESC equilibrium: the DSHAPE boundary at ``R0 = 4`` m, ``Psi = 4.9508`` Wb,
-    ``iota = 0.977952 + 0.00512 s + 0.176 s^2 - 0.8 s^3`` and ``p = 1215.27 + 60763.34 (1 - s)^5`` Pa.
-    Its benchmark table (96 x 96 Zernike) gives 2.7706e-4 and 2.7911e-4.
-    """
-    text = (DATA / "input.DSHAPE").read_text()
-    for key, value in {"PHIEDGE": "4.950784757411684", "PRES_SCALE": "1.0", "RAXIS": "4.0",
-                       "AM": "61978.60327428 -303816.68271705 607633.36543409 -607633.36543409 "
-                             "303816.68271705 -60763.33654341", "AI": "0.977952 0.00512 0.176 -0.8",
-                       "NS_ARRAY": "16 32 64 128 201", "NITER_ARRAY": "1000 2000 4000 20000 40000",
-                       "FTOL_ARRAY": "1E-06 1E-08 1E-10 1E-12 1E-14"}.items():
-        text = re.sub(rf"(?m)^(\s*{key}\s*=).*$", rf"\g<1> {value}", text)
-    deck = tmp_path / "input.dshape_agni"
-    deck.write_text(text.replace("RBC( 0,0) =  3.510", "RBC( 0,0) =  4.000"))
+    """AGNI's DSHAPE case (``q(0) = 1.02``, ``input.DSHAPE_iota_axis_098``): ``gamma^2`` of ``n = 2, 3``
+    against AGNI's converged values on a 96 x 96 Zernike grid, 2.7706e-4 and 2.7911e-4."""
+    deck = tmp_path / "input.DSHAPE_iota_axis_098"
+    deck.write_text((DATA / deck.name).read_text())
     assert main([str(deck), "--stability", "--stability-families", "2", "3"]) == 0
     out = capsys.readouterr().out
     gamma2 = [float(re.search(rf"^ n = {n}\s+(\S+)", out, re.M)[1]) for n in (2, 3)]

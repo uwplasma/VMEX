@@ -177,11 +177,12 @@ relative_files = true
 # exercised by the optional-integrations CI lane. turbulence.py is
 # likewise gated on the optional ``turbulence`` extra (gkx), as is gk_run.py
 # (the ``vmex --turbulence`` driver); alfven_run.py (``vmex --alfven``) likewise
-# needs the ``alfven`` extra.
-omit = ["*/virtual_casing.py", "*/turbulence.py", "*/gk_run.py", "*/alfven_run.py"]
+# needs the ``alfven`` extra, and agni.py (``vmex --stability``) the
+# ``stability`` extra, whose command tests run in the nightly AGNI step.
+omit = ["*/virtual_casing.py", "*/turbulence.py", "*/gk_run.py", "*/alfven_run.py", "*/agni.py"]
 
 [tool.coverage.report]
-omit = ["*/virtual_casing.py", "*/turbulence.py", "*/gk_run.py", "*/alfven_run.py"]
+omit = ["*/virtual_casing.py", "*/turbulence.py", "*/gk_run.py", "*/alfven_run.py", "*/agni.py"]
 
 [tool.ruff]
 line-length = 120
