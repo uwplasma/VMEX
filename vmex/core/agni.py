@@ -494,7 +494,7 @@ def _plot_families(rows, X, nfp: int, axisym: bool, path: Path) -> Path:
     R, Z = np.hypot(X[..., 0], X[..., 1]), X[..., 2]
     close = lambda a: np.concatenate([a, a[:, :1]], axis=1)  # noqa: E731  (periodic in v)
     fig = plt.figure(figsize=(10, 3.3 * len(rows)), layout="constrained")
-    for row, sub in zip(rows, np.atleast_1d(fig.subfigures(len(rows), 1))):
+    for row, sub in zip(rows, np.asarray(fig.subfigures(len(rows), 1, squeeze=False)).ravel()):
         xi, n = row["xi_rho"], row["family"]
         rot = np.exp(1j * np.arctan2(np.mean(xi.real), np.mean(xi.imag)))  # AGNI's phase choice
         if axisym:
