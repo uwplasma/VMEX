@@ -508,8 +508,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="--stability families: q in 0..NFP-1 (n = q + NFP k), or toroidal mode numbers n "
                         "for an axisymmetric equilibrium (default: every family; n = 1 2 3).")
     p.add_argument("--stability-resolution", type=int, nargs=3, default=None, metavar=("NRHO", "MPOL", "NTOR"),
-                   help="--stability radial nodes and perturbation bandwidth "
+                   help="--stability radial shells and displacement bandwidth "
                         "(default: 10 5 4 for stellarators, 32 12 0 for tokamaks).")
+    p.add_argument("--stability-no-reconverge", action="store_true",
+                   help="--stability on a wout_*.nc: use it as written instead of re-converging it at its ns first.")
     p.add_argument(
         "--doctor",
         action="store_true",
@@ -1040,7 +1042,7 @@ def _solve_input_file(args, input_path: Path, outdir: Path | None, *, emit) -> i
     if bool(args.alfven):
         _run_alfven(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
     if bool(args.stability):
-        _run_stability(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
+        _run_stability(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet), solved=True)
     if not bool(result.converged):  # NITER exhaustion: wout kept, distinct code
         return int(result.ier_flag) or 1
     return 0
@@ -1333,12 +1335,13 @@ def _run_alfven(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> No
         raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=f"--alfven-config: {exc}") from exc
 
 
-def _run_stability(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> None:
-    """``--stability`` driver (requires agnimhd)."""
+def _run_stability(wout_path: Path, args, outdir: Path, *, emit, quiet: bool, solved: bool = False) -> None:
+    """``--stability`` driver (requires agnimhd); a WOUT this run did not solve is re-converged first."""
     from .agni import run_stability
 
     try:
         run_stability(wout_path, outdir, families=args.stability_families, resolution=args.stability_resolution,
+                      reconverge=not (solved or args.stability_no_reconverge),
                       emit=(lambda *a, **k: None) if quiet else emit)
     except ImportError as exc:
         raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc

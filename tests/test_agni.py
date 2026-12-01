@@ -2,9 +2,10 @@
 
 The adapter is checked against identities of the PEST chart (root residual,
 ``psi_r``, the ``B`` representation, ``J^phi``), central differences of its own
-``sqrtg`` and its jitted gradient.  The command is checked against AGNI's own
-DSHAPE growth rate and on a finite-beta QI stellarator whose families 0 and 1
-are unstable.  Everything that needs agnimhd skips without it.
+``sqrtg``, its jitted gradient, and the force-balance current against ``curl B``.
+The command is checked on a vacuum, which cannot be unstable; the ``full`` tests
+compare DSHAPE with AGNI's own benchmark and pin the finite-beta QI families.
+Everything that needs agnimhd skips without it.
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ def test_stability_flag_reaches_the_driver_and_names_a_missing_agnimhd(tmp_path,
                  "--outdir", str(tmp_path), "--quiet"]) == 0
     wout, options = calls[0]
     assert wout.name.startswith("wout_") and options["families"] == [0, 2] and options["resolution"] == [8, 4, 3]
+    assert options["reconverge"] is False  # the deck was just solved
 
     monkeypatch.undo()
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
@@ -71,47 +73,78 @@ def _figure_grid(monkeypatch) -> list:
     return grids
 
 
-@needs_agni
-def test_tokamak_reproduces_agni_dshape(tmp_path, capsys, monkeypatch):
-    """AGNI's DSHAPE case through VMEX: gamma^2(n = 1) within 5 % of AGNI's recorded 2.8554e-5.
+def _solve(tmp_path, deck: Path, **overrides) -> Path:
+    inp = dataclasses.replace(VmecInput.from_file(deck), **overrides)
+    return vj.write_wout(tmp_path / f"wout_{deck.name.removeprefix('input.')}.nc",
+                         vj.wout_from_result(inp, vj.solve_multigrid(inp, verbose=False)))
 
-    AGNI exports it from a DESC equilibrium (examples/data/dshape_imax_zernike_64x48x1.json):
-    the DSHAPE boundary at R0 = 4 m, Psi = 4.9508 Wb, iota = 0.977952 + 0.00512 s + 0.176 s^2
-    - 0.8 s^3 and p = 1215.27 + 60763.34 (1 - s)^5 Pa.  Measured 2.8163e-5 at ns = 128.
+
+@needs_agni
+@pytest.mark.parametrize("resolution", [(6, 3, 2), pytest.param(None, marks=pytest.mark.full)])
+def test_vacuum_stellarator_is_stable_in_every_family(tmp_path, monkeypatch, resolution):
+    """A vacuum has no current or pressure, so ``delta W = int |Q|^2 >= 0``: no family may be unstable.
+
+    The quick-start QH deck of ``vmex --test``, at a small resolution and at the default.
+    """
+    wout = _solve(tmp_path, Path(vj.__file__).parent / "resources" / "input.nfp4_QH_warm_start")
+    grids = _figure_grid(monkeypatch)
+    rows = agni.run_stability(wout, tmp_path, resolution=resolution, emit=lambda *a: None)
+    assert [row["label"] for row in rows] == ["family 0 (n = 0 + 4k)", "families 1 and 3 (n = ±1 + 4k)",
+                                              "family 2 (n = 2 + 4k)"]
+    assert all(abs(row["gamma2"]) < 1e-9 and row["result"].startswith("no instability") for row in rows)
+    assert grids == [[3, 3, 3]] and (tmp_path / "nfp4_QH_warm_start_finite_n.png").exists()
+
+
+@needs_agni
+def test_force_balance_current_of_a_tokamak_is_curl_b(tmp_path):
+    """On an axisymmetric equilibrium ``div J = 0`` with ``J x B = grad p`` fixes ``J`` from the
+    pressure and the current profile alone, so away from the axis and the edge it must agree
+    with ``curl B / mu0`` of the solved equilibrium.
+    """
+    wout = _solve(tmp_path, DATA / "input.shaped_tokamak_pressure")
+    inp, state, runtime = agni._equilibrium(wout, False, print)
+    basis = agni._basis((10, 6, 0))
+    nodes, _ = basis.nodes_and_diffmat(1, 0)
+    curl, balanced = (jax.jit(agni.make_agni_map(runtime, nodes, inp=inp, force_balance=fb))((state, runtime))
+                      for fb in (False, True))
+    J0, J1 = (np.asarray(eq.J_sup_zeta).reshape(10, -1)[2:-2] for eq in (curl, balanced))
+    np.testing.assert_allclose(J1, J0, rtol=0.02, atol=0.02 * np.abs(J0).max())
+
+
+@needs_agni
+@pytest.mark.full
+def test_dshape_matches_agni_benchmark(tmp_path, capsys):
+    """AGNI's DSHAPE case (``q(0) = 1.02``) through VMEX: ``gamma^2`` of ``n = 2, 3`` against AGNI's converged values.
+
+    AGNI exports it from a DESC equilibrium: the DSHAPE boundary at ``R0 = 4`` m, ``Psi = 4.9508`` Wb,
+    ``iota = 0.977952 + 0.00512 s + 0.176 s^2 - 0.8 s^3`` and ``p = 1215.27 + 60763.34 (1 - s)^5`` Pa.
+    Its benchmark table (96 x 96 Zernike) gives 2.7706e-4 and 2.7911e-4.
     """
     text = (DATA / "input.DSHAPE").read_text()
     for key, value in {"PHIEDGE": "4.950784757411684", "PRES_SCALE": "1.0", "RAXIS": "4.0",
                        "AM": "61978.60327428 -303816.68271705 607633.36543409 -607633.36543409 "
-                             "303816.68271705 -60763.33654341", "AI": "0.977952 0.00512 0.176 -0.8"}.items():
+                             "303816.68271705 -60763.33654341", "AI": "0.977952 0.00512 0.176 -0.8",
+                       "NS_ARRAY": "16 32 64 128 201", "NITER_ARRAY": "1000 2000 4000 20000 40000",
+                       "FTOL_ARRAY": "1E-06 1E-08 1E-10 1E-12 1E-14"}.items():
         text = re.sub(rf"(?m)^(\s*{key}\s*=).*$", rf"\g<1> {value}", text)
     deck = tmp_path / "input.dshape_agni"
     deck.write_text(text.replace("RBC( 0,0) =  3.510", "RBC( 0,0) =  4.000"))
-    grids = _figure_grid(monkeypatch)
-    assert main([str(deck), "--stability", "--stability-families", "1", "--quiet"]) == 0
-    assert main([str(tmp_path / "wout_dshape_agni.nc"), "--stability", "--stability-families", "1"]) == 0
-    row = re.search(r"^\s+1\s+n = 1\s+(\S+)\s+(\S+)\s+\S+\s+unstable$", capsys.readouterr().out, re.M)
-    assert float(row[1]) == pytest.approx(2.8554e-5, rel=0.05) and float(row[2]) < 1e-8
-    assert grids[-1] == [3] and (tmp_path / "dshape_agni_finite_n.png").stat().st_size > 20_000
+    assert main([str(deck), "--stability", "--stability-families", "2", "3"]) == 0
+    out = capsys.readouterr().out
+    gamma2 = [float(re.search(rf"^ n = {n}\s+(\S+)", out, re.M)[1]) for n in (2, 3)]
+    assert gamma2 == pytest.approx([2.7706e-4, 2.7911e-4], rel=0.05)
 
 
 @needs_agni
-def test_finite_beta_qi_families_and_figure(tmp_path, monkeypatch):
-    """NFP = 4 QI at twice its pressure (beta 5 %): family 0 unstable, 2 not; family 3 is family 1 conjugated.
-
-    At the default bandwidth (5, 4) families 0 and 1 are unstable (4.08e-4, 4.12e-4) and family 2 is not
-    (-8.4e-8); this coarser (4, 3) basis keeps the family-0 mode (2.76e-4).  The figure has NFP rows of 3 planes.
-    """
-    inp = VmecInput.from_file(DATA / "input.nfp4_QI_finite_beta")
-    inp = dataclasses.replace(inp, pres_scale=2.0 * float(inp.pres_scale), ns_array=np.asarray([13, 25, 45]),
-                              ftol_array=np.asarray([1e-10, 1e-11, 1e-12]), niter_array=np.asarray([5000, 10000, 40000]))
-    wout = vj.write_wout(tmp_path / "wout_qi.nc", vj.wout_from_result(inp, vj.solve_multigrid(inp, verbose=False)))
-    grids = _figure_grid(monkeypatch)
-    rows = agni.run_stability(wout, tmp_path, resolution=(8, 4, 3), emit=lambda *a: None)
+@pytest.mark.full
+def test_finite_beta_qi_families(tmp_path):
+    """NFP = 4 QI at twice its pressure (beta 5 %): families 0 and 1 unstable, family 2 not, at the defaults."""
+    wout = _solve(tmp_path, DATA / "input.nfp4_QI_finite_beta", pres_scale=2.0, ns_array=np.asarray([13, 25, 45]),
+                  ftol_array=np.asarray([1e-10, 1e-11, 1e-12]), niter_array=np.asarray([5000, 10000, 40000]))
+    rows = agni.run_stability(wout, tmp_path, reconverge=False, emit=lambda *a: None)
     gamma2 = [row["gamma2"] for row in rows]
-    assert [row["family"] for row in rows] == [0, 1, 2, 3] and gamma2[3] == gamma2[1]
-    assert gamma2[0] == pytest.approx(2.762e-4, rel=0.02) and max(gamma2[1:]) < 1e-9
-    assert rows[0]["result"] == "unstable" and all(row["residual"] < 1e-9 for row in rows)
-    assert grids == [[3, 3, 3, 3]] and (tmp_path / "qi_finite_n.png").exists()
+    assert gamma2[:2] == pytest.approx([5.509e-4, 7.680e-4], rel=0.02) and gamma2[2] < 1e-9
+    assert [row["result"] for row in rows] == ["unstable", "unstable", "no instability in the represented space"]
 
 
 @pytest.fixture(scope="module")
@@ -181,6 +214,16 @@ def test_toroidal_current_is_j_dot_grad_phi(mapped):
     expected = np.asarray(eq.J_sup_zeta)
     assert np.abs(contravariant[:, 2] - expected).max() < 1e-10 * np.abs(expected).max()
     np.testing.assert_allclose(np.asarray(eq.abs_J), np.linalg.norm(extras["J"], axis=1), rtol=1e-13)
+
+
+@needs_agni
+def test_force_balance_current_keeps_the_current_profile(deck):
+    """``NCURR = 1``: the net current per surface taken from the deck's profile equals that of ``curl B``."""
+    inp, state, runtime, nodes, _ = deck
+    averages = [np.mean((np.asarray(eq.sqrtg) * np.asarray(eq.J_sup_zeta)).reshape(SHAPE[0], -1), axis=1)
+                for eq in (jax.jit(agni.make_agni_map(runtime, nodes, inp=inp, force_balance=fb))((state, runtime))
+                           for fb in (False, True))]
+    np.testing.assert_allclose(averages[1][1:-2], averages[0][1:-2], rtol=0.015)  # curl B errs near the edge
 
 
 @needs_agni

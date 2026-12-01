@@ -36,7 +36,8 @@ Consequently
   iterate, so reverse mode sees only the implicit derivative and the map jits
   to a value-and-gradient in seconds;
 - ``J = curl B / mu0`` comes from the high-order lift's strong-force kernel
-  (:mod:`vmex.core.strong_force`); ``J^phi = J . grad(phi)``;
+  (:mod:`vmex.core.strong_force`), or with ``force_balance=True`` from
+  ``J x B = grad p`` and ``div J = 0`` on each surface; ``J^phi = J . grad(phi)``;
 - the instability drive is delivered as the Cartesian vectors
   ``J x grad(rho)`` and ``(B . grad) grad(rho)``;
 - ``a = sqrt(<A> / pi)`` with ``<A>`` the toroidal average of the enclosed
@@ -54,6 +55,7 @@ eigensolve, prints a table and writes ``<case>_finite_n.png``.
 from __future__ import annotations
 
 import functools
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -102,6 +104,14 @@ def _spline_matrices(basis: Any, s: tuple[float, ...]) -> np.ndarray:
     with jax.ensure_compile_time_eval():
         points = jnp.asarray(s)
         return np.stack([np.asarray(jax.vmap(f)(points)) for f in (row, jax.jacfwd(row), jax.jacfwd(jax.jacfwd(row)))])
+
+
+@functools.lru_cache(maxsize=16)
+def _profile_fit(basis: Any, s: tuple[float, ...]) -> np.ndarray:
+    """Matrix from half-mesh profile samples at ``s`` to the spline coefficients the lift uses."""
+    unit = np.eye(len(s))
+    with jax.ensure_compile_time_eval():
+        return np.stack([sf._constrained_spline_fit(basis, unit[j], np.asarray(s)) for j in range(len(s))], axis=1)
 
 
 def _radial(hs: Any, rho: np.ndarray) -> tuple[Array, Array]:
@@ -200,6 +210,7 @@ def make_agni_map(
     radius_quadrature: tuple[int, int, int] = (24, 48, 8),
     newton_iterations: int = 30,
     inp: Any | None = None,
+    force_balance: bool = False,
 ) -> Callable[..., Any]:
     """Build ``map(pair) -> agnimhd.EquilibriumData`` on a fixed AGNI node set.
 
@@ -226,6 +237,10 @@ def make_agni_map(
     inp
         Optional ``VmecInput`` used to check ``APHI`` explicitly; without it the
         identity map is inferred from the runtime flux profiles.
+    force_balance
+        Replace ``curl B / mu0`` by the current that satisfies force balance on
+        each surface (see ``_force_balance_current``); needs uniform ``theta``
+        and ``zeta`` nodes.
 
     Returns
     -------
@@ -265,7 +280,7 @@ def make_agni_map(
     rho = points[:, 0]
     dot = lambda a, b: jnp.sum(a * b, axis=-1)  # noqa: E731
 
-    def fields(hs: Any) -> dict[str, Array]:
+    def fields(hs: Any, icurv: Array) -> dict[str, Array]:
         A, Q = _radial(hs, rho_n)
         lam_table = A[:, 2:3]
 
@@ -313,6 +328,12 @@ def make_agni_map(
         J = jnp.einsum("naj,nj->na", E, curl) / (sf.MU0 * sg)[:, None]
         gr = Einv[:, 0]  # grad(rho), the first dual vector
         grad_phi = jnp.stack([-X[:, 1], X[:, 0], jnp.zeros_like(D)], -1) / (X[:, 0] ** 2 + X[:, 1] ** 2)[:, None]
+        if force_balance:
+            F00 = None
+            if prescribed_current:  # dI/drho = 2 pi <sqrtg J^phi> from the deck's I(s), not from curl B
+                fit = jnp.asarray(_profile_fit(hs.radial_basis, s_half))
+                F00 = sigma * jnp.einsum("ib,bj,j->i", Q[1], fit, icurv[1:]) / sf.MU0
+            J = _force_balance_current(J, e, dot(B, grad_phi), grad_phi, sigma * chip[0] / phip[0], pres[1], F00)
         # (B . grad) grad(rho) = -(E^-1 (B^k d_k E) E^-1)[0]
         bgg = -jnp.einsum("nb,nbc,nca->na", gr, jnp.einsum("nbck,nk->nbc", H, B_sup), Einv)
         return dict(
@@ -326,11 +347,38 @@ def make_agni_map(
             _root=u.reshape(-1) + lam - sigma * points[:, 1], _e=e, _X=X,
         )
 
+    prescribed_current = int(np.asarray(runtime.setup.ncurr)) == 1
+    s_half = tuple(np.asarray(runtime.setup.s_half, dtype=float)[1:])
+    m_eq, n_eq = int(np.max(runtime.modes.m)), int(np.max(np.abs(runtime.modes.n)))
+    m_fft = np.fft.fftfreq(shape[1], 1.0 / shape[1])[None, :, None]
+    k_fft = nfp * np.fft.fftfreq(shape[2], 1.0 / shape[2])[None, None, :]
+    represented = (np.abs(m_fft) <= m_eq) & (np.abs(k_fft) <= n_eq * nfp) & (m_fft != 0)
+
+    def _force_balance_current(J, e, B_phi, grad_phi, iota, p_r, F00):
+        """``J`` with ``J^rho = 0``, ``J x B = grad p`` and ``div J = 0`` on each surface.
+
+        With ``F = sqrtg J^phi`` and ``sqrtg J^v = iota F + sqrtg p_r/psi_r``, ``div J = 0`` reads
+        ``(iota d_v + d_phi) F = -(p_r/psi_r) d_v sqrtg``, solved per Fourier mode of the
+        equilibrium's range (Pfirsch-Schlueter current). The surface average of ``F``, the net
+        current profile, is ``F00`` (from the deck's current profile) or else the average of ``curl B``.
+        """
+        sqrtg = dot(e[..., 0], jnp.cross(e[..., 1], e[..., 2]))
+        S, F_curl = sqrtg.reshape(shape), (sqrtg * dot(J, grad_phi)).reshape(shape)
+        c = (p_r / (B_phi * sqrtg)).reshape(shape)[:, :1, :1]  # p_r / psi_r
+        io = iota.reshape(shape)[:, :1, :1]
+        den = m_fft * io + k_fft
+        A = jnp.where(represented, -c * m_fft / jnp.where(represented, den, 1.0), 0.0)
+        F_hat = (A * jnp.fft.fft2(S, axes=(1, 2))).at[:, 0, 0].set(F00 * S[0].size if F00 is not None
+                                                                   else jnp.fft.fft2(F_curl, axes=(1, 2))[:, 0, 0])
+        F = jnp.real(jnp.fft.ifft2(F_hat, axes=(1, 2))).reshape(-1)
+        io, c = (jnp.broadcast_to(x, shape).reshape(-1) for x in (io, c))
+        return ((io * F / sqrtg + c)[:, None] * e[..., 1] + (F / sqrtg)[:, None] * e[..., 2])
+
     @functools.partial(jax.jit, static_argnames="extras")
     def agni_map(pair: tuple[Any, Any], extras: bool = False):
         state, live = pair
         hs = lift(state, live)
-        fields_ = fields(hs)
+        fields_ = fields(hs, live.setup.icurv)
         Psi = sigma * 2.0 * jnp.pi * live.setup.psi_edge
         public = {k: v for k, v in fields_.items() if not k.startswith("_")}
         if weight is not None:
@@ -353,54 +401,54 @@ def make_agni_map(
 # vmex --stability
 # ---------------------------------------------------------------------------
 
-#: Default ``(n_rho, mpol, ntor)`` of the perturbation basis.  Stellarators use
-#: Legendre-Lobatto shells restricted to the represented Fourier space; an
-#: axisymmetric equilibrium uses AGNI's Zernike basis with the penalty of its
-#: DSHAPE example, on which a Lobatto basis with these shell counts did not converge.
+#: Default ``(n_rho, mpol, ntor)`` of the displacement: radial Lobatto shells and
+#: the Fourier bandwidth.  ``ntor`` is 0 for an axisymmetric equilibrium.
 DEFAULT_RESOLUTION = {"stellarator": (10, 5, 4), "tokamak": (32, 12, 0)}
 _AUTOMORPHISM = {"eps": 0.02, "x_0": 0.6, "m_1": 2.5, "m_2": 3.0}  # inner cutoff rho = eps
 _NOISE_FLOOR = 1e-9  # |gamma^2| below this is round-off, not a growth rate
 
 
-def _basis(axisym: bool, resolution: tuple[int, int, int]):
-    """The AGNI basis: angular nodes oversample the bandwidth, ``n_zeta`` a multiple of 4."""
+def _basis(resolution: tuple[int, int, int]):
+    """Lobatto shells restricted to the represented Fourier space; angular nodes oversample the bandwidth.
+
+    ``n_zeta`` is a multiple of 4 so that the planes 0, 1/4 and 1/2 of a period are nodes.
+    """
     import agnimhd as ag
 
     n_rho, mpol, ntor = resolution
-    if axisym:
-        return ag.Basis(n_rho, max(32, 2 * mpol + 8), 1, radial="zernike", mpol=mpol, penalty=0.02)
-    n_zeta = 4 * -(-(2 * ntor + 14) // 4)  # the planes 0, 1/4 and 1/2 of a period fall on nodes
+    n_zeta = 4 * -(-(2 * ntor + 14) // 4) if ntor else 1
     return ag.Basis(n_rho, 2 * mpol + 16, n_zeta, radial="lobatto", automorphism=_AUTOMORPHISM,
-                    mpol=mpol, ntor=ntor, restrict=True)
+                    mpol=mpol, ntor=ntor or None, restrict=True)
 
 
-def _top_mode(eq, basis, family: int, axisym: bool):
+def _top_mode(eq, basis, family: int, axisym: bool, emit):
     """``(gamma2, v, residual, op)`` of the most unstable mode of one family, by a dense eigensolve.
 
-    The matrix is the whitened operator on the represented space, ``H = U^H A U``
-    (Lobatto), or the whole whitened operator (Zernike).  A dense ``eigh`` needs
-    no shift, so it cannot lock onto a mode other than the lowest.  The residual
-    ``||H y + gamma2 y||`` of the unit eigenvector is on the scale of ``gamma2``.
+    The matrix is the whitened operator on the represented space, ``H = U^H A U``, built
+    in column blocks.  A dense ``eigh`` needs no shift, so it cannot lock onto a mode
+    other than the lowest.  The residual ``||H y + gamma2 y||`` of the unit eigenvector
+    is on the scale of ``gamma2``.
     """
     import agnimhd as ag
     import scipy.linalg
-    from agnimhd.assemble import assemble_rows, matfree_operator, represented_basis
+    from agnimhd.assemble import matfree_operator, represented_basis
 
+    t0 = time.perf_counter()
     config = ag.AssemblyConfig(axisym=True, n_mode_axisym=family) if axisym else ag.AssemblyConfig()
     _, diffmat = basis.nodes_and_diffmat(eq.NFP, 0 if axisym else family)
     op = matfree_operator(eq, diffmat, config)
-    if axisym:
-        U, H = None, np.asarray(assemble_rows(eq, diffmat, config, batch=64))
-    else:
-        U = represented_basis(op, diffmat)
-        apply = jax.jit(jax.vmap(op["Ax"]))
-        H = np.concatenate([np.asarray(apply(U[:, j:j + 16].T)) for j in range(0, U.shape[1], 16)])
-        H = np.asarray(jnp.conj(U).T) @ H.T
-    H = 0.5 * (H + H.conj().T)
-    lam, y = scipy.linalg.eigh(H, subset_by_index=[0, 0])
+    U = np.asarray(jax.jit(lambda: represented_basis(op, diffmat))())  # jit: half the eager peak memory
+    name = f"n = {family}" if axisym else f"family {family}"
+    emit(f"   {name}: operator {U.shape[1]} x {U.shape[1]} {'complex' if np.iscomplexobj(U) else 'real'}")
+    apply, Uh = jax.jit(jax.vmap(op["Ax"])), U.conj().T
+    H = np.empty((U.shape[1], U.shape[1]), dtype=np.result_type(U, complex if axisym else U.dtype))
+    for j in range(0, U.shape[1], 32):
+        H[:, j:j + 32] = Uh @ np.asarray(apply(U[:, j:j + 32].T)).T
+    lam, y = scipy.linalg.eigh(H, subset_by_index=[0, 0], overwrite_a=True, check_finite=False)
     gamma2, y = -float(lam[0]), y[:, 0]
-    residual = float(np.linalg.norm(H @ y + gamma2 * y))
-    return gamma2, (y if U is None else np.asarray(U @ y)), residual, op
+    residual = float(np.linalg.norm(Uh @ np.asarray(op["Ax"](U @ y)) + gamma2 * y))
+    emit(f"   {name}: gamma^2 = {gamma2:+.4e} ({time.perf_counter() - t0:.1f} s)")
+    return gamma2, U @ y, residual, op
 
 
 def require_agnimhd() -> None:
@@ -415,65 +463,102 @@ def require_agnimhd() -> None:
     require_optional("agnimhd", "vmex --stability")
 
 
-def run_stability(wout_path, outdir, *, families=None, resolution=None, emit=print) -> list[dict]:
-    """Solve every toroidal mode family of a WOUT with AGNI; print a table and write ``<case>_finite_n.png``.
+def _equilibrium(wout_path, reconverge: bool, emit):
+    """``(inp, state, runtime)`` of a WOUT, optionally re-converged at its own ``ns`` before the analysis."""
+    import dataclasses
 
-    A stellarator with ``NFP`` field periods has ``NFP`` families, ``n = q + NFP k``
-    for ``q = 0 ... NFP-1``; family ``NFP - q`` is the complex conjugate of family
-    ``q`` (same ``gamma^2``), so only ``q <= NFP/2`` is solved.  For an axisymmetric
-    equilibrium a family is one toroidal mode number ``n`` (default 1, 2, 3).
-    ``resolution`` is ``(n_rho, mpol, ntor)`` of the perturbation
-    (``DEFAULT_RESOLUTION``).  ``gamma2`` is AGNI's normalized squared growth
-    rate, positive when unstable.  Returns one record per family.
+    from .input import VmecInput
+    from .multigrid import solve_multigrid
+    from .restart import state_from_wout
+    from .solver import prepare_runtime, resolution_from_input
+    from .wout import read_wout
+
+    wout, inp = read_wout(wout_path), VmecInput.from_wout(wout_path)
+    runtime = prepare_runtime(inp, resolution_from_input(inp, ns=int(wout.ns)))
+    if not reconverge:
+        return inp, state_from_wout(wout, inp=inp), runtime
+    t0, before = time.perf_counter(), float(wout.fsqr) + float(wout.fsqz) + float(wout.fsql)
+    result = solve_multigrid(dataclasses.replace(inp, niter_array=np.asarray([5000])), restart_from=wout,
+                             verbose=False, raise_on_max_iterations=False)
+    after = float(result.fsqr) + float(result.fsqz) + float(result.fsql)
+    emit(f" Re-converged the WOUT at ns = {int(wout.ns)}: {int(result.iterations)} iterations, "
+         f"fsqr + fsqz + fsql {before:.1e} -> {after:.1e} ({time.perf_counter() - t0:.1f} s)")
+    return inp, result.state, runtime
+
+
+def run_stability(wout_path, outdir, *, families=None, resolution=None, reconverge=True, emit=print) -> list[dict]:
+    """Solve the toroidal mode families of a WOUT with AGNI; print a table and write ``<case>_finite_n.png``.
+
+    A stellarator with ``NFP`` field periods has ``NFP`` families, ``n = q + NFP k``;
+    family ``NFP - q`` is the complex conjugate of family ``q``, with the same
+    ``gamma^2``, so the distinct families are ``q = 0 ... NFP // 2``.  ``families``
+    may name any ``q < NFP``; it is mapped to its distinct partner.  For an
+    axisymmetric equilibrium a family is one toroidal mode number ``n``
+    (default 1, 2, 3).  ``resolution`` is ``(n_rho, mpol, ntor)`` of the
+    displacement (``DEFAULT_RESOLUTION``).  ``reconverge`` re-solves the WOUT at
+    its own ``ns`` first; skip it for a WOUT this process has just solved.
+    Returns one record per distinct family.
 
     Raises ImportError if Python is older than 3.12 or agnimhd is missing.
     """
     require_agnimhd()
     from agnimhd.plotting import mode_displacement
 
-    from .input import VmecInput
-    from .restart import state_from_wout
-    from .solver import prepare_runtime, resolution_from_input
-    from .wout import read_wout
-
-    wout = read_wout(wout_path)
-    inp = VmecInput.from_wout(wout_path)
-    runtime = prepare_runtime(inp, resolution_from_input(inp, ns=int(wout.ns)))
-    state = state_from_wout(wout, inp=inp)
+    t0 = time.perf_counter()
+    inp, state, runtime = _equilibrium(wout_path, reconverge, emit)
     nfp, axisym = int(inp.nfp), int(inp.ntor) == 0
     resolution = tuple(resolution or DEFAULT_RESOLUTION["tokamak" if axisym else "stellarator"])
-    families = list(families if families is not None else ((1, 2, 3) if axisym else range(nfp)))
-    if any(not (0 < q if axisym else 0 <= q < nfp) for q in families):
-        raise ValueError("families are toroidal mode numbers n >= 1" if axisym else f"families are 0 ... {nfp - 1}")
-    basis = _basis(axisym, resolution)
+    if axisym:
+        resolution, families = (*resolution[:2], 0), sorted(set(families or (1, 2, 3)))
+        if min(families) < 1:
+            raise ValueError("families of an axisymmetric equilibrium are toroidal mode numbers n >= 1")
+    else:
+        families = sorted({min(q, nfp - q) for q in (families if families is not None else range(nfp))})
+        if any(not 0 <= q <= nfp // 2 for q in families):
+            raise ValueError(f"families are 0 ... {nfp - 1}")
+    basis = _basis(resolution)
     nodes, _ = basis.nodes_and_diffmat(nfp, 0)
-    agni_map = make_agni_map(runtime, nodes, inp=inp)
-    eq, extras = jax.jit(lambda pair: agni_map(pair, extras=True))((state, runtime))
     shape = (basis.n_rho, basis.n_theta, basis.n_zeta)
-    emit(f" AGNI finite-n ideal-MHD stability, fixed boundary: {Path(wout_path).name}, nodes {shape}, "
-         f"bandwidth (mpol, ntor) = {resolution[1:]}, a = {float(eq.a):.4g} m")
-    emit(f" {'family':>6}  {'toroidal modes':<15} {'gamma^2':>11}  {'residual':>8}  {'rho_peak':>8}  result")
-    rows, solved = [], {}
+    size = 3 * resolution[0] * (2 * resolution[1] + 1) * (2 * resolution[2] + 1)
+    gigabytes = 0.5 + 4 * 16 * size * 3 * np.prod(shape) / 1e9  # measured: about four complex copies of U
+    seconds = len(families) * 2.5 * (size / 2600) ** 3  # measured on a 10-core laptop
+    emit(f" AGNI finite-n ideal-MHD stability, conducting wall at the boundary: {Path(wout_path).name}")
+    emit(f"   resolution: {resolution[0]} radial shells over {_AUTOMORPHISM['eps']} <= rho <= 1, "
+         f"bandwidth (mpol, ntor) = {resolution[1:]}, nodes {shape}; about {gigabytes:.1f} GB, {seconds:.0f} s")
+    if gigabytes > 16 or seconds > 300:
+        emit("   WARNING: this resolution is far above a laptop budget (2 minutes, 16 GB)")
+    agni_map = make_agni_map(runtime, nodes, inp=inp, force_balance=True)
+    eq, extras = jax.jit(lambda pair: agni_map(pair, extras=True))((state, runtime))
+    emit(f"   mapped to AGNI nodes, a = {float(eq.a):.4g} m ({time.perf_counter() - t0:.1f} s)")
+    rows = []
     for q in families:
-        key = q if axisym else min(q, nfp - q)  # family nfp - q is the conjugate of q
-        if key not in solved:
-            solved[key] = _top_mode(eq, basis, key, axisym)
-        gamma2, v, residual, op = solved[key]
-        xi = mode_displacement(eq, op, v if key == q else np.conj(v))[..., 0]
+        gamma2, v, residual, op = _top_mode(eq, basis, q, axisym, emit)
+        xi = mode_displacement(eq, op, v)[..., 0]
         peak = float(np.asarray(nodes["rho"])[np.argmax(np.abs(xi).max(axis=(1, 2)))])
-        result = "unstable" if gamma2 > _NOISE_FLOOR else "no instability in the represented space"
-        if result == "unstable" and not axisym and peak <= float(nodes["rho"][1]):
-            result += ", at the inner cutoff"  # see the docs: usually current-density error near the axis
-        modes = f"n = {q}" if axisym else f"n = {q} + {nfp}k"  # AGNI's exp(i(m v + n phi))
-        rows.append(dict(family=q, modes=modes, gamma2=gamma2, residual=residual,
-                         rho_peak=peak, result=result, xi_rho=xi))
-        emit(f" {q:>6}  {rows[-1]['modes']:<15} {gamma2:>+11.4e}  {residual:>8.1e}  {peak:>8.2f}  {result}")
-    emit("   gamma^2 = (growth rate * a / v_A)^2, v_A from B = |Psi| / (pi a^2) and unit mass density; above "
-         f"{_NOISE_FLOOR:.0e} it is an instability of this equilibrium in the represented space. None found is not "
-         "a proof of stability: higher bandwidths, external modes and (stellarators) rho < 0.02 are not covered.")
+        if gamma2 <= _NOISE_FLOOR:
+            result = "no instability in the represented space"
+        elif peak <= float(nodes["rho"][1]):
+            result = "not resolved near the axis"
+        else:
+            result = "unstable"
+        label = (f"n = {q}" if axisym else f"family {q}" if 2 * q in (0, nfp)
+                 else f"families {q} and {nfp - q}")
+        modes = "" if axisym else f" (n = {'±' if 0 < 2 * q < nfp else ''}{q} + {nfp}k)"
+        rows.append(dict(family=q, label=label + modes, gamma2=gamma2, residual=residual, rho_peak=peak,
+                         result=result, xi_rho=xi))
+    emit(f" {'family':<36} {'gamma^2':>11}  {'residual':>8}  {'rho_peak':>8}  result")
+    for row in rows:
+        emit(f" {row['label']:<36} {row['gamma2']:>+11.4e}  {row['residual']:>8.1e}  {row['rho_peak']:>8.2f}  "
+             f"{row['result']}")
+    if any(row["result"] == "not resolved near the axis" for row in rows):
+        emit("   A mode on the innermost shell is not resolved: rerun with more radial shells "
+             "(--stability-resolution) and a WOUT solved at higher ns.")
+    emit("   gamma^2 = (growth rate * a / v_A)^2, v_A from B = |Psi| / (pi a^2) and unit mass density. It depends "
+         "on the resolution above and on the equilibrium's ns, mpol and ntor; no instability found is not a "
+         "proof of stability.")
     stem = Path(outdir) / f"{Path(wout_path).stem.removeprefix('wout_')}_finite_n"
     figure = _plot_families(rows, np.asarray(extras["X"]).reshape(*shape, 3), nfp, axisym, stem.with_suffix(".png"))
-    emit(f" Wrote finite-n stability figure: {figure}")
+    emit(f" Wrote finite-n stability figure: {figure} ({time.perf_counter() - t0:.1f} s in all)")
     return [{k: v for k, v in row.items() if k != "xi_rho"} for row in rows]
 
 
@@ -513,8 +598,7 @@ def _plot_families(rows, X, nfp: int, axisym: bool, path: Path) -> Path:
             centre = (np.mean(R[-1, :, k]), np.mean(Z[-1, :, k]))
             ax.set(aspect="equal", xlabel="R [m]", ylabel="Z [m]", title=label,
                    xlim=(centre[0] - width, centre[0] + width), ylim=(centre[1] - width, centre[1] + width))
-        sub.suptitle(f"family {n} ({row['modes']}): gamma^2 = {row['gamma2']:+.3e}, "
-                     f"{row['result'] if row['gamma2'] > _NOISE_FLOOR else 'no instability found'}")
+        sub.suptitle(f"{row['label']}: gamma^2 = {row['gamma2']:+.3e}, {row['result']}")
     fig.suptitle("xi^rho of the most unstable mode of each toroidal family, normalized per row", fontsize=13)
     fig.savefig(path, dpi=110)
     plt.close(fig)

@@ -107,18 +107,20 @@ Options
        density_profile`` gives polynomial coefficients in ``s``), the central
        ion number density (default ``1e19`` m^-3) and the ion mass (default 2 amu).
    * - ``--stability``
-     - Global ideal-MHD stability with AGNI on a ``wout_*.nc`` input or after
-       solving an input file: the most unstable mode of each toroidal mode
-       family with a conducting wall at the boundary. Prints ``gamma^2``, the
-       eigen-residual and the radial peak per family and writes
-       ``*_finite_n.png`` (``xi^rho`` at three planes, one row per family).
-       Requires ``pip install "vmex[stability]"`` and Python 3.12 or newer.
-       See :doc:`/howto/global-stability`.
+     - Global ideal-MHD stability with AGNI on a ``wout_*.nc`` input (re-converged
+       at its own ``ns`` first) or after solving an input file: the most unstable
+       mode of each distinct toroidal mode family with a conducting wall at the
+       boundary. Prints ``gamma^2``, the eigen-residual and the radial peak per
+       family and writes ``*_finite_n.png`` (``xi^rho`` at three planes, one row
+       per family). Requires ``pip install "vmex[stability]"`` and Python 3.12 or
+       newer. See :doc:`/howto/global-stability`.
    * - ``--stability-families Q ...`` / ``--stability-resolution NRHO MPOL NTOR``
      - Families ``q`` of ``n = q + NFP k`` (toroidal mode numbers ``n`` when
        ``NTOR = 0``; default every family, or ``n = 1 2 3``), and the radial
        shells and bandwidth of the displacement (default ``10 5 4``, or
        ``32 12 0`` when ``NTOR = 0``).
+   * - ``--stability-no-reconverge``
+     - Use a ``wout_*.nc`` as written instead of re-converging it first.
    * - ``--trace-no-scale``
      - Trace the equilibrium as given.
    * - ``--trace-no-resolution-check``
