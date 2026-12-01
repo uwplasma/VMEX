@@ -797,6 +797,8 @@ def wout_tables_from_state(state: SpectralState, rt: SolverRuntime) -> dict:
     res = rt.resolution
     trig_nyq, modes_nyq = _nyquist_trig(res)
     ns = int(np.shape(state.R_cos)[0])
+    with jax.ensure_compile_time_eval():  # the wout's grid, concrete under jit
+        s_full = np.asarray(radial_grids(ns).s_full, dtype=float)
     axis = (jnp.arange(ns) == 0)[:, None, None]
 
     def interior(f):  # the axis row never reaches a table; keep it out of AD
@@ -808,10 +810,11 @@ def wout_tables_from_state(state: SpectralState, rt: SolverRuntime) -> dict:
         bmag=interior(jnp.sqrt(jnp.where(axis, 1.0, b2))),
         bsupu=interior(fields.bsupu), bsupv=interior(fields.bsupv),
         bsubu=interior(fields.bsubu), bsubv=interior(fields.bsubv),
-        trig=trig_nyq, s=np.asarray(radial_grids(ns).s_full, dtype=float),
+        trig=trig_nyq, s=s_full,
         nyq_modes=modes_nyq, mmax_force=max(int(res.mpol) - 1, 0),
         nmax_force=int(res.ntor))
     out.update(tables)
-    for k in ("xm", "xn", "xm_nyq", "xn_nyq"):
-        out[k] = np.asarray(out[k])
+    nfp = float(res.nfp)
+    out.update(xm=np.asarray(rt.modes.m, dtype=float), xn=np.asarray(rt.modes.n, dtype=float) * nfp,
+               xm_nyq=np.asarray(modes_nyq.m, dtype=float), xn_nyq=np.asarray(modes_nyq.n, dtype=float) * nfp)
     return out

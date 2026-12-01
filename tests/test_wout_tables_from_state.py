@@ -48,6 +48,9 @@ def qa():
 def test_tables_equal_the_wout_of_the_same_state(qa):
     _, eq = qa
     tables, wout = wout_tables_from_state(eq.state, eq.runtime), eq.wout
+    jitted = jax.jit(lambda s: wout_tables_from_state(s, eq.runtime)["bsubsmns"])(eq.state)
+    ref = np.asarray(tables["bsubsmns"])
+    assert np.abs(np.asarray(jitted) - ref).max() <= RTOL * np.abs(ref).max()
     for name in TABLES:
         got, ref = np.asarray(tables[name]), np.asarray(getattr(wout, name))
         assert got.shape == ref.shape, name

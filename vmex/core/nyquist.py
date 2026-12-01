@@ -899,6 +899,8 @@ def symmetric_wout_tables(
     ``bsubu_f/bsubv_f`` the jxbforce-filtered covariant fields.  One code path
     for :func:`wout_field_tables` (NumPy) and
     :func:`vmex.core.statephysics.wout_tables_from_state` (jnp, traceable).
+    The band limit and the ``bsubs`` mesh conversion follow ``jxbforce.f``
+    (``m <= mpol1``, ``|n| <= ntor``; forward average, linear end rows).
     """
     xp, _ = _namespace(sqrtg, bmag, bsupu, bsupv, bsubu, bsubv, geometry.R_odd)
     s = np.asarray(s, dtype=float)
