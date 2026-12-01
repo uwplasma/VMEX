@@ -1,4 +1,6 @@
-"""vmex: a JAX implementation of VMEC2000 for fixed and free-boundary equilibria.
+"""vmex: differentiable 3D MHD equilibrium solver and optimizer for fusion plasmas.
+
+The core iteration follows the VMEC2000 algorithm.
 
 Every name below is a lazy attribute of the top-level package
 (``import vmex as vj``): the owning module is imported on first access, and
