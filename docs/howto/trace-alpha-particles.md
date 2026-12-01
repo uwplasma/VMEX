@@ -223,7 +223,7 @@ This comparison was measured with VMEX 0.11.4, before the toroidal-flux sign
 and alpha-mass corrections of 0.11.7, and has not been rerun. The totals
 agreed, but individual orbits differ. After the corrections, ESSOS,
 FIRM3D/CATAPULT and SIMPLE agree on all 512 loss labels of a matched
-5 ms case (uwplasma/vmex#516).
+5 ms case (uwplasma/VMEX#516).
 
 ![Loss fraction against time and runtime for VMEX, SIMPLE and SIMSOPT, before the 0.11.7 corrections](../_static/figures/readme_trace_benchmark.webp)
 

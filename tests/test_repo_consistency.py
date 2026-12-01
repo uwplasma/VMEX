@@ -82,7 +82,7 @@ def test_release_metadata_agrees() -> None:
     assert PROJECT["scripts"] == {"vmex": "vmex.core.cli:main", "vmec": "vmex.core.cli:main"}
     assert {"setuptools", "packaging"} <= set(PYPROJECT["build-system"]["requires"])
     assert PROJECT["requires-python"] == ">=3.10"
-    assert PROJECT["urls"]["Repository"] == "https://github.com/uwplasma/vmex"
+    assert PROJECT["urls"]["Repository"] == "https://github.com/uwplasma/VMEX"
     names = {Requirement(dep).name for dep in PROJECT["dependencies"]}
     assert {"matplotlib", "booz_xform_jax", "numpy", "packaging"} <= names
     assert not {"plots", "plot", "qi", "booz"} & set(EXTRAS)

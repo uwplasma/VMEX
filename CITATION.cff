@@ -5,7 +5,7 @@ title: "VMEX: a differentiable JAX implementation of VMEC with certified force-b
 version: 0.15.0
 date-released: 2026-11-13
 license: MIT
-repository-code: "https://github.com/uwplasma/vmex"
+repository-code: "https://github.com/uwplasma/VMEX"
 url: "https://vmex.readthedocs.io"
 authors:
   - family-names: Jorge
