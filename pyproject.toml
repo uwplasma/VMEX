@@ -100,10 +100,10 @@ turbulence = [
   "jax>=0.10.1",
   "jaxlib>=0.10.1",
 ]
-# Shear-Alfven continuum and global modes (``vmex --alfven``) via FAX (PyPI name
-# ``alfvex``). 1.2.0 has the local-gap ``fax.summary`` and ``fax.plot_summary``.
+# Shear-Alfven continuum and global modes (``vmex --alfven``) via ALFVEX (PyPI
+# ``alfvex``).
 alfven = [
-  "alfvex>=1.2.0",
+  "alfvex>=2.0.0",
   "matplotlib",
 ]
 # Coil geometry and VMEC/Boozer tracing, including fixed-step solver options.

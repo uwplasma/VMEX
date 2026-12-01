@@ -176,7 +176,7 @@ jobs:
             simsopt pytest pytest-xdist
       - name: Verify imports
         run: |
-          python -c "import essos, gkx, virtual_casing_jax, neo_jax, jaxopt, optax, fax"
+          python -c "import essos, gkx, virtual_casing_jax, neo_jax, jaxopt, optax; import alfvex"
           python -c "import simsopt"
       - name: Fetch reference assets
         run: python tools/fetch_assets.py --bundle reference-nc

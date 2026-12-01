@@ -770,7 +770,7 @@
       "used_in": [
         "README.md"
       ],
-      "note": "The *_alfven.png of fax.plot_summary (alfvex 1.2.0) for the default vmex --alfven run, converted to WebP (quality 80) with Pillow."
+      "note": "The *_alfven.png of alfvex.plot_summary (alfvex 1.2.0) for the default vmex --alfven run, converted to WebP (quality 80) with Pillow."
     },
     {
       "path": "docs/_static/figures/readme_ballooning.webp",
