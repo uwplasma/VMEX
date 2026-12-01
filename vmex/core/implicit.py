@@ -985,7 +985,7 @@ def _fixed_boundary_dof_mask(cfg: ImplicitConfig) -> SpectralState:
 
     all_modes = np.ones(m.shape, dtype=bool)
     z_cos = all_modes.copy() if not symmetric else np.zeros_like(all_modes)
-    # In the converged lconm1 branch force_Z_cc(m=1,n=0) is released.  The
+    # force_Z_cc(m=1,n=0) is zeroed and the entry comes from p (_held).  The
     # 3-D +/-n combinations are handled by the symmetric projector below;
     # their individual support remains active.
     if cfg.lconm1 and not symmetric:
@@ -1052,7 +1052,7 @@ def _held(x: SpectralState, rt_p: SolverRuntime) -> SpectralState:
     """``x`` with the m=1 constrained family on ``p``'s interior guess, where
     the held host solve leaves it, so the derivative follows the guess."""
     res = rt_p.resolution
-    if not (bool(rt_p.setup.lconm1) and int(res.ntor) > 0):
+    if not bool(rt_p.setup.lconm1):
         return x
     return hold_m1_family(x, _initial_state(rt_p.setup), rt_p.modes, lasym=bool(res.lasym))
 
@@ -1623,7 +1623,7 @@ _REFINE_MAX_RESTARTS = 20
 #: such a correction is not an inexact Newton direction, and later steps
 #: from it only wander.  A solve with three digits whose ``|F|`` rises is a
 #: Newton step outside its quadratic region and is continued.  Two measured
-#: decks (`newton_finish_arms_20260913.json <https://github.com/uwplasma/vmex/blob/07a47279d5cea819bb23c5329fab7f14cced2456/benchmarks/newton_finish_arms_20260913.json>`_): the benchmark seed
+#: decks (`newton_finish_arms_20260913.json <https://github.com/uwplasma/VMEX/blob/07a47279d5cea819bb23c5329fab7f14cced2456/benchmarks/newton_finish_arms_20260913.json>`_): the benchmark seed
 #: deck (mpol = ntor = 5) stalls at 4.2e-3 and is stopped; QA_lowres
 #: (mpol = ntor = 8) reaches 5.2e-5, raises ``|F|`` and certifies two steps later.
 _REFINE_MIN_PROGRESS = 1.0e-3

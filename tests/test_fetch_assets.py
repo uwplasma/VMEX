@@ -65,7 +65,7 @@ def test_asset_manifest_has_complete_provenance() -> None:
         "wout-fixtures",
     }
     for bundle in bundles:
-        assert bundle["url"].startswith("https://github.com/uwplasma/vmex/")
+        assert bundle["url"].startswith("https://github.com/uwplasma/VMEX/")
         assert len(bundle["sha256"]) == 64
         assert bundle["size_bytes"] > 0
         assert bundle["source"] and bundle["license"]

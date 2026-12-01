@@ -1,6 +1,6 @@
 """``vmex --alfven``: shear-Alfven continuum gaps and the widest-gap global mode of a solved equilibrium.
 
-Runs `ALFVEX <https://github.com/uwplasma/alfvex>`_ (``pip install 'vmex[alfven]'``) on a WOUT through ``alfvex.from_wout`` and
+Runs `ALFVEX <https://github.com/uwplasma/ALFVEX>`_ (``pip install 'vmex[alfven]'``) on a WOUT through ``alfvex.from_wout`` and
 ``alfvex.summary`` and writes ``<case>_alfven.png`` and ``<case>_alfven.json``. Frequencies scale as the inverse square root
 of the mass density, so the assumed ion density and mass are printed in the JSON and the figure title.
 

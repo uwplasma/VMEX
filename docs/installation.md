@@ -57,7 +57,7 @@ can reproduce each step yourself.
 | `vmex[optimizers]` | `jaxopt`, `optax` | the JAXopt and Optax example drivers |
 | `vmex[all]` | all of the above | every example |
 
-`vmex[alfven]` installs [ALFVEX](https://github.com/uwplasma/alfvex) (module and command `alfvex`).
+`vmex[alfven]` installs [ALFVEX](https://github.com/uwplasma/ALFVEX) (module and command `alfvex`).
 
 ```console
 pip install "vmex[all]"
@@ -86,8 +86,8 @@ or, with [Pixi](https://pixi.prefix.dev/), `pixi add vmex`. The
 ## From source
 
 ```console
-git clone https://github.com/uwplasma/vmex
-cd vmex
+git clone https://github.com/uwplasma/VMEX
+cd VMEX
 pip install -e .          # editable install, recommended for development
 ```
 
