@@ -1277,8 +1277,8 @@ def test_nonlinear_turbulence_example_saturation_endpoints(bad):
     simulation = SimpleNamespace(run=lambda _: (endpoint["time"], diagnostics, state, None))
     seen = []
 
-    def gate(times, fluxes, **kwargs):
-        seen.append((times.copy(), fluxes.copy(), kwargs))
+    def gate(times, fluxes, config):
+        seen.append((times.copy(), fluxes.copy(), config))
         return dict(saturated=True, mean=7.0, sem=0.0)
 
     namespace = dict(np=np, time=time, TUBES=[(0.5, 0.0)], grid=None, DT=0.05,
@@ -1286,7 +1286,7 @@ def test_nonlinear_turbulence_example_saturation_endpoints(bad):
                      terms=None, ci_smoke=False, saturation_traces=[],
                      tube_geometry=lambda *args: None, gk_parameters=lambda _: None,
                      prepare_nonlinear_explicit_diagnostics=lambda *args, **kwargs: simulation,
-                     saturation_stop_decision=gate, SaturationStopConfig=lambda **kwargs: kwargs)
+                     assess_saturation=gate, SaturationStopConfig=lambda **kwargs: kwargs)
     exec(compile(ast.Module(body=[function], type_ignores=[]), "example", "exec"), namespace)
     equilibrium = SimpleNamespace(state=None, runtime=None)
     if bad is not None:
@@ -1295,9 +1295,9 @@ def test_nonlinear_turbulence_example_saturation_endpoints(bad):
         assert not seen and not namespace["saturation_traces"]
     else:
         assert namespace["saturate"](equilibrium, [None], "seed") == [state]
-        times, fluxes, guards = seen[0]
+        times, fluxes, config = seen[0]
         assert times == [0.1] and fluxes == [7.0]
-        assert guards["guard"] == [3.0] and guards["free_energy_guard"] == [5.0]
+        assert config == {"rel_sem": 0.1}
         assert namespace["saturation_traces"][0][1:3] == (times, fluxes)
 
 
