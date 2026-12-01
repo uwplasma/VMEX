@@ -114,6 +114,25 @@ def _pshalf_from_s(s_full: np.ndarray) -> np.ndarray:
     return np.sqrt(np.maximum(np.concatenate([sh[:1], sh], axis=0), 0.0))
 
 
+def _namespace(*arrays):
+    """``(xp, einsum)`` for the inputs: jnp when any is a JAX array, else NumPy.
+
+    The symmetric output chain below runs on host NumPy for ``wout_from_state``
+    and on jnp (traceable, differentiable) for
+    :func:`vmex.core.statephysics.wout_tables_from_state`; the trig tables are
+    NumPy constants in both cases.
+    """
+    if any(isinstance(a, jax.Array) for a in arrays):
+        import jax.numpy as jnp
+
+        return jnp, jnp.einsum
+    return np, lambda *a: np.einsum(*a, optimize=True)
+
+
+def _asarray(xp, a):
+    return xp.asarray(a, dtype=float) if xp is np else xp.asarray(a)
+
+
 # ---------------------------------------------------------------------------
 # symoutput (wrout.f) parity split / extension
 # ---------------------------------------------------------------------------
@@ -177,32 +196,40 @@ def _wrout_dmult(modes: ModeTable, trig: TrigTables) -> np.ndarray:
 
 
 def wrout_cos_coeffs(*, f: np.ndarray, modes: ModeTable, trig: TrigTables) -> np.ndarray:
-    """wrout.f Nyquist analysis for cosine coefficients, shape ``(ns, mnmax)``."""
-    f = np.asarray(f, dtype=float)[:, : int(trig.ntheta2), :]
+    """wrout.f Nyquist analysis for cosine coefficients, shape ``(ns, mnmax)``.
+
+    Traceable for a JAX ``f`` (see :func:`_namespace`).
+    """
+    xp, einsum = _namespace(f)
+    f = _asarray(xp, f)[:, : int(trig.ntheta2), :]
     m = np.asarray(modes.m, dtype=int)
     n = np.asarray(modes.n, dtype=int)
     cosmui, sinmui = _wrout_theta_tables(trig)
     cosnv, sinnv = _wrout_zeta_tables(trig)
-    f_theta_cos = np.einsum("sik,im->smk", f, cosmui, optimize=True)
-    f_theta_sin = np.einsum("sik,im->smk", f, sinmui, optimize=True)
-    cos_zeta = np.einsum("smk,kn->smn", f_theta_cos, cosnv, optimize=True)
-    sin_zeta = np.einsum("smk,kn->smn", f_theta_sin, sinnv, optimize=True)
+    f_theta_cos = einsum("sik,im->smk", f, cosmui)
+    f_theta_sin = einsum("sik,im->smk", f, sinmui)
+    cos_zeta = einsum("smk,kn->smn", f_theta_cos, cosnv)
+    sin_zeta = einsum("smk,kn->smn", f_theta_sin, sinnv)
     sgn = np.where(n < 0, -1.0, 1.0)
     coeff = cos_zeta[:, m, np.abs(n)] + sgn[None, :] * sin_zeta[:, m, np.abs(n)]
     return coeff * _wrout_dmult(modes, trig)[None, :]
 
 
 def wrout_sin_coeffs(*, f: np.ndarray, modes: ModeTable, trig: TrigTables) -> np.ndarray:
-    """wrout.f Nyquist analysis for sine coefficients, shape ``(ns, mnmax)``."""
-    f = np.asarray(f, dtype=float)[:, : int(trig.ntheta2), :]
+    """wrout.f Nyquist analysis for sine coefficients, shape ``(ns, mnmax)``.
+
+    Traceable for a JAX ``f`` (see :func:`_namespace`).
+    """
+    xp, einsum = _namespace(f)
+    f = _asarray(xp, f)[:, : int(trig.ntheta2), :]
     m = np.asarray(modes.m, dtype=int)
     n = np.asarray(modes.n, dtype=int)
     cosmui, sinmui = _wrout_theta_tables(trig)
     cosnv, sinnv = _wrout_zeta_tables(trig)
-    f_theta_sin = np.einsum("sik,im->smk", f, sinmui, optimize=True)
-    f_theta_cos = np.einsum("sik,im->smk", f, cosmui, optimize=True)
-    cos_zeta = np.einsum("smk,kn->smn", f_theta_sin, cosnv, optimize=True)
-    sin_zeta = np.einsum("smk,kn->smn", f_theta_cos, sinnv, optimize=True)
+    f_theta_sin = einsum("sik,im->smk", f, sinmui)
+    f_theta_cos = einsum("sik,im->smk", f, cosmui)
+    cos_zeta = einsum("smk,kn->smn", f_theta_sin, cosnv)
+    sin_zeta = einsum("smk,kn->smn", f_theta_cos, sinnv)
     sgn = np.where(n < 0, -1.0, 1.0)
     coeff = cos_zeta[:, m, np.abs(n)] - sgn[None, :] * sin_zeta[:, m, np.abs(n)]
     return coeff * _wrout_dmult(modes, trig)[None, :]
@@ -229,14 +256,16 @@ def filter_bsubuv_symmetric(
     treats odd-m content in the ``1/shalf`` internal representation
     (``jxbforce.f``: ``bsubu(js,:,1)/shalf(js)``), reproduced here via the
     even/odd parity channels ``even = f``, ``odd = shalf * f``.
-    Returns reduced-grid ``(ns, ntheta2, nzeta)`` arrays.
+    Returns reduced-grid ``(ns, ntheta2, nzeta)`` arrays; traceable for JAX
+    inputs (see :func:`_namespace`).
     """
-    bsubu = np.asarray(bsubu, dtype=float)
-    bsubv = np.asarray(bsubv, dtype=float)
+    xp, einsum = _namespace(bsubu, bsubv)
+    bsubu = _asarray(xp, bsubu)
+    bsubv = _asarray(xp, bsubv)
     nt2 = int(trig.ntheta2)
     mmax, nmax = int(mmax_force), int(nmax_force)
     if mmax < 0 or nmax < 0:
-        return bsubu[:, :nt2, :].copy(), bsubv[:, :nt2, :].copy()
+        return bsubu[:, :nt2, :] + 0.0, bsubv[:, :nt2, :] + 0.0
 
     cosmui_full, sinmui_full = _analysis_theta_tables(trig)
     cosmui = cosmui_full[:, : mmax + 1]
@@ -261,15 +290,13 @@ def filter_bsubuv_symmetric(
 
     def _filter_field(f: np.ndarray) -> np.ndarray:
         f_red = f[:, :nt2, :]
-        f_theta_cos = np.einsum("sik,im->smk", f_red, cosmui, optimize=True)
-        f_theta_sin = np.einsum("sik,im->smk", f_red, sinmui, optimize=True)
-        c1 = np.einsum("smk,kn->smn", f_theta_cos, cosnv, optimize=True) * dmult[None, :, :]
-        c2 = np.einsum("smk,kn->smn", f_theta_sin, sinnv, optimize=True) * dmult[None, :, :]
-        tmp_cos = np.einsum("smn,im->sin", c1, cosmu, optimize=True)
-        tmp_sin = np.einsum("smn,im->sin", c2, sinmu, optimize=True)
-        return np.einsum("sin,kn->sik", tmp_cos, cosnv, optimize=True) + np.einsum(
-            "sin,kn->sik", tmp_sin, sinnv, optimize=True
-        )
+        f_theta_cos = einsum("sik,im->smk", f_red, cosmui)
+        f_theta_sin = einsum("sik,im->smk", f_red, sinmui)
+        c1 = einsum("smk,kn->smn", f_theta_cos, cosnv) * dmult[None, :, :]
+        c2 = einsum("smk,kn->smn", f_theta_sin, sinnv) * dmult[None, :, :]
+        tmp_cos = einsum("smn,im->sin", c1, cosmu)
+        tmp_sin = einsum("smn,im->sin", c2, sinmu)
+        return einsum("sin,kn->sik", tmp_cos, cosnv) + einsum("sin,kn->sik", tmp_sin, sinnv)
 
     return _filter_field(bsubu), _filter_field(bsubv)
 
@@ -387,56 +414,52 @@ def bsubs_half_mesh(
     (identical formulas), ``rv12/zv12`` are the half-mesh averages of the
     toroidal derivatives, and ``rs12/zs12`` add the ``d(shalf)/ds`` odd-m
     chain-rule terms (``dphids = 0.25``); every half-mesh array mirrors
-    ``js = 2`` into the axis slot.
+    ``js = 2`` into the axis slot.  Traceable for JAX inputs.
     """
     s = np.asarray(s, dtype=float)
+    xp, _ = _namespace(bsupu, bsupv, geometry.R_odd, jacobian.ru12)
     if s.shape[0] < 2:
-        return np.zeros_like(np.asarray(bsupu, dtype=float))
-    sh = _pshalf_from_s(s)[:, None, None]
-    sh[0] = 0.0  # match the legacy shalf array (unused: rows below start at 1)
+        return xp.zeros_like(_asarray(xp, bsupu))
+    sh = _pshalf_from_s(s)[1:, None, None]
 
-    R_odd = np.asarray(geometry.R_odd, dtype=float)
-    Z_odd = np.asarray(geometry.Z_odd, dtype=float)
-    Rv_e = np.asarray(geometry.dR_dzeta_even, dtype=float)
-    Rv_o = np.asarray(geometry.dR_dzeta_odd, dtype=float)
-    Zv_e = np.asarray(geometry.dZ_dzeta_even, dtype=float)
-    Zv_o = np.asarray(geometry.dZ_dzeta_odd, dtype=float)
+    def arr(a):
+        return _asarray(xp, a)
 
-    ru12 = np.asarray(jacobian.ru12, dtype=float)
-    zu12 = np.asarray(jacobian.zu12, dtype=float)
-    rs = np.asarray(jacobian.dR_ds, dtype=float)
-    zs = np.asarray(jacobian.dZ_ds, dtype=float)
+    def half(even, odd):
+        even, odd = arr(even), arr(odd)
+        return 0.5 * (even[1:] + even[:-1] + sh * (odd[1:] + odd[:-1]))
 
-    rv12 = np.zeros_like(rs)
-    zv12 = np.zeros_like(rs)
-    rs12 = np.zeros_like(rs)
-    zs12 = np.zeros_like(rs)
+    def with_axis(a):  # half-mesh row js = 2 mirrored into the axis slot
+        return xp.concatenate([a[:1], a], axis=0)
+
     dphids = 0.25
-    rv12[1:] = 0.5 * (Rv_e[1:] + Rv_e[:-1] + sh[1:] * (Rv_o[1:] + Rv_o[:-1]))
-    zv12[1:] = 0.5 * (Zv_e[1:] + Zv_e[:-1] + sh[1:] * (Zv_o[1:] + Zv_o[:-1]))
-    rs12[1:] = rs[1:] + dphids * (R_odd[1:] + R_odd[:-1]) / sh[1:]
-    zs12[1:] = zs[1:] + dphids * (Z_odd[1:] + Z_odd[:-1]) / sh[1:]
-
-    for arr in (rs12, zs12, rv12, zv12):
-        arr[0] = arr[1]
+    rv12 = with_axis(half(geometry.dR_dzeta_even, geometry.dR_dzeta_odd))
+    zv12 = with_axis(half(geometry.dZ_dzeta_even, geometry.dZ_dzeta_odd))
+    R_odd, Z_odd = arr(geometry.R_odd), arr(geometry.Z_odd)
+    rs12 = with_axis(arr(jacobian.dR_ds)[1:] + dphids * (R_odd[1:] + R_odd[:-1]) / sh)
+    zs12 = with_axis(arr(jacobian.dZ_ds)[1:] + dphids * (Z_odd[1:] + Z_odd[:-1]) / sh)
     # jacobian.f half-mesh arrays already carry the axis copy (row 0 = row 1).
-
-    g_su = rs12 * ru12 + zs12 * zu12
+    g_su = rs12 * arr(jacobian.ru12) + zs12 * arr(jacobian.zu12)
     g_sv = rs12 * rv12 + zs12 * zv12
-    return np.asarray(bsupu, dtype=float) * g_su + np.asarray(bsupv, dtype=float) * g_sv
+    return arr(bsupu) * g_su + arr(bsupv) * g_sv
 
 
 def bsubs_full_mesh_for_wrout(*, bsubs_half: np.ndarray) -> np.ndarray:
-    """Half-mesh ``bsubs`` -> the full-mesh convention written by ``wrout.f``."""
-    bsubs_full = np.asarray(bsubs_half, dtype=float).copy()
-    ns = int(bsubs_full.shape[0])
-    if ns > 0:
-        bsubs_full[0] = 0.0
-    if ns > 2:
-        bsubs_full[1:-1] = 0.5 * (bsubs_full[1:-1] + bsubs_full[2:])
-        bsubs_full[0] = 2.0 * bsubs_full[1] - bsubs_full[2]
-        bsubs_full[-1] = 2.0 * bsubs_full[-1] - bsubs_full[-2]
-    return bsubs_full
+    """Half-mesh ``bsubs`` -> the full-mesh convention written by ``wrout.f``.
+
+    Interior rows are the forward average ``(js, js+1)``; the axis and edge
+    rows are linear extrapolations (the edge one from the averaged row
+    ``ns-1``).  Traceable for a JAX input.
+    """
+    xp, _ = _namespace(bsubs_half)
+    half = _asarray(xp, bsubs_half)
+    ns = int(half.shape[0])
+    if ns <= 2:
+        return xp.concatenate([xp.zeros_like(half[:1]), half[1:]], axis=0)
+    mid = 0.5 * (half[1:-1] + half[2:])
+    first = 2.0 * mid[0] - (mid[1] if ns > 3 else half[-1])
+    last = 2.0 * half[-1] - mid[-1]
+    return xp.concatenate([first[None], mid, last[None]], axis=0)
 
 
 # ---------------------------------------------------------------------------
@@ -846,6 +869,58 @@ def _zero_first_surface(*arrays: np.ndarray) -> None:
             arr[0, :] = 0.0
 
 
+def _set_row0(xp, table, row0):
+    return xp.concatenate([row0[None], table[1:]], axis=0)
+
+
+def symmetric_wout_tables(
+    *,
+    geometry: RealSpaceGeometry,
+    jacobian: HalfMeshJacobian,
+    sqrtg,
+    bmag,
+    bsupu,
+    bsupv,
+    bsubu,
+    bsubv,
+    trig: TrigTables,
+    s: np.ndarray,
+    nyq_modes: ModeTable,
+    mmax_force: int,
+    nmax_force: int,
+):
+    """The ``wrout.f`` Nyquist tables of a stellarator-symmetric field state.
+
+    The arrays are the half-mesh internal-grid fields (``|B|`` already formed
+    from the total pressure); returns ``(tables, bsubs_half, bsubu_f,
+    bsubv_f)`` with ``tables`` the dict of ``gmnc, bmnc, bsupumnc, bsupvmnc,
+    bsubumnc, bsubvmnc, bsubsmns`` (``(ns, mnmax_nyq)``, axis rows as written
+    by VMEC2000), ``bsubs_half`` from :func:`bsubs_half_mesh` and
+    ``bsubu_f/bsubv_f`` the jxbforce-filtered covariant fields.  One code path
+    for :func:`wout_field_tables` (NumPy) and
+    :func:`vmex.core.statephysics.wout_tables_from_state` (jnp, traceable).
+    """
+    xp, _ = _namespace(sqrtg, bmag, bsupu, bsupv, bsubu, bsubv, geometry.R_odd)
+    s = np.asarray(s, dtype=float)
+    bsubs_half = bsubs_half_mesh(geometry=geometry, jacobian=jacobian,
+                                 bsupu=bsupu, bsupv=bsupv, s=s)
+    bsubs_full = bsubs_full_mesh_for_wrout(bsubs_half=bsubs_half)
+    bsubu_f, bsubv_f = filter_bsubuv_symmetric(
+        bsubu=bsubu, bsubv=bsubv, trig=trig,
+        mmax_force=mmax_force, nmax_force=nmax_force, s=s)
+    tables = {}
+    for name, field in (("gmnc", sqrtg), ("bmnc", bmag), ("bsupumnc", bsupu),
+                        ("bsupvmnc", bsupv), ("bsubumnc", bsubu_f),
+                        ("bsubvmnc", bsubv_f)):
+        tab = wrout_cos_coeffs(f=field, modes=nyq_modes, trig=trig)
+        tables[name] = _set_row0(xp, tab, xp.zeros_like(tab[0]))
+    tab = wrout_sin_coeffs(f=bsubs_full, modes=nyq_modes, trig=trig)
+    if int(s.shape[0]) > 2:
+        tab = _set_row0(xp, tab, 2.0 * tab[1] - tab[2])
+    tables["bsubsmns"] = tab
+    return tables, bsubs_half, bsubu_f, bsubv_f
+
+
 def wout_field_tables(
     *,
     geometry: RealSpaceGeometry,
@@ -895,13 +970,22 @@ def wout_field_tables(
     bsubv_raw = np.asarray(fields.bsubv, dtype=float)
     bmag = np.sqrt(2.0 * np.abs(bsq - pres[:, None, None]))
 
-    # -- bss.f ----------------------------------------------------------------
-    bsubs_half = bsubs_half_mesh(geometry=geometry, jacobian=jacobian,
-                                 bsupu=bsupu, bsupv=bsupv, s=s)
-    bsubs_full = bsubs_full_mesh_for_wrout(bsubs_half=bsubs_half)
-
-    # -- jxbforce.f low-pass filtering of the covariant components ------------
-    if bool(lasym):
+    if not bool(lasym):
+        tables, bsubs_half, bsubu_out, bsubv_out = symmetric_wout_tables(
+            geometry=geometry, jacobian=jacobian, sqrtg=sqrtg, bmag=bmag,
+            bsupu=bsupu, bsupv=bsupv, bsubu=bsubu_raw, bsubv=bsubv_raw,
+            trig=trig, s=s, nyq_modes=nyq_modes,
+            mmax_force=mmax_force, nmax_force=nmax_force)
+        gmnc, bmnc, bsupumnc, bsupvmnc, bsubumnc, bsubvmnc, bsubsmns = (
+            tables[k] for k in ("gmnc", "bmnc", "bsupumnc", "bsupvmnc",
+                                "bsubumnc", "bsubvmnc", "bsubsmns"))
+        gmns = bmns = bsubumns = bsubvmns = bsupumns = bsupvmns = bsubsmnc = None
+    else:
+        # -- bss.f ------------------------------------------------------------
+        bsubs_half = bsubs_half_mesh(geometry=geometry, jacobian=jacobian,
+                                     bsupu=bsupu, bsupv=bsupv, s=s)
+        bsubs_full = bsubs_full_mesh_for_wrout(bsubs_half=bsubs_half)
+        # -- jxbforce.f low-pass filtering of the covariant components --------
         bsubv_e = bsubv_lambda_full_mesh(
             geometry=geometry, jacobian=jacobian, metrics=metrics,
             fields=fields, s=s, phipf=phipf,
@@ -917,27 +1001,8 @@ def wout_field_tables(
             bsubu=bsubu_raw, bsubv=bsubv_asym_source, trig=trig,
             mmax_force=mmax_force, nmax_force=nmax_force, s=s,
         )
-    else:
-        bsubu_out, bsubv_out = filter_bsubuv_symmetric(
-            bsubu=bsubu_raw, bsubv=bsubv_raw, trig=trig,
-            mmax_force=mmax_force, nmax_force=nmax_force, s=s,
-        )
-        bsubv_asym_source = None
 
-    # -- Nyquist coefficient tables (wrout.f) ----------------------------------
-    if not bool(lasym):
-        gmnc = wrout_cos_coeffs(f=sqrtg, modes=nyq_modes, trig=trig)
-        bmnc = wrout_cos_coeffs(f=bmag, modes=nyq_modes, trig=trig)
-        bsupumnc = wrout_cos_coeffs(f=bsupu, modes=nyq_modes, trig=trig)
-        bsupvmnc = wrout_cos_coeffs(f=bsupv, modes=nyq_modes, trig=trig)
-        bsubumnc = wrout_cos_coeffs(f=bsubu_out, modes=nyq_modes, trig=trig)
-        bsubvmnc = wrout_cos_coeffs(f=bsubv_out, modes=nyq_modes, trig=trig)
-        bsubsmns = wrout_sin_coeffs(f=bsubs_full, modes=nyq_modes, trig=trig)
-        _zero_first_surface(gmnc, bmnc, bsupumnc, bsupvmnc, bsubumnc, bsubvmnc)
-        if ns > 2:
-            bsubsmns[0, :] = 2.0 * bsubsmns[1, :] - bsubsmns[2, :]
-        gmns = bmns = bsubumns = bsubvmns = bsupumns = bsupvmns = bsubsmnc = None
-    else:
+        # -- Nyquist coefficient tables (wrout.f) ------------------------------
         pairs = {}
         for name, field, reversed_sym in (
             ("g", sqrtg, False), ("b", bmag, False),
@@ -946,11 +1011,10 @@ def wout_field_tables(
             ("bsubs", bsubs_full, True),
         ):
             pairs[name] = symoutput_split(f=field, trig=trig, reversed_sym=reversed_sym)
-        if bsubv_asym_source is not None:
-            # wrout.f uses the IEQUI-corrected field for the antisymmetric
-            # bsubv channel only (the symmetric channel keeps the filter output).
-            pairs["bsubv"] = (pairs["bsubv"][0],
-                              symoutput_split(f=bsubv_asym_source, trig=trig)[1])
+        # wrout.f uses the IEQUI-corrected field for the antisymmetric bsubv
+        # channel only (the symmetric channel keeps the filter output).
+        pairs["bsubv"] = (pairs["bsubv"][0],
+                          symoutput_split(f=bsubv_asym_source, trig=trig)[1])
 
         gmnc = wrout_cos_coeffs(f=pairs["g"][0], modes=nyq_modes, trig=trig)
         bmnc = wrout_cos_coeffs(f=pairs["b"][0], modes=nyq_modes, trig=trig)
