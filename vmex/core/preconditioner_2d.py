@@ -89,8 +89,11 @@ class Prec2DConfig:
         has eigenvalues spread over several decades, and short cycles
         stagnate: on the STELLOPT ``belt20`` tokamak GMRES(40) keeps 90 %
         of the residual after 2000 iterations, while unrestarted GMRES
-        reaches ``rtol = 1e-2`` in 373.
-        Memory is ``m + 1`` vectors of the reduced state.
+        reaches ``rtol = 1e-2`` in 373 (restarted GMRES can stagnate,
+        Saad & Schultz 1986, SIAM J. Sci. Stat. Comput. 7, 856;
+        VMEC2000's ``gmres_mod.f`` gets by with ``m = 20`` because it
+        iterates on the block-preconditioned force).  Memory is ``m + 1``
+        vectors of the reduced state.
     gmres_max_restarts:
         Maximum number of GMRES restart cycles (outer iterations).
     gmres_rtol, gmres_atol:
