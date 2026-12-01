@@ -12,10 +12,13 @@ Needs ``neo-jax >= 1.2.0`` (``pip install "vmex[neoclassical]"``).
 
 from __future__ import annotations
 
+import dataclasses
+import functools
 from typing import Sequence
 
 import numpy as np
 
+import jax
 import jax.numpy as jnp
 
 from .neoclassical import _half_mesh, _neo_boozer_data, _state_boozer
@@ -35,10 +38,21 @@ def _rows(s_half, surfaces) -> list[np.ndarray]:
     return [np.arange(c - 2, c + 3) for c in centre]
 
 
-def _proxies(data, budget):
+@functools.lru_cache(maxsize=32)
+def _kernel(xm, xn, nfp, budget):
+    """One jitted kernel per mode table and budget; the mode numbers stay concrete as the kernel needs."""
+    from neo_jax import BoozerData
     from neo_jax.fastion import fast_ion_proxies
 
-    return tuple(v[0] for v in fast_ion_proxies(data, budget))
+    return jax.jit(lambda arrays: fast_ion_proxies(
+        BoozerData(ixm=np.asarray(xm), ixn=np.asarray(xn), nfp=nfp, **arrays), budget))
+
+
+def _proxies(data, budget):
+    arrays = {f.name: getattr(data, f.name) for f in dataclasses.fields(data)
+              if f.name not in ("ixm", "ixn", "nfp") and getattr(data, f.name) is not None}
+    kernel = _kernel(tuple(np.asarray(data.ixm).tolist()), tuple(np.asarray(data.ixn).tolist()), int(data.nfp), budget)
+    return tuple(v[0] for v in kernel(arrays))
 
 
 def fast_ion_from_state(state, rt, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, budget=None,

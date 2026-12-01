@@ -377,9 +377,13 @@ def test_confinement_summary_is_cached_and_never_recompiles(solved_case):
     elapsed = time.perf_counter() - start
     assert again is first
     assert elapsed < 0.5
+    from vmex.core import fastion
+
+    compiled = fastion._kernel.cache_info().currsize
     recomputed = _fresh_conf(wout)
     assert recomputed is not first
     np.testing.assert_allclose(recomputed.gamma_c, first.gamma_c)
+    assert fastion._kernel.cache_info().currsize == compiled
 
 
 def test_confinement_cache_is_bounded_and_weakly_keyed(solved_case, monkeypatch):
