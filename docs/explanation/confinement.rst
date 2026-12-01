@@ -982,7 +982,7 @@ has narrow resonances where :math:`\partial_sJ` vanishes) is integrated.  The
 panel edges move with the field, so their Leibniz terms are differentiated
 exactly; for :math:`\Gamma_\alpha` the panels are bounded by the critical levels
 of every line.  The kernel's drift integrals are checked against finite
-differences of :math:`J` itself in ``tests/test_fastion.py``.
+differences of :math:`J` itself in NEO_JAX's ``tests/test_fastion.py``.
 
 **Definitions elsewhere.**  Nemov's :math:`\gamma_c` multiplies the poloidal
 drift by :math:`|\nabla\rho|\Vert e_\alpha\Vert` at the lowest point of each well,
@@ -1005,6 +1005,15 @@ solve and a tight adjoint (``forward_ftol=1e-14``, ``adjoint_tol=1e-13``): the
 state cotangent of these proxies is large against an O(1) response, and the
 default adjoint tolerance left a 30 % error on the nfp 2 ellipse (1.24 against
 1.79 at ``adjoint_tol=1e-13``, frozen-path value 1.85).
+
+On ``nfp4_QH_warm_start`` (:math:`s=0.48`, ``rbc[ntor + 1, 1]``, the test budget) the
+reverse-mode :math:`\Gamma_c` derivative is 0.683 and re-solved central differences
+give 0.83, 0.99 and 0.75 at steps of 1e-4, 3e-5 and 1e-5.  The chain through the
+solve is exact: reverse mode equals the kernel gradient times the finite-difference
+Boozer tangent to five digits.  The kernel value has bumps of about 5e-4 relative
+along that tangent over coefficient changes of 3e-5, so differences at those steps
+do not measure the local slope; at the default budget the kernel gradient (0.694)
+matches central differences at a step of 3e-6 (0.693).
 
 For :math:`\Gamma_\alpha` (sum over three surfaces, 16 lines, re-solved central
 differences at steps of 3e-4 and 1e-4, first four coefficients) the reverse-mode

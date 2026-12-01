@@ -47,7 +47,10 @@ def test_adapter_values_ordering_and_bounds(li383):
 @pytest.mark.parametrize("proxy, shift, offset, steps",
                          [("gamma_c", 0.0, 2, (1e-4, 3e-5)), ("gamma_alpha", 0.01, 1, (3e-4, 1e-4))])
 def test_gradient_through_the_solve_matches_converged_finite_differences(proxy, shift, offset, steps):
-    """Reverse mode vs central differences of the re-solved value on a precise QA (ns = 31).
+    """Reverse mode vs central differences of the re-solved value on the nfp 2 seed (ns = 31).
+
+    The seed is a circular torus with 1e-5 helical terms and no current (iota about 1e-10, so a field line
+    stays near one poloidal angle): this checks the derivative chain, not a QA.
 
     Gamma_c, ``rbc[ntor + 1, 2]``: -1.4508 against FD -1.4714 (step 1e-4) and -1.4592 (3e-5); coefficients
     (ntor, 1) and (ntor, 2) agree to 1e-3 relative.  ``rbc[ntor + 1, 1]`` (AD 61.2, FD 66.8 at 3e-5 and 16 at
@@ -89,3 +92,8 @@ def test_class_contract_and_validation(li383):
         fastion.GammaC([0.3, 0.7], weights=[1.0])
     with pytest.raises(ValueError, match="strictly inside"):
         fastion._rows(np.linspace(0, 1, 10), [0.0])
+    with pytest.raises(ValueError, match="strictly inside"):
+        fastion._rows(np.linspace(0, 1, 10), [np.nan])
+    with pytest.raises(ValueError, match="5 half-mesh rows"):
+        fastion._rows((np.arange(4) + 0.5) / 4, [0.5])
+    assert [int(r[2]) for r in fastion._rows((np.arange(30) + 0.5) / 30, [1e-3, 0.999])] == [2, 27]

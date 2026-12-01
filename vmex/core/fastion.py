@@ -4,7 +4,8 @@ The physics lives in :func:`neo_jax.fastion.fast_ion_proxies` (Nemov et al. 2008
 eqs. 14-16, 25; the bounce-averaged drifts as derivatives of the second adiabatic invariant along Boozer
 field lines).  This module is the adapter: solver state or wout to the Boozer spectra of five neighbouring
 half-mesh rows around each requested surface (the quartic radial fit of ``|B|``, ``iota`` and ``G + iota I``
-is inside the kernel), and the least-squares terms.  Surfaces snap to the nearest half-mesh row.
+is inside the kernel), and the least-squares terms.  Surfaces snap to the nearest half-mesh row, and
+to the third row from either end when closer to the axis or the boundary; ``s`` in the result is the row used.
 The Boozer tables come from the helpers of :mod:`vmex.core.neoclassical`.
 Needs ``neo-jax >= 1.2.0`` (``pip install "vmex[neoclassical]"``).
 """
@@ -26,8 +27,10 @@ __all__ = ["GammaAlpha", "GammaC", "fast_ion_from_state", "fast_ion_from_wout"]
 def _rows(s_half, surfaces) -> list[np.ndarray]:
     """Five consecutive half-mesh rows centred (where the mesh allows) on each surface."""
     s = np.atleast_1d(np.asarray(surfaces, float))
-    if s.size == 0 or np.any((s <= 0.0) | (s >= 1.0)):
+    if s.size == 0 or not np.all((s > 0.0) & (s < 1.0)):
         raise ValueError("surfaces must be finite and strictly inside (0, 1)")
+    if len(s_half) < 5:
+        raise ValueError("the radial fit needs at least 5 half-mesh rows (ns >= 6)")
     centre = np.clip(np.argmin(abs(s_half[None, :] - s[:, None]), axis=1), 2, len(s_half) - 3)
     return [np.arange(c - 2, c + 3) for c in centre]
 
