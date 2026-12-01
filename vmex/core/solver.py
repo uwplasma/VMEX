@@ -790,7 +790,9 @@ def prepare_runtime(
         jmax=int(resolution.ns) - 1,
         lforbal=bool(defaults["lforbal"] if lforbal is None else lforbal),
         lmove_axis=bool(defaults["lmove_axis"]),
-        hold_m1=bool((HOLD_M1.get() if hold_m1 is None else hold_m1) and setup.lconm1),
+        # a no-op on 2-D symmetric decks: keep it False there, so the static key is shared
+        hold_m1=bool((HOLD_M1.get() if hold_m1 is None else hold_m1) and setup.lconm1
+                     and (resolution.ntor > 0 or resolution.lasym)),
         rcon0=jnp.zeros(()), zcon0=jnp.zeros(()),  # placeholder, replaced below
         prec2d=_resolve_prec2d(source, prec2d, precon_type, prec2d_threshold),
         lambda_m0_floor=lambda_m0_floor,
