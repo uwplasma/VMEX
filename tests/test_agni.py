@@ -86,9 +86,10 @@ def test_vacuum_stellarator_is_stable_in_every_family(tmp_path, monkeypatch, res
 
     The quick-start QH deck of ``vmex --test``, at a small resolution and at the default.
     """
-    wout = _solve(tmp_path, Path(vj.__file__).parent / "resources" / "input.nfp4_QH_warm_start")
+    wout = _solve(tmp_path, Path(vj.__file__).parent / "resources" / "input.nfp4_QH_warm_start",
+                  ns_array=np.asarray([16]), ftol_array=np.asarray([1e-12]))  # J = 0 holds at any ns
     grids = _figure_grid(monkeypatch)
-    rows = agni.run_stability(wout, tmp_path, resolution=resolution, emit=lambda *a: None)
+    rows = agni.run_stability(wout, tmp_path, resolution=resolution, reconverge=False, emit=lambda *a: None)
     assert [row["label"] for row in rows] == ["family 0 (n = 0 + 4k)", "families 1 and 3 (n = ±1 + 4k)",
                                               "family 2 (n = 2 + 4k)"]
     assert all(abs(row["gamma2"]) < 1e-9 and row["result"].startswith("no instability") for row in rows)
@@ -101,7 +102,8 @@ def test_force_balance_current_of_a_tokamak_is_curl_b(tmp_path):
     pressure and the current profile alone, so away from the axis and the edge it must agree
     with ``curl B / mu0`` of the solved equilibrium.
     """
-    wout = _solve(tmp_path, DATA / "input.shaped_tokamak_pressure")
+    wout = _solve(tmp_path, DATA / "input.shaped_tokamak_pressure", ns_array=np.asarray([17]),
+                  ftol_array=np.asarray([1e-12]), niter_array=np.asarray([4000]))
     inp, state, runtime = agni._equilibrium(wout, False, print)
     basis = agni._basis((10, 6, 0))
     nodes, _ = basis.nodes_and_diffmat(1, 0)
