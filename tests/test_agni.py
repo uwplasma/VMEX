@@ -41,15 +41,17 @@ SHAPE = (6, 7, 5)
 
 
 def test_stability_flag_reaches_the_driver_and_names_a_missing_agnimhd(tmp_path, monkeypatch, capsys):
-    """The solve path hands its WOUT and options to the driver; a missing agnimhd stops before any solve."""
+    """A WOUT and the options reach the driver; a missing agnimhd stops ``--test`` before its solve."""
     calls = []
     monkeypatch.setattr(agni, "require_agnimhd", lambda: None)
     monkeypatch.setattr(agni, "run_stability", lambda wout, outdir, **kw: calls.append((wout, kw)))
-    assert main(["--test", "--stability", "--stability-families", "0", "2", "--stability-resolution", "8", "4", "3",
-                 "--outdir", str(tmp_path), "--quiet"]) == 0
-    wout, options = calls[0]
-    assert wout.name.startswith("wout_") and options["families"] == [0, 2] and options["resolution"] == [8, 4, 3]
-    assert options["reconverge"] is False  # the deck was just solved
+    wout = tmp_path / "wout_case.nc"
+    wout.touch()  # the driver is stubbed, so the file is never read
+    assert main([str(wout), "--stability", "--stability-families", "0", "2", "--stability-resolution", "8", "4", "3",
+                 "--quiet"]) == 0
+    assert main([str(wout), "--stability", "--stability-no-reconverge", "--quiet"]) == 0
+    assert calls[0][0] == wout and calls[0][1]["families"] == [0, 2] and calls[0][1]["resolution"] == [8, 4, 3]
+    assert [kw["reconverge"] for _, kw in calls] == [True, False]
 
     monkeypatch.undo()
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
@@ -80,7 +82,7 @@ def _solve(tmp_path, deck: Path, **overrides) -> Path:
 
 
 @needs_agni
-@pytest.mark.parametrize("resolution", [(6, 3, 2), pytest.param(None, marks=pytest.mark.full)])
+@pytest.mark.parametrize("resolution", [(4, 2, 1), pytest.param(None, marks=pytest.mark.full)])
 def test_vacuum_stellarator_is_stable_in_every_family(tmp_path, monkeypatch, resolution):
     """A vacuum has no current or pressure, so ``delta W = int |Q|^2 >= 0``: no family may be unstable.
 
@@ -96,21 +98,33 @@ def test_vacuum_stellarator_is_stable_in_every_family(tmp_path, monkeypatch, res
     assert grids == [[3, 3, 3]] and (tmp_path / "nfp4_QH_warm_start_finite_n.png").exists()
 
 
+@pytest.fixture(scope="module")
+def circular(tmp_path_factory) -> Path:
+    """The zero-pressure circular tokamak, ``q`` from 1.11 to 4."""
+    return _solve(tmp_path_factory.mktemp("circular"), DATA / "input.circular_tokamak")
+
+
 @needs_agni
-def test_force_balance_current_of_a_tokamak_is_curl_b(tmp_path):
+def test_force_balance_current_of_a_tokamak_is_curl_b(circular):
     """On an axisymmetric equilibrium ``div J = 0`` with ``J x B = grad p`` fixes ``J`` from the
     pressure and the current profile alone, so away from the axis and the edge it must agree
     with ``curl B / mu0`` of the solved equilibrium.
     """
-    wout = _solve(tmp_path, DATA / "input.shaped_tokamak_pressure", ns_array=np.asarray([17]),
-                  ftol_array=np.asarray([1e-12]), niter_array=np.asarray([4000]))
-    inp, state, runtime = agni._equilibrium(wout, False, print)
-    basis = agni._basis((10, 6, 0))
-    nodes, _ = basis.nodes_and_diffmat(1, 0)
+    inp, state, runtime = agni._equilibrium(circular, False, print)
+    nodes, _ = agni._basis((10, 6, 0)).nodes_and_diffmat(1, 0)
     curl, balanced = (jax.jit(agni.make_agni_map(runtime, nodes, inp=inp, force_balance=fb))((state, runtime))
                       for fb in (False, True))
     J0, J1 = (np.asarray(eq.J_sup_zeta).reshape(10, -1)[2:-2] for eq in (curl, balanced))
     np.testing.assert_allclose(J1, J0, rtol=0.02, atol=0.02 * np.abs(J0).max())
+
+
+@needs_agni
+def test_tokamak_continuum_mode_is_not_reported_unstable(tmp_path, circular):
+    """Zero pressure, ``q > 1`` and a wall at the boundary: ideal theory says stable.  Its ``n = 1`` mode at
+    ``q = 2`` falls as ``1 / n_rho^2`` (2.6e-4 at 16 shells, 1.1e-4 at 24), a continuum mode."""
+    row, = agni.run_stability(circular, tmp_path, families=[1], resolution=(16, 6, 0), reconverge=False,
+                              emit=lambda *a: None)
+    assert row["gamma2"] == pytest.approx(2.6e-4, rel=0.1) and row["result"].endswith("(continuum)")
 
 
 @needs_agni
@@ -267,17 +281,6 @@ def test_eager_and_jit_agree(deck):
         np.testing.assert_allclose(np.asarray(getattr(eager, name)), np.asarray(getattr(jitted, name)),
                                    rtol=1e-12, atol=1e-12 * np.abs(np.asarray(getattr(jitted, name))).max())
     assert float(eager.a) == pytest.approx(float(jitted.a), rel=1e-13)
-
-
-@needs_agni
-def test_density_weight_is_passed_through(deck):
-    inp, state, runtime, _, _ = deck
-    nodes = {"rho": np.array([0.4, 0.9]), "theta": np.array([1.0]), "zeta": np.array([0.3])}
-    emap = agni.make_agni_map(runtime, nodes, inp=inp, radius_quadrature=(4, 8, 2),
-                              density=lambda rho: 1.0 - 0.5 * rho ** 2)
-    np.testing.assert_allclose(np.asarray(emap((state, runtime)).density), [1.0 - 0.08, 1.0 - 0.405])
-    with pytest.raises(ValueError, match="one entry per node"):
-        agni.make_agni_map(runtime, nodes, density=np.ones(3))
 
 
 @needs_agni

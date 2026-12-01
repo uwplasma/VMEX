@@ -206,7 +206,6 @@ def make_agni_map(
     runtime: Any,
     nodes: dict,
     *,
-    density: Any = None,
     radius_quadrature: tuple[int, int, int] = (24, 48, 8),
     newton_iterations: int = 30,
     inp: Any | None = None,
@@ -225,10 +224,6 @@ def make_agni_map(
         ``agnimhd.Basis.nodes_and_diffmat(nfp, family)[0]``: 1-D ``rho``,
         ``theta`` (PEST ``v``) and ``zeta`` (geometric ``phi``) node arrays;
         the tensor is built rho-major, ``n = (i*n_theta + j)*n_zeta + k``.
-    density
-        Optional mass-density weight: an array with one entry per node, or a
-        callable of the node ``rho`` array returning that array.  ``None``
-        leaves the weight unset (AGNI uses 1).
     radius_quadrature
         ``(n_rho, n_u, n_zeta)`` Gauss/trapezoid points for the cross-section
         area that defines ``a``.
@@ -265,12 +260,6 @@ def make_agni_map(
     shape = (rho_n.size, v_n.size, phi_n.size)
     R, V, P = np.meshgrid(rho_n, v_n, phi_n, indexing="ij")
     points = jnp.asarray(np.stack([R.ravel(), V.ravel(), P.ravel()], axis=1))
-    weight = None
-    if density is not None:
-        weight = density(points[:, 0]) if callable(density) else density
-        weight = jnp.asarray(weight, dtype=float).reshape(-1)
-        if weight.size != points.shape[0]:
-            raise ValueError("density must have one entry per node")
     lift = sf.traced_lift(runtime)
     sigma = float(runtime.setup.signgs)
     cells = points.shape[0] // rho_n.size
@@ -381,8 +370,6 @@ def make_agni_map(
         fields_ = fields(hs, live.setup.icurv)
         Psi = sigma * 2.0 * jnp.pi * live.setup.psi_edge
         public = {k: v for k, v in fields_.items() if not k.startswith("_")}
-        if weight is not None:
-            public["density"] = weight
         eq = EquilibriumData(
             n_rho=shape[0], n_theta=shape[1], n_zeta=shape[2],
             a=_minor_radius(hs, radius_quadrature), NFP=nfp,
@@ -530,7 +517,7 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     agni_map = make_agni_map(runtime, nodes, inp=inp, force_balance=True)
     eq, extras = jax.jit(lambda pair: agni_map(pair, extras=True))((state, runtime))
     emit(f"   mapped to AGNI nodes, a = {float(eq.a):.4g} m ({time.perf_counter() - t0:.1f} s)")
-    rows = []
+    rows, fine = [], None
     for q in families:
         gamma2, v, residual, op = _top_mode(eq, basis, q, axisym, emit)
         xi = mode_displacement(eq, op, v)[..., 0]
@@ -541,6 +528,14 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
             result = "not resolved near the axis"
         else:
             result = "unstable"
+        if result == "unstable" and axisym:  # a continuum mode falls as 1/n_rho^2; a discrete one stays
+            if fine is None:
+                fine = _basis((3 * resolution[0] // 2, *resolution[1:]))
+                fine_map = make_agni_map(runtime, fine.nodes_and_diffmat(nfp, 0)[0], inp=inp, force_balance=True)
+                fine = (fine, jax.jit(fine_map)((state, runtime)))
+            emit(f"   n = {q}: checking at {fine[0].n_rho} radial shells, where a continuum mode falls to 0.44")
+            if _top_mode(fine[1], fine[0], q, axisym, emit)[0] < 0.6 * gamma2:
+                result = "not converged in radial resolution (continuum)"
         label = (f"n = {q}" if axisym else f"family {q}" if 2 * q in (0, nfp)
                  else f"families {q} and {nfp - q}")
         modes = "" if axisym else f" (n = {'±' if 0 < 2 * q < nfp else ''}{q} + {nfp}k)"
