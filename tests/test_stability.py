@@ -1055,3 +1055,30 @@ def test_selected_near_threshold_gap_qualifies_vector(n, coupling_eps):
     # Numerically unresolved vectors may return NaN, never a bad finite rule.
     if np.isfinite(tangent):
         np.testing.assert_allclose(tangent,expected,atol=np.sqrt(eps),rtol=0.)
+
+
+def test_lasym_3d_lambda_tables_close_the_m0_axis_row_like_the_wout():
+    """The live field-line tables carry the m = 0 lambda axis closure.
+
+    A radial stencil that reaches the axis (``radial_order = 4`` at
+    ``s_index = 2``, or any surface at small ``ns``) reads row 0 of the
+    full-mesh ``lmns``/``lmnc`` tables.  The live tables and the tables
+    reconstructed from the same state's wout agree on every row except the
+    m = 1 axis entries, where the live table keeps the physical zero and the
+    wout inverse keeps the ``wrout.f`` substitution ``f(1) = f(2)``.
+    """
+    from vmex.core.turbulence import _wout_ballooning_context
+
+    inp = VmecInput.from_file(DATA_DIR / "input.basic_non_stellsym_pressure")
+    inp = dataclasses.replace(inp, ns_array=np.array([11]), ftol_array=np.array([1e-12]),
+                              niter_array=np.array([20000]))
+    eq = opt.solve_equilibrium(inp)
+    live = stab._ballooning_context(eq.state, eq.runtime)
+    from_wout = _wout_ballooning_context(eq.wout)
+    m = np.asarray(eq.wout.xm, dtype=int)
+    for key in ("lmns", "lmnc"):
+        a, b = np.asarray(live[key]), np.asarray(from_wout[key])
+        scale = np.abs(b).max()
+        np.testing.assert_allclose(a[1:], b[1:], rtol=0, atol=1e-9 * scale)
+        np.testing.assert_allclose(a[0, m != 1], b[0, m != 1], rtol=0, atol=1e-9 * scale)
+        assert np.any(np.abs(b[0, m == 0]) > 1e-3 * scale)  # the closure is exercised

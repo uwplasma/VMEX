@@ -73,6 +73,7 @@ import jax
 import jax.numpy as jnp
 
 from solvax import tridiagonal_solve
+from .geometry import apply_lambda_axis_closure, apply_lambda_cos_axis_closure
 from .solver import SolverRuntime, SpectralState, _physical_coefficients
 from .statephysics import _field_chain, _iotas_half_from_fields
 from .transforms import physical_to_internal_scale
@@ -675,19 +676,23 @@ def _ballooning_context(state: SpectralState, rt: SolverRuntime) -> dict:
 
     # Physical (wout) coefficient tables from the internal-normalized,
     # m=1-constraint-undone spectra (wrout.f conventions; lambda carries the
-    # lamscale/phipf rescale of ``lambda_wout_from_full_mesh``).
+    # lamscale/phipf rescale of ``lambda_wout_from_full_mesh``).  The m = 0
+    # lambda axis row is closed as in the solver geometry (totzsps/totzspa),
+    # so a radial stencil that reaches the axis sees VMEC's axis values.
     mode_scale = jnp.asarray(1.0 / physical_to_internal_scale(rt.modes, rt.trig))
     phipf = jnp.asarray(setup.phipf)
     safe_phipf = jnp.where(phipf != 0.0, phipf, 1.0)
     lam_factor = jnp.asarray(setup.lamscale) / safe_phipf
     rmnc = jnp.asarray(R_cos) * mode_scale[None, :]
     zmns = jnp.asarray(Z_sin) * mode_scale[None, :]
-    lmns = jnp.asarray(state.L_sin) * mode_scale[None, :] * lam_factor[:, None]
+    L_sin = apply_lambda_axis_closure(state.L_sin, modes=rt.modes, ntor=rt.resolution.ntor)
+    lmns = L_sin * mode_scale[None, :] * lam_factor[:, None]
     rmns = zmnc = lmnc = None
     if lasym:
         rmns = jnp.asarray(R_sin) * mode_scale[None, :]
         zmnc = jnp.asarray(Z_cos) * mode_scale[None, :]
-        lmnc = jnp.asarray(state.L_cos) * mode_scale[None, :] * lam_factor[:, None]
+        L_cos = apply_lambda_cos_axis_closure(state.L_cos, modes=rt.modes)
+        lmnc = L_cos * mode_scale[None, :] * lam_factor[:, None]
 
     # Normalizations: L_ref = Aminor_p (aspectratio.f boundary quadrature,
     # same math as the wout ``Aminor_p``), B_ref = 2|psi_edge|/L_ref^2, and
