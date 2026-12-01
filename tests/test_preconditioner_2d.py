@@ -241,9 +241,9 @@ def test_newton_phase_reaches_ftol_in_few_steps(tmp_path) -> None:
     preconditioner switches on.  The first Newton step can raise fsq above
     PREC2D_THRESHOLD, and GMRES(40) stagnates on the Jacobian's spread
     spectrum.  With the threshold re-tested every iteration and 40-vector
-    cycles this rung needed 38 iterations after switch-on (the full deck
-    stalled near fsq = 1e-14); with the latched gate and 400-vector cycles
-    it needs about five.
+    cycles this rung takes 38 iterations after switch-on and the full deck
+    stalls near fsq = 1e-14; with the latched gate and 400-vector cycles
+    it takes about five.
     """
     from vmex.core.multigrid import solve_multigrid
 
