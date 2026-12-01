@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "vmex"
 version = "0.15.0"
-description = "JAX implementation of VMEC2000 with differentiable fixed-boundary and branch-local free-boundary research paths."
+description = "Differentiable 3D MHD equilibrium solver and optimizer for fusion plasmas"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{name = "Rogerio Jorge", email = "rogerio.jorge@wisc.edu"}]
@@ -53,7 +53,7 @@ dependencies = [
   # Boozer spectra and differentiable geometry, including asymmetric fields.
   "booz_xform_jax>=0.5.2",
   # Checked tridiagonal solves support broadcast bands and preserve pivot diagnostics.
-  "solvax>=0.36.2",
+  "solvax>=0.37.0",
 ]
 
 [project.scripts]
@@ -74,9 +74,10 @@ optimizers = [
 ]
 # Effective ripple through the independently validated NEO_JAX backend. It is
 # optional so the equilibrium solver and default installation remain slim.
-# 1.1.1 supplies rational-surface validity diagnostics for optimization screens.
+# 1.1.1 supplies rational-surface validity diagnostics for optimization screens;
+# 1.2.0 adds the differentiable bounce-integral effective ripple (neo_jax.effective_ripple_3_2).
 neoclassical = [
-  "neo-jax>=1.1.1",
+  "neo-jax>=1.2.0",
   "dkx>=2.14.0",
 ]
 # Virtual-casing fields and adjoints with traced geometry isolated from host caches.
@@ -99,10 +100,10 @@ turbulence = [
   "jax>=0.10.1",
   "jaxlib>=0.10.1",
 ]
-# Shear-Alfven continuum and global modes (``vmex --alfven``) via FAX (PyPI name
-# ``alfvex``). 1.2.0 has the local-gap ``fax.summary`` and ``fax.plot_summary``.
+# Shear-Alfven continuum and global modes (``vmex --alfven``) via ALFVEX (PyPI
+# ``alfvex``).
 alfven = [
-  "alfvex>=1.2.0",
+  "alfvex>=2.0.0",
   "matplotlib",
 ]
 # Coil geometry and VMEC/Boozer tracing, including fixed-step solver options.
