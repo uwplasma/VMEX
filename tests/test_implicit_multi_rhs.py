@@ -408,8 +408,15 @@ def test_colored_bands_recover_bands_without_a_quadratic_intermediate(ns, block)
 
 
 @pytest.mark.full
-def test_block_pullback_rejects_unconverged_response():
-    """The opt-in transpose path cannot return an uncertified gradient."""
+def test_block_pullback_rejects_unconverged_response(monkeypatch):
+    """The opt-in transpose path cannot return an uncertified gradient.
+
+    The direct block solve reaches round-off, and its acceptance is floored at
+    the round-off level of the residual, so no ``adjoint_tol`` alone makes it
+    miss.  Removing the floor leaves the unreachable tolerance of 1e-30.
+    """
+    monkeypatch.setattr(
+        im, "_residual_roundoff", lambda system, mu: jnp.zeros(()))
     _, cfg, p0 = _solovev_setup()
     state, mask = im.solve_implicit_with_aux(p0, cfg)
     impossible = dataclasses.replace(
