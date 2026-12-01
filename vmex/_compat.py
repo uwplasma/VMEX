@@ -776,7 +776,7 @@ def require_x64() -> None:
 # `git pull` over an editable install fails with the fix, not a TypeError.
 OPTIONAL_MINIMUMS = {"essos": "0.22.0", "virtual-casing-jax": "0.0.17",
                      "neo-jax": "1.2.0", "gkx": "2.6.0",
-                     "dkx": "2.14.0", "alfvex": "1.2.0"}
+                     "dkx": "2.14.0", "alfvex": "1.2.0", "agnimhd": "0.3.1"}
 
 
 def require_optional(name: str, feature: str) -> None:

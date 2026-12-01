@@ -252,7 +252,7 @@ jobs:
           venv-path: ${{ runner.temp }}/venv
       - name: Install
         run: |
-          uv pip install ".[coils,turbulence,freeb]" pytest pytest-cov pytest-xdist
+          uv pip install ".[coils,turbulence,freeb,stability]" pytest pytest-cov pytest-xdist
       - name: Add XLA compile headroom
         if: runner.os == 'Linux'
         run: |

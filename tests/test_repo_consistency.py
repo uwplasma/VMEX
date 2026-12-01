@@ -106,7 +106,7 @@ def test_declared_floors_match_every_copy() -> None:
     core = _floors(python=".".join(map(str, sys.version_info[:2])))
     assert {name: Version(core[name]).release for name in vmex._MINIMUM_VERSIONS} \
         == vmex._MINIMUM_VERSIONS
-    everything = _floors(*EXTRAS)
+    everything = _floors(*EXTRAS, python="3.12")  # agnimhd is declared for Python >= 3.12 only
     assert {name: everything[name] for name in OPTIONAL_MINIMUMS} == OPTIONAL_MINIMUMS
     readme = _read("README.md")
     quoted = dict(re.findall(r'"([A-Za-z0-9_.-]+)>=([0-9][^"]*)"', readme))
