@@ -968,7 +968,10 @@ such proxies with measured losses).  The smoothed :math:`\Gamma_\alpha` sits
 within 0.4 % of the sharp-threshold value on QA, 4-9 % below it on the nfp 4
 ellipse, 25-29 % above it on QH and 59-66 % above it on QI (thresholds of half-width 0.05 to
 0.2 give the same value to 2 % there; the sharp value is itself very sensitive,
-because many wells sit just below :math:`\gamma_c^*=0.2`).
+because many wells sit just below :math:`\gamma_c^*=0.2`).  On the bundled decks at
+:math:`s\approx0.5`, half-widths 0.2 / 0.1 / 0.05 / 0.02 give 0.207 / 0.178 / 0.165 / 0.158
+on ``nfp4_QH_finite_beta``, 0.232 / 0.239 / 0.223 / 0.162 on ``nfp2_QI`` (no limit
+reached) and 1.8e-3 / 6.9e-4 / 7.0e-4 / 6.9e-4 on ``LandremanPaul2021_QA_lowres``.
 
 **Numerics.**  Each line is a Hermite cubic (exact derivative data from the
 Boozer series) split at its stationary points into monotone pieces, so bounce
@@ -983,6 +986,20 @@ panel edges move with the field, so their Leibniz terms are differentiated
 exactly; for :math:`\Gamma_\alpha` the panels are bounded by the critical levels
 of every line.  The kernel's drift integrals are checked against finite
 differences of :math:`J` itself in NEO_JAX's ``tests/test_fastion.py``.
+
+**Where they are not defined.**  Both proxies average over field lines and assume that
+the lines sample the surface, so that each meets the surface maximum of :math:`|B|`.
+At :math:`\iota` near zero a line stays near one poloidal angle and the proxies are not
+defined: on the ``nfp2_QA`` seed (:math:`\iota\approx10^{-10}`) the lines trap a fraction
+0.013 of the orbits against :math:`\langle\sqrt{1-B/B_{\max}}\rangle=0.36` (Velasco et al.
+eq. 24), and shifting the poloidal origin by 0.1 drops :math:`\Gamma_\alpha` from 6.3e-3 to 0.
+On concrete data :func:`~vmex.core.fastion.fast_ion_from_state` and
+:func:`~vmex.core.fastion.fast_ion_from_wout` raise when the trapped fraction on the lines
+is below half of eq. 24, and warn below 90 %: lines that are too short miss part of the
+trapped orbits (0.98-1.00 of eq. 24 on the bundled tokamak, QA, QH and QI decks, 0.90-0.96
+on ``li383_low_res`` and 0.83-0.94 on ``basic_non_stellsym_pressure`` at two or three
+transits).  They also raise on non-finite Boozer tables or results.  Inside a trace the
+values are not checked.
 
 **Definitions elsewhere.**  Nemov's :math:`\gamma_c` multiplies the poloidal
 drift by :math:`|\nabla\rho|\Vert e_\alpha\Vert` at the lowest point of each well,
@@ -1013,7 +1030,10 @@ solve is exact: reverse mode equals the kernel gradient times the finite-differe
 Boozer tangent to five digits.  The kernel value has bumps of about 5e-4 relative
 along that tangent over coefficient changes of 3e-5, so differences at those steps
 do not measure the local slope; at the default budget the kernel gradient (0.694)
-matches central differences at a step of 3e-6 (0.693).
+matches central differences at a step of 3e-6 (0.693).  Through the solve at the default
+budget the re-solved differences at 3e-6 give 0.6928 against reverse mode 0.6942 for
+:math:`\Gamma_c` and -4.398 against -4.269 for :math:`\Gamma_\alpha` (-4.907 at 1e-5);
+``tests/test_fastion.py`` checks both at that step.
 
 For :math:`\Gamma_\alpha` (sum over three surfaces, 16 lines, re-solved central
 differences at steps of 3e-4 and 1e-4, first four coefficients) the reverse-mode

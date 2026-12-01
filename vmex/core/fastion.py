@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import warnings
 from typing import Sequence
 
 import numpy as np
@@ -48,11 +49,48 @@ def _kernel(xm, xn, nfp, budget):
         BoozerData(ixm=np.asarray(xm), ixn=np.asarray(xn), nfp=nfp, **arrays), budget))
 
 
-def _proxies(data, budget):
+def _concrete(values):
+    """Numpy copies of ``values``, or ``None`` under a trace (guards run only on concrete data)."""
+    try:
+        return [np.asarray(v) for v in values]
+    except (jax.errors.TracerArrayConversionError, jax.errors.ConcretizationTypeError):
+        return None
+
+
+def _surface_trapped_fraction(bmnc, bmns, xm, xn, nfp, n=128):
+    """Velasco et al. 2021 eq. 24, ``<sqrt(1 - B/B_max)>`` over the surface (Boozer Jacobian ~ 1/B^2)."""
+    th = np.arange(n) * 2 * np.pi / n
+    phase = th[:, None, None] * xm - (th / nfp)[None, :, None] * xn
+    b = (bmnc * np.cos(phase) + bmns * np.sin(phase)).sum(-1)
+    return float(np.sum(np.sqrt(1 - b / b.max()) / b**2) / np.sum(1 / b**2))
+
+
+def _proxies(data, budget, s):
     arrays = {f.name: getattr(data, f.name) for f in dataclasses.fields(data)
               if f.name not in ("ixm", "ixn", "nfp") and getattr(data, f.name) is not None}
+    tables = _concrete(arrays.values())
+    if tables is not None and not all(np.all(np.isfinite(t)) for t in tables):
+        raise ValueError(f"non-finite Boozer tables at s = {s:.4g}: is the equilibrium solved and finite?")
     kernel = _kernel(tuple(np.asarray(data.ixm).tolist()), tuple(np.asarray(data.ixn).tolist()), int(data.nfp), budget)
-    return tuple(v[0] for v in kernel(arrays))
+    out = tuple(v[0] for v in kernel(arrays))
+    values = _concrete(out)
+    if values is not None:
+        if not np.all(np.isfinite(values)):
+            raise ValueError(f"non-finite fast-ion proxies at s = {s:.4g}: raise FastIonBudget.max_wells")
+        # The proxies average over field lines; a line that never meets the surface maximum of |B|
+        # (iota near zero or a low-order rational) misses most trapped orbits and the value is undefined.
+        bmns = 0 * arrays["bmnc"] if data.bmns is None else data.bmns
+        surface = _surface_trapped_fraction(np.asarray(arrays["bmnc"])[2], np.asarray(bmns)[2],
+                                            np.asarray(data.ixm, float), np.asarray(data.ixn, float), int(data.nfp))
+        ratio = float(values[2]) / surface
+        note = (f"at s = {s:.4g} (iota = {float(np.asarray(data.iota)[2]):.3g}) the trapped fraction on the field "
+                f"lines is {ratio:.3g} of the surface value (Velasco et al. 2021 eq. 24)")
+        if ratio < 0.5:
+            raise ValueError(f"the field lines do not sample the surface: {note}; Gamma_c and Gamma_alpha "
+                             "are not defined there")
+        if ratio < 0.9:
+            warnings.warn(f"{note}; raise FastIonBudget.n_transits", RuntimeWarning, stacklevel=3)
+    return out
 
 
 def fast_ion_from_state(state, rt, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, budget=None,
@@ -66,7 +104,7 @@ def fast_ion_from_state(state, rt, surfaces: Sequence[float] = (0.35, 0.6, 0.85)
         used.append(s_half[rows[2]])
         booz = _state_boozer(state, rt, s_half[rows], mboz, nboz)
         out.append(_proxies(booz_xform_to_boozerdata_jax(
-            booz, mode_first=False, mode_indices=np.arange(len(booz["ixm_b"]))), budget))
+            booz, mode_first=False, mode_indices=np.arange(len(booz["ixm_b"]))), budget, s_half[rows[2]]))
     gc, ga, ft = (jnp.stack(v) for v in zip(*out))
     return {"gamma_c": gc, "gamma_alpha": ga, "f_trapped": ft, "s": np.asarray(used)}
 
@@ -85,7 +123,7 @@ def fast_ion_from_wout(wout, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, b
         bx.read_wout_data(wout)
         bx.compute_surfs = [int(r) for r in rows]
         bx.run()
-        out.append(_proxies(booz_xform_to_boozerdata_jax(_neo_boozer_data(bx, rows)), budget))
+        out.append(_proxies(booz_xform_to_boozerdata_jax(_neo_boozer_data(bx, rows)), budget, s_half[rows[2]]))
     gc, ga, ft = (jnp.stack(v) for v in zip(*out))
     return {"gamma_c": gc, "gamma_alpha": ga, "f_trapped": ft, "s": np.asarray(used)}
 
