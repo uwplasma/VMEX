@@ -2,12 +2,12 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/vmex.svg)](https://pypi.org/project/vmex/)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue.svg)](pyproject.toml)
-[![License](https://img.shields.io/github/license/uwplasma/vmex)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/uwplasma/vmex/ci.yml?branch=main&label=ci)](https://github.com/uwplasma/vmex/actions/workflows/ci.yml)
-[![Coverage](https://codecov.io/gh/uwplasma/vmex/branch/main/graph/badge.svg)](https://codecov.io/gh/uwplasma/vmex)
+[![License](https://img.shields.io/github/license/uwplasma/VMEX)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/uwplasma/VMEX/ci.yml?branch=main&label=ci)](https://github.com/uwplasma/VMEX/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/uwplasma/VMEX/branch/main/graph/badge.svg)](https://codecov.io/gh/uwplasma/VMEX)
 [![Docs](https://img.shields.io/readthedocs/vmex/latest?label=docs)](https://vmex.readthedocs.io/en/latest/)
 
-VMEX is a JAX reimplementation of VMEC2000, the standard code for three-dimensional ideal-MHD equilibria of stellarators and tokamaks. It reads VMEC input decks, solves fixed- and free-boundary equilibria (NESTOR vacuum field driven by an MGRID table or coils), reproduces VMEC2000's iteration and writes standard `wout_*.nc` files. Because the solver is written in JAX, VMEX also differentiates the converged equilibrium through the implicit function theorem, so boundary, profile and coil parameters can be optimized with derivatives of the discrete equilibrium equations.
+VMEX is a differentiable solver and optimizer for three-dimensional ideal-MHD equilibria of fusion plasmas. It solves fixed- and free-boundary equilibria of stellarators, tokamaks and mirrors (NESTOR vacuum field driven by an MGRID table or coils) and differentiates the converged equilibrium through the implicit function theorem, so boundary, profile and coil parameters can be optimized with derivatives of the discrete equilibrium equations. The core iteration follows the VMEC2000 algorithm: VMEX reads VMEC input decks, reproduces VMEC2000's iteration and writes standard `wout_*.nc` files.
 
 The goal is fast, differentiable and VMEC2000-compatible equilibria for stellarator optimization, including single-stage design, in which the plasma boundary and the coils are optimized together. VMEX also computes Boozer transforms, fields and their derivatives, quasisymmetry, quasi-isodynamicity and stability diagnostics, and has a separate lane for open mirrors.
 
@@ -64,9 +64,9 @@ or pick what you need:
 |---|---|---|
 | `pip install "vmex[coils]"` | `essos>=0.22.0` | ESSOS coil fields, `vmex --coils` free boundary, single-stage plasma and coil optimization, field-line and alpha-particle tracing |
 | `pip install "vmex[freeb]"` | `virtual-casing-jax>=0.0.17` | the virtual-casing exterior field of the plasma (`VmecExtender`) |
-| `pip install "vmex[neoclassical]"` | `neo-jax>=1.1.1`, `dkx>=2.14.0` | effective ripple `ε_eff` from a WOUT or Boozer spectrum (`vmex.epsilon_effective_from_wout`), the `--plot` ripple panel and `vmex --neoclassical` |
+| `pip install "vmex[neoclassical]"` | `neo-jax>=1.2.0`, `dkx>=2.14.0` | the differentiable effective ripple `vmex.epsilon_effective_3_2_from_state` (NEO_JAX bounce integrals), the NEO_JAX transport screen (`vmex.core.neoclassical.screen_transport`) and `vmex --neoclassical` |
 | `pip install "vmex[turbulence]"` | `gkx>=2.6.0` (with `jax>=0.10.1`) | gyrokinetic turbulence-proxy objectives (`vmex.core.turbulence`) and `vmex --turbulence` |
-| `pip install "vmex[alfven]"` | `alfvex>=1.2.0`, `matplotlib` | shear-Alfven continuum gaps and a gap eigenmode with `vmex --alfven` |
+| `pip install "vmex[alfven]"` | `alfvex>=2.0.0`, `matplotlib` | shear-Alfven continuum gaps and a gap eigenmode with `vmex --alfven` |
 | `pip install "vmex[optimizers]"` | `jaxopt`, `optax` | the JAXopt and Optax optimization drivers |
 | `pip install "vmex[all]"` | all of the above | every example and documented workflow |
 
@@ -74,14 +74,14 @@ The same packages can be installed by name; the floors are the ones in `pyprojec
 
 | Package | Minimum | Installed by | Command |
 |---|---|---|---|
-| `solvax` | 0.36.2 | `pip install vmex` | `pip install "solvax>=0.36.2"` |
+| `solvax` | 0.37.0 | `pip install vmex` | `pip install "solvax>=0.37.0"` |
 | `booz_xform_jax` | 0.5.2 | `pip install vmex` | `pip install "booz_xform_jax>=0.5.2"` |
 | `essos` | 0.22.0 | `vmex[coils]` | `pip install "essos>=0.22.0"` |
 | `virtual-casing-jax` | 0.0.17 | `vmex[freeb]` | `pip install "virtual-casing-jax>=0.0.17"` |
-| `neo-jax` | 1.1.1 | `vmex[neoclassical]` | `pip install "neo-jax>=1.1.1"` |
+| `neo-jax` | 1.2.0 | `vmex[neoclassical]` | `pip install "neo-jax>=1.2.0"` |
 | `dkx` | 2.14.0 | `vmex[neoclassical]` | `pip install "dkx>=2.14.0"` |
 | `gkx` | 2.6.0 | `vmex[turbulence]` | `pip install "gkx>=2.6.0"` |
-| `alfvex` | 1.2.0 | `vmex[alfven]` | `pip install "alfvex>=1.2.0"` |
+| `alfvex` | 2.0.0 | `vmex[alfven]` | `pip install "alfvex>=2.0.0"` |
 | `jaxopt`, `optax` | none | `vmex[optimizers]` | `pip install jaxopt optax` |
 
 ### Existing environments
@@ -108,8 +108,8 @@ The same packages can be installed by name; the floors are the ones in `pyprojec
 ### From source
 
 ```console
-git clone --filter=blob:none https://github.com/uwplasma/vmex
-cd vmex
+git clone --filter=blob:none https://github.com/uwplasma/VMEX
+cd VMEX
 pip install -e ".[all,dev]"
 ```
 
@@ -492,7 +492,7 @@ summary figure, the geometry and the flux traces; the seed alone moves the flux 
 
 ## Shear-Alfvén eigenmodes
 
-`vmex --alfven` (needs `vmex[alfven]`) runs [FAX](https://github.com/uwplasma/FAX) on a solved equilibrium or a WOUT:
+`vmex --alfven` (needs `vmex[alfven]`) runs [ALFVEX](https://github.com/uwplasma/ALFVEX) on a solved equilibrium or a WOUT:
 the continuum of each mode family, its gaps (TAE, EAE, NAE, MAE, HAE, and BAE with pressure) and one gap eigenmode
 clear of the continuum ([options](docs/reference/cli.rst)), in about 30 s after the solve.
 
@@ -663,8 +663,8 @@ Defaults for CPU, GPU and whole nodes, and when to change them: [running on CPU,
 The examples live in the repository, not in the wheel. From a clone:
 
 ```console
-git clone --filter=blob:none https://github.com/uwplasma/vmex
-cd vmex
+git clone --filter=blob:none https://github.com/uwplasma/VMEX
+cd VMEX
 pip install -e ".[all]"
 vmex examples/data/input.circular_tokamak --plot
 python examples/take_fixed_boundary_gradients.py
@@ -697,4 +697,4 @@ then the [API](https://vmex.readthedocs.io/en/latest/reference/api/basic.html),
 [troubleshooting](https://vmex.readthedocs.io/en/latest/howto/troubleshoot.html) pages. For development,
 `pip install -e ".[dev]"` and `python tools/preflight.py --static`. Report issues with the input deck
 and `vmex --doctor` output. See [citation](CITATION.cff),
-[license](LICENSE) and the [archived plan](https://github.com/uwplasma/vmex/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md).
+[license](LICENSE) and the [archived plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md).

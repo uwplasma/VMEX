@@ -1,4 +1,6 @@
-"""vmex: a JAX implementation of VMEC2000 for fixed and free-boundary equilibria.
+"""vmex: differentiable 3D MHD equilibrium solver and optimizer for fusion plasmas.
+
+The core iteration follows the VMEC2000 algorithm.
 
 Every name below is a lazy attribute of the top-level package
 (``import vmex as vj``): the owning module is imported on first access, and
@@ -99,9 +101,9 @@ links to the module that documents it.
 **Post-processing and plotting**
 
 - :func:`~vmex.core.boozer.run_booz_xform` — Boozer transform (booz_xform_jax)
-- :func:`~vmex.core.neoclassical.epsilon_effective_from_wout` /
-  :func:`~vmex.core.neoclassical.epsilon_effective_from_boozer` — optional
-  NEO_JAX effective-ripple profile
+- :func:`~vmex.core.neoclassical.epsilon_effective_3_2_from_state` /
+  :func:`~vmex.core.neoclassical.epsilon_effective_3_2_from_wout` — differentiable
+  effective-ripple profile ``epsilon_eff**(3/2)`` (Nemov bounce integrals)
 - :func:`~vmex.core.gammac.gamma_c_from_wout` — fast-ion ``Gamma_c`` profile
   from any compatible wout, without a solve
 - :func:`~vmex.core.tracing.essos_vmec_field` — hand a solved equilibrium to
@@ -168,10 +170,10 @@ from packaging.version import Version as _Version
 # SciPy 1.16 and JAX 0.7+ need Python 3.11, so Python 3.10 has lower floors.
 _MINIMUM_VERSIONS = (
     {"scipy": (1, 16), "jax": (0, 9, 2), "jaxlib": (0, 9, 2),
-     "booz_xform_jax": (0, 5, 2), "solvax": (0, 36, 2)}
+     "booz_xform_jax": (0, 5, 2), "solvax": (0, 37, 0)}
     if _sys.version_info >= (3, 11) else
     {"scipy": (1, 15), "jax": (0, 6, 2), "jaxlib": (0, 6, 2),
-     "booz_xform_jax": (0, 5, 2), "solvax": (0, 36, 2)})
+     "booz_xform_jax": (0, 5, 2), "solvax": (0, 37, 0)})
 
 
 def _check_supported_versions() -> None:
@@ -295,10 +297,10 @@ _LAZY_ATTRS: dict[str, tuple[str, str | None]] = {
     "plot_optimization_movie": (".core.plotting", "plot_optimization_movie"),
     "plot_optimization_objects": (".core.plotting", "plot_optimization_objects"),
     "run_booz_xform": (".core.boozer", "run_booz_xform"),
-    "epsilon_effective_from_boozer": (
-        ".core.neoclassical", "epsilon_effective_from_boozer"),
-    "epsilon_effective_from_wout": (
-        ".core.neoclassical", "epsilon_effective_from_wout"),
+    "epsilon_effective_3_2_from_state": (
+        ".core.neoclassical", "epsilon_effective_3_2_from_state"),
+    "epsilon_effective_3_2_from_wout": (
+        ".core.neoclassical", "epsilon_effective_3_2_from_wout"),
     "gamma_c_from_wout": (".core.gammac", "gamma_c_from_wout"),
     # alpha-particle tracing (ESSOS)
     "AlphaTracingResult": (".core.tracing", "AlphaTracingResult"),

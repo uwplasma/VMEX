@@ -103,6 +103,16 @@ with the restart the same call reaches 6.2e-14. The returned state is never
 worse than the host state. The measured case and its per-step trace are in the
 [analytical benchmark](https://github.com/rogeriojorge/vmex-benchmark-analytical).
 
+A fixed-boundary state whose anchor still ends above `refine_tol` has no
+certified derivative: `solve_implicit` returns NaN for its reverse and forward
+tangents, `solve_implicit_status` reports status 3, the optimizers treat the
+trial as a failed one, and the anchor residual of the latest refinement is
+`anchor_residual` in the solve statistics. The batched pullback
+`implicit_state_pullback_multi_rhs` returns NaN in the same case. With
+`refine_tol = numpy.inf` the check is skipped and the previous behaviour is
+kept. The free-boundary implicit lane has its own anchor and status and is
+not gated by this check.
+
 Public optimization factories expose the same `refine_tol`. Its default is
 a refinement target, not a universal observable-accuracy certificate. Qualify
 any change against nonlinear residuals and independently reconverged observable
@@ -180,8 +190,12 @@ follows, so a cold re-solve is the differentiated map. On `li383_low_res`,
 1 % from the first solve, they agree to 3e-6 on mean iota and 1e-4 on an
 interior `Z_sin` objective, where the released family left 1-3 % and 140x
 (`tests/test_implicit_grad_fd.py::test_li383_resolve_fd_matches_the_implicit_derivative`).
-A plain `vmex` run still releases it, as VMEC2000 does.
-Axisymmetric (`ntor = 0`) decks and the lasym `n = 0` entry are exact theta-origin gauges and stay released.
+A plain `vmex` run still releases it, as VMEC2000 does; `solve(..., hold_m1=True)`
+(also `solve_multigrid` and `solve_equilibrium`) holds it as the implicit solves do.
+The lasym `n = 0` entry is held too: at finite `mpol` it moves the surfaces (by
+1e-3 m on `up_down_asymmetric_tokamak` at every `ns` from 9 to 65), and holding it
+makes the 2-D asymmetric gradient equal re-solved differences to 1e-10
+(`tests/test_implicit_grad.py::test_lasym_2d_gradient_matches_resolved_central_differences`).
 
 For free-boundary solves, compare against re-solves anchored by Newton steps
 on the same projected coupled residual. A converged free-boundary solve at
@@ -190,7 +204,7 @@ differences of warm-started re-solves do not measure the adjoint. Against
 anchored roots the free-boundary adjoint agreed to 1e-9–6e-7 on the 0.5 %
 beta single-stage objective. The values the optimizer receives are those
 unanchored states, so the gradient and the value can refer to slightly
-different points (see the [research plan](https://github.com/uwplasma/vmex/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md), lane A).
+different points (see the [research plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md), lane A).
 
 Mirror ratio, iota and Boozer/QI diagnostics can amplify root, sampling or
 branch-selection differences. On `li383_low_res`,
@@ -201,7 +215,7 @@ adjoint is wrong. Compare raw/projected residuals, frozen state components and
 independently refined diagnostics. If no agreement window is resolved, report
 that observable's derivative as unqualified; frozen-path agreement alone does
 not close the gap. See the [validation record](validation.md) and current
-[research plan](https://github.com/uwplasma/vmex/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md) for the measured scope.
+[research plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md) for the measured scope.
 
 ## Forward mode for least-squares Jacobians
 

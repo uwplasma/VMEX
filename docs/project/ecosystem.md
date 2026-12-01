@@ -16,7 +16,7 @@ the others import it.
 | [virtual_casing_jax](https://github.com/uwplasma/virtual_casing_jax) | Virtual-casing exterior fields and their derivative kernels | `vmex[freeb]` |
 | [ESSOS](https://github.com/uwplasma/ESSOS) | Coils, Biot-Savart, particle tracing | `vmex[coils]` |
 
-Downstream codes (NEOPAX, NTX, DRBX, balloon_jax, FAX) import VMEX for
+Downstream codes (NEOPAX, NTX, DRBX, balloon_jax, ALFVEX) import VMEX for
 equilibria, WOUT files and Boozer tables. The PyPI name `vmec-jax` and the
 import name `vmec_jax` are retired; use `vmex`.
 
