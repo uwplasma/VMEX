@@ -1,11 +1,12 @@
 #!/usr/bin/env python
 """Optimize a piecewise-omnigenous boundary at finite beta for low bootstrap current and global MHD stability.
 
-This is pwO_optimization_finite_beta.py with the bootstrap band term on and one
-more residual row in the last stage: the finite-n ideal-MHD growth rates that
-AGNI computes for every toroidal family of the equilibrium. The row is
+This is pwO_optimization_finite_beta.py with the bootstrap band term on, the
+magnetic-well and Mercier limits off, and one more residual row in the last
+stage: the finite-n ideal-MHD growth rates that AGNI computes for every toroidal
+family of the equilibrium. The row is
 
-    sqrt(AGNI_WEIGHT) * sum_f sum_k softplus(gamma2_fk / GAMMA_SCALE),
+    sqrt(AGNI_WEIGHT) * sum_f sum_k SOFTNESS * softplus(gamma2_fk / (GAMMA_SCALE * SOFTNESS)),
 
 with gamma2_fk the TOP_K largest squared growth rates of family f (positive is
 unstable). The top modes of a family are close and swap under small boundary
@@ -20,8 +21,12 @@ two runs share the seed, the ladder, the budgets and every other weight.
 
 The growth rates are computed in a finite perturbation space (bandwidth
 AGNI_MPOL, AGNI_NTOR) on a fixed-boundary annulus; they rise with the
-bandwidth, so check the result at a larger one. Needs agnimhd
-(pip install "vmex[stability]") and takes about an hour on 16 cores.
+bandwidth and with AGNI_NRHO, so check the result at a larger one. Without the
+interchange limits this configuration is Mercier unstable, and a row on (6,5)
+lowers its global growth rates without making it stable; set
+MAGNETIC_WELL_FLOOR = 0.01 and MERCIER_MARGIN = 0.3 to add the limits back.
+Needs agnimhd (pip install "vmex[stability]"); the last stage takes one to two
+hours on 16 cores.
 """
 
 import os
