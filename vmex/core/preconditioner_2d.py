@@ -85,7 +85,12 @@ class Prec2DConfig:
         into its second-order Richardson stepper with ``time_step = 0.5``.
     gmres_restart:
         Arnoldi cycle size ``m`` of the inner GMRES (clamped to the problem
-        size for tiny cases).
+        size for tiny cases).  The Jacobian of the 1D-preconditioned force
+        has eigenvalues spread over several decades, and short cycles
+        stagnate: on the STELLOPT ``belt20`` tokamak GMRES(40) keeps 90 %
+        of the residual after 2000 iterations, while unrestarted GMRES
+        reaches ``rtol = 1e-2`` in 373.
+        Memory is ``m + 1`` vectors of the reduced state.
     gmres_max_restarts:
         Maximum number of GMRES restart cycles (outer iterations).
     gmres_rtol, gmres_atol:
@@ -101,7 +106,7 @@ class Prec2DConfig:
     threshold: float
     start_iteration: int = 10
     step: float = 1.0
-    gmres_restart: int = 40
+    gmres_restart: int = 400
     gmres_max_restarts: int = 3
     gmres_rtol: float = 1.0e-2
     gmres_atol: float = 0.0

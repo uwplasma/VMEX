@@ -304,7 +304,9 @@ restarted GMRES from SOLVAX (``solvax.gmres``) in
 tolerance yields an inexact Newton step; peak memory stays at one force
 graph. Activation mirrors the main ``evolve.f`` gates
 (:class:`~vmex.core.preconditioner_2d.Prec2DConfig`): finest grid only,
-``iter2 >= 10``, and ``fsqr + fsqz + fsql < prec2d_threshold``; the wiring in
+``iter2 >= 10``, and ``fsqr + fsqz + fsql < prec2d_threshold``, latched like
+``ictrl_prec2d`` until the next time-step restart, because the first Newton
+step can raise the residual above the threshold; the wiring in
 :mod:`vmex.core.solver` swaps the Newton direction for the 1D force
 direction under a ``lax.cond``, leaving the default 1D-only path untouched.
 It does **not** reproduce VMEC2000's distinct CG/GMRESR/TFQMR evolution
