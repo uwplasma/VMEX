@@ -191,6 +191,7 @@ EXECUTED_EXAMPLES = {
     "examples/optimization/pwO_optimization.py",
     "examples/optimization/pwO_optimization_finite_beta.py",
     "examples/optimization/pwO_optimization_finite_beta_stability.py",
+    "examples/optimization/QI_optimization_finite_beta_stability.py",
     "examples/optimization/QI_optimization_bootstrap.py",
     "examples/optimization/QI_optimization_bootstrap_dkx.py",
     "examples/optimization/QI_optimization_bootstrap_er.py",
@@ -1232,6 +1233,16 @@ def test_pwo_finite_beta_stability_example(tmp_path):
     out = _run_example(script, tmp_path, timeout=1800)
     assert "stability row = True" in out and "family 0: gamma2" in out
     assert (tmp_path / "input.pwO_finite_beta_stability_nfp3").exists()
+
+
+@pytest.mark.full
+def test_qi_finite_beta_stability_example(tmp_path):
+    """Smoke only: the QI optimization with the AGNI stability row runs and writes its deck."""
+    pytest.importorskip("agnimhd")
+    script = EXAMPLES / "optimization" / "QI_optimization_finite_beta_stability.py"
+    out = _run_example(script, tmp_path, timeout=1800)
+    assert "family 1: gamma2" in out
+    assert (tmp_path / "input.QI_finite_beta_stability_nfp2").exists()
 
 
 @pytest.mark.full  # nightly: every residual evaluation is a finite-beta solve

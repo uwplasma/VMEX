@@ -24,7 +24,6 @@ bandwidth, so check the result at a larger one. Needs agnimhd
 (pip install "vmex[stability]") and takes about an hour on 16 cores.
 """
 
-import hashlib
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -193,13 +192,8 @@ def stability_loss(stage_input, equilibrium):
     n_keep = {f: int(matfree_operator(agni_eq0, diffmat[f], assembly)["n_keep"]) for f in families}
     dtype = {f: operator_dtype(assembly, diffmat[f]) for f in families}
 
-    solved = {}  # the adjoint pass re-evaluates the loss at the same equilibrium: solve once
-
     def top_modes(family, *leaves):
         """gamma2 and eigenvectors of the TOP_K most unstable modes on the host; NaN when unresolved."""
-        key = hashlib.sha1(b"".join(np.ascontiguousarray(a).tobytes() for a in leaves)).hexdigest()
-        if solved.get(family, (None,))[0] == key:
-            return solved[family][1]
         nan = (np.full(TOP_K, np.nan), np.full((TOP_K, n_keep[family]), np.nan, dtype=dtype[family]))
         try:
             U, H = (np.asarray(a) for a in restricted_block(
@@ -211,7 +205,6 @@ def stability_loss(stage_input, equilibrium):
             print(f"  eigensolve failed: {str(error)[:100]}")
             out = nan
         print(f"  family {family}: gamma2 {', '.join(f'{g:.4e}' for g in out[0])}", flush=True)
-        solved[family] = (key, out)
         return out
 
     def loss(state, runtime):
