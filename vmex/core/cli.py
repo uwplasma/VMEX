@@ -1339,6 +1339,7 @@ def _run_stability(wout_path: Path, args, outdir: Path, *, emit, quiet: bool, so
     """``--stability`` driver (requires agnimhd); a WOUT this run did not solve is re-converged first."""
     from .agni import run_stability
 
+    outdir.mkdir(parents=True, exist_ok=True)
     try:
         run_stability(wout_path, outdir, families=args.stability_families, resolution=args.stability_resolution,
                       reconverge=not (solved or args.stability_no_reconverge),

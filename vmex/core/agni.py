@@ -551,6 +551,7 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     emit("   gamma^2 = (growth rate * a / v_A)^2, v_A from B = |Psi| / (pi a^2) and unit mass density. It depends "
          "on the resolution above and on the equilibrium's ns, mpol and ntor; no instability found is not a "
          "proof of stability.")
+    Path(outdir).mkdir(parents=True, exist_ok=True)
     stem = Path(outdir) / f"{Path(wout_path).stem.removeprefix('wout_')}_finite_n"
     figure = _plot_families(rows, np.asarray(extras["X"]).reshape(*shape, 3), nfp, axisym, stem.with_suffix(".png"))
     emit(f" Wrote finite-n stability figure: {figure} ({time.perf_counter() - t0:.1f} s in all)")

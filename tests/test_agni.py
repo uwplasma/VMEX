@@ -49,7 +49,9 @@ def test_stability_flag_reaches_the_driver_and_names_a_missing_agnimhd(tmp_path,
     wout.touch()  # the driver is stubbed, so the file is never read
     assert main([str(wout), "--stability", "--stability-families", "0", "2", "--stability-resolution", "8", "4", "3",
                  "--quiet"]) == 0
-    assert main([str(wout), "--stability", "--stability-no-reconverge", "--quiet"]) == 0
+    assert main([str(wout), "--stability", "--stability-no-reconverge", "--outdir", str(tmp_path / "a" / "b"),
+                 "--quiet"]) == 0
+    assert (tmp_path / "a" / "b").is_dir()  # created, as the other analyses do
     assert calls[0][0] == wout and calls[0][1]["families"] == [0, 2] and calls[0][1]["resolution"] == [8, 4, 3]
     assert [kw["reconverge"] for _, kw in calls] == [True, False]
 
