@@ -293,7 +293,10 @@ def test_implicit_boundary_gradient_matches_reconverged_fd():
 
     index = (int(inp.ntor), 1)
     implicit = float(np.asarray(jax.grad(objective)(params).rbc)[index])
-    step = 3.0e-4
+    # The bounce-well objective is piecewise smooth: at this equilibrium a
+    # kink lies within 1e-5 of the base boundary, and a 3e-4 step spans it
+    # (secant 0.8 % off).  Re-solves at ftol 1e-12 resolve a 1e-6 step.
+    step = 1.0e-6
     values = [
         objective(dataclasses.replace(
             params, rbc=params.rbc.at[index].add(sign * step)))
