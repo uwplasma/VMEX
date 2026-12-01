@@ -45,13 +45,10 @@ from scipy.optimize import minimize
 
 try:
     import gkx
-    from gkx.diagnostics.saturation import SaturationStopConfig, saturation_stop_decision
-    try:
-        from gkx.solvers_nonlinear_diagnostics import prepare_nonlinear_explicit_diagnostics
-    except ImportError:  # GKX 2.6/2.7, before the diagnostic modules were combined.
-        from gkx.solvers_nonlinear_diagnostic_integration import prepare_nonlinear_explicit_diagnostics
+    from gkx.diagnostics.saturation import SaturationStopConfig, assess_saturation
+    from gkx.solvers.nonlinear.diagnostics import prepare_nonlinear_explicit_diagnostics
 except ImportError:
-    raise SystemExit("This example needs GKX: pip install 'vmex[turbulence]'")
+    raise SystemExit("This example needs GKX 2.10 or later: pip install 'gkx>=2.10.0'")
 import vmex as vj
 from vmex import optimize as opt
 from vmex.core.turbulence import flux_tube_geometry
@@ -197,9 +194,8 @@ def saturate(equilibrium, seeds, label):
             if not np.isfinite([times[-1], fluxes[-1], wphi[-1], wg[-1]]).all():
                 raise FloatingPointError(
                     f"tube {tube} produced non-finite diagnostics at step {(chunk + 1) * SAMPLE_STEPS}")
-            decision = saturation_stop_decision(
-                times, fluxes, guard=wphi, free_energy_guard=wg,
-                config=SaturationStopConfig(rel_sem=SATURATION_REL_SEM))
+            decision = assess_saturation(
+                times, fluxes, SaturationStopConfig(rel_sem=SATURATION_REL_SEM))
             if decision["saturated"]:
                 break
             if time.perf_counter() - last_print > 10.0:
@@ -210,11 +206,11 @@ def saturate(equilibrium, seeds, label):
         print(f"tube s={tube[0]}, alpha={tube[1]}: {steps} steps, "
               f"{time.perf_counter() - start:.1f} s, "
               f"saturated={decision['saturated']}, "
-              f"Q = {decision['mean']} +- {decision['sem']}", flush=True)
+              f"Q = {decision.get('mean')} +- {decision.get('sem')}", flush=True)
         if not decision["saturated"] and not ci_smoke:
             raise RuntimeError(
                 f"tube {tube} did not saturate in {MAX_SATURATION_STEPS} steps: "
-                f"{decision['reasons']}")
+                f"{decision['status']}")
         saturation_traces.append(
             (f"{label}, s={tube[0]}, alpha={tube[1]}", times, fluxes, decision))
         states.append(state)
@@ -317,7 +313,7 @@ print(f"\nwindow heat flux {seed_flux:.5e} -> {final_flux:.5e} "
       "(one differentiated window each, a noisy estimate)")
 # Report the gate verdict with each estimate, including rejected CI windows.
 for label, _, _, decision in saturation_traces:
-    print(f"Q [{label}] = {decision['mean']} +- {decision['sem']} "
+    print(f"Q [{label}] = {decision.get('mean')} +- {decision.get('sem')} "
           f"(gate accepted={decision['saturated']})")
 
 input_path = inp.to_indata(f"input.{OUTPUT_NAME}")

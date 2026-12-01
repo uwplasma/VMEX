@@ -7,7 +7,7 @@
 [![Coverage](https://codecov.io/gh/uwplasma/vmex/branch/main/graph/badge.svg)](https://codecov.io/gh/uwplasma/vmex)
 [![Docs](https://img.shields.io/readthedocs/vmex/latest?label=docs)](https://vmex.readthedocs.io/en/latest/)
 
-VMEX is a JAX reimplementation of VMEC2000, the standard code for three-dimensional ideal-MHD equilibria of stellarators and tokamaks. It reads VMEC input decks, solves fixed- and free-boundary equilibria (NESTOR vacuum field driven by an MGRID table or coils), reproduces VMEC2000's iteration and writes standard `wout_*.nc` files. Because the solver is written in JAX, VMEX also differentiates the converged equilibrium through the implicit function theorem, so boundary, profile and coil parameters can be optimized with derivatives of the discrete equilibrium equations.
+VMEX is a differentiable solver and optimizer for three-dimensional ideal-MHD equilibria of fusion plasmas. It solves fixed- and free-boundary equilibria of stellarators, tokamaks and mirrors (NESTOR vacuum field driven by an MGRID table or coils) and differentiates the converged equilibrium through the implicit function theorem, so boundary, profile and coil parameters can be optimized with derivatives of the discrete equilibrium equations. The core iteration follows the VMEC2000 algorithm: VMEX reads VMEC input decks, reproduces VMEC2000's iteration and writes standard `wout_*.nc` files.
 
 The goal is fast, differentiable and VMEC2000-compatible equilibria for stellarator optimization, including single-stage design, in which the plasma boundary and the coils are optimized together. VMEX also computes Boozer transforms, fields and their derivatives, quasisymmetry, quasi-isodynamicity and stability diagnostics, and has a separate lane for open mirrors.
 
@@ -66,7 +66,7 @@ or pick what you need:
 | `pip install "vmex[freeb]"` | `virtual-casing-jax>=0.0.17` | the virtual-casing exterior field of the plasma (`VmecExtender`) |
 | `pip install "vmex[neoclassical]"` | `neo-jax>=1.2.0`, `dkx>=2.14.0` | the differentiable effective ripple `vmex.epsilon_effective_3_2_from_state` (NEO_JAX bounce integrals), the NEO_JAX transport screen (`vmex.core.neoclassical.screen_transport`) and `vmex --neoclassical` |
 | `pip install "vmex[turbulence]"` | `gkx>=2.6.0` (with `jax>=0.10.1`) | gyrokinetic turbulence-proxy objectives (`vmex.core.turbulence`) and `vmex --turbulence` |
-| `pip install "vmex[alfven]"` | `alfvex>=1.2.0`, `matplotlib` | shear-Alfven continuum gaps and a gap eigenmode with `vmex --alfven` |
+| `pip install "vmex[alfven]"` | `alfvex>=2.0.0`, `matplotlib` | shear-Alfven continuum gaps and a gap eigenmode with `vmex --alfven` |
 | `pip install "vmex[optimizers]"` | `jaxopt`, `optax` | the JAXopt and Optax optimization drivers |
 | `pip install "vmex[all]"` | all of the above | every example and documented workflow |
 
@@ -81,7 +81,7 @@ The same packages can be installed by name; the floors are the ones in `pyprojec
 | `neo-jax` | 1.2.0 | `vmex[neoclassical]` | `pip install "neo-jax>=1.2.0"` |
 | `dkx` | 2.14.0 | `vmex[neoclassical]` | `pip install "dkx>=2.14.0"` |
 | `gkx` | 2.6.0 | `vmex[turbulence]` | `pip install "gkx>=2.6.0"` |
-| `alfvex` | 1.2.0 | `vmex[alfven]` | `pip install "alfvex>=1.2.0"` |
+| `alfvex` | 2.0.0 | `vmex[alfven]` | `pip install "alfvex>=2.0.0"` |
 | `jaxopt`, `optax` | none | `vmex[optimizers]` | `pip install jaxopt optax` |
 
 ### Existing environments
@@ -492,7 +492,7 @@ summary figure, the geometry and the flux traces; the seed alone moves the flux 
 
 ## Shear-Alfvén eigenmodes
 
-`vmex --alfven` (needs `vmex[alfven]`) runs [FAX](https://github.com/uwplasma/FAX) on a solved equilibrium or a WOUT:
+`vmex --alfven` (needs `vmex[alfven]`) runs [ALFVEX](https://github.com/uwplasma/alfvex) on a solved equilibrium or a WOUT:
 the continuum of each mode family, its gaps (TAE, EAE, NAE, MAE, HAE, and BAE with pressure) and one gap eigenmode
 clear of the continuum ([options](docs/reference/cli.rst)), in about 30 s after the solve.
 

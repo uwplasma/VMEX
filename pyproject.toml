@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "vmex"
 version = "0.15.0"
-description = "JAX implementation of VMEC2000 with differentiable fixed-boundary and branch-local free-boundary research paths."
+description = "Differentiable 3D MHD equilibrium solver and optimizer for fusion plasmas"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{name = "Rogerio Jorge", email = "rogerio.jorge@wisc.edu"}]
@@ -100,10 +100,10 @@ turbulence = [
   "jax>=0.10.1",
   "jaxlib>=0.10.1",
 ]
-# Shear-Alfven continuum and global modes (``vmex --alfven``) via FAX (PyPI name
-# ``alfvex``). 1.2.0 has the local-gap ``fax.summary`` and ``fax.plot_summary``.
+# Shear-Alfven continuum and global modes (``vmex --alfven``) via ALFVEX (PyPI
+# ``alfvex``).
 alfven = [
-  "alfvex>=1.2.0",
+  "alfvex>=2.0.0",
   "matplotlib",
 ]
 # Coil geometry and VMEC/Boozer tracing, including fixed-step solver options.
