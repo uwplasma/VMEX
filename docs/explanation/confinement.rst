@@ -964,11 +964,9 @@ full-strength event and the value jumped by 5 to 10 % between field steps of
 are the values per surface, so the cost is the weighted sum of squares.
 Neither is a loss law (Velasco et al. validate :math:`\Gamma_\alpha` as the
 predictor; Bader et al. and Paul et al. document the imperfect correlation of
-such proxies with measured losses).  The smoothed :math:`\Gamma_\alpha` sits
-within 0.4 % of the sharp-threshold value on QA, 4-9 % below it on the nfp 4
-ellipse, 25-29 % above it on QH and 59-66 % above it on QI (thresholds of half-width 0.05 to
-0.2 give the same value to 2 % there; the sharp value is itself very sensitive,
-because many wells sit just below :math:`\gamma_c^*=0.2`).  On the bundled decks at
+such proxies with measured losses).  The smoothed :math:`\Gamma_\alpha` depends on the
+half-width of the threshold, because many wells sit just below
+:math:`\gamma_c^*=0.2`.  On the bundled decks at
 :math:`s\approx0.5`, half-widths 0.2 / 0.1 / 0.05 / 0.02 give 0.207 / 0.178 / 0.165 / 0.158
 on ``nfp4_QH_finite_beta``, 0.232 / 0.239 / 0.223 / 0.162 on ``nfp2_QI`` (no limit
 reached) and 1.8e-3 / 6.9e-4 / 7.0e-4 / 6.9e-4 on ``LandremanPaul2021_QA_lowres``.
@@ -1034,16 +1032,6 @@ matches central differences at a step of 3e-6 (0.693).  Through the solve at the
 budget the re-solved differences at 3e-6 give 0.6928 against reverse mode 0.6942 for
 :math:`\Gamma_c` and -4.398 against -4.269 for :math:`\Gamma_\alpha` (-4.907 at 1e-5);
 ``tests/test_fastion.py`` checks both at that step.
-
-For :math:`\Gamma_\alpha` (sum over three surfaces, 16 lines, re-solved central
-differences at steps of 3e-4 and 1e-4, first four coefficients) the reverse-mode
-gradient on QA is -0.573 / 17.70 / 9.99 / 11.57 against FD -0.558, 17.85, 10.40,
-11.96 (3e-4) and -0.575, 18.58, 10.37, 11.41 (1e-4); on the nfp 2 seed
--0.211 / 33.53 / 6.92 / 28.07 against -0.199, 31.21, 6.92, 28.08 and -0.196,
-33.29, 6.92, 27.95.  The largest differences (6-8 %) are in small or curved
-components; larger steps (1e-3) bend the response by 12 % on the second QA
-coefficient.  The cost of one value-and-gradient is 4-9 minutes on four cores at
-16 lines.
 
 .. _confinement-resolution:
 
