@@ -118,8 +118,11 @@ def apply_lambda_cos_axis_closure(lambda_cos: Array | None, *, modes: ModeTable)
     """Apply VMEC's asymmetric-lambda axis closure to the cos coefficients.
 
     VMEC2000: ``totzsp_mod.f`` (``totzspa``) sets ``lmncc(js=1, n, m=0) =
-    lmncc(js=2, n, m=0)`` for every ``n``, with no ``lthreed`` gate.  ``None``
-    (stellarator-symmetric runs) and ``ns < 2`` pass through.
+    lmncc(js=2, n, m=0)`` for every ``n``, with no ``lthreed`` gate.  The
+    moment method fixes only ``d lambda/d theta = 0`` at the axis (Hirshman &
+    Whitson 1983, Sec. V, Eq. 27c); this row closes the full-mesh lambda
+    discretization.  ``None`` (stellarator-symmetric runs) and ``ns < 2`` pass
+    through.
     """
     if lambda_cos is None or int(jnp.shape(lambda_cos)[0]) < 2:
         return lambda_cos

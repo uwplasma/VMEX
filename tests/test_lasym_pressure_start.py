@@ -41,14 +41,18 @@ def test_lasym_3d_pressure_deck_matches_vmec2000():
     (converged in 1055 iterations), values read from its wout.  The cosine
     lambda axis closure moves ``lmnc`` on the first half surface by a factor
     of two and the geometry by about 1e-6 relative; this code agrees to 1e-10.
+    The live field-line ``lmnc`` table carries the same closure as the wout.
     """
+    from vmex.core.stability import _ballooning_context
+    from vmex.core.turbulence import _wout_ballooning_context
     from dataclasses import replace
 
     from vmex.core import optimize as opt
 
     inp = replace(VmecInput.from_file(str(DECK)), ns_array=np.array([11]),
                   ftol_array=np.array([1e-14]), niter_array=np.array([20000]))
-    wout = opt.solve_equilibrium(inp).wout
+    eq = opt.solve_equilibrium(inp)
+    wout = eq.wout
     index = {(int(m), int(n)): k for k, (m, n) in enumerate(zip(wout.xm, wout.xn))}
     modes = [index[mn] for mn in ((0, 1), (0, 2), (1, 0), (1, 1))]
 
@@ -66,3 +70,8 @@ def test_lasym_3d_pressure_deck_matches_vmec2000():
     for (name, js), values in expected.items():
         np.testing.assert_allclose(np.asarray(getattr(wout, name))[js, modes], values,
                                    rtol=0, atol=1e-9, err_msg=f"{name}[{js}]")
+
+    live = np.asarray(_ballooning_context(eq.state, eq.runtime)["lmnc"])
+    from_wout = np.asarray(_wout_ballooning_context(wout)["lmnc"])
+    m0 = np.asarray(wout.xm) == 0
+    np.testing.assert_allclose(live[:, m0], from_wout[:, m0], rtol=0, atol=1e-12)
