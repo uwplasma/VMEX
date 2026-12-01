@@ -165,7 +165,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  vmex --trace wout_*.nc — trace alpha particles (ESSOS), plot losses\n"
             "  vmex --turbulence input.X — solve, then GKX linear + nonlinear turbulence\n"
             "  vmex --neoclassical wout_*.nc — DKX neoclassical transport, plot panels\n"
-            "  vmex --alfven wout_*.nc — FAX Alfven continuum gaps and a gap mode\n"
+            "  vmex --alfven wout_*.nc — ALFVEX Alfven continuum gaps and a gap mode\n"
             "  vmex --scale input.X [B R] — scale an input or WOUT\n"
             "  vmex --to-input wout_*.nc — reconstruct input.* from a WOUT\n"
             "  vmex --doctor          — installation and JAX backend diagnostics\n"
@@ -484,13 +484,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--alfven", action="store_true",
         help=(
-            "Shear-Alfven continuum with FAX (pip install 'vmex[alfven]') after solving an input "
+            "Shear-Alfven continuum with ALFVEX (pip install 'vmex[alfven]') after solving an input "
             "file, or from a wout_*.nc: local gaps per mode family (TAE, EAE, MAE, HAE, BAE) and a gap "
             "mode clear of the continuum. Writes *_alfven.png and *_alfven.json. Frequencies scale as the density^(-1/2)."
         ),
     )
     p.add_argument("--alfven-config", metavar="TOML", default=None,
-                   help="--alfven harmonics, grid and plasma from a `fax run` case file (unknown keys are rejected).")
+                   help="--alfven harmonics, grid and plasma from an `alfvex run` case file (unknown keys are rejected).")
     p.add_argument("--alfven-density", type=float, default=None, metavar="M3",
                    help="--alfven ion number density [m^-3] (default: 1e19).")
     p.add_argument("--alfven-ion-mass", type=float, default=None, metavar="AMU",
@@ -1304,7 +1304,7 @@ def _run_turbulence(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -
 
 
 def _run_alfven(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> None:
-    """``--alfven`` driver (requires FAX)."""
+    """``--alfven`` driver (requires ALFVEX)."""
     from .alfven_run import run_alfven
 
     try:
