@@ -15,7 +15,7 @@ from vmex.core.cli import main
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
 
 
-def test_alfven_flag_runs_after_a_solve_and_reports_missing_fax(tmp_path, monkeypatch):
+def test_alfven_flag_runs_after_a_solve_and_reports_missing_alfvex(tmp_path, monkeypatch):
     """The solve path hands its WOUT and the options to the driver; an ImportError becomes the dependency message."""
     from vmex import _compat
     from vmex.core import cli
@@ -34,49 +34,17 @@ def test_alfven_flag_runs_after_a_solve_and_reports_missing_fax(tmp_path, monkey
     with pytest.raises(VmecInputError, match="OPTIONAL DEPENDENCY") as err:
         cli._run_alfven(calls[0][0], args, tmp_path, emit=print, quiet=True)
     assert "alfvex>=" in str(err.value.hint)
-
-
-def test_import_alfvex_prefers_alfvex_and_falls_back_to_fax(monkeypatch):
-    """ALFVEX 2.x imports as ``alfvex``; releases up to 1.2.1 import as ``fax``."""
-    import sys
-    import types
-
-    from vmex import _compat
-
-    new, old = types.ModuleType("alfvex"), types.ModuleType("fax")
-    monkeypatch.setitem(sys.modules, "alfvex", new)
-    monkeypatch.setitem(sys.modules, "fax", old)
-    assert _compat.import_alfvex() is new
-    monkeypatch.setitem(sys.modules, "alfvex", None)  # None in sys.modules makes the import fail
-    assert _compat.import_alfvex() is old
-    # A failure inside an installed alfvex must surface, not fall back to fax.
-    monkeypatch.delitem(sys.modules, "alfvex")
-    real = __import__
-
-    def broken(name, *args, **kwargs):
-        if name == "alfvex":
-            raise ModuleNotFoundError("No module named 'netCDF4'", name="netCDF4")
-        return real(name, *args, **kwargs)
-
-    monkeypatch.setattr("builtins.__import__", broken)
-    with pytest.raises(ModuleNotFoundError, match="netCDF4"):
-        _compat.import_alfvex()
+    monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: "1.2.1")  # before the module was named alfvex
+    with pytest.raises(ImportError, match=r"alfvex>=2\.0\.0 \(found 1\.2\.1\)"):
+        _compat.require_optional("alfvex", "vmex --alfven")
 
 
 def test_alfven_cli_smoke(tmp_path, capsys, monkeypatch):
     import vmex
-    from vmex import _compat
-
-    try:
-        alfvex = _compat.import_alfvex()
-    except ImportError:
-        pytest.skip("ALFVEX is not installed")
-    if not hasattr(alfvex, "mode_families"):
-        pytest.skip("this ALFVEX predates the local-gap summary")
+    pytest.importorskip("alfvex")
     from vmex.core import optimize as opt
     from vmex.core.input import VmecInput
 
-    monkeypatch.setitem(_compat.OPTIONAL_MINIMUMS, "alfvex", "0")  # a source checkout of ALFVEX before its release
     inp = VmecInput.from_file(DATA_DIR / "input.shaped_tokamak_pressure")
     inp = dataclasses.replace(inp, ns_array=np.array([8]), ftol_array=np.array([1e-12]), niter_array=np.array([2000]))
     wout = vmex.write_wout(tmp_path / "wout_smoke.nc", opt.solve_equilibrium(inp).wout)

@@ -776,7 +776,7 @@ def require_x64() -> None:
 # `git pull` over an editable install fails with the fix, not a TypeError.
 OPTIONAL_MINIMUMS = {"essos": "0.22.0", "virtual-casing-jax": "0.0.17",
                      "neo-jax": "1.2.0", "gkx": "2.6.0",
-                     "dkx": "2.14.0", "alfvex": "1.2.0"}
+                     "dkx": "2.14.0", "alfvex": "2.0.0"}
 
 
 def require_optional(name: str, feature: str) -> None:
@@ -791,14 +791,3 @@ def require_optional(name: str, feature: str) -> None:
     if Version(found) < Version(minimum):
         raise ImportError(f'{feature} needs {name}>={minimum} (found {found}); '
                           f'run: pip install -U "{name}>={minimum}"')
-
-
-def import_alfvex():
-    """Return ALFVEX: the module ``alfvex`` from 2.0.0, ``fax`` up to 1.2.1."""
-    try:
-        import alfvex
-    except ModuleNotFoundError as exc:
-        if exc.name != "alfvex":
-            raise
-        import fax as alfvex
-    return alfvex

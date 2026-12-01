@@ -490,7 +490,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument("--alfven-config", metavar="TOML", default=None,
-                   help="--alfven harmonics, grid and plasma from an `alfvex run` (`fax run` up to 1.2.1) case file (unknown keys are rejected).")
+                   help="--alfven harmonics, grid and plasma from an `alfvex run` case file (unknown keys are rejected).")
     p.add_argument("--alfven-density", type=float, default=None, metavar="M3",
                    help="--alfven ion number density [m^-3] (default: 1e19).")
     p.add_argument("--alfven-ion-mass", type=float, default=None, metavar="AMU",

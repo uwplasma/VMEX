@@ -1,6 +1,6 @@
 """``vmex --alfven``: shear-Alfven continuum gaps and the widest-gap global mode of a solved equilibrium.
 
-Runs `ALFVEX <https://github.com/uwplasma/FAX>`_ (``pip install 'vmex[alfven]'``) on a WOUT through ``alfvex.from_wout`` and
+Runs `ALFVEX <https://github.com/uwplasma/alfvex>`_ (``pip install 'vmex[alfven]'``) on a WOUT through ``alfvex.from_wout`` and
 ``alfvex.summary`` and writes ``<case>_alfven.png`` and ``<case>_alfven.json``. Frequencies scale as the inverse square root
 of the mass density, so the assumed ion density and mass are printed in the JSON and the figure title.
 
@@ -30,10 +30,10 @@ def run_alfven(wout_path, outdir, *, config=None, density=None, ion_mass=None, n
     A key given in the case file (``[modes]``, ``[plasma]``, ``[geometry]`` mboz/nboz/surfaces, ``[run]`` ntheta/nzeta/count)
     replaces the default; ``density`` [m^-3] and ``ion_mass`` [amu] override the case. Raises ImportError if ALFVEX is missing.
     """
-    from .._compat import import_alfvex, require_optional
+    from .._compat import require_optional
 
     require_optional("alfvex", "vmex --alfven")
-    alfvex = import_alfvex()  # after the solve: importing ALFVEX enables x64
+    import alfvex  # after the solve: importing ALFVEX enables x64
 
     raw = tomllib.loads(Path(config).read_text()) if config else {}
     case = alfvex.load(raw)  # validates the schema, rejecting unknown keys
