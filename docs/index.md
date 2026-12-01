@@ -1,12 +1,12 @@
 # VMEX
 
-VMEX is a JAX reimplementation of VMEC2000, the standard code for
-three-dimensional ideal-MHD equilibria of stellarators and tokamaks. It reads
-VMEC input decks, solves fixed- and free-boundary equilibria (NESTOR vacuum
-field from an MGRID table or coils), reproduces VMEC2000's iterations and writes
-`wout_*.nc` files that load unchanged in simsopt and booz_xform. Unlike the
-Fortran original it differentiates the converged equilibrium through the
-implicit function theorem. Its goal is fast, differentiable and
+VMEX is a differentiable solver and optimizer for three-dimensional ideal-MHD
+equilibria of fusion plasmas. It solves fixed- and free-boundary equilibria of
+stellarators, tokamaks and mirrors (NESTOR vacuum field from an MGRID table or
+coils) and differentiates the converged equilibrium through the implicit
+function theorem. The core iteration follows the VMEC2000 algorithm: VMEX reads VMEC
+input decks, reproduces VMEC2000's iterations and writes `wout_*.nc` files that
+load unchanged in simsopt and booz_xform. Its goal is fast, differentiable and
 VMEC2000-compatible equilibria for stellarator optimization, including
 single-stage design of the plasma boundary and the coils together.
 
