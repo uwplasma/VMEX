@@ -82,7 +82,7 @@ def reject_net_axial_current(current_derivative: Any) -> None:
     ``I'(s)`` the coupled residual compares physically inconsistent fields and
     converges to a wrong answer without any diagnostic saying so.  See
     sections 17.3 and 31.4-R2 of the archived plan
-    (https://github.com/uwplasma/vmex/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md).
+    (https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md).
     """
 
     if isinstance(current_derivative, jax.core.Tracer):

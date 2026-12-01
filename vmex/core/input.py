@@ -83,6 +83,11 @@ _INDATA_ARRAY_BOUNDS: dict[str, tuple[tuple[int, int], ...]] = {
 }
 
 
+# VMEC2000 Krylov solvers for the 2-D preconditioned step (readin.f itype_precon);
+# VMEX solves that step with matrix-free GMRES for all of them.
+_KRYLOV_PRECON_TYPES = frozenset({"CG", "GMRES", "GMRESR", "TFQMR"})
+
+
 class UnsupportedInputModeError(ValueError):
     """An input requests semantics which VMEX does not implement.
 
@@ -139,6 +144,8 @@ _KNOWN_INDATA_NAMES = {
     "LBOOZ", "MBOOZ", "NBOOZ", "BOOZ_SURFACES",
     # VMEX extension: hot restart from a wout file (no VMEC2000 equivalent).
     "RESTART_WOUT",
+    # educational_VMEC: 1 selects NESTOR, 2 its alternative vacuum solver.
+    "VAC_1_2",
     # VMEX extension: free-boundary position control (see core/position_control.py).
     "LPOSITION_CONTROL", "POSITION_TARGET", "POSITION_INTERVAL",
     "POSITION_GAIN", "POSITION_NMAX",
@@ -630,13 +637,14 @@ def _validate_indata_modes(
         )
 
     precon_type = str(first("PRECON_TYPE", "NONE")).strip().upper()
-    if precon_type not in {"", "NONE", "DEFAULT", "GMRES"}:
+    if precon_type not in {"", "NONE", "DEFAULT"} | _KRYLOV_PRECON_TYPES:
         raise UnsupportedInputModeError(
             "D00H_PRECONDITIONER_MODE_UNSUPPORTED",
             "PRECON_TYPE",
-            "only NONE/DEFAULT (1-D) and VMEX matrix-free GMRES are implemented",
+            "only NONE/DEFAULT (1-D) and the VMEC2000 Krylov solvers "
+            "CG/GMRES/GMRESR/TFQMR are recognised",
         )
-    if precon_type == "GMRES" and int(first("PRE_NITER", -1)) != -1:
+    if precon_type in _KRYLOV_PRECON_TYPES and int(first("PRE_NITER", -1)) != -1:
         raise UnsupportedInputModeError(
             "D00I_ITERATION_CONTROL_UNSUPPORTED",
             "PRE_NITER",
@@ -666,6 +674,13 @@ def _validate_indata_modes(
             "D00J_OUTPUT_MODE_UNSUPPORTED",
             "LBOOZ",
             "INDATA-driven Boozer output is not implemented; use the --booz CLI option",
+        )
+    if int(first("VAC_1_2", 1)) != 1:
+        warnings.warn(
+            "VAC_1_2: the alternative vacuum solver of educational_VMEC is not "
+            "implemented; VMEX uses its NESTOR port",
+            RuntimeWarning,
+            stacklevel=3,
         )
     requested_legacy_artifacts = [
         name

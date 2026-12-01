@@ -2,9 +2,9 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/vmex.svg)](https://pypi.org/project/vmex/)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue.svg)](pyproject.toml)
-[![License](https://img.shields.io/github/license/uwplasma/vmex)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/uwplasma/vmex/ci.yml?branch=main&label=ci)](https://github.com/uwplasma/vmex/actions/workflows/ci.yml)
-[![Coverage](https://codecov.io/gh/uwplasma/vmex/branch/main/graph/badge.svg)](https://codecov.io/gh/uwplasma/vmex)
+[![License](https://img.shields.io/github/license/uwplasma/VMEX)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/uwplasma/VMEX/ci.yml?branch=main&label=ci)](https://github.com/uwplasma/VMEX/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/uwplasma/VMEX/branch/main/graph/badge.svg)](https://codecov.io/gh/uwplasma/VMEX)
 [![Docs](https://img.shields.io/readthedocs/vmex/latest?label=docs)](https://vmex.readthedocs.io/en/latest/)
 
 VMEX is a differentiable solver and optimizer for three-dimensional ideal-MHD equilibria of fusion plasmas. It solves fixed- and free-boundary equilibria of stellarators, tokamaks and mirrors (NESTOR vacuum field driven by an MGRID table or coils) and differentiates the converged equilibrium through the implicit function theorem, so boundary, profile and coil parameters can be optimized with derivatives of the discrete equilibrium equations. The core iteration follows the VMEC2000 algorithm: VMEX reads VMEC input decks, reproduces VMEC2000's iteration and writes standard `wout_*.nc` files.
@@ -108,8 +108,8 @@ The same packages can be installed by name; the floors are the ones in `pyprojec
 ### From source
 
 ```console
-git clone --filter=blob:none https://github.com/uwplasma/vmex
-cd vmex
+git clone --filter=blob:none https://github.com/uwplasma/VMEX
+cd VMEX
 pip install -e ".[all,dev]"
 ```
 
@@ -492,7 +492,7 @@ summary figure, the geometry and the flux traces; the seed alone moves the flux 
 
 ## Shear-Alfvén eigenmodes
 
-`vmex --alfven` (needs `vmex[alfven]`) runs [ALFVEX](https://github.com/uwplasma/alfvex) on a solved equilibrium or a WOUT:
+`vmex --alfven` (needs `vmex[alfven]`) runs [ALFVEX](https://github.com/uwplasma/ALFVEX) on a solved equilibrium or a WOUT:
 the continuum of each mode family, its gaps (TAE, EAE, NAE, MAE, HAE, and BAE with pressure) and one gap eigenmode
 clear of the continuum ([options](docs/reference/cli.rst)), in about 30 s after the solve.
 
@@ -663,8 +663,8 @@ Defaults for CPU, GPU and whole nodes, and when to change them: [running on CPU,
 The examples live in the repository, not in the wheel. From a clone:
 
 ```console
-git clone --filter=blob:none https://github.com/uwplasma/vmex
-cd vmex
+git clone --filter=blob:none https://github.com/uwplasma/VMEX
+cd VMEX
 pip install -e ".[all]"
 vmex examples/data/input.circular_tokamak --plot
 python examples/take_fixed_boundary_gradients.py
@@ -696,5 +696,5 @@ then the [API](https://vmex.readthedocs.io/en/latest/reference/api/basic.html),
 [VMEC compatibility](https://vmex.readthedocs.io/en/latest/reference/vmec2000-compatibility.html) and
 [troubleshooting](https://vmex.readthedocs.io/en/latest/howto/troubleshoot.html) pages. For development,
 `pip install -e ".[dev]"` and `python tools/preflight.py --static`. Report issues with the input deck
-and `vmex --doctor` output. See the [license](LICENSE) and the [archived plan](https://github.com/uwplasma/vmex/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md).
+and `vmex --doctor` output. See the [license](LICENSE) and the [archived plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md).
 If you use VMEX, please cite [Single-Shot Single-Stage Stellarators](https://arxiv.org/abs/2611.29090) (P. F. Gil, L. Fu, R. Jorge and A. A. Kaptanoglu, arXiv:2611.29090, 2026) and this repository; BibTeX entries are on the [references page](https://vmex.readthedocs.io/en/latest/project/references.html) and in [CITATION.cff](CITATION.cff).
