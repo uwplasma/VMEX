@@ -802,26 +802,21 @@ def test_lasym_growth_rate_gradient_matches_finite_differences(lasym_finite_beta
 
 
 def test_every_field_line_lane_reaches_an_asymmetric_state(lasym_finite_beta_eq):
-    """Ballooning, turbulence and Gamma_c all run on a lasym equilibrium.
+    """Ballooning and turbulence run on a lasym equilibrium.
 
-    All three share one parity-complete field-line geometry, and each now has
+    Both share one parity-complete field-line geometry, and each has
     its own asymmetric evidence rather than a guard: ballooning through the
     zero-sine and LASYM-of-a-symmetric-deck gates above, turbulence against
-    simsopt's ``vmec_fieldlines`` on an asymmetric deck, and Gamma_c through
-    the exact reflection identity.  Nothing here should raise, and nothing
+    simsopt's ``vmec_fieldlines`` on an asymmetric deck.  Nothing here should raise, and nothing
     should come back non-finite.
     """
-    from vmex.core import gammac, turbulence
+    from vmex.core import turbulence
     eq = lasym_finite_beta_eq
     lam = np.asarray(stab.ballooning_lambda(eq.state, eq.runtime, **FAST))
     assert np.all(np.isfinite(lam))
     geom = turbulence.gk_fieldline_geometry(eq.state, eq.runtime, ntheta=16)
     assert np.all(np.isfinite(np.asarray(geom["bmag"])))
     assert float(np.min(np.asarray(geom["bmag"]))) > 0.0
-    out = gammac.gamma_c_state(eq.state, eq.runtime, surfaces=(0.5,), nalpha=4,
-                               num_transit=2, points_per_transit=32,
-                               num_pitch=8, quadrature_order=16)
-    assert np.all(np.isfinite(np.asarray(out["gamma_c"])))
 
 
 # ---------------------------------------------------------------------------
@@ -1055,3 +1050,26 @@ def test_selected_near_threshold_gap_qualifies_vector(n, coupling_eps):
     # Numerically unresolved vectors may return NaN, never a bad finite rule.
     if np.isfinite(tangent):
         np.testing.assert_allclose(tangent,expected,atol=np.sqrt(eps),rtol=0.)
+
+
+
+def test_lambda_tables_close_the_m0_axis_row_like_the_wout(finite_beta_3d_eq):
+    """The live field-line tables carry the m = 0 lambda axis closure.
+
+    A radial stencil that reaches the axis (``radial_order = 4`` at
+    ``s_index = 2``, or any surface at small ``ns``) reads row 0 of the
+    full-mesh lambda tables.  The live tables equal the tables rebuilt from
+    the same state's wout on every row except the m = 1 axis entries, where
+    the live table keeps the physical zero and the wout inverse keeps the
+    ``wrout.f`` substitution ``f(1) = f(2)``.
+    """
+    from vmex.core.turbulence import _wout_ballooning_context
+
+    eq = finite_beta_3d_eq
+    live = np.asarray(stab._ballooning_context(eq.state, eq.runtime)["lmns"])
+    from_wout = np.asarray(_wout_ballooning_context(eq.wout)["lmns"])
+    m = np.asarray(eq.wout.xm, dtype=int)
+    scale = np.abs(from_wout).max()
+    np.testing.assert_allclose(live[1:], from_wout[1:], rtol=0, atol=1e-12 * scale)
+    np.testing.assert_allclose(live[0, m != 1], from_wout[0, m != 1], rtol=0, atol=1e-12 * scale)
+    assert np.abs(from_wout[0, m == 0]).max() > 0.1 * scale  # the closure is exercised

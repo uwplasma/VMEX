@@ -44,6 +44,8 @@ links to the module that documents it.
 - :class:`~vmex.core.wout.WoutData` / :func:`~vmex.core.wout.read_wout` /
   :func:`~vmex.core.wout.write_wout` / :func:`~vmex.core.wout.wout_from_state`
   / :func:`~vmex.core.wout.wout_from_result` (the one-call form: deck + solve result)
+- :func:`~vmex.core.statephysics.wout_tables_from_state` — the wout radial and Fourier
+  tables of a state, traceable (gradients flow)
 - :func:`~vmex.core.turbulence.gk_fieldline_geometry_from_wout` — GK
   field-line geometry from any compatible wout, without a solve
 - :func:`~vmex.core.scaling.scale_input` / :func:`~vmex.core.scaling.scale_wout`
@@ -102,7 +104,7 @@ links to the module that documents it.
 - :func:`~vmex.core.neoclassical.epsilon_effective_3_2_from_state` /
   :func:`~vmex.core.neoclassical.epsilon_effective_3_2_from_wout` — differentiable
   effective-ripple profile ``epsilon_eff**(3/2)`` (Nemov bounce integrals)
-- :func:`~vmex.core.gammac.gamma_c_from_wout` — fast-ion ``Gamma_c`` profile
+- :func:`~vmex.core.fastion.fast_ion_from_wout` — fast-ion ``Gamma_c`` / ``Gamma_alpha``
   from any compatible wout, without a solve
 - :func:`~vmex.core.tracing.essos_vmec_field` — hand a solved equilibrium to
   ESSOS as an ``essos.fields.Vmec`` (optional ESSOS dependency);
@@ -257,6 +259,7 @@ _LAZY_ATTRS: dict[str, tuple[str, str | None]] = {
     "write_wout": (".core.wout", "write_wout"),
     "wout_from_state": (".core.wout", "wout_from_state"),
     "wout_from_result": (".core.wout", "wout_from_result"),
+    "wout_tables_from_state": (".core.statephysics", "wout_tables_from_state"),
     "gk_fieldline_geometry_from_wout": (
         ".core.turbulence", "gk_fieldline_geometry_from_wout"),
     # hot restart
@@ -298,7 +301,7 @@ _LAZY_ATTRS: dict[str, tuple[str, str | None]] = {
         ".core.neoclassical", "epsilon_effective_3_2_from_state"),
     "epsilon_effective_3_2_from_wout": (
         ".core.neoclassical", "epsilon_effective_3_2_from_wout"),
-    "gamma_c_from_wout": (".core.gammac", "gamma_c_from_wout"),
+    "fast_ion_from_wout": (".core.fastion", "fast_ion_from_wout"),
     # alpha-particle tracing (ESSOS)
     "AlphaTracingResult": (".core.tracing", "AlphaTracingResult"),
     "essos_vmec_field": (".core.tracing", "essos_vmec_field"),
