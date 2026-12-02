@@ -651,7 +651,8 @@ def _resolve_prec2d(
     selects VMEX's block-preconditioned JAX/SOLVAX Newton--GMRES path.
     VMEC2000's ``CG``, ``GMRESR`` and ``TFQMR`` solve the same preconditioned
     step and run on that GMRES path with a warning.  The Newton step holds the
-    vacuum field fixed, so a free-boundary input refuses the 2D path.
+    vacuum field fixed, so a free-boundary input warns and keeps the 1-D path;
+    an explicit ``prec2d`` with a free-boundary input raises.
     """
     if prec2d is None:
         if isinstance(source, VmecInput):
@@ -674,12 +675,17 @@ def _resolve_prec2d(
             raise NotImplementedError(
                 f"PRECON_TYPE={pt_normalized} is not a VMEC2000 preconditioner type"
             )
+        if isinstance(source, VmecInput) and source.lfreeb:
+            warnings.warn(
+                f"PRECON_TYPE={pt_normalized}: the 2-D preconditioner is fixed-boundary "
+                "only; this LFREEB = T run uses the 1-D preconditioner (PRECON_TYPE = 'NONE')",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            return None
         prec2d = Prec2DConfig(threshold=float(thr), finest=bool(finest))
-    if isinstance(source, VmecInput) and source.lfreeb:
-        raise ValueError(
-            "PRECON_TYPE: the 2D Newton preconditioner is fixed-boundary only; "
-            "set PRECON_TYPE = 'NONE' for LFREEB = T"
-        )
+    elif isinstance(source, VmecInput) and source.lfreeb:
+        raise ValueError("Prec2DConfig: the 2-D Newton preconditioner is fixed-boundary only")
     return prec2d
 
 

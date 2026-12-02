@@ -547,8 +547,8 @@ uses this contract:
      - deliberate divergence
      - Block-tridiagonal Hessian assembled from exact JAX JVPs (VMEC2000
        uses finite differences), preconditioning SOLVAX GMRES on the exact
-       JVP.  Fixed-boundary only: with ``LFREEB = T`` the setup refuses it,
-       because the Newton step holds the vacuum field fixed.
+       JVP.  Fixed-boundary only: the Newton step holds the vacuum field
+       fixed, so with ``LFREEB = T`` the run warns and uses ``NONE``.
    * - ``CG``, ``GMRESR``, ``TFQMR``
      - run on the ``GMRES`` path
      - Same preconditioned step; a warning says so.

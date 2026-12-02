@@ -304,8 +304,8 @@ loop carry. Activation mirrors the main ``evolve.f`` gates
 step can raise the residual above the threshold; the wiring in
 :mod:`vmex.core.solver` swaps the Newton direction for the 1D force
 direction under a ``lax.cond``, leaving the default 1D-only path untouched.
-The step holds the vacuum field fixed, so the 2D path is fixed-boundary only
-and a free-boundary input refuses it at setup.
+The step holds the vacuum field fixed, so the 2D path is fixed-boundary only:
+a free-boundary input warns and runs the 1D path.
 It does **not** reproduce VMEC2000's distinct CG/GMRESR/TFQMR evolution
 algorithms or its ``PRE_NITER`` budget mutation; see
 :doc:`/reference/vmec2000-compatibility`.
