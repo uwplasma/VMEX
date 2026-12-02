@@ -1268,7 +1268,7 @@ def _newton_step(
 
     def do_newton(stored):
         f0, jvp = jax.linearize(force, x0)
-        # batched probes assemble faster on CPU; one at a time compiles 40 % faster on GPU
+        # batched probes assemble faster on CPU; single probes compile faster on GPU
         device = jax.config.jax_default_device
         cpu = getattr(device, "platform", device or jax.default_backend()) == "cpu"
         factors = lax.cond(stored[0], lambda: stored[1],
