@@ -393,7 +393,7 @@ def test_schur_lanes_are_reusable_and_leak_nothing_per_gradient(monkeypatch, cap
     """
     inp = dataclasses.replace(
         lasym_free_input(DATA).change_resolution(
-            mpol=3, ntor=0, ntheta=10, nzeta=4),
+            mpol=3, ntor=0, ntheta=10, nzeta=1),
         ns_array=np.array([5]), ftol_array=np.array([1.0e-5]),
         niter_array=np.array([1000]))
     field = lasym_free_field()
@@ -1004,7 +1004,7 @@ def test_anchor_linear_solve_is_a_newton_correction_of_the_coupled_residual():
     """
     inp = dataclasses.replace(
         lasym_free_input(DATA).change_resolution(
-            mpol=3, ntor=0, ntheta=10, nzeta=4),
+            mpol=3, ntor=0, ntheta=10, nzeta=1),
         ns_array=np.array([5]), ftol_array=np.array([1.0e-6]),
         niter_array=np.array([400]))
     field = lasym_free_field()
@@ -1483,7 +1483,7 @@ def test_boundary_schur_adjoint_reproduces_the_coupled_gcrot_gradient(monkeypatc
     # the same DIII-D equilibrium at mpol=10, which preserves the 2% agreement
     # while reducing the measured call from 791 s to 128 s.
     base = lasym_free_input(DATA).change_resolution(
-        mpol=10, ntor=0, ntheta=30, nzeta=4)
+        mpol=10, ntor=0, ntheta=30, nzeta=1)
     inp = dataclasses.replace(
         base, ns_array=np.array([8]),
         ftol_array=np.array([1.0e-8]), niter_array=np.array([2500]))
@@ -1957,7 +1957,7 @@ def test_anchor_factor_backends_invert_the_scaled_bulk_bands(block_factor):
     """
     inp = dataclasses.replace(
         lasym_free_input(DATA).change_resolution(
-            mpol=3, ntor=0, ntheta=10, nzeta=4),
+            mpol=3, ntor=0, ntheta=10, nzeta=1),
         ns_array=np.array([5]), ftol_array=np.array([1.0e-6]),
         niter_array=np.array([400]))
     field = lasym_free_field()
