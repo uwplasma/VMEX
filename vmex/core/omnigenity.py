@@ -192,10 +192,18 @@ def _boozer_kernel_state(state, rt, *, rows, s_half, mboz, nboz, oversample,
             constants, grids, oversample, rt.resolution.nfp)
         xm_b = np.asarray(grids.xm_b, dtype=float)
         xn_b = np.asarray(grids.xn_b, dtype=float)
-    magnetic_only = not geometry and (
-        "magnetic_only" in inspect.signature(booz_xform_jax_impl).parameters)
+    impl_params = inspect.signature(booz_xform_jax_impl).parameters
+    magnetic_only = not geometry and ("magnetic_only" in impl_params)
+    extra_kw = {"magnetic_only": True} if magnetic_only else {}
+    if "config" in impl_params and len(rows) > 8:
+        try:
+            from booz_xform_jax.jax_api import BoozerConfig
+            extra_kw["config"] = BoozerConfig(
+                mboz=int(mboz), nboz=int(nboz), surface_chunk=8)
+        except Exception:
+            pass
     out = booz_xform_jax_impl(
-        **({"magnetic_only": True} if magnetic_only else {}),
+        **extra_kw,
         rmnc=stack("rmnc"), zmns=stack("zmns"), lmns=stack("lmns"),
         bmnc=stack("bmnc"), bsubumnc=stack("bsubumnc"),
         bsubvmnc=stack("bsubvmnc"), iota=stack("iota"),

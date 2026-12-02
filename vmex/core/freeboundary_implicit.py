@@ -1143,15 +1143,13 @@ def _host_boundary_schur_adjoint(
     to 31 s. The final answer is certified against the original coupled
     transpose operator.
     """
-    icfg = cfg.implicit
-    field = cfg.field_from_parameters(field_parameters)
-    rt = dataclasses.replace(
-        im.runtime_from_params(params, icfg), rcon0=rcon0, zcon0=zcon0,
-        lfreeb=True, jmax=int(icfg.resolution.ns),
-        presf_ns_scale=_presf_ns_scale_traceable(
-            params, icfg.inp, int(icfg.resolution.ns)),
-    )
-    bsqvac = jax.lax.stop_gradient(cfg.vacuum_program.bsq(frozen, rt, field))
+    # The Schur columns come from NESTOR's dense edge response, which is its
+    # exact linearization at this root: a VMEC transpose per column instead
+    # of a NESTOR reverse sweep.  Reuse its primal ``bsqvac = response[0]``
+    # for the bulk blocks to avoid a redundant full NESTOR solve.
+    response = _edge_response(
+        cfg, params, field_parameters, frozen, rcon0, zcon0)
+    bsqvac = response[0]
     lower_blocks, diagonal, upper_blocks, row_scale, column_scale = (
         _frozen_bulk_blocks(params, field_parameters, frozen, rcon0, zcon0,
                             mask, z_star, bsqvac, cfg=cfg,
@@ -1160,14 +1158,9 @@ def _host_boundary_schur_adjoint(
     coupled_pullback = _prepare_transpose(
         z_star, params, field_parameters, frozen, rcon0, zcon0,
         residual=coupled_residual)
-    # The Schur columns come from NESTOR's dense edge response, which is its
-    # exact linearization at this root: a VMEC transpose per column instead
-    # of a NESTOR reverse sweep.  The answer is still certified on the exact
-    # coupled transpose below.
     edge_pullback = _prepare_response_transpose(
         z_star, params, field_parameters, frozen, rcon0, zcon0, mask,
-        _edge_response(cfg, params, field_parameters, frozen, rcon0, zcon0),
-        cfg=cfg, formulation="raw")
+        response, cfg=cfg, formulation="raw")
 
     dtype = rhs.R_cos.dtype
     packed_mask = np.asarray(_pack_state(mask, mask, cfg=cfg)[-1])
