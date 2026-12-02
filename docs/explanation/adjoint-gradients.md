@@ -138,9 +138,10 @@ inventory, with the call site each class serves:
 3. `solvax.tridiagonal_solve(_checked)` performs the per-mode radial 1D
    preconditioner solves (`vmex/core/preconditioner.py`; the `precondn.f` /
    `scalfor.f` analogue — see {doc}`iteration`).
-4. `solvax.gmres` solves the matrix-free 2D block-preconditioner Newton
-   direction (`vmex/core/preconditioner_2d.py`; matvec
-   `v -> jvp(g, state, v)`; the `precon2d.f` analogue).
+4. `solvax.gmres`, preconditioned by `solvax.block_thomas_factor` /
+   `block_thomas_solve` on the assembled radial Hessian, solves the 2D
+   block-preconditioner Newton direction (`vmex/core/preconditioner_2d.py`;
+   the `precon2d.f` analogue).
 5. `solvax.chunk_map` / `auto_chunk_size` bound memory for Jacobian columns
    and multi-RHS batches (`vmex/core/optimize.py`).
 6. The free-boundary Schur transpose (`vmex/core/freeboundary_implicit.py`)

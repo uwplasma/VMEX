@@ -545,9 +545,9 @@ uses this contract:
        or lambda scaling.
    * - ``GMRES``
      - deliberate divergence
-     - Exact JAX JVP of the preconditioned force, solved matrix-free by
-       restarted SOLVAX GMRES.  VMEC2000 assembles a block-tridiagonal
-       operator by finite differences.
+     - Block-tridiagonal Hessian assembled from exact JAX JVPs (VMEC2000
+       uses finite differences), preconditioning SOLVAX GMRES on the exact
+       JVP.
    * - ``CG``, ``GMRESR``, ``TFQMR``
      - rejected when active
      - Not aliases for VMEX GMRES.
