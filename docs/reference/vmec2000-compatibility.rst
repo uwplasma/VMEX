@@ -210,7 +210,9 @@ Symmetry and resolution
        mgrid's planes per period raises before iteration one
        (``mgrid_mod.f``'s ``ier_flag = 9``); ``NZETA = 0`` picks the smallest
        divisor at or above ``2*NTOR+4``, where VMEC2000 simply rejects (see
-       :func:`vmex.core.freeboundary.free_boundary_resolution`).
+       :func:`vmex.core.freeboundary.free_boundary_resolution`).  With
+       ``NTOR = 0`` and a one-plane mgrid VMEX solves at ``NZETA = 1`` and
+       warns when an explicit ``NZETA > 1`` is overridden; VMEC2000 rejects it.
 
 Multigrid ladder and stepping
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
