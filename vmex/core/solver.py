@@ -648,33 +648,39 @@ def _resolve_prec2d(
     An explicit ``prec2d`` config wins (used verbatim); otherwise it is built
     from ``precon_type``/``prec2d_threshold`` (input defaults, overridable).
     ``NONE`` and VMEC2000's ``DEFAULT`` select the parity 1-D path.  ``GMRES``
-    selects VMEX's documented matrix-free JAX/SOLVAX Newton--GMRES path.
+    selects VMEX's block-preconditioned JAX/SOLVAX Newton--GMRES path.
     VMEC2000's ``CG``, ``GMRESR`` and ``TFQMR`` solve the same preconditioned
-    step and run on that GMRES path with a warning.
+    step and run on that GMRES path with a warning.  The Newton step holds the
+    vacuum field fixed, so a free-boundary input refuses the 2D path.
     """
-    if prec2d is not None:
-        return prec2d
-    if isinstance(source, VmecInput):
-        pt = source.precon_type if precon_type is None else precon_type
-        thr = source.prec2d_threshold if prec2d_threshold is None else prec2d_threshold
-    else:
-        pt = "NONE" if precon_type is None else precon_type
-        thr = 1e-30 if prec2d_threshold is None else prec2d_threshold
-    pt_normalized = str(pt).strip().upper()
-    if pt_normalized in {"NONE", "DEFAULT"}:
-        return None
-    if pt_normalized in {"CG", "GMRESR", "TFQMR"}:
-        warnings.warn(
-            f"PRECON_TYPE={pt_normalized}: VMEX solves the 2-D preconditioned "
-            "step with matrix-free GMRES",
-            RuntimeWarning,
-            stacklevel=2,
+    if prec2d is None:
+        if isinstance(source, VmecInput):
+            pt = source.precon_type if precon_type is None else precon_type
+            thr = source.prec2d_threshold if prec2d_threshold is None else prec2d_threshold
+        else:
+            pt = "NONE" if precon_type is None else precon_type
+            thr = 1e-30 if prec2d_threshold is None else prec2d_threshold
+        pt_normalized = str(pt).strip().upper()
+        if pt_normalized in {"NONE", "DEFAULT"}:
+            return None
+        if pt_normalized in {"CG", "GMRESR", "TFQMR"}:
+            warnings.warn(
+                f"PRECON_TYPE={pt_normalized}: VMEX solves the 2-D preconditioned "
+                "step with GMRES",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        elif pt_normalized != "GMRES":
+            raise NotImplementedError(
+                f"PRECON_TYPE={pt_normalized} is not a VMEC2000 preconditioner type"
+            )
+        prec2d = Prec2DConfig(threshold=float(thr), finest=bool(finest))
+    if isinstance(source, VmecInput) and source.lfreeb:
+        raise ValueError(
+            "PRECON_TYPE: the 2D Newton preconditioner is fixed-boundary only; "
+            "set PRECON_TYPE = 'NONE' for LFREEB = T"
         )
-    elif pt_normalized != "GMRES":
-        raise NotImplementedError(
-            f"PRECON_TYPE={pt_normalized} is not a VMEC2000 preconditioner type"
-        )
-    return Prec2DConfig(threshold=float(thr), finest=bool(finest))
+    return prec2d
 
 
 def _loop_driver_config(
@@ -1262,8 +1268,11 @@ def _newton_step(
 
     def do_newton(stored):
         f0, jvp = jax.linearize(force, x0)
+        # batched probes assemble faster on CPU; one at a time compiles 40 % faster on GPU
+        device = jax.config.jax_default_device
+        cpu = getattr(device, "platform", device or jax.default_backend()) == "cpu"
         factors = lax.cond(stored[0], lambda: stored[1],
-                           lambda: block_hessian_factors(jvp, x0.shape, lam))
+                           lambda: block_hessian_factors(jvp, x0.shape, lam, batch=32 if cpu else 1))
         # the linearized force is its own Jacobian: GMRES reuses the trace
         delta, _sol = newton_direction(jvp, jnp.zeros_like(x0), -f0, cfg, factors=factors)
         parts = dict(zip(channels, jnp.split(delta, len(channels), axis=1)))
