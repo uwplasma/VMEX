@@ -1143,6 +1143,7 @@ def _host_boundary_schur_adjoint(
     to 31 s. The final answer is certified against the original coupled
     transpose operator.
     """
+    icfg = cfg.implicit
     # The Schur columns come from NESTOR's dense edge response, which is its
     # exact linearization at this root: a VMEC transpose per column instead
     # of a NESTOR reverse sweep.  Reuse its primal ``bsqvac = response[0]``
