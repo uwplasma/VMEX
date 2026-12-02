@@ -254,7 +254,7 @@ jobs:
         run: |
           # AGNI is pinned to a commit of its main branch; the stability extra's
           # PyPI floor (agnimhd 0.3.1) is the release the code also supports.
-          uv pip install ".[coils,turbulence,freeb,stability]" pytest pytest-cov pytest-xdist \
+          uv pip install ".[coils,turbulence,freeb,neoclassical,stability]" pytest pytest-cov pytest-xdist \
             "agnimhd @ git+https://github.com/rahulgaur104/AGNI@8ce24d787b8737db3e17631670ec5d3144522d38"
       - name: Add XLA compile headroom
         if: runner.os == 'Linux'
