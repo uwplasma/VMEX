@@ -5,6 +5,7 @@ casing are optional dependencies, required only by these coil workflows.
 """
 
 from dataclasses import dataclass, replace
+from functools import partial
 import gc
 import json
 import time
@@ -23,6 +24,8 @@ def coil_field(coils):
     """Batched Cartesian Biot–Savart field, preserving the point-array shape."""
     from essos.fields import BiotSavart
     field = BiotSavart(coils)
+    if hasattr(field, "B_batch"):
+        return field.B_batch
     return lambda points: jax.vmap(field.B)(points.reshape(-1, 3)).reshape(points.shape)
 
 
@@ -113,14 +116,51 @@ class CoilPenalty:
             curvature = jnp.maximum(coils.curvature[:n] / self.curvature_limit - 1, 0)
             gamma, points = coils.gamma, surface.gamma.reshape(-1, 3)
 
-            def gap(first, second, limit):
-                distance = jnp.sqrt(jnp.min(jnp.sum((first[:, None] - second[None, :])**2, axis=-1), axis=1) + 1e-30)
+            def gap(first, second, limit, block_size=256):
+                if jnp is np:
+                    distance = jnp.sqrt(jnp.min(jnp.sum((first[:, None] - second[None, :])**2, axis=-1), axis=1) + 1e-30)
+                    return jnp.maximum(1 - distance / limit, 0)
+                n_sec = second.shape[0]
+                b = min(block_size, n_sec)
+                pad = (-n_sec) % b
+                sec = jnp.pad(second, ((0, pad), (0, 0)), mode="edge") if pad else second
+                blocks = sec.reshape((-1, b, 3))
+
+                @partial(jax.checkpoint, prevent_cse=False)
+                def min_block(best, blk):
+                    d2 = jnp.min(jnp.sum((first[:, None] - blk[None, :])**2, axis=-1), axis=1)
+                    return jnp.minimum(best, d2), None
+
+                init = jnp.full((first.shape[0],), jnp.inf, dtype=first.dtype)
+                min_d2, _ = jax.lax.scan(min_block, init, blocks)
+                distance = jnp.sqrt(min_d2 + 1e-30)
                 return jnp.maximum(1 - distance / limit, 0)  # per node of ``first``
 
-            pairs = jnp.triu_indices(len(coils), 1)
-            coil_gap = (worst(jax.vmap(lambda i, j: gap(gamma[i], gamma[j], self.coil_distance))(*pairs))
-                        if len(coils) > 1 else 0.)
-            surface_gap = worst(jax.vmap(lambda curve: gap(curve, points, self.surface_distance))(gamma[:n]))
+            n_total = len(coils)
+            if n_total > 1:
+                if n_total == n * getattr(coils, "nfp", 1) * (1 + int(getattr(coils, "stellsym", False))) and 2 * n < n_total:
+                    i_idx = np.repeat(np.arange(n), n_total)
+                    j_idx = np.tile(np.arange(n_total), n)
+                    keep = i_idx != j_idx
+                    pairs = (jnp.asarray(i_idx[keep]), jnp.asarray(j_idx[keep]))
+                else:
+                    pairs = jnp.triu_indices(n_total, 1)
+                if jnp is np:
+                    coil_gap = worst(jax.vmap(lambda i, j: gap(gamma[i], gamma[j], self.coil_distance))(*pairs))
+                else:
+                    pair_fn = partial(jax.checkpoint, prevent_cse=False)(
+                        lambda ij: gap(gamma[ij[0]], gamma[ij[1]], self.coil_distance)
+                    )
+                    coil_gap = worst(jax.lax.map(pair_fn, pairs))
+            else:
+                coil_gap = 0.0
+            if jnp is np:
+                surface_gap = worst(jax.vmap(lambda curve: gap(curve, points, self.surface_distance))(gamma[:n]))
+            else:
+                surf_fn = partial(jax.checkpoint, prevent_cse=False)(
+                    lambda curve: gap(curve, points, self.surface_distance)
+                )
+                surface_gap = worst(jax.lax.map(surf_fn, gamma[:n]))
             return .5 * jnp.asarray([
                 self.length_weight * jnp.mean(length**2),
                 self.curvature_weight * worst(curvature)**2,
@@ -153,8 +193,15 @@ def total_normal_field(inp, coils, state, runtime, nphi, ntheta, precision, *, d
         return (jnp.sum(field * data.normal, axis=0) / jnp.sqrt(B2), area / jnp.sum(area),
                 jnp.sum(field**2, axis=0) / B2 - 1)
     interface = vc.PlasmaVacuumInterface.from_surface_data(data, digits=digits, precision=precision)
-    return (interface.bnormal_residual(coil_field(coils)) / jnp.sqrt(B2), interface.weights,
-            interface.pressure_balance_residual(coil_field(coils)) / B2)
+    ext = coil_field(coils)
+    if hasattr(interface, "external_B") and hasattr(interface, "B_plasma"):
+        field = interface.external_B(ext)
+        normal = interface.Bn_plasma + jnp.sum(field * interface.normal, axis=0)
+        Bout2 = jnp.sum((interface.B_plasma + field) ** 2, axis=0)
+        jump = Bout2 - interface.Bin_mag2 - 2.0 * vc.MU0 * interface.p_edge
+        return normal / jnp.sqrt(B2), interface.weights, jump / B2
+    return (interface.bnormal_residual(ext) / jnp.sqrt(B2), interface.weights,
+            interface.pressure_balance_residual(ext) / B2)
 
 
 def coils_around_boundary(inp, n_coils, order, offset, *, n_segments=64, stellsym=True, current=1.0):

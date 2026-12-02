@@ -635,3 +635,31 @@ def test_free_boundary_check_can_use_more_modes_than_the_optimized_deck(harness,
         ss.VmecError("stop here")))
     *_, held = ss.verify_design(h.joint, np.ones(5), prefix="test", ns=31, free_mpol=8, verbose=False)
     assert seen == [{"mpol": 8, "ntor": 8, "ntheta": 32, "nzeta": 32}] and "error" in held
+
+
+def test_total_normal_field_evaluates_external_B_once(monkeypatch):
+    data = NS(B_total=jnp.array([[[0., 0.]], [[0., 0.]], [[3., 4.]]]))
+    ext_calls = []
+    ones = jnp.ones((3, 1, 2))
+
+    def ext_B(ext):
+        ext_calls.append(ext)
+        return ones
+
+    interface = NS(
+        weights=jnp.array([[.25, .75]]),
+        normal=jnp.array([[[0., 0.]], [[0., 0.]], [[1., 1.]]]),
+        B_plasma=jnp.zeros((3, 1, 2)),
+        Bn_plasma=jnp.zeros((1, 2)),
+        Bin_mag2=jnp.array([[9., 16.]]),
+        p_edge=0.0,
+        external_B=ext_B,
+    )
+    monkeypatch.setattr(ss, "coil_field", lambda coils: "batched-field")
+    monkeypatch.setattr(ss.vc, "surface_field_data_from_state", lambda *a, **kw: data)
+    monkeypatch.setattr(ss.vc, "PlasmaVacuumInterface", NS(from_surface_data=lambda *a, **kw: interface))
+    normal, weights, jump = ss.total_normal_field(Deck(), "coils", "state", "context", 1, 2, None)
+    assert ext_calls == ["batched-field"]
+    np.testing.assert_allclose(normal, [[1 / 3, 1 / 4]])
+    np.testing.assert_allclose(jump, [[(3 - 9) / 9, (3 - 16) / 16]])
+    assert weights is interface.weights
