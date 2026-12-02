@@ -1030,8 +1030,12 @@ along that tangent over coefficient changes of 3e-5, so differences at those ste
 do not measure the local slope; at the default budget the kernel gradient (0.694)
 matches central differences at a step of 3e-6 (0.693).  Through the solve at the default
 budget the re-solved differences at 3e-6 give 0.6928 against reverse mode 0.6942 for
-:math:`\Gamma_c` and -4.398 against -4.269 for :math:`\Gamma_\alpha` (-4.907 at 1e-5);
-``tests/test_fastion.py`` checks both at that step.
+:math:`\Gamma_c` and -4.398 against -4.269 for :math:`\Gamma_\alpha` (-4.907 at 1e-5).
+The default budget holds the well integrals of every pitch level of a line at once: one value
+of this deck peaks at 8.7 GB on CPU and its tangent at 15 GB.  ``tests/test_fastion.py``
+therefore checks the forward tangent (``implicit_state_tangent_multi_rhs`` and one ``jax.jvp``,
+equal to reverse mode to nine digits) at the same step with its small budget: 0.857 against
+0.852 for :math:`\Gamma_c` and 3.86 against 3.69 for :math:`\Gamma_\alpha`, 3.3 GB at peak.
 
 .. _confinement-resolution:
 

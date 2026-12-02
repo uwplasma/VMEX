@@ -1,4 +1,4 @@
-"""Boozer-form fast-ion proxies: adapter contract and the gradient through the implicit solve."""
+"""Boozer-form fast-ion proxies: adapter contract and the derivative through the implicit solve."""
 
 from __future__ import annotations
 
@@ -44,28 +44,33 @@ def test_adapter_values_ordering_and_bounds(li383):
     assert np.all(np.asarray(out["gamma_alpha"]) <= np.asarray(out["f_trapped"]) + 1e-9)
 
 
-@pytest.mark.full  # 7 min and 12 GB at peak: too large for a shared PR runner
-@pytest.mark.parametrize("proxy, tolerance", [("gamma_c", 0.01), ("gamma_alpha", 0.05)])
-def test_gradient_through_the_solve_matches_converged_finite_differences(proxy, tolerance):
-    """Reverse mode vs central differences of the re-solved value on nfp4_QH_warm_start (ns = 31, iota -1.05).
+def test_tangent_through_the_solve_matches_converged_finite_differences():
+    """Forward mode vs central differences of the re-solved values on nfp4_QH_warm_start (ns = 31, iota -1.05).
 
-    Default budget, s = 0.48, ``rbc[ntor + 1, 1]``, step 3e-6.  Measured: Gamma_c AD 0.69424 against FD 0.69282
-    (0.2 %); larger steps leave the local slope (0.7034 at 1e-5, 0.8333 at 3e-5) because the value has bumps of
-    about 5e-4 relative over coefficient changes of 3e-5 (docs/explanation/confinement.rst).
-    Gamma_alpha: AD -4.2691 against FD -4.3977 (2.9 %) and -4.9074 at 1e-5.
+    ``FAST`` budget, s = 0.48, ``rbc[ntor + 1, 1]``, step 3e-6.  The state tangent is the implicit-function
+    response (``implicit_state_tangent_multi_rhs``) and one ``jax.jvp`` carries it through both proxies; reverse
+    mode gives the same derivative to nine digits.  Measured: Gamma_c 0.85726 against 0.85229 (0.6 %; 0.85267 at
+    1e-6), Gamma_alpha 3.8595 against 3.6854 (4.7 %; 3.6856 at 1e-6).  Larger steps leave the local slope (Gamma_c
+    0.7344 at 1e-5): the value has bumps at that scale (docs/explanation/confinement.rst).  36 s and 3.3 GB at peak.
     """
     inp = VmecInput.from_file(DATA / "input.nfp4_QH_warm_start")
-    params = im.params_from_input(inp, device=None)
-    index, step = (int(inp.ntor) + 1, 1), 3e-6
+    cfg = im.make_config(inp, ns=31, ftol=1e-14, max_iterations=20000, adjoint_tol=1e-13)
+    params = im.params_from_input(inp)
+    zero = jax.tree.map(jnp.zeros_like, params)
+    direction = dataclasses.replace(zero, rbc=zero.rbc.at[int(inp.ntor) + 1, 1].set(1.0))
+    step = 3e-6
 
-    def objective(p):
-        sol = im.run(inp, p, ns=31, ftol=1e-14, max_iterations=20000, adjoint_tol=1e-13, device=None)
-        return fastion.fast_ion_from_state(sol.state, sol.runtime, (0.5,), budget=FastIonBudget())[proxy][0]
+    def proxies(state, p):
+        out = fastion.fast_ion_from_state(state, im.runtime_from_params(p, cfg), (0.5,), budget=FAST)
+        return jnp.stack([out["gamma_c"][0], out["gamma_alpha"][0]])
 
-    ad = float(np.asarray(jax.grad(objective)(params).rbc)[index])
-    v = [float(objective(dataclasses.replace(params, rbc=jnp.asarray(params.rbc).at[index].add(s * step))))
-         for s in (-1.0, 1.0)]
-    assert abs(ad / ((v[1] - v[0]) / (2 * step)) - 1) < tolerance
+    state, mask = im.solve_implicit_with_aux(params, cfg)
+    dz, report = im.implicit_state_tangent_multi_rhs(params, cfg, state, mask, jax.tree.map(lambda x: x[None], direction))
+    assert np.all(np.asarray(report.converged))
+    ad = np.asarray(jax.jvp(proxies, (state, params), (jax.tree.map(lambda x: x[0], dz), direction))[1])
+    v = [np.asarray(proxies(im.solve_implicit(p, cfg), p)) for p in
+         (jax.tree.map(lambda a, b, s=sign: a + s * step * b, params, direction) for sign in (-1.0, 1.0))]
+    np.testing.assert_array_less(np.abs(ad / ((v[1] - v[0]) / (2 * step)) - 1), [0.01, 0.05])
 
 
 def test_class_contract_and_validation(li383):
