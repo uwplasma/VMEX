@@ -40,7 +40,7 @@ remaining VMEC2000 output quantities (``eqfor.f``/``spectrum.f``/
 from __future__ import annotations
 
 import functools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -767,6 +767,10 @@ def wout_from_state(
 
     # -- resolution / static tables (Nyquist-extended trig) ----------------
     ns = int(np.shape(state.R_cos)[0])
+    if vacuum_output is not None and int(inp.ntor) == 0 and np.shape(vacuum_output.bsubu)[-1] == 1:
+        # An NTOR = 0 solve over a one-plane mgrid runs on one plane whatever
+        # NZETA says (free_boundary_resolution); write it on that plane.
+        inp = replace(inp, nzeta=1)
     res = resolution_from_input(inp, ns=ns)
     mpol, ntor, nfp, lasym = int(res.mpol), int(res.ntor), int(res.nfp), bool(res.lasym)
     ntheta, nzeta = int(res.ntheta), int(res.nzeta)
