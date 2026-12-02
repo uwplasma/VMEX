@@ -8,6 +8,7 @@ FEWER iterations (the R20 showcase claim).
 
 from __future__ import annotations
 
+import functools
 from dataclasses import replace
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from vmex.core.fourier import Resolution
 from vmex.core.input import VmecInput
 from vmex.core import solver as solver_module
 from vmex.core.preconditioner_2d import (
-    Prec2DConfig, flat_operator, newton_direction,
+    Prec2DConfig, block_hessian_factors, flat_operator, newton_direction,
 )
 from vmex.core.solver import (
     SpectralState, _initial_state, _preconditioned_force_signed, _resolve_prec2d,
@@ -242,8 +243,8 @@ def test_newton_phase_reaches_ftol_in_few_steps(tmp_path) -> None:
     PREC2D_THRESHOLD, and GMRES(40) stagnates on the Jacobian's spread
     spectrum.  With the threshold re-tested every iteration and 40-vector
     cycles this rung takes 38 iterations after switch-on and the full deck
-    stalls near fsq = 1e-14; with the latched gate and 400-vector cycles
-    it takes about five.
+    stalls near fsq = 1e-14; with the latched gate and the block-Hessian
+    preconditioner it takes three.
     """
     from vmex.core.multigrid import solve_multigrid
 
@@ -259,4 +260,31 @@ def test_newton_phase_reaches_ftol_in_few_steps(tmp_path) -> None:
     total = history[:, :3].sum(axis=1)
     switch_on = int(np.argmax((total < 1e-10) & (np.arange(len(total)) >= 9)))
     assert 0 < switch_on
-    assert result.iterations - switch_on <= 15
+    assert result.iterations - switch_on <= 8
+
+
+def test_block_hessian_preconditions_the_newton_solve() -> None:
+    """The three-colour block assembly of ``precon2d.f`` recovers the Jacobian.
+
+    The scaled force couples radial neighbours only, so solving with the
+    assembled bands inverts the exact Jacobian and preconditioned GMRES
+    needs a few iterations, whatever the conditioning of the Jacobian.
+    """
+    inp = VmecInput.from_file(str(DATA_DIR / "input.circular_tokamak"))
+    r0 = resolution_from_input(inp)
+    rt = prepare_runtime(inp, replace(r0, ns=6))
+    state = _initial_state(rt.setup)
+    _gc, _res, diag = evaluate_forces(state, rt)
+    force, x0, lam = solver_module._newton_force(
+        rt, state, diag.cache, jnp.asarray(30), jnp.asarray(1e-8))
+    cfg = Prec2DConfig(threshold=1.0, gmres_rtol=1e-10)
+
+    @functools.partial(jax.jit, static_argnums=1)
+    def iterations(x0, preconditioned):
+        f0, jvp = jax.linearize(force, x0)
+        factors = block_hessian_factors(jvp, x0.shape, lam) if preconditioned else None
+        return newton_direction(force, x0, -f0, cfg, factors=factors)[1]
+
+    sol = iterations(x0, True)
+    assert bool(sol.converged) and int(sol.iterations) <= 5
+    assert not bool(iterations(x0, False).converged)  # 60 plain GMRES iterations

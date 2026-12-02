@@ -24,7 +24,7 @@ from vmex.core.multigrid import (  # noqa: E402
     interpolate_state, solve_free_boundary_multigrid,
 )
 from vmex.core.preconditioner_2d import Prec2DConfig  # noqa: E402
-from vmex.core.solver import SpectralState, resolution_from_input  # noqa: E402
+from vmex.core.solver import SpectralState, _resolve_prec2d, resolution_from_input  # noqa: E402
 REPO = Path(__file__).resolve().parents[1]
 DECK = REPO / "examples" / "data" / "input.cth_like_free_bdy_lasym_small"
 MGRID = REPO / "examples" / "data" / "mgrid_cth_like_lasym_small.nc"
@@ -365,20 +365,13 @@ def test_rejects_fixed_boundary_input() -> None:
         solve_free_boundary_multigrid(inp, external_field=object())
 
 
-@pytest.mark.full
-def test_free_boundary_accepts_active_2d_preconditioner() -> None:
-    """The fixed-boundary preconditioner controls remain live in free mode."""
-    inp = VmecInput.from_file(DECK)
-    cfg = Prec2DConfig(
-        threshold=1e-2, start_iteration=45, step=0.05,
-        gmres_restart=2, gmres_max_restarts=1, gmres_rtol=0.1,
-    )
-    result = FB.solve_free_boundary(
-        inp, mgrid_path=MGRID, resolution=resolution_from_input(inp, ns=7),
-        max_iterations=55, error_on_no_convergence=False, prec2d=cfg,
-    )
-    assert result.iterations == 55
-    assert np.all(np.isfinite([result.fsqr, result.fsqz, result.fsql]))
+def test_free_boundary_keeps_1d_preconditioner() -> None:
+    """The 2D Newton step holds the vacuum field fixed: fixed-boundary only."""
+    inp = replace(VmecInput.from_file(DECK), precon_type="GMRES")
+    with pytest.warns(RuntimeWarning, match="fixed-boundary only"):
+        assert _resolve_prec2d(inp, None, None, None) is None
+    with pytest.raises(ValueError, match="fixed-boundary only"):
+        _resolve_prec2d(inp, Prec2DConfig(threshold=1e-2), None, None)
 
 
 @pytest.mark.full

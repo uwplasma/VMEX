@@ -52,9 +52,9 @@ Module map
      - 1D radial preconditioner, vectorized tridiagonal (Thomas) solve
      - ``precondn.f``, ``scalfor.f``, ``lamcal.f90``, ``tridslv``
    * - :mod:`~vmex.core.preconditioner_2d`
-     - 2D block preconditioner: matrix-free Newton step (``jax.jvp``
-       Hessian-vector products + SOLVAX GMRES)
-     - ``Hessian/precon2d.f`` (jog-free)
+     - 2D block preconditioner: Newton step, ``jax.jvp``-assembled
+       block-tridiagonal Hessian preconditioning SOLVAX GMRES
+     - ``Hessian/precon2d.f``
    * - :mod:`~vmex.core.step`
      - damped 2nd-order Richardson step, ``dtau`` damping (``ndamp=10``),
        ``irst`` back-off
