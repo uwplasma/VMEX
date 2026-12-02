@@ -90,15 +90,16 @@ from the same boundary and profiles):
 |---|---|---|---|
 | AGNI's DSHAPE tokamak, `n = 1, 2, 3` | `8.3e-6`, `2.72e-4`, `2.81e-4` | `6.4e-6`, `2.77e-4`, `2.89e-4` | `1.6e-4`, `4.1e-4`, `6.4e-4` |
 | AGNI's QH (`iota` prescribed), families 0, 1, 2 | `3.2e-5`, `6.6e-5`, `6.8e-5` | `3.7e-5`, `7.0e-5`, `7.8e-5` (`ns = 129`) | `4.1e-6`, `4.8e-5`, `4.7e-5` |
-| QI, NFP 2, beta 5 %, zero current, family 1 | `1.9e-4` (`M = 9`) | `1.8e-4` (`MPOL = 6`), `2.2e-4` (`MPOL = 9`) | `1.9e-4`, `1.6e-4` |
+| QI, NFP 2, beta 5 %, zero current, family 1 | `1.9e-4`, `2.4e-4` (`M = 9`, `10`) | `1.8e-4` (`MPOL = 6`), `2.2e-4` (`MPOL = 9`) | `1.9e-4`, `1.6e-4` |
 | QI, NFP 4, twice its pressure, families 0, 1 | `5.8e-4`, `4.9e-4` (`M = 8`; `1.8e-3`, `1.7e-3` at `M = 5`) | `5.5e-4`, `7.7e-4` | `4.7e-4`, `4.3e-4` |
 
 On the DSHAPE and QH cases both codes are converged and the equilibria agree
 (`iota`, `<|B|>` and `a` to four digits, the Pfirsch-Schlueter amplitude to
 0.5 %): the force-balance current is within 2 to 24 % of DESC; `curl B` is off by
 up to a factor of eight on the QH case and nineteen on DSHAPE `n = 1`, where its
-modes sit next to the axis. On the QI NFP 2 case both are within 15 % of DESC
-at `MPOL = 9`.
+modes sit next to the axis. On the QI NFP 2 case DESC itself moves by 25 %
+between `M = 9` and `10` (edge `iota` 0.470 and 0.431, against 0.464 in VMEX), and
+both VMEX currents fall inside that spread.
 
 A harmonic whose `m iota + n` changes sign inside the plasma is resonant: its
 force-balance Pfirsch-Schlueter amplitude goes as `1/(m iota + n)`, and an
