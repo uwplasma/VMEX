@@ -1235,7 +1235,8 @@ def _newton_step(
     """2D-preconditioner Newton direction, gated on the activation predicate.
 
     Returns ``(direction, active)``.  When ``active`` (finest grid,
-    ``fsq_raw < threshold``, ``iteration >= start_iteration``, and the base
+    ``fsq_raw < threshold`` where the caller passes the best raw residual
+    since the last restart, ``iteration >= start_iteration``, and the base
     ``gate``), ``direction`` is the damped-Newton replacement for the 1D force
     ``gc_signed``: it solves ``J delta = -gc_signed`` with matrix-free GMRES
     (``J = d(preconditioned force)/d(state)`` at ``state``, exact HVP via
@@ -1923,11 +1924,15 @@ def _make_body(
         # and the default 1D path is byte-identical.  When active, take a
         # damped Newton step (state += cfg.step * (-J^{-1} gc)) with zeroed
         # velocity, mirroring evolve.f's xcdot reset on prec2d activation.
+        # evolve.f latches ictrl_prec2d once fsq drops below the threshold:
+        # a Newton step that raises fsq must not hand control back to the
+        # 1D path, so the gate reads the best raw fsq since the last restart.
         if rt.prec2d is not None:
             fsqz_prev_used = jnp.where(restart, fsqz_c, carry.fsqz)
             newton_dir, prec2d_active = _newton_step(
                 rt, state_r, gc_f, cache_f, it, fsqz_prev_used,
-                fsqr_f + fsqz_f + fsql_f, stepping & (~reeval_bad),
+                jnp.minimum(fsqr_f + fsqz_f + fsql_f, res1_n),
+                stepping & (~reeval_bad),
             )
             state_newton = jax.tree.map(
                 lambda x, d: x + rt.prec2d.step * d, state_r, newton_dir
