@@ -167,6 +167,30 @@ so VMEX leaves both out.
   assembly/factor/solve is explicitly placed on CPU
   ({doc}`/explanation/nestor-vacuum`).
 
+## Single-stage optimization on multi-GPU and HPC systems
+
+While an individual VMEC equilibrium solve stays on one device, the dominant
+single-stage coil and exterior-field evaluations (`essos.BiotSavart.B_batch`,
+`virtual_casing_jax`, and `booz_xform_jax`) shard automatically across all
+visible JAX devices when launched with multiple GPUs or multi-node Slurm ranks:
+
+- **Multi-core CPUs:** XLA uses host threads by default; expose multiple
+  logical host devices for sharded coil/virtual-casing/Boozer objectives with
+  `XLA_FLAGS="--xla_force_host_platform_device_count=4"`.
+- **Multi-node GPUs (Slurm / NERSC Perlmutter):** call
+  `solvax.initialize_distributed()` (or `jax.distributed.initialize()`) at
+  script startup and launch one rank per GPU with the interconnect NCCL plugin:
+
+```bash
+srun -N 2 -n 8 --gpus-per-node=4 --gpu-bind=none \
+  shifter --module=gpu,nccl-cu13-plugin --image=nvcr.io/nvidia/jax:26.10-py3 \
+  python3 run_single_stage.py
+```
+
+`CoilPenalty` batches surface Biot-Savart queries through `B_batch`, avoids
+redundant quadrature re-evaluation across terms, and pairs with checkpointed
+virtual-casing and Boozer chunks to keep reverse-mode memory bounded per GPU.
+
 ## Verify what you got
 
 ```console
