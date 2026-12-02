@@ -240,6 +240,26 @@ def test_force_balance_current_keeps_the_current_profile(deck):
 
 
 @needs_agni
+def test_resonant_harmonics_keep_the_equilibrium_current(deck):
+    """A harmonic with ``m iota + n`` changing sign inside the plasma keeps ``curl B``; the others are solved.
+
+    Its force-balance Pfirsch-Schlueter amplitude would be ``1/(m iota + n)``, which a nested-surface
+    equilibrium cannot carry (Newcomb 1959).  Here ``(m, n) = (6, 2)`` is resonant across the shells.
+    """
+    inp, state, runtime, nodes, _ = deck
+    nodes = {**nodes, "theta": np.linspace(0, 2 * np.pi, 13, endpoint=False),
+             "zeta": np.linspace(0, np.pi, 5, endpoint=False)}
+    curl, balanced = (jax.jit(agni.make_agni_map(runtime, nodes, inp=inp, force_balance=fb))((state, runtime))
+                      for fb in (False, True))
+    F0, F1 = (np.fft.fft2((np.asarray(eq.sqrtg) * np.asarray(eq.J_sup_zeta)).reshape(SHAPE[0], 13, 5), axes=(1, 2))
+              for eq in (curl, balanced))
+    den = 6 * np.asarray(curl.iota).reshape(SHAPE[0], -1)[:, 0] + 2
+    assert den.min() < 0 < den.max()
+    np.testing.assert_allclose(F1[:, 6, 1], F0[:, 6, 1], rtol=1e-10)  # m = 6, n = 2 (k = 1 of nfp = 2)
+    assert np.abs(F1[:, 2, 1] - F0[:, 2, 1]).max() > 1e-3 * np.abs(F0[:, 2, 1]).max()  # (2, 2) is solved
+
+
+@needs_agni
 def test_validate_passes_on_the_concrete_output(mapped):
     eq, _ = mapped
     assert eq.validate() is eq

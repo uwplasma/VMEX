@@ -357,8 +357,12 @@ def make_agni_map(
         io = iota.reshape(shape)[:, :1, :1]
         den = m_fft * io + k_fft
         A = jnp.where(represented, -c * m_fft / jnp.where(represented, den, 1.0), 0.0)
-        F_hat = (A * jnp.fft.fft2(S, axes=(1, 2))).at[:, 0, 0].set(F00 * S[0].size if F00 is not None
-                                                                   else jnp.fft.fft2(F_curl, axes=(1, 2))[:, 0, 0])
+        F_curl_hat = jnp.fft.fft2(F_curl, axes=(1, 2))
+        # A harmonic resonant inside the plasma (m iota + n changes sign) has a 1/(m iota + n) Pfirsch-Schlueter
+        # current that a nested-surface equilibrium cannot carry; it keeps the equilibrium's own (curl B) value.
+        resonant = (den.min(axis=0) < 0.0) & (den.max(axis=0) > 0.0)
+        F_hat = jnp.where(resonant, F_curl_hat, A * jnp.fft.fft2(S, axes=(1, 2)))
+        F_hat = F_hat.at[:, 0, 0].set(F00 * S[0].size if F00 is not None else F_curl_hat[:, 0, 0])
         F = jnp.real(jnp.fft.ifft2(F_hat, axes=(1, 2))).reshape(-1)
         io, c = (jnp.broadcast_to(x, shape).reshape(-1) for x in (io, c))
         return ((io * F / sqrtg + c)[:, None] * e[..., 1] + (F / sqrtg)[:, None] * e[..., 2])
