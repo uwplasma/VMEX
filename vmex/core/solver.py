@@ -1264,7 +1264,8 @@ def _newton_step(
         f0, jvp = jax.linearize(force, x0)
         factors = lax.cond(stored[0], lambda: stored[1],
                            lambda: block_hessian_factors(jvp, x0.shape, lam))
-        delta, _sol = newton_direction(force, x0, -f0, cfg, factors=factors)
+        # the linearized force is its own Jacobian: GMRES reuses the trace
+        delta, _sol = newton_direction(jvp, jnp.zeros_like(x0), -f0, cfg, factors=factors)
         parts = dict(zip(channels, jnp.split(delta, len(channels), axis=1)))
         return SpectralState(**{
             c: parts.get(c, getattr(gc_signed, c)) for c in _ALL_CHANNELS
