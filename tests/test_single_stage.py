@@ -317,9 +317,6 @@ def _geometry_objectives(monkeypatch):
     # These tests concern geometric normalization, not AD or ESSOS integration.
     monkeypatch.setattr(ss.jax, "vmap", lambda function: lambda *xs: np.asarray([
         function(*row) for row in zip(*xs)]))
-    monkeypatch.setattr(ss.jax, "checkpoint", lambda function: function)
-    monkeypatch.setattr(ss.jax.lax, "map", lambda function, xs, batch_size=None: np.asarray([
-        function(row) for row in xs]))
 
 
 class _GeometryCoils:

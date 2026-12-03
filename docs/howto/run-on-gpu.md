@@ -176,7 +176,6 @@ virtual casing, and the coil geometry penalties. Their memory controls:
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `chunk_size`, `target_chunk_size` (`plan_vc_precision`, `plasma_field_on_boundary`, `PlasmaVacuumInterface`) | `"auto"` | `virtual_casing_jax` picks source and target blocks for the backend; pass integers to cap device memory |
-| `CoilPenalty(normalized=True)` | `normalized=False` | coil-coil and coil-surface distances run in checkpointed batches of 8 pairs, so the reverse pass holds one batch of distance tables |
 | `XLA_PYTHON_CLIENT_PREALLOCATE=false` | JAX preallocates | lets several processes share one GPU |
 
 ## Verify what you got

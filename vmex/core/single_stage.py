@@ -119,14 +119,10 @@ class CoilPenalty:
                 distance = jnp.sqrt(jnp.min(jnp.sum((first[:, None] - second[None, :])**2, axis=-1), axis=1) + 1e-30)
                 return jnp.maximum(1 - distance / limit, 0)  # per node of ``first``
 
-            def mapped(function, xs):
-                # Checkpointed batches hold one batch of distance tables in the reverse pass, not all pairs.
-                return jax.lax.map(jax.checkpoint(function), xs, batch_size=8)
-
-            pairs = jnp.stack(jnp.triu_indices(len(coils), 1), axis=-1)
-            coil_gap = (worst(mapped(lambda ij: gap(gamma[ij[0]], gamma[ij[1]], self.coil_distance), pairs))
+            pairs = jnp.triu_indices(len(coils), 1)
+            coil_gap = (worst(jax.vmap(lambda i, j: gap(gamma[i], gamma[j], self.coil_distance))(*pairs))
                         if len(coils) > 1 else 0.)
-            surface_gap = worst(mapped(lambda curve: gap(curve, points, self.surface_distance), gamma[:n]))
+            surface_gap = worst(jax.vmap(lambda curve: gap(curve, points, self.surface_distance))(gamma[:n]))
             return .5 * jnp.asarray([
                 self.length_weight * jnp.mean(length**2),
                 self.curvature_weight * worst(curvature)**2,
