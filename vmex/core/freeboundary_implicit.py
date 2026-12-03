@@ -1921,8 +1921,8 @@ def _auto_placed(solve):
             return solve(params, field_parameters, _traced_config(cfg))
         if cfg.concrete is None or cfg in _GPU_EXHAUSTED:
             return solve(params, field_parameters, cfg)
-        try:
-            return solve(params, field_parameters, cfg.concrete)
+        try:  # results live where cfg.implicit says, beside runtime_from_params(.., cfg.implicit)
+            return jax.device_put(solve(params, field_parameters, cfg.concrete), cfg.implicit.device)
         except Exception as error:
             if not _exhausted(error, cfg, "solve"):
                 raise

@@ -155,6 +155,7 @@
       "tests/test_device.py::test_fixed_boundary_honors_second_device_without_outer_context",
       "tests/test_device.py::test_free_boundary_loads_mgrid_in_explicit_device_context[cpu-True]",
       "tests/test_device.py::test_free_boundary_loads_mgrid_in_explicit_device_context[auto-False]",
+      "tests/test_device.py::test_free_boundary_auto_gpu_returns_results_on_the_config_device",
       "tests/test_device.py::test_put_numeric_leaves_preserves_metadata_and_none_contract",
       "tests/test_device.py::test_put_numeric_leaves_host_stages_cross_accelerator_copy",
       "tests/test_device.py::test_put_numeric_leaves_does_not_inspect_tracer_devices",
