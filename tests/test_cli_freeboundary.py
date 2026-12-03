@@ -128,6 +128,37 @@ def test_redirected_stdout_streams_banner_and_compile_notice(tmp_path):
                      log.read_text(errors="replace"))
 
 
+def test_second_run_on_a_warm_cache_compiles_nothing(tmp_path):
+    """A rerun loads every program from the persistent cache, as JAX documents a cache hit.
+
+    The CLI compiles the next free-boundary lanes on a prefetch thread while the
+    main thread builds serialized lane executables; neither may switch the
+    process-wide cache off for the other, or the programs it compiled meanwhile
+    are never stored and every rerun compiles them again.
+    """
+    import os
+    import subprocess
+    import sys
+
+    from vmex._compat import _cache_deserialize_unsafe
+
+    if _cache_deserialize_unsafe():
+        pytest.skip("this jaxlib keeps the persistent cache off")
+    shutil.copyfile(DECK, tmp_path / DECK.name)
+    shutil.copyfile(MGRID, tmp_path / MGRID.name)
+    env = {k: v for k, v in os.environ.items() if "COMPILATION_CACHE" not in k}
+    env.update(JAX_ENABLE_X64="1", JAX_LOG_COMPILES="1", VMEX_JAX_LOGGING_LEVEL="WARNING",
+               VMEX_COMPILATION_CACHE_DIR=str(tmp_path / "cache"),
+               PYTHONPATH=os.pathsep.join(p for p in (str(DATA_DIR.parents[1]), env.get("PYTHONPATH")) if p))
+    compiled = []
+    for _ in range(2):   # compiles and cache hits each log one record
+        log = subprocess.run([sys.executable, "-m", "vmex.core.cli", str(tmp_path / DECK.name), "--max-iter", "80",
+                              "--outdir", str(tmp_path / "out")], cwd=tmp_path, env=env, capture_output=True,
+                             text=True).stderr
+        compiled.append(log.count("Finished XLA compilation") - log.count("Persistent compilation cache hit"))
+    assert compiled[0] > 50 and compiled[1] == 0, compiled
+
+
 def test_vacuum_banners_printed(freeb_cli):
     _, stdout, _ = freeb_cli
     assert "In VACUUM" in stdout

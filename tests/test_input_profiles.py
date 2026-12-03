@@ -288,7 +288,11 @@ def test_partial_niter_minus_one_executes_one_vmec_pass() -> None:
         ("TRIP3D_FILE='field.nc'", "D00E_TRIP3D_MODE_UNSUPPORTED"),
         ("AH(0)=0.1", "D00F_ANIMEC_MODE_UNSUPPORTED"),
         ("AT=0.9", "D00F_ANIMEC_MODE_UNSUPPORTED"),
-        ("PRECON_TYPE='CG'", "D00H_PRECONDITIONER_MODE_UNSUPPORTED"),
+        ("PRECON_TYPE='BICGSTAB'", "D00H_PRECONDITIONER_MODE_UNSUPPORTED"),
+        (
+            "PRECON_TYPE='TFQMR'\nPRE_NITER=20",
+            "D00I_ITERATION_CONTROL_UNSUPPORTED",
+        ),
         (
             "PRECON_TYPE='GMRES'\nPRE_NITER=20",
             "D00I_ITERATION_CONTROL_UNSUPPORTED",
@@ -306,6 +310,13 @@ def test_active_unsupported_indata_modes_fail_in_production_parser(
     with pytest.raises(UnsupportedInputModeError) as caught:
         VmecInput.from_indata_text(f"&INDATA\n{body}\n/\n")
     assert caught.value.code == code
+
+
+def test_vacuum_selector_is_accepted() -> None:
+    """educational_VMEC decks may carry VAC_1_2; only a non-default value warns."""
+    VmecInput.from_indata_text("&INDATA\nVAC_1_2 = 1\n/\n")
+    with pytest.warns(RuntimeWarning, match="VAC_1_2"):
+        VmecInput.from_indata_text("&INDATA\nVAC_1_2 = 2\n/\n")
 
 
 def test_neutral_legacy_modes_remain_accepted() -> None:

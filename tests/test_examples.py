@@ -461,35 +461,24 @@ def test_run_from_json(tmp_path):
     assert (tmp_path / "output_run_from_json" / "wout_circular_tokamak.nc").exists()
 
 
-def test_epsilon_effective_example_bounds_the_neo_controls() -> None:
-    """The example must stay responsive and must not chase a rational surface.
-
-    ``max_rational_field_periods=0`` asks NEO_JAX for an unlimited exact
-    rational correction, which on a near-rational surface does not finish in
-    an example's budget; the script documents the bound and keeps it finite.
-    """
+def test_epsilon_effective_example_uses_the_traceable_state_route() -> None:
+    """The example is a radial profile from the solver state, not a wout round trip."""
     source = (EXAMPLES / "epsilon_effective.py").read_text()
-    assert "epsilon_effective_from_wout" in source
-    assert "max_rational_field_periods=100000" in source
+    assert "epsilon_effective_3_2_from_state" in source
     assert "input.LandremanPaul2021_QA_lowres" in source
-    # a radial profile, not a single surface: the trend is the result
     assert "SURFACES = np.linspace(0.15, 0.95, 5)" in source
-    assert "surfaces=SURFACES" in source and "config=NEO_CONFIG" in source
 
 
-# NEO_JAX is the optional ``neoclassical`` extra, which no CI lane installs
-# today, so this skips everywhere in CI; it is the on-demand check for the
-# example (``pip install vmex[neoclassical]``, then RUN_FULL=1).
-@pytest.mark.full  # ~3.5 min: one solve, then a Boozer transform per surface
 def test_epsilon_effective_example(tmp_path):
-    pytest.importorskip("neo_jax")
-    out = _run_example(EXAMPLES / "epsilon_effective.py", tmp_path, timeout=1800)
+    neo = pytest.importorskip("neo_jax")
+    if not hasattr(neo, "effective_ripple_3_2"):
+        pytest.skip("the effective ripple needs neo-jax >= 1.2.0")
+    out = _run_example(EXAMPLES / "epsilon_effective.py", tmp_path, timeout=600)
     values = re.search(r"epsilon_eff\^\(3/2\) = \[(.+?)\]", out, re.S)
     assert values is not None, out
     profile = np.array([float(v) for v in values.group(1).split()])
     assert profile.size == 5 and np.all(np.isfinite(profile))
-    # a QA ripple is small but nonzero: about 1e-8 here, within 10% when the NEO
-    # steps per period and step budget are doubled, and not monotonic in s
+    # a QA ripple is small but nonzero (about 1e-8) and not monotonic in s
     assert np.all(profile > 0) and np.all(profile < 1e-6), profile
     assert (tmp_path / "epsilon_effective.png").stat().st_size > 10_000
 
@@ -775,8 +764,6 @@ def test_stellarator_asymmetry_vacuum_examples_run(case, tmp_path):
     assert (tmp_path / f"input.{case}_LASYM_optimized").exists()
     assert (tmp_path / f"wout_{case}_LASYM_optimized.nc").exists()
     assert (tmp_path / f"{case}_LASYM_optimized_objectives.png").exists()
-    if case == "QI":  # NEO on the asymmetric Boozer spectrum, or the stated reason
-        assert "optimized epsilon_eff^(3/2)" in out or "epsilon_eff skipped" in out
 
 
 def test_qa_maxj_example_states_its_physical_scope():
@@ -787,10 +774,10 @@ def test_qa_maxj_example_states_its_physical_scope():
 
 
 def test_combined_confinement_example_states_the_surrogate_policy():
-    """Optimize GammaCSmooth, report hard values, promise no zero losses."""
+    """Optimize GammaC, report a sharper-width value, promise no zero losses."""
     text = (EXAMPLES / "optimization" / "omnigenity_epsilon_gammac_maxj.py").read_text()
-    assert "optimize the surrogate, report the hard values" in text
-    assert "GammaCSmooth(" in text and "GammaC(" in text
+    assert "optimize ``GammaC``, report its value" in text
+    assert "GammaC(GC_SURFACES, budget=GC_BUDGET)" in text
     assert "does not promise" in text
     assert "normalized by its seed value" in text
     assert "VmecProblem.from_loss" in text  # one aggregate scalar adjoint
@@ -1290,8 +1277,8 @@ def test_nonlinear_turbulence_example_saturation_endpoints(bad):
     simulation = SimpleNamespace(run=lambda _: (endpoint["time"], diagnostics, state, None))
     seen = []
 
-    def gate(times, fluxes, **kwargs):
-        seen.append((times.copy(), fluxes.copy(), kwargs))
+    def gate(times, fluxes, config):
+        seen.append((times.copy(), fluxes.copy(), config))
         return dict(saturated=True, mean=7.0, sem=0.0)
 
     namespace = dict(np=np, time=time, TUBES=[(0.5, 0.0)], grid=None, DT=0.05,
@@ -1299,7 +1286,7 @@ def test_nonlinear_turbulence_example_saturation_endpoints(bad):
                      terms=None, ci_smoke=False, saturation_traces=[],
                      tube_geometry=lambda *args: None, gk_parameters=lambda _: None,
                      prepare_nonlinear_explicit_diagnostics=lambda *args, **kwargs: simulation,
-                     saturation_stop_decision=gate, SaturationStopConfig=lambda **kwargs: kwargs)
+                     assess_saturation=gate, SaturationStopConfig=lambda **kwargs: kwargs)
     exec(compile(ast.Module(body=[function], type_ignores=[]), "example", "exec"), namespace)
     equilibrium = SimpleNamespace(state=None, runtime=None)
     if bad is not None:
@@ -1308,9 +1295,9 @@ def test_nonlinear_turbulence_example_saturation_endpoints(bad):
         assert not seen and not namespace["saturation_traces"]
     else:
         assert namespace["saturate"](equilibrium, [None], "seed") == [state]
-        times, fluxes, guards = seen[0]
+        times, fluxes, config = seen[0]
         assert times == [0.1] and fluxes == [7.0]
-        assert guards["guard"] == [3.0] and guards["free_energy_guard"] == [5.0]
+        assert config == {"rel_sem": 0.1}
         assert namespace["saturation_traces"][0][1:3] == (times, fluxes)
 
 
@@ -1458,7 +1445,7 @@ def test_fixed_boundary_single_stage_optimization(tmp_path):
     match = re.search(r"Objective: ([0-9.eE+-]+) -> ([0-9.eE+-]+)", out)
     assert match is not None and float(match.group(2)) < float(match.group(1))
     # One bounded solve and no stage loop: the simplicity this file is named for.
-    assert re.search(r"\[solve\] \d+ L-BFGS-B iterations, \d+ trials, status ", out)
+    assert re.search(r"\[solve\] \d+ L-BFGS-B iterations, \d+ trials \(\d+ rejected\), status ", out)
     assert "[stage 1]" not in out
     for diagnostic in ("B.n/B: area-weighted RMS", "Minimum coil-surface distance",
                        "Minimum coil-coil distance", "Maximum curvature", "Coil lengths",

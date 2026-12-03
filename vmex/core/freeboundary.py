@@ -69,7 +69,7 @@ from .errors import (
 )
 from .fields import magnetic_fields, metric_elements
 from .fourier import ModeTable
-from .geometry import apply_lambda_axis_closure, half_mesh_jacobian, real_space_geometry
+from .geometry import apply_lambda_axis_closure, apply_lambda_cos_axis_closure, half_mesh_jacobian, real_space_geometry
 from .input import VmecInput
 from .mgrid import MgridField
 from .position_control import (
@@ -149,12 +149,13 @@ def _vacuum_scalars(state: SpectralState, rt: SolverRuntime):
         state, modes=rt.modes, lthreed=setup.lthreed, lasym=setup.lasym, lconm1=setup.lconm1
     )
     lambda_sin = apply_lambda_axis_closure(state.L_sin, modes=rt.modes, ntor=rt.resolution.ntor)
+    lambda_cos = apply_lambda_cos_axis_closure(state.L_cos, modes=rt.modes)
 
     def synth(a, b, closure):
         R_cos, R_sin, Z_cos, Z_sin = (c[a:b] for c in coeffs)
         return real_space_geometry(
             R_cos=R_cos, R_sin=R_sin, Z_cos=Z_cos, Z_sin=Z_sin,
-            lambda_cos=state.L_cos[a:b], lambda_sin=lambda_sin[a:b],
+            lambda_cos=lambda_cos[a:b], lambda_sin=lambda_sin[a:b],
             modes=rt.modes, trig=rt.trig, s=setup.s_full[a:b], axis_closure=closure,
             odd_m_scaling=setup.scalxc[a:b],
         )
@@ -365,7 +366,8 @@ def free_boundary_resolution(
     * explicit incompatible ``NZETA`` -> typed :class:`VmecInputError`
       (VMEC2000 rejects the same deck before solving);
     * ``NTOR = 0`` with a one-plane (axisymmetric) table -> ``nzeta = 1``,
-      whatever ``NZETA`` says: every plane holds the same field;
+      whatever ``NZETA`` says (a :class:`RuntimeWarning` when an explicit
+      ``NZETA > 1`` is overridden): every plane holds the same field;
     * automatic resolution (``NZETA = 0``) -> the smallest divisor of the
       table's plane count at or above the ``read_indata.f`` floor
       ``2*ntor + 4`` (e.g. a 24-plane table with ``ntor = 9`` selects 24,
@@ -389,8 +391,18 @@ def free_boundary_resolution(
         # sums the toroidal images of the surface exactly there, while the
         # 2 to 4 planes of an explicit ``NZETA`` leave its kernel unresolved
         # (inconsistent vacuum field; the solve then stalls or not with the
-        # rounding of the machine).
-        return replace(resolution, nzeta=1) if kp == 1 else resolution
+        # rounding of the machine).  NESTOR sums 64 toroidal images only when
+        # nv = 1 (precal.f; Merkel 1986, J. Comput. Phys. 66, 83).
+        if kp != 1:
+            return resolution
+        if int(inp.nzeta) > 1:
+            warnings.warn(
+                f"NZETA = {int(inp.nzeta)} with an axisymmetric (one-plane) mgrid and "
+                "NTOR = 0: VMEX solves with NZETA = 1, where NESTOR resolves the toroidal "
+                "images of the surface exactly. VMEC2000 rejects this pairing (mgrid_mod.f, "
+                "ier_flag = 9); set NZETA = 1 or 0 to silence this warning.",
+                RuntimeWarning)  # one location, so a ladder warns once
+        return replace(resolution, nzeta=1)
     if int(inp.nzeta) > 0:
         if kp % int(inp.nzeta) != 0:
             raise VmecInputError(
