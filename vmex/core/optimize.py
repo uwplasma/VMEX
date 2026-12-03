@@ -133,7 +133,7 @@ from .statephysics import (
 )
 from .wout import WoutData, wout_from_state
 from .problem import Evaluation, FunctionProblem, VmecProblem, _run_with_progress
-from .monitoring import EquilibriumReporter, OptimizationMonitor, OptimizationRecord, StallStop
+from .monitoring import EquilibriumReporter, OptimizationMonitor, OptimizationRecord, StallStop, scipy_least_squares
 
 __all__ = [
     "report_targets",
@@ -144,6 +144,7 @@ __all__ = [
     "OptimizationMonitor",
     "OptimizationRecord",
     "StallStop",
+    "scipy_least_squares",
     "make_problem",
     "Equilibrium",
     "solve_equilibrium",
@@ -198,10 +199,9 @@ __all__ = [
     "quasi_isodynamic_residual",  # noqa: F822 - provided lazily by __getattr__ below
     "boozer_modes_from_wout",  # noqa: F822 - provided lazily by __getattr__ below
     "quasi_isodynamic_residual_from_wout",  # noqa: F822 - provided lazily by __getattr__ below
+    "GammaAlpha",  # noqa: F822 - provided lazily by __getattr__ below
     "GammaC",  # noqa: F822 - provided lazily by __getattr__ below
-    "GammaCSmooth",  # noqa: F822 - provided lazily by __getattr__ below
-    "gamma_c_state",  # noqa: F822 - provided lazily by __getattr__ below
-    "gamma_c_smooth_state",  # noqa: F822 - provided lazily by __getattr__ below
+    "fast_ion_from_state",  # noqa: F822 - provided lazily by __getattr__ below
 ]
 
 Array = Any
@@ -213,11 +213,11 @@ def __getattr__(name: str):  # PEP 562 lazy re-export
     if name in ("RedlBootstrapMismatch", "BootstrapFiniteNuResidual"):
         from . import bootstrap
         return getattr(bootstrap, name)
-    # gammac.py sits on the stability/turbulence field-line lane; the lazy
-    # re-export keeps the fast-ion proxy import-light like the f_boot term.
-    if name in ("GammaC", "GammaCSmooth", "gamma_c_state", "gamma_c_smooth_state"):
-        from . import gammac
-        return getattr(gammac, name)
+    # fastion.py needs the optional NEO_JAX; the lazy re-export keeps the
+    # fast-ion proxies import-light like the f_boot term.
+    if name in ("GammaAlpha", "GammaC", "fast_ion_from_state"):
+        from . import fastion
+        return getattr(fastion, name)
     if name in ("quasi_isodynamic_residual", "boozer_modes_from_wout",
                 "quasi_isodynamic_residual_from_wout"):
         from . import qi
@@ -482,6 +482,9 @@ def solve_equilibrium(
     iteration cap, using the same names as the optimization problem API.
     Force-balance polishing is strictly opt-in: the default
     ``polish_force_balance=False`` returns the ordinary converged VMEC state.
+    ``hold_m1=True`` (a :func:`~vmex.core.multigrid.solve_multigrid` keyword)
+    holds the m=1 constrained coordinate on the initial guess, as the
+    implicit lanes do; the default releases it as VMEC2000 does.
     """
     if forward_ftol is not None and "ftol_array" in solve_kwargs:
         raise ValueError("forward_ftol and ftol_array cannot both be supplied")
@@ -2726,6 +2729,9 @@ def _least_squares_implicit(
             params_of(_place(x), problem_data))
         if hit[0] != imp._params_key(params_np):
             return False
+        refined = imp._LAST_REFINED.get(cfg)
+        if refined is not None and refined[0] == hit[0] and refined[2]:
+            return False  # anchor above refine_tol: status 3, no certified Jacobian
         result = hit[1]
         if bool(result.converged):
             return True
@@ -2914,20 +2920,18 @@ def _least_squares_implicit(
         """
         Fz, tangent_of, rhs_of, column_of, _ = _jac_parts(x, state, data)
 
-        def column(tp_stack):
-            tp = tangent_of(tp_stack)
-            rhs = rhs_of(tp)
+        def response(rhs):
             dz, krylov = imp._adjoint_solve(
                 Fz, rhs, cfg, rtol=data["jac_tol"],
                 max_restarts=certify_maxiter)
-            report = imp._linear_response_report(
+            return dz, imp._linear_response_report(
                 krylov, rhs, cfg, rtol=data["jac_tol"])
-            return column_of(dz, tp), dz, report
 
         tangent_chunk = ndof if chunk is None else chunk
-        cols, dz_cols, krylov = chunk_map(
-            column, tangent_stack, chunk_size=tangent_chunk
-        )
+        # Right-hand sides and columns by lax.map (see _implicit_evolved_tangent_multi_rhs).
+        rhs_batch = jax.lax.map(lambda t: rhs_of(tangent_of(t)), tangent_stack)
+        dz_cols, krylov = chunk_map(response, rhs_batch, chunk_size=tangent_chunk)
+        cols = jax.lax.map(lambda a: column_of(a[1], tangent_of(a[0])), (tangent_stack, dz_cols))
         return jnp.transpose(cols), dz_cols, _linear_response_summary(krylov)
 
     # Amortized block-tridiagonal variant.  The *raw* residual formulation
@@ -2981,7 +2985,8 @@ def _least_squares_implicit(
             tp = tangent_of(tp_stack)
             return column_of(dz, tp), dz
 
-        cols, dz_cols = chunk_map(column, (stack, dz0), chunk_size=tangent_chunk)
+        # lax.map, not a vmapped chunk: jaxlib 0.6 algsimp miscompiles the batched jvp.
+        cols, dz_cols = jax.lax.map(column, (stack, dz0))
         return jnp.transpose(cols), dz_cols, _linear_response_summary(report)
 
     if jac_solver not in ("auto", "block", "gmres", "reverse"):

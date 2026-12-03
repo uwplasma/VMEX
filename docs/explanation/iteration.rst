@@ -157,8 +157,8 @@ Preconditioning
 
 Two preconditioners make each step effective: the always-on 1D radial
 tridiagonal preconditioner ported from ``precondn.f``/``scalfor.f``, and an
-opt-in matrix-free 2D block preconditioner (``precon2d.f`` analogue) that
-takes inexact Newton steps on stiff decks.
+opt-in 2D block preconditioner (``precon2d.f`` analogue) that takes Newton
+steps on stiff decks.
 
 1D radial preconditioner (``precondn.f``, ``scalfor.f``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -275,38 +275,37 @@ The matrices are refreshed on the ``ns4 = 25`` cadence above.
 
 For stiff cases (high beta, high aspect ratio, high mode number) VMEC2000
 optionally switches to its 2D preconditioner: a **Newton step** on the
-1D-preconditioned force. Let :math:`g(\mathbf{x})` be the 1D-preconditioned
-spectral force map (with the ``ns4`` cache frozen, so the 1D operator is a
-fixed linear map during the Newton solve). The update direction solves
+``scalxc``-scaled spectral force :math:`F(\mathbf{x})`,
 
 .. math::
 
-   J\,\delta = -g(\mathbf{x}), \qquad
-   J = \frac{\partial g}{\partial \mathbf{x}}
+   H\,\delta = -F(\mathbf{x}), \qquad
+   H = \frac{\partial F}{\partial \mathbf{x}}
    \quad\text{(block-tridiagonal in radius)}.
 
-Because the invertible 1D operator :math:`M_{\mathrm{1D}}^{-1}` is baked
-into both :math:`J` and the right-hand side, it cancels exactly:
-:math:`\delta` is the same full Newton step
-:math:`-(\partial F/\partial\mathbf{x})^{-1} F` on the raw force — the 1D
-preconditioner only conditions the linear solve (near equilibrium
-:math:`M_{\mathrm{1D}}` approximates
-:math:`\partial F/\partial \mathbf{x}`, so :math:`J \approx I`).
-
-VMEC2000 (``Sources/Hessian/precon2d.f``) builds :math:`J` explicitly by
-finite-difference "jogs" of every spectral column and LU-factors it with
-BCYCLIC. In :mod:`vmex.core.preconditioner_2d` the force map is
-traceable, so :math:`J v` is an **exact Hessian-vector product** from one
-``jax.jvp`` (:func:`~vmex.core.preconditioner_2d.flat_operator`) — no
-jogs, no assembled blocks — and the system is solved with matrix-free
-restarted GMRES from SOLVAX (``solvax.gmres``) in
-:func:`~vmex.core.preconditioner_2d.newton_direction`. A loose GMRES
-tolerance yields an inexact Newton step; peak memory stays at one force
-graph. Activation mirrors the main ``evolve.f`` gates
+The 1D radial and lambda preconditioners are linear with the ``ns4`` cache
+frozen, so the same step solves :math:`J\delta = -g` for the 1D-preconditioned
+force :math:`g`. VMEC2000 (``Sources/Hessian/precon2d.f``) assembles
+:math:`H` from finite-difference jogs of every spectral column on every third
+surface and factors it with BCYCLIC (Hirshman et al., J. Comput. Phys. 229,
+6392, 2010). :func:`~vmex.core.preconditioner_2d.block_hessian_factors`
+does the same with ``3 m`` exact ``jax.jvp`` probes (``m`` unknowns per
+surface) and SOLVAX's block-Thomas factorization, with ``precon2d.f``'s
+treatment of zero and lambda diagonals.
+:func:`~vmex.core.preconditioner_2d.newton_direction` then runs GMRES on the
+exact Jacobian-vector product with those factors as a right preconditioner;
+each solve takes one to four iterations on the STELLOPT ``belt20`` and
+``atf14_10X8`` decks, where unpreconditioned GMRES(40) stagnates. As in
+``evolve.f``, the factors are computed once, at switch-on, and kept in the
+loop carry. Activation mirrors the main ``evolve.f`` gates
 (:class:`~vmex.core.preconditioner_2d.Prec2DConfig`): finest grid only,
-``iter2 >= 10``, and ``fsqr + fsqz + fsql < prec2d_threshold``; the wiring in
+``iter2 >= 10``, and ``fsqr + fsqz + fsql < prec2d_threshold``, latched like
+``ictrl_prec2d`` until the next time-step restart, because the first Newton
+step can raise the residual above the threshold; the wiring in
 :mod:`vmex.core.solver` swaps the Newton direction for the 1D force
 direction under a ``lax.cond``, leaving the default 1D-only path untouched.
+The step holds the vacuum field fixed, so the 2D path is fixed-boundary only:
+a free-boundary input warns and runs the 1D path.
 It does **not** reproduce VMEC2000's distinct CG/GMRESR/TFQMR evolution
 algorithms or its ``PRE_NITER`` budget mutation; see
 :doc:`/reference/vmec2000-compatibility`.

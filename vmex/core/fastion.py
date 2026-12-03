@@ -1,0 +1,163 @@
+"""Fast-ion proxies ``Gamma_c`` and ``Gamma_alpha`` of VMEX equilibria: Boozer tables to NEO_JAX.
+
+The physics lives in :func:`neo_jax.fastion.fast_ion_proxies` (Nemov et al. 2008; Velasco et al. 2021
+eqs. 14-16, 25; the bounce-averaged drifts as derivatives of the second adiabatic invariant along Boozer
+field lines).  This module is the adapter: solver state or wout to the Boozer spectra of five neighbouring
+half-mesh rows around each requested surface (the quartic radial fit of ``|B|``, ``iota`` and ``G + iota I``
+is inside the kernel), and the least-squares terms.  Surfaces snap to the nearest half-mesh row, and
+to the third row from either end when closer to the axis or the boundary; ``s`` in the result is the row used.
+The Boozer tables come from the helpers of :mod:`vmex.core.neoclassical`.
+Needs ``neo-jax >= 1.2.0`` (``pip install "vmex[neoclassical]"``).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import functools
+import warnings
+from typing import Sequence
+
+import numpy as np
+
+import jax
+import jax.numpy as jnp
+
+from .neoclassical import _half_mesh, _neo_boozer_data, _state_boozer
+from .omnigenity import _ResidualTerm
+
+__all__ = ["GammaAlpha", "GammaC", "fast_ion_from_state", "fast_ion_from_wout"]
+
+
+def _rows(s_half, surfaces) -> list[np.ndarray]:
+    """Five consecutive half-mesh rows centred (where the mesh allows) on each surface."""
+    s = np.atleast_1d(np.asarray(surfaces, float))
+    if s.size == 0 or not np.all((s > 0.0) & (s < 1.0)):
+        raise ValueError("surfaces must be finite and strictly inside (0, 1)")
+    if len(s_half) < 5:
+        raise ValueError("the radial fit needs at least 5 half-mesh rows (ns >= 6)")
+    centre = np.clip(np.argmin(abs(s_half[None, :] - s[:, None]), axis=1), 2, len(s_half) - 3)
+    return [np.arange(c - 2, c + 3) for c in centre]
+
+
+@functools.lru_cache(maxsize=32)
+def _kernel(xm, xn, nfp, budget):
+    """One jitted kernel per mode table and budget; the mode numbers stay concrete as the kernel needs."""
+    from neo_jax import BoozerData
+    from neo_jax.fastion import fast_ion_proxies
+
+    return jax.jit(lambda arrays: fast_ion_proxies(
+        BoozerData(ixm=np.asarray(xm), ixn=np.asarray(xn), nfp=nfp, **arrays), budget))
+
+
+def _concrete(values):
+    """Numpy copies of ``values``, or ``None`` under a trace (guards run only on concrete data)."""
+    try:
+        return [np.asarray(v) for v in values]
+    except (jax.errors.TracerArrayConversionError, jax.errors.ConcretizationTypeError):
+        return None
+
+
+def _surface_trapped_fraction(bmnc, bmns, xm, xn, nfp, n=128):
+    """Velasco et al. 2021 eq. 24, ``<sqrt(1 - B/B_max)>`` over the surface (Boozer Jacobian ~ 1/B^2)."""
+    th = np.arange(n) * 2 * np.pi / n
+    phase = th[:, None, None] * xm - (th / nfp)[None, :, None] * xn
+    b = (bmnc * np.cos(phase) + bmns * np.sin(phase)).sum(-1)
+    return float(np.sum(np.sqrt(1 - b / b.max()) / b**2) / np.sum(1 / b**2))
+
+
+def _proxies(data, budget, s):
+    arrays = {f.name: getattr(data, f.name) for f in dataclasses.fields(data)
+              if f.name not in ("ixm", "ixn", "nfp") and getattr(data, f.name) is not None}
+    tables = _concrete(arrays.values())
+    if tables is not None and not all(np.all(np.isfinite(t)) for t in tables):
+        raise ValueError(f"non-finite Boozer tables at s = {s:.4g}: is the equilibrium solved and finite?")
+    kernel = _kernel(tuple(np.asarray(data.ixm).tolist()), tuple(np.asarray(data.ixn).tolist()), int(data.nfp), budget)
+    out = tuple(v[0] for v in kernel(arrays))
+    values = _concrete(out)
+    if values is not None:
+        if not np.all(np.isfinite(values)):
+            raise ValueError(f"non-finite fast-ion proxies at s = {s:.4g}: raise FastIonBudget.max_wells")
+        # The proxies average over field lines; a line that never meets the surface maximum of |B|
+        # (iota near zero or a low-order rational) misses most trapped orbits and the value is undefined.
+        bmns = 0 * arrays["bmnc"] if data.bmns is None else data.bmns
+        surface = _surface_trapped_fraction(np.asarray(arrays["bmnc"])[2], np.asarray(bmns)[2],
+                                            np.asarray(data.ixm, float), np.asarray(data.ixn, float), int(data.nfp))
+        ratio = float(values[2]) / surface
+        note = (f"at s = {s:.4g} (iota = {float(np.asarray(data.iota)[2]):.3g}) the trapped fraction on the field "
+                f"lines is {ratio:.3g} of the surface value (Velasco et al. 2021 eq. 24)")
+        if ratio < 0.5:
+            raise ValueError(f"the field lines do not sample the surface: {note}; Gamma_c and Gamma_alpha "
+                             "are not defined there")
+        if ratio < 0.9:
+            warnings.warn(f"{note}; raise FastIonBudget.n_transits", RuntimeWarning, stacklevel=3)
+    return out
+
+
+def fast_ion_from_state(state, rt, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, budget=None,
+                        mboz: int = 12, nboz: int = 9) -> dict:
+    """``gamma_c``, ``gamma_alpha`` and ``f_trapped`` at ``surfaces`` of a solved state (traceable)."""
+    from neo_jax import booz_xform_to_boozerdata_jax
+
+    s_half = _half_mesh(rt)
+    out, used = [], []
+    for rows in _rows(s_half, surfaces):
+        used.append(s_half[rows[2]])
+        booz = _state_boozer(state, rt, s_half[rows], mboz, nboz)
+        out.append(_proxies(booz_xform_to_boozerdata_jax(
+            booz, mode_first=False, mode_indices=np.arange(len(booz["ixm_b"]))), budget, s_half[rows[2]]))
+    gc, ga, ft = (jnp.stack(v) for v in zip(*out))
+    return {"gamma_c": gc, "gamma_alpha": ga, "f_trapped": ft, "s": np.asarray(used)}
+
+
+def fast_ion_from_wout(wout, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, budget=None,
+                       mboz: int = 12, nboz: int = 9) -> dict:
+    """The same from a (VMEX or VMEC) ``wout``, without a solve."""
+    from booz_xform_jax import Booz_xform
+    from neo_jax import booz_xform_to_boozerdata_jax
+
+    out, used = [], []
+    s_half = (np.arange(int(wout.ns) - 1) + 0.5) / (int(wout.ns) - 1)
+    for rows in _rows(s_half, surfaces):
+        used.append(s_half[rows[2]])
+        bx = Booz_xform(verbose=0, mboz=int(mboz), nboz=int(nboz))
+        bx.read_wout_data(wout)
+        bx.compute_surfs = [int(r) for r in rows]
+        bx.run()
+        out.append(_proxies(booz_xform_to_boozerdata_jax(_neo_boozer_data(bx, rows)), budget, s_half[rows[2]]))
+    gc, ga, ft = (jnp.stack(v) for v in zip(*out))
+    return {"gamma_c": gc, "gamma_alpha": ga, "f_trapped": ft, "s": np.asarray(used)}
+
+
+class GammaC(_ResidualTerm):
+    """Least-squares term: one ``Gamma_c`` row per surface, cost the weighted sum of squares."""
+
+    key = "gamma_c"
+
+    def __init__(self, surfaces=(0.35, 0.6, 0.85), *, weights=None, budget=None, mboz: int = 12, nboz: int = 9):
+        self.surfaces = np.atleast_1d(np.asarray(surfaces, dtype=float))
+        if np.any(np.diff(self.surfaces) <= 0.0):
+            raise ValueError("increasing surfaces strictly inside (0, 1) are required")
+        self.weights = None if weights is None else np.asarray(weights, dtype=float)
+        if self.weights is not None and self.weights.shape != self.surfaces.shape:
+            raise ValueError("weights must have the same length as surfaces")
+        self.budget, self.mboz, self.nboz = budget, mboz, nboz
+
+    def compute_state(self, state, rt) -> dict:
+        """All three proxies at the surfaces."""
+        return fast_ion_from_state(state, rt, self.surfaces, budget=self.budget, mboz=self.mboz, nboz=self.nboz)
+
+    def residuals_state(self, state, rt):
+        """Weighted rows of the proxy."""
+        value = self.compute_state(state, rt)[self.key]
+        return value if self.weights is None else jnp.sqrt(jnp.asarray(self.weights)) * value
+
+    def total_state(self, state, rt):
+        """Sum of squares of the rows."""
+        rows = self.residuals_state(state, rt)
+        return jnp.vdot(rows, rows)
+
+
+class GammaAlpha(GammaC):
+    """The same term for ``Gamma_alpha`` (Velasco et al. 2021, eq. 25), the lost fraction of trapped particles."""
+
+    key = "gamma_alpha"
