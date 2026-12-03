@@ -23,8 +23,6 @@ def coil_field(coils):
     """Batched Cartesian Biot–Savart field, preserving the point-array shape."""
     from essos.fields import BiotSavart
     field = BiotSavart(coils)
-    if hasattr(field, "B_batch"):
-        return field.B_batch
     return lambda points: jax.vmap(field.B)(points.reshape(-1, 3)).reshape(points.shape)
 
 
