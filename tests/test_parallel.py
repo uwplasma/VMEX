@@ -15,6 +15,8 @@ from __future__ import annotations
 import dataclasses
 import os
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -264,6 +266,52 @@ def test_solve_ensemble_deals_members_to_devices(monkeypatch):
     assert parallel.solve_ensemble(["a", "b", "c"], devices=["d0", "d1"], verbose=False) == ["a", "b", "c"]
     assert [kw["device"] for _, kw in calls] == ["d0", "d1", "d0"] and seen["workers"] == 2
     assert all(kw["verbose"] is False for _, kw in calls)
-    for bad in ({"devices": []}, {"devices": ["d0"], "device": "gpu"}):
-        with pytest.raises(ValueError, match="devices"):
-            parallel.solve_ensemble(["a"], **bad)
+    with pytest.raises(ValueError, match="devices"):
+        parallel.solve_ensemble(["a"], devices=["d0"], device="gpu")
+    calls.clear()
+    assert parallel.solve_ensemble(["a"], devices=[]) == ["a"] and "device" not in calls[0][1]
+
+
+def test_solve_ensemble_spreads_over_local_gpus_and_gathers(monkeypatch):
+    """Two or more local GPUs and a GPU-sized member: dealt over them, returned on the first.
+
+    ``device=``, ``devices=`` and a JAX placement chosen by the user each keep the
+    members where they are.
+    """
+    import dataclasses
+
+    import jax
+
+    from vmex.core import device as policy, multigrid
+
+    home = jax.devices("cpu")[-1]
+    gpus = [SimpleNamespace(platform="gpu", id=k) for k in range(2)]
+    real = jax.local_devices
+    monkeypatch.setattr(jax, "local_devices", lambda *a, backend=None, **k: gpus if backend == "gpu" else real(*a, **k))
+    monkeypatch.setattr(policy, "_user_selected_placement", lambda: False)
+    monkeypatch.setattr(policy, "recommended_device", lambda res, gpu=None: "gpu")
+    assert parallel._spread_devices(_small("solovev"), True) == (gpus, gpus[0])
+
+    @dataclasses.dataclass(frozen=True)
+    class Result:
+        state: Any
+        iterations: int
+
+    placed = []
+
+    def solve(inp, device=None, **kw):
+        placed.append(device)
+        return Result(jax.numpy.ones(2), 3)
+
+    monkeypatch.setattr(multigrid, "solve_multigrid", solve)
+    monkeypatch.setattr(parallel, "_spread_devices", lambda inp, mg: (gpus, home))
+    out = parallel.solve_ensemble([_small("solovev")] * 3, verbose=False)
+    assert placed == [gpus[0], gpus[1], gpus[0]]
+    assert all(r.state.devices() == {home} and r.iterations == 3 for r in out)
+    placed.clear()
+    parallel.solve_ensemble([_small("solovev")], device="cpu")
+    assert placed == ["cpu"]
+    monkeypatch.undo()
+    monkeypatch.setattr(policy, "_user_selected_placement", lambda: True)
+    monkeypatch.setattr(jax, "local_devices", lambda *a, backend=None, **k: gpus if backend == "gpu" else real(*a, **k))
+    assert parallel._spread_devices(_small("solovev"), True) == (None, None)

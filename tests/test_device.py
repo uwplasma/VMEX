@@ -34,15 +34,32 @@ def _res(ns: int, mpol: int, ntor: int, nfp: int = 1) -> Resolution:
 
 
 def test_iteration_work_and_recommendation_threshold():
+    """Small work stays on the CPU; large work goes to a GPU whose free memory holds it.
+
+    The mode count is no limit: a 1152-mode solve is measured 6-8x faster on an
+    A100 and 5-7x on an RTX A4000 than on their host CPUs.
+    """
     small = _res(ns=11, mpol=6, ntor=0)          # tiny tokamak-like
     big = _res(ns=101, mpol=12, ntor=12, nfp=4)  # reactor-scale 3D
     high_mode = _res(ns=101, mpol=18, ntor=24, nfp=4)
     assert dev.iteration_work(small) < dev.GPU_MIN_ITERATION_WORK
     assert dev.iteration_work(big) >= dev.GPU_MIN_ITERATION_WORK
     assert high_mode.mnmax > dev.GPU_MAX_SPECTRAL_MODES
-    assert dev.recommended_device(small) == "cpu"
-    assert dev.recommended_device(big) == "gpu"
-    assert dev.recommended_device(high_mode) == "cpu"
+
+    def gpu(capability, free):
+        return SimpleNamespace(platform="gpu", compute_capability=capability,
+                               memory_stats=lambda: {"bytes_limit": free, "bytes_in_use": 0})
+
+    workstation, datacenter = gpu("8.6", 12 * 2**30), gpu("8.0", 30 * 2**30)
+    assert not dev.fast_fp64(workstation) and dev.fast_fp64(datacenter)
+    for card in (workstation, datacenter):
+        assert dev.recommended_device(small, card) == "cpu"
+        assert dev.recommended_device(big, card) == "gpu"
+        assert dev.recommended_device(high_mode, card) == "gpu"
+    assert dev.working_set_bytes(high_mode) < 2**30
+    assert dev.recommended_device(high_mode, gpu("8.0", dev.working_set_bytes(high_mode) - 1)) == "cpu"
+    assert dev.recommended_device(high_mode, SimpleNamespace(platform="gpu", memory_stats=lambda: None)) == "gpu"
+    assert dev.fast_fp64(SimpleNamespace(device_kind="AMD Instinct MI250X"))
 
 
 @pytest.mark.parametrize("key", ["jax_platforms", "jax_platform_name"])
@@ -70,7 +87,7 @@ def test_omitted_device_uses_auto_policy(monkeypatch):
     # A platform or default device another test left in the JAX config would
     # stand the auto policy down; this test is about the policy itself.
     monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
-    monkeypatch.setattr(dev, "recommended_device", lambda res: seen.append(res) or "cpu")
+    monkeypatch.setattr(dev, "recommended_device", lambda res, gpu=None: seen.append(res) or "cpu")
     dev.resolve_device(resolution=_res(ns=11, mpol=6, ntor=0))
     assert len(seen) == 1
 

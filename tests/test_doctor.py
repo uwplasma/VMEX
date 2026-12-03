@@ -117,6 +117,27 @@ def test_main_prints_report_and_returns_zero(capsys):
     assert doctor.main() == 0
     out = capsys.readouterr().out
     assert "vmex installation doctor" in out
+    for section in ("CPU:", "VMEX imported:", "JAX x64: True", "Local devices:",
+                    "auto, small solve", "auto, large solve", "Environment:"):
+        assert section in out
+    test = out.split("Self-test solve")[1].splitlines()
+    assert "residual" in test[1] and "NOT CONVERGED" not in test[1]
+
+
+def test_report_hides_home_user_and_secrets(monkeypatch):
+    """The text is meant to be pasted: no home path, user name or credential value."""
+    import os
+
+    monkeypatch.setenv("USER", "someone")
+    monkeypatch.setenv("VMEX_COMPILATION_CACHE_DIR", os.path.expanduser("~/x/someone/cache"))
+    monkeypatch.setenv("JAX_API_TOKEN", "abc123")
+    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "32")
+    monkeypatch.setenv("SLURM_TOPOLOGY_ADDR", "skipped")
+    env = "\n".join(doctor._environment_lines())
+    assert "JAX_API_TOKEN=<hidden>" in env and "abc123" not in env
+    assert "SLURM_CPUS_PER_TASK=32" in env and "SLURM_TOPOLOGY_ADDR" not in env
+    text = doctor._tidy(env)
+    assert "~/x/<user>/cache" in text and os.path.expanduser("~") not in text
 
 
 def test_wsl2_gpu_reports_known_jaxlib_fixes(monkeypatch):
@@ -311,9 +332,10 @@ def test_threads_line_reports_the_allocation(monkeypatch):
     monkeypatch.setattr("solvax.available_cpus", lambda: 32)
     monkeypatch.delenv("NPROC", raising=False)
     monkeypatch.delenv("SLURM_JOB_ID", raising=False)
-    assert doctor._threads_line().endswith("32 available, XLA threads 16")
+    assert doctor._threads_line().endswith("32 available, XLA threads 16, ensemble and finite-difference workers 32")
     monkeypatch.setenv("NPROC", "8")
     monkeypatch.setenv("SLURM_JOB_ID", "1")
     monkeypatch.setenv("SLURM_CPUS_PER_TASK", "32")
     monkeypatch.setenv("SLURM_STEP_NUM_TASKS", "4")
-    assert doctor._threads_line().endswith("XLA threads 8 (Slurm: 32 CPUs per task, 4 tasks in this step)")
+    assert doctor._threads_line().endswith("XLA threads 8, ensemble and finite-difference workers 32 "
+                                          "(Slurm: 32 CPUs per task, 4 tasks in this step)")

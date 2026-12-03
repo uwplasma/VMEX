@@ -148,13 +148,11 @@ a user-pinned JAX platform, and otherwise applies a per-stage rule
 (:func:`~vmex.core.device.recommended_device`): CPU below
 :data:`~vmex.core.device.GPU_MIN_ITERATION_WORK` (``100_000``) of the work
 proxy :math:`w = \mathrm{ns} \times \mathrm{mnmax} \times \mathrm{nznt}`
-(:func:`~vmex.core.device.iteration_work`), CPU above
-:data:`~vmex.core.device.GPU_MAX_SPECTRAL_MODES` (``512``) modes, and GPU in
-between. That rule was calibrated on the July 2026 record
-``benchmarks/gpu_baseline.json``. The later re-measurement on two RTX A4000
-GPUs (VMEX 0.9.1, 2026-09-16) found no deck or
-problem size where the GPU was faster, so the thresholds do not transfer
-between machines; measure on your own hardware (:doc:`/howto/run-on-gpu`).
+(:func:`~vmex.core.device.iteration_work`) or when the stage's estimated
+working set (:func:`~vmex.core.device.working_set_bytes`) exceeds the GPU's
+free memory, GPU otherwise. Measured on an A100 and an RTX A4000 against
+12-16 host cores, the GPU won at every mode count above the work threshold,
+up to 1152 modes (:doc:`/howto/run-on-gpu`).
 
 Three paths differ from the rule. Free-boundary accelerator runs keep the
 plasma iteration on the selected device but run the dense NESTOR block on the

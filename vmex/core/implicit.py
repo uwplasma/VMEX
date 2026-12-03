@@ -162,7 +162,8 @@ from solvax import (
 )
 
 from .device import (
-    AUTO, _put_numeric_leaves, commit_to_single_device, resolve_implicit_device,
+    AUTO, _measured_memory_bytes, _put_numeric_leaves, commit_to_single_device,
+    resolve_implicit_device,
 )
 from .errors import AdjointSolveError, VmecError
 from .fields import magnetic_fields, metric_elements
@@ -2897,37 +2898,6 @@ def _tree_bytes(tree: Any) -> int:
         * np.dtype(getattr(leaf, "dtype", np.float64)).itemsize
         for leaf in jax.tree.leaves(tree)
     )
-
-
-def _measured_memory_bytes(device: Any = None) -> int | None:
-    """Measured available memory of the execution target, in bytes.
-
-    An accelerator ``jax.Device`` reports through its own runtime
-    (``memory_stats()``: ``bytes_limit - bytes_in_use``).  Host execution
-    measures free RAM via :mod:`psutil` when importable, else Linux
-    ``/proc/meminfo`` ``MemAvailable``.  Returns ``None`` when nothing
-    trustworthy is measurable — callers then fall back to solvax's
-    device-independent square-root heuristic instead of guessing a budget.
-    """
-    if device is not None and getattr(device, "platform", "cpu") != "cpu":
-        stats = getattr(device, "memory_stats", lambda: None)() or {}
-        limit = stats.get("bytes_limit")
-        if limit:
-            return max(int(limit) - int(stats.get("bytes_in_use", 0)), 0)
-        return None
-    try:
-        import psutil
-        return int(psutil.virtual_memory().available)
-    except Exception:
-        pass
-    try:
-        with open("/proc/meminfo") as handle:
-            for line in handle:
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) * 1024
-    except OSError:
-        pass
-    return None
 
 
 def measured_chunk_size(

@@ -1,28 +1,16 @@
 """Backend (CPU/GPU) selection policy for the core solve lanes.
 
-Measured basis: ``benchmarks/gpu_baseline.json`` (see its ``meta.notes`` for
-the per-deck timings).  Per-iteration throughput favours the GPU (up to 3x
-wall on NuhrenbergZille-class decks), but the GPU pays fixed per-solve
-overheads (~0.2-0.4 s dispatch/transfer floor plus compile/cache-load on
-cold processes), so small decks that converge in well under a second of CPU
-work finish faster on the CPU.
-
-The rule uses the per-iteration work proxy ``ns * mnmax * nznt`` (radial
-surfaces x spectral modes x angular grid — the cost driver of the
-``totzsps/tomnsps`` batched matmuls that dominate one ``funct3d`` pass).
-The measured decks split into two clusters: work proxies up to ~24e3 where
-the CPU wins and any misclassification costs < 0.5 s either way, and
-proxies >= ~490e3 where the GPU wins by 2-3x.
-:data:`GPU_MIN_ITERATION_WORK` = ``100_000`` sits between them (their
-geometric mean is ~109e3).
-
-Mode count is an independent guard: the measured GPU winners have at most
-162 active Fourier modes, while a high-resolution HSX deck (``mnmax=858``)
-ran ~3.4x *slower* on the GPU even warm, despite a large work proxy.
-:data:`GPU_MAX_SPECTRAL_MODES` = 512 sits between the largest measured GPU
-winner (288 modes) and that high-mode CPU winner; the intermediate range is
-not calibrated, and the cutoff is not claimed as a hardware-independent
-crossover — explicit placement remains available to measure newer hardware.
+``device="auto"`` sends a solve stage to the GPU when its per-iteration work
+``ns * mnmax * nznt`` (radial surfaces x spectral modes x angular grid, the
+size of the synthesis contractions of one ``funct3d`` pass) is at least
+:data:`GPU_MIN_ITERATION_WORK` and its estimated working set
+(:func:`working_set_bytes`) fits in the GPU's free memory.  Below the work
+threshold the GPU's fixed launch cost per iteration (1-2 ms) exceeds the
+CPU's whole iteration.  Above it the GPU wins at every measured mode count,
+up to 1152 modes: 6-8x on an A100 and 5-7x on an RTX A4000, whose float64
+rate is 1/64 of its float32 rate, against 12-16 host cores
+(``docs/howto/run-on-gpu.md``).  :func:`fast_fp64` tells the two GPU classes
+apart for reports.
 
 The policy is a *default* only: an explicit ``device=`` argument to
 ``solve``/``solve_multigrid`` always wins, while ``device=None`` follows
@@ -42,11 +30,14 @@ __all__ = [
     "AUTO",
     "GPU_MIN_ITERATION_WORK",
     "GPU_MAX_SPECTRAL_MODES",
+    "FAST_FP64_CAPABILITIES",
+    "fast_fp64",
     "iteration_work",
     "recommended_device",
     "resolve_device",
     "resolve_implicit_device",
     "resolve_mirror_device",
+    "working_set_bytes",
     "device_context",
     "device_scope",
     "mirror_device_context",
@@ -57,12 +48,15 @@ __all__ = [
 AUTO = "auto"
 
 #: Minimum ``ns * mnmax * nznt`` per-iteration work for the GPU to be the
-#: recommended default (see the measured table in the module docstring).
+#: recommended default (see the module docstring).
 GPU_MIN_ITERATION_WORK = 100_000
 
-#: Above this many active Fourier modes, the measured high-mode HSX solve is
-#: faster on the host CPU even though its aggregate work proxy is large.
+#: Above this many active Fourier modes the solver synthesizes with separable
+#: FFTs on accelerators and ARM CPUs (``solve(use_fft=None)``).
 GPU_MAX_SPECTRAL_MODES = 512
+
+#: NVIDIA compute capabilities with float64 at half the float32 rate.
+FAST_FP64_CAPABILITIES = ("6.0", "7.0", "8.0", "9.0", "10.0")
 
 
 def iteration_work(resolution: Any) -> int:
@@ -70,19 +64,45 @@ def iteration_work(resolution: Any) -> int:
     return int(resolution.ns) * int(resolution.mnmax) * int(resolution.nznt)
 
 
-def recommended_device(resolution: Any) -> str:
-    """``"cpu"`` or ``"gpu"``: the measured-rule recommendation for one stage.
+def fast_fp64(device: Any) -> bool:
+    """Whether ``device`` runs float64 at half its float32 rate.
 
-    Purely resolution-based (the benchmark thresholds in the module
-    docstring); does **not** check what hardware is present — use
-    :func:`resolve_device` for the availability- and pin-aware decision.
+    NVIDIA compute capabilities 6.0, 7.0, 8.0, 9.0 and 10.0 do (CUDA C++ Best
+    Practices Guide, throughput table of native arithmetic instructions); the
+    others run float64 at 1/32 to 1/64 of float32, about the rate of a
+    workstation CPU.  AMD Instinct parts are counted as fast.
     """
-    if (
-        iteration_work(resolution) < GPU_MIN_ITERATION_WORK
-        or int(resolution.mnmax) > GPU_MAX_SPECTRAL_MODES
-    ):
+    capability = getattr(device, "compute_capability", None)
+    if capability:
+        return str(capability) in FAST_FP64_CAPABILITIES
+    return "instinct" in str(getattr(device, "device_kind", "")).lower()
+
+
+def working_set_bytes(resolution: Any) -> int:
+    """Upper estimate of one solve's device memory: 256 MiB + 200 float64 per grid point.
+
+    Measured peaks on the GPU stay below half of it (350 MiB at ``ns = 401``,
+    720 angular points).
+    """
+    return 2**28 + 1600 * int(resolution.ns) * int(resolution.nznt)
+
+
+def recommended_device(resolution: Any, gpu: Any = None) -> str:
+    """``"cpu"`` or ``"gpu"`` for one stage (see the module docstring).
+
+    ``gpu`` is the candidate device, by default this process's first GPU,
+    whose free memory is measured.  Does not check user pins or whether a GPU
+    exists; :func:`resolve_device` does.
+    """
+    if iteration_work(resolution) < GPU_MIN_ITERATION_WORK:
         return "cpu"
-    return "gpu"
+    if gpu is None:
+        try:
+            gpu = jax.local_devices(backend="gpu")[0]
+        except RuntimeError:
+            return "gpu"  # nothing to measure; resolve_device stays on the CPU
+    free = _measured_memory_bytes(gpu)
+    return "cpu" if free is not None and working_set_bytes(resolution) > free else "gpu"
 
 
 def _user_selected_placement() -> bool:
@@ -255,6 +275,37 @@ def mirror_device_context(device: Any = AUTO):
     if dev is None:
         return contextlib.nullcontext()
     return jax.default_device(dev)
+
+
+def _measured_memory_bytes(device: Any = None) -> int | None:
+    """Measured available memory of the execution target, in bytes.
+
+    An accelerator ``jax.Device`` reports through its own runtime
+    (``memory_stats()``: ``bytes_limit - bytes_in_use``).  Host execution
+    measures free RAM via :mod:`psutil` when importable, else Linux
+    ``/proc/meminfo`` ``MemAvailable``.  Returns ``None`` when nothing
+    trustworthy is measurable — callers then fall back to solvax's
+    device-independent square-root heuristic instead of guessing a budget.
+    """
+    if device is not None and getattr(device, "platform", "cpu") != "cpu":
+        stats = getattr(device, "memory_stats", lambda: None)() or {}
+        limit = stats.get("bytes_limit")
+        if limit:
+            return max(int(limit) - int(stats.get("bytes_in_use", 0)), 0)
+        return None
+    try:
+        import psutil
+        return int(psutil.virtual_memory().available)
+    except Exception:
+        pass
+    try:
+        with open("/proc/meminfo") as handle:
+            for line in handle:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except OSError:
+        pass
+    return None
 
 
 def _placement_device(device: Any = AUTO, resolution: Any = None):

@@ -36,6 +36,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 import platform
+import re
 import shutil
 import site
 import subprocess
@@ -51,10 +52,20 @@ _CORE_PACKAGES = (
     "numpy",
     "jax",
     "jaxlib",
+    "jax-cuda12-plugin",
+    "jax-cuda13-plugin",
+    "solvax",
     "scipy",
     "netCDF4",
     "matplotlib",
     "booz_xform_jax",
+    "essos",
+    "virtual-casing-jax",
+    "neo-jax",
+    "dkx",
+    "gkx",
+    "alfvex",
+    "psutil",
     "setuptools",
     "packaging",
     "pip",
@@ -148,8 +159,81 @@ class DoctorReport:
     warnings: tuple[str, ...]
 
 
+#: Environment variables that change what VMEX and JAX do; names matching
+#: ``_SECRET`` are never printed.
+_ENV_PREFIXES = ("VMEX_", "JAX_", "XLA_", "CUDA_", "NCCL_", "TF_", "SLURM_")
+_ENV_NAMES = ("NPROC", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+              "ESSOS_CPU_DEVICES", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES")
+_SLURM_NAMES = ("SLURM_JOB_ID", "SLURM_JOB_NUM_NODES", "SLURM_NTASKS", "SLURM_NTASKS_PER_NODE",
+                "SLURM_CPUS_PER_TASK", "SLURM_GPUS_PER_NODE", "SLURM_GPUS_PER_TASK",
+                "SLURM_STEP_NUM_TASKS", "SLURM_PROCID", "SLURM_LOCALID", "SLURM_JOB_PARTITION")
+_SECRET = ("TOKEN", "KEY", "SECRET", "PASS", "CRED", "AUTH")
+_NETWORK_FS = ("nfs", "lustre", "gpfs", "cifs", "smb", "beegfs", "ceph", "fuse", "dvs", "panfs")
+#: A circular tokamak small enough for the self-test solve on every device.
+_SELF_TEST_DECK = """&INDATA
+  NFP = 1, MPOL = 4, NTOR = 0, NS_ARRAY = 9, FTOL_ARRAY = 1e-12, NITER_ARRAY = 2000,
+  DELT = 0.9, TCON0 = 2., PHIEDGE = 67.86, CURTOR = 1.0, NCURR = 0, AM = 0.0,
+  AI = 0.9 -0.65, RBC(0,0) = 6.0, RBC(0,1) = 2.0, ZBS(0,1) = 2.0
+/
+"""
+
+
+def _tidy(text: str) -> str:
+    """Replace the home directory and the user name so the report can be shared."""
+    home = os.path.expanduser("~")
+    if home and home != "/":
+        text = text.replace(home, "~")
+    user = os.environ.get("USER") or os.environ.get("USERNAME")
+    return re.sub(rf"\b{re.escape(user)}\b", "<user>", text) if user and len(user) > 2 else text
+
+
+def _local_devices() -> list:
+    """This process's devices, and its first CPU device when the default backend is not the CPU."""
+    import jax
+
+    return jax.local_devices() + ([] if jax.default_backend() == "cpu" else jax.local_devices(backend="cpu")[:1])
+
+
+def _cpu_model() -> str:
+    try:
+        with open("/proc/cpuinfo") as handle:
+            for line in handle:
+                if line.startswith("model name"):
+                    return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    try:
+        return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
+                              text=True, timeout=5).stdout.strip() or platform.processor()
+    except Exception:
+        return platform.processor() or "unknown"
+
+
+def _filesystem(path: str) -> str:
+    """``"<type>"`` of the mount holding ``path`` (Linux), with a note for network file systems."""
+    best, kind = "", "unknown"
+    try:
+        with open("/proc/mounts") as handle:
+            for line in handle:
+                _, mount, fstype = line.split()[:3]
+                if os.path.realpath(path).startswith(mount) and len(mount) > len(best):
+                    best, kind = mount, fstype
+    except OSError:
+        return "unknown"
+    return kind + (" (network file system)" if any(n in kind for n in _NETWORK_FS) else "")
+
+
+def _vmex_source() -> str:
+    try:
+        import vmex
+
+        return f"VMEX imported:         {vmex.__version__} from {os.path.dirname(vmex.__file__)}"
+    except Exception as exc:  # pragma: no cover - the version table shows the install.
+        return f"VMEX imported:         failed ({exc})"
+
+
 def _compilation_cache_line() -> str:
-    """Report the persistent compilation cache's directory, size, and bound.
+    """Report the persistent compilation cache's directory, size, bound, free space and file system.
 
     A cache sitting at its bound is the visible symptom of eviction churn:
     every run then recompiles what the previous one stored.
@@ -167,8 +251,12 @@ def _compilation_cache_line() -> str:
     cap = _default_cache_max_size(directory)
     note = "  [at the bound: raise VMEX_COMPILATION_CACHE_MAX_SIZE]" if (
         used >= 0.95 * cap) else ""
+    free = shutil.disk_usage(directory).free
+    home = " in the home directory" if os.path.realpath(directory).startswith(
+        os.path.realpath(os.path.expanduser("~"))) else ""
     return (f"VMEX compile cache:    {used / 2**30:.2f} of "
-            f"{cap / 2**30:.2f} GiB in {directory}{note}")
+            f"{cap / 2**30:.2f} GiB in {directory}{note}\n"
+            f"  {free / 2**30:.0f} GiB free, file system {_filesystem(directory)}{home}")
 
 
 def _threads_line() -> str:
@@ -179,11 +267,81 @@ def _threads_line() -> str:
 
     cpus = available_cpus()
     line = (f"VMEX CPUs:             {cpus} available, XLA threads "
-            f"{os.environ.get('NPROC') or min(cpus, _MAX_THREADS)}")
+            f"{os.environ.get('NPROC') or min(cpus, _MAX_THREADS)}, ensemble and "
+            f"finite-difference workers {cpus}")
     if os.environ.get("SLURM_JOB_ID"):
         line += (f" (Slurm: {os.environ.get('SLURM_CPUS_PER_TASK', '?')} CPUs per task, "
                  f"{os.environ.get('SLURM_STEP_NUM_TASKS', '1')} tasks in this step)")
     return line
+
+
+def _environment_lines() -> list[str]:
+    """The environment variables that steer JAX, XLA, threads, Slurm and VMEX."""
+    names = sorted(name for name in os.environ if name in _ENV_NAMES or (
+        name.startswith(_ENV_PREFIXES) and (not name.startswith("SLURM_") or name in _SLURM_NAMES)))
+    rows = [f"  {name}={'<hidden>' if any(word in name for word in _SECRET) else os.environ[name]}"
+            for name in names if not name.startswith(("CUDA_HOME", "CUDA_PATH"))]
+    return ["Environment:"] + (rows or ["  (none of JAX_*, XLA_*, CUDA_*, SLURM_*, VMEX_*, thread counts)"])
+
+
+def _device_lines() -> list[str]:
+    """Every local device with memory and float64 rate; distributed state; what ``auto`` picks."""
+    try:
+        import jax
+
+        from .core import device as policy
+        from .core.solver import resolution_from_input
+        from .core.input import VmecInput
+    except Exception as exc:  # pragma: no cover - reported by the JAX probe already.
+        return [f"Devices: unavailable ({exc})"]
+    started = getattr(jax.distributed, "is_initialized", lambda: jax.process_count() > 1)()
+    lines = [f"JAX x64: {jax.config.jax_enable_x64}; jax.distributed "
+             f"{'initialised' if started else 'not initialised'}, process "
+             f"{jax.process_index()} of {jax.process_count()}", "Local devices:"]
+    for dev in _local_devices():
+        stats = (dev.memory_stats() or {}) if dev.platform != "cpu" else {}
+        free = policy._measured_memory_bytes(dev)
+        memory = (f"{stats.get('bytes_limit', 0) / 2**30:.1f} GiB pool" if stats else "host RAM")
+        fp64 = ("fast float64" if policy.fast_fp64(dev) else "float64 1/32-1/64 rate") \
+            if dev.platform == "gpu" else ""
+        cc = getattr(dev, "compute_capability", None)
+        lines.append(f"  - {dev} {getattr(dev, 'device_kind', '')}{f' (cc {cc})' if cc else ''}: "
+                     f"{memory}, {'?' if free is None else f'{free / 2**30:.1f} GiB'} free"
+                     + (f", {fp64}" if fp64 else ""))
+    inp = VmecInput.from_indata_text(_SELF_TEST_DECK)
+    for label, mpol, ns in (("small", 4, 9), ("large", 12, 101)):
+        res = resolution_from_input(inp.change_resolution(mpol=mpol, ntor=mpol), ns=ns)
+        work = policy.iteration_work(res)
+        pick = policy.resolve_device("auto", res)
+        where = str(pick) if pick is not None else f"default ({jax.default_backend()})"
+        gpus = [d for d in jax.local_devices() if d.platform == "gpu"]
+        why = ("below the GPU work threshold" if work < policy.GPU_MIN_ITERATION_WORK
+               else "no GPU" if not gpus else
+               f"{policy.recommended_device(res, gpus[0])} recommended for {gpus[0].device_kind}")
+        lines.append(f"auto, {label} solve (ns {ns}, {res.mnmax} modes, work {work}): "
+                     f"{where}, {why}")
+    return lines
+
+
+def _self_test_lines() -> list[str]:
+    """Solve a small circular tokamak on every local device: wall time and residual."""
+    try:
+        from .core.input import VmecInput
+        from .core.solver import solve
+    except Exception as exc:  # pragma: no cover
+        return [f"Self-test: unavailable ({exc})"]
+    inp = VmecInput.from_indata_text(_SELF_TEST_DECK)
+    lines = ["Self-test solve (ns 9, mpol 4; time includes compilation):"]
+    for dev in _local_devices():
+        started = perf_counter()
+        try:
+            result = solve(inp, device=dev, verbose=False)
+            lines.append(f"  - {dev}: {perf_counter() - started:.1f} s, {result.iterations} iterations, "
+                         f"residual {max(result.fsqr, result.fsqz, result.fsql):.1e}"
+                         + ("" if result.converged else " NOT CONVERGED"))
+        except Exception as exc:
+            lines.append(f"  - {dev}: FAILED {type(exc).__name__}: {str(exc).splitlines()[0][:160]}")
+    return lines
 
 
 def _package_version(name: str) -> str:
@@ -390,7 +548,7 @@ def collect_report() -> DoctorReport:
     )
 
 
-def format_report(report: DoctorReport) -> str:
+def format_report(report: DoctorReport, self_test: bool = False) -> str:
     """Render a :class:`DoctorReport` as the plain-text block the CLI prints.
 
     The layout is fixed: a header, the interpreter/platform/prefix block (with
@@ -415,7 +573,9 @@ def format_report(report: DoctorReport) -> str:
 
     Returns
     -------
-    The report as one newline-joined string, without a trailing newline.
+    The report as one newline-joined string, without a trailing newline,
+    with the home directory shown as ``~`` and the user name hidden.
+    ``self_test`` adds a small solve on every local device.
     """
     lines = [
         "vmex installation doctor",
@@ -425,6 +585,7 @@ def format_report(report: DoctorReport) -> str:
         f"Prefix:      {report.prefix}",
         f"Base prefix: {report.base_prefix}",
         f"Platform:    {report.platform}",
+        f"CPU:         {_cpu_model()}, {os.cpu_count()} logical CPUs",
         f"WSL2:        {'yes' if report.wsl2 else 'no'}",
         f"Virtualenv:  {'yes' if report.in_virtualenv else 'no'}",
     ]
@@ -459,13 +620,18 @@ def format_report(report: DoctorReport) -> str:
         lines.append(f"WSL2 NVIDIA: {report.nvidia_smi or 'unavailable'}")
     lines.extend(
         [
-            "VMEX forward default:  automatic work/mode-based CPU/GPU policy",
+            _vmex_source(),
+            "VMEX forward default:  automatic CPU/GPU choice from problem size and the GPU",
             "VMEX implicit default: CPU on accelerator hosts (explicit device= overrides)",
             "VMEX mirror default:   CPU for host-SciPy/JAX callback solves",
         ]
     )
     lines.append(_compilation_cache_line())
     lines.append(_threads_line())
+    lines.extend(_device_lines())
+    lines.extend(_environment_lines())
+    if self_test:
+        lines.extend(_self_test_lines())
     lines.append("")
     if report.warnings:
         lines.append("Warnings:")
@@ -480,7 +646,7 @@ def format_report(report: DoctorReport) -> str:
         )
     else:
         lines.append("Status: no obvious installation problems detected.")
-    return "\n".join(lines)
+    return _tidy("\n".join(lines))
 
 
 def main() -> int:
@@ -496,5 +662,5 @@ def main() -> int:
     so scripts must parse the printed text (or call :func:`collect_report` and
     inspect ``warnings``) rather than test the status.
     """
-    print(format_report(collect_report()))
+    print(format_report(collect_report(), self_test=True))
     return 0
