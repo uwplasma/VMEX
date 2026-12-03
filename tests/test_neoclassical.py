@@ -114,7 +114,7 @@ def test_half_mesh_bracketing_interpolates_linearly_in_s():
 def ripple_backend():
     neo = pytest.importorskip("neo_jax")
     if not hasattr(neo, "effective_ripple_3_2"):
-        pytest.skip("the effective ripple needs neo-jax >= 1.2.0")
+        pytest.skip("the effective ripple needs neo-jax >= 1.3.0")
 
 
 @pytest.fixture(scope="module")
