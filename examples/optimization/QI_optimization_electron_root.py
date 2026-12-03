@@ -104,40 +104,23 @@ phiedge = float(seed.wout.phi[-1])
 
 ### Set up the objective ######################################################
 
-def iota_floor(equilibrium_state, solver_context):
-    """Hinge on the profile minimum of |iota|."""
-    return jnp.maximum(
-        IOTA_FLOOR - opt.min_abs_iota(equilibrium_state, solver_context), 0.0)
-
-
-def aspect_excess(equilibrium_state, solver_context):
-    """Hinge on the aspect ratio above its limit."""
-    return jnp.maximum(opt.aspect_ratio(equilibrium_state, solver_context) - ASPECT_LIMIT, 0.0)
-
-
-def mirror_excess(equilibrium_state, solver_context):
-    """Hinge on the mirror ratio, pulling from MIRROR_HINGE_FRACTION of the limit."""
-    return jnp.maximum(
-        opt.mirror_ratio(equilibrium_state, solver_context)
-        - MIRROR_HINGE_FRACTION * MIRROR_LIMIT, 0.0)
-
-
 qi = ConstructedQIResidual(SURFACES, **QI_OPTIONS)
 electron_root = ElectronRoot(ROOT_RHO, plasma, phiedge, e_target=E_TARGET,
                              margin=E_MARGIN, e_max=E_MAX)
 objective_function_terms = [
     (qi, 0.0, 10.0),
     (electron_root, 0.0, ROOT_WEIGHT),
-    (aspect_excess, 0.0, 10.0),
-    (iota_floor, 0.0, 10.0),
-    (mirror_excess, 0.0, 1000.0),
+    (opt.aspect_ratio, opt.at_most(ASPECT_LIMIT), 10.0),
+    (opt.min_abs_iota, opt.at_least(IOTA_FLOOR), 10.0),
+    # The mirror limit pulls from MIRROR_HINGE_FRACTION of its value.
+    (opt.mirror_ratio, opt.at_most(MIRROR_HINGE_FRACTION * MIRROR_LIMIT), 1000.0),
 ]
 
 
 def top_root_kv(equilibrium):
     """Largest stable root of each ROOT_RHO surface in kV (-dPhi/ds), by NTX."""
     return np.asarray(electron_root.top_root(
-        electron_root.tables(equilibrium.state, equilibrium.runtime))) / 1.0e3
+        electron_root.tables(equilibrium.solution, equilibrium.solver_context))) / 1.0e3
 
 
 report = opt.EquilibriumReporter(
@@ -188,7 +171,7 @@ diagnostic = ElectronRoot(ROOT_PLOT_RHO, plasma, phiedge, e_max=E_MAX, n_er=401)
 
 def roots_by_surface(equilibrium):
     """Roots, validity, stability, the table and the residual curve per surface."""
-    tables = diagnostic.tables(equilibrium.state, equilibrium.runtime)
+    tables = diagnostic.tables(equilibrium.solution, equilibrium.solver_context)
     roots, valid, stable = (np.asarray(a) for a in diagnostic.roots(tables))
     curves = np.stack([np.asarray(diagnostic.residual(diagnostic.er_grid, tables, i))
                        for i in range(len(ROOT_PLOT_RHO))])
