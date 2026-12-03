@@ -238,6 +238,24 @@ def test_grad_wrt_state_is_finite_and_nonzero(qi_eq):
     assert float(np.sum(r * r)) == pytest.approx(float(qi.total(qi_eq)), rel=1e-12)
 
 
+def test_surface_chunked_boozer_matches_unchunked_value_and_gradient(qi_eq):
+    """More than eight surfaces run in checkpointed blocks; results do not move."""
+    surfaces = np.linspace(0.1, 0.9, 9)
+
+    def total(st, rows):
+        booz = omn.boozer_spectrum_state(st, qi_eq.runtime, surfaces=rows, mboz=6, nboz=6)
+        return jnp.sum(booz["bmnc_b"] ** 2)
+
+    def split(st):
+        return total(st, surfaces[:5]) + total(st, surfaces[5:])
+
+    chunked, unchunked = (jax.value_and_grad(f)(qi_eq.state) for f in (
+        lambda st: total(st, surfaces), split))
+    assert float(chunked[0]) == pytest.approx(float(unchunked[0]), rel=1e-13)
+    for a, b in zip(jax.tree.leaves(chunked[1]), jax.tree.leaves(unchunked[1])):
+        np.testing.assert_allclose(a, b, rtol=0, atol=1e-11 * float(np.max(np.abs(b))))
+
+
 @pytest.mark.full
 def test_least_squares_implicit_composes():
     """Full QI boundary gradient is finite and agrees in both AD directions."""
