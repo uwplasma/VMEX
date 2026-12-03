@@ -251,3 +251,19 @@ def test_solve_ensemble_flags_an_exhausted_member_instead_of_raising():
     with pytest.raises(VmecConvergenceError):
         parallel.solve_ensemble(
             [inp], workers=1, multigrid=False, raise_on_max_iterations=True)
+
+
+def test_solve_ensemble_deals_members_to_devices(monkeypatch):
+    """``devices`` assigns member k to devices[k % n] with one worker per device."""
+    from vmex.core import multigrid
+
+    calls = []
+    monkeypatch.setattr(multigrid, "solve_multigrid", lambda inp, **kw: calls.append((inp, kw)) or inp)
+    seen = {}
+    monkeypatch.setattr(parallel, "map_ensemble", lambda fn, items, **kw: seen.update(kw) or [fn(i) for i in items])
+    assert parallel.solve_ensemble(["a", "b", "c"], devices=["d0", "d1"], verbose=False) == ["a", "b", "c"]
+    assert [kw["device"] for _, kw in calls] == ["d0", "d1", "d0"] and seen["workers"] == 2
+    assert all(kw["verbose"] is False for _, kw in calls)
+    for bad in ({"devices": []}, {"devices": ["d0"], "device": "gpu"}):
+        with pytest.raises(ValueError, match="devices"):
+            parallel.solve_ensemble(["a"], **bad)

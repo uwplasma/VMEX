@@ -171,6 +171,21 @@ def _compilation_cache_line() -> str:
             f"{cap / 2**30:.2f} GiB in {directory}{note}")
 
 
+def _threads_line() -> str:
+    """Report the CPUs VMEX sizes itself to, the XLA thread count, and the Slurm step."""
+    from solvax import available_cpus
+
+    from ._compat import _MAX_THREADS
+
+    cpus = available_cpus()
+    line = (f"VMEX CPUs:             {cpus} available, XLA threads "
+            f"{os.environ.get('NPROC') or min(cpus, _MAX_THREADS)}")
+    if os.environ.get("SLURM_JOB_ID"):
+        line += (f" (Slurm: {os.environ.get('SLURM_CPUS_PER_TASK', '?')} CPUs per task, "
+                 f"{os.environ.get('SLURM_STEP_NUM_TASKS', '1')} tasks in this step)")
+    return line
+
+
 def _package_version(name: str) -> str:
     try:
         return metadata.version(name)
@@ -450,6 +465,7 @@ def format_report(report: DoctorReport) -> str:
         ]
     )
     lines.append(_compilation_cache_line())
+    lines.append(_threads_line())
     lines.append("")
     if report.warnings:
         lines.append("Warnings:")

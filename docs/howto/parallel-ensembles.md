@@ -52,8 +52,9 @@ cores.
   while it dispatches, so a threaded `value_and_grad` ensemble overlaps its
   forward solves much better than its reverse passes. Values and gradients
   stay bit-identical.
-- **GPUs.** The ensemble helper is a CPU thread pool; place members on
-  explicit devices yourself.
+- **GPUs.** Members go where `device=` sends them, by default the first GPU.
+  `solve_ensemble(members, devices=jax.local_devices(backend="gpu"))` deals them
+  over every GPU of the node, one worker per GPU.
 
 The mechanism, and why `pmap` and `vmap` were rejected, is in
 {doc}`/explanation/architecture`.

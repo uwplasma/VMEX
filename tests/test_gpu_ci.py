@@ -964,7 +964,10 @@ def test_second_gpu_runtime_profiles_preserve_values():
     for device in gpus[:2]:
         with jax.default_device(device):
             runtime = solver.prepare_runtime(inp, resolution)
-        assert {leaf.device for leaf in jax.tree.leaves(runtime)} == {device}
+        leaves = jax.tree.leaves(runtime)
+        # Loop-control counters such as max_iterations are host integers.
+        assert all(isinstance(leaf, (jax.Array, int)) for leaf in leaves)
+        assert {leaf.device for leaf in leaves if isinstance(leaf, jax.Array)} == {device}
         runtimes.append(runtime)
     assert np.any(np.asarray(runtimes[0].setup.icurv) != 0.0)
     for left, right in zip(

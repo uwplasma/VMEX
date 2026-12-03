@@ -217,6 +217,7 @@ def solve_ensemble(
     workers: int | None = None,
     multigrid: bool = True,
     return_exceptions: bool = False,
+    devices: Sequence[Any] | None = None,
     **solve_kwargs: Any,
 ) -> list[Any]:
     """Solve ``N`` independent :class:`~vmex.core.input.VmecInput` concurrently.
@@ -238,6 +239,11 @@ def solve_ensemble(
     ``converged=False`` rather than ending the scan; pass
     ``raise_on_max_iterations=True`` to raise instead.
 
+    ``devices`` deals member ``k`` to ``devices[k % len(devices)]``, for
+    example ``devices=jax.local_devices(backend="gpu")`` to use every GPU of
+    a node, with one worker per device unless ``workers`` is given.  Each
+    result stays on its member's device.  It replaces ``device``.
+
     Best speedup comes from a *balanced* ensemble — a parameter scan at fixed
     resolution, where the members share a compiled executable and take a
     similar iteration count.  A heterogeneous ensemble is limited by its
@@ -250,10 +256,19 @@ def solve_ensemble(
 
     runner = solve_multigrid if multigrid else solve
     solve_kwargs.setdefault("raise_on_max_iterations", False)
+    if devices is not None:
+        devices = list(devices)
+        if not devices or "device" in solve_kwargs:
+            raise ValueError("devices must be a non-empty sequence and replaces device")
+        workers = workers or len(devices)
 
-    def _one(inp: Any) -> Any:
-        return runner(inp, **solve_kwargs)
+    def _one(item: tuple[int, Any]) -> Any:
+        k, inp = item
+        if devices is None:
+            return runner(inp, **solve_kwargs)
+        return runner(inp, device=devices[k % len(devices)], **solve_kwargs)
 
     return map_ensemble(
-        _one, inputs, workers=workers, return_exceptions=return_exceptions
+        _one, list(enumerate(inputs)), workers=workers,
+        return_exceptions=return_exceptions,
     )

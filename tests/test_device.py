@@ -174,7 +174,9 @@ def test_multigrid_moves_residual_continuation_with_the_state():
     an AUTO ladder that crossed the CPU/GPU work threshold built a carry with
     the state on one device and its residual scalars on another; the jitted
     while lane rejects that.  Forcing consecutive rungs onto two devices
-    reproduces it without needing a GPU.
+    reproduces it without needing a GPU.  Each rung's device context follows
+    its placement, as ``device="auto"`` does, so the lane is lowered for the
+    device its arguments live on.
     """
     devices = []
     for platform in ("gpu", "cpu"):
@@ -194,20 +196,27 @@ def test_multigrid_moves_residual_continuation_with_the_state():
     )
     placements = []
 
-    def alternating(_device, _resolution):
-        target = devices[min(len(placements), 1)]
-        placements.append(target)
-        return target
+    def rung_device(resolution):
+        return devices[0] if int(resolution.ns) == 3 else devices[1]
 
-    original = multigrid._placement_device
-    multigrid._placement_device = alternating
+    def alternating(_device, resolution):
+        placements.append(rung_device(resolution))
+        return placements[-1]
+
+    def rung_context(_device, resolution=None):
+        if resolution is None:
+            return contextlib.nullcontext()
+        return jax.default_device(rung_device(resolution))
+
+    original = multigrid._placement_device, multigrid.device_context
+    multigrid._placement_device, multigrid.device_context = alternating, rung_context
     try:
         result = multigrid.solve_multigrid(
             inp, mode="jit", device="auto", verbose=False,
             prefetch_compile=False,
         )
     finally:
-        multigrid._placement_device = original
+        multigrid._placement_device, multigrid.device_context = original
 
     assert placements[:2] == [devices[0], devices[1]]
     assert np.all(np.isfinite(np.asarray(result.rmnc)))

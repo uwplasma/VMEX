@@ -304,3 +304,16 @@ def test_compilation_cache_line_reports_each_cache_state(monkeypatch, tmp_path):
     monkeypatch.setattr(_compat, "_default_cache_max_size", lambda _dir: 4096.0)
     line = doctor._compilation_cache_line()
     assert "GiB" in line and "at the bound" in line
+
+
+def test_threads_line_reports_the_allocation(monkeypatch):
+    """The CPU line names the XLA thread count and, inside Slurm, the step's allocation."""
+    monkeypatch.setattr("solvax.available_cpus", lambda: 32)
+    monkeypatch.delenv("NPROC", raising=False)
+    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
+    assert doctor._threads_line().endswith("32 available, XLA threads 16")
+    monkeypatch.setenv("NPROC", "8")
+    monkeypatch.setenv("SLURM_JOB_ID", "1")
+    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "32")
+    monkeypatch.setenv("SLURM_STEP_NUM_TASKS", "4")
+    assert doctor._threads_line().endswith("XLA threads 8 (Slurm: 32 CPUs per task, 4 tasks in this step)")
