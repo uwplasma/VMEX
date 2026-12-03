@@ -172,7 +172,7 @@ def make_free_boundary_config(
     auto_gpu = None
     if (device == AUTO and solve_device is not None and jax.default_backend() == "gpu"
             and recommended_device(resolution) == "gpu"):
-        auto_gpu = jax.devices("gpu")[0]
+        auto_gpu = jax.local_devices(backend="gpu")[0]
     if solve_device is None and jax.default_backend() != "cpu":
         # The host solve runs inside a callback, under JAX's CPU default device,
         # while its cached runtime lives on the default device: name that device.
@@ -1947,7 +1947,7 @@ def _traced_config(cfg):
                       "deadlocks; call the objective eagerly to keep the GPU.",
                       RuntimeWarning, stacklevel=4)
         cpu = dataclasses.replace(cfg, implicit=dataclasses.replace(
-            cfg.implicit, device=jax.devices("cpu")[0]))
+            cfg.implicit, device=jax.local_devices(backend="cpu")[0]))
         with im._concrete_build():
             _CPU_OF[cfg] = dataclasses.replace(cpu, vacuum_program=_vacuum_program(cpu))
     return _CPU_OF[cfg]

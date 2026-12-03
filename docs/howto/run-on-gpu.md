@@ -15,7 +15,9 @@ The defaults should cover most runs. They do the following:
   factor stay on CPU.
 - **GPU memory.** Allocated on demand, so several processes can share a GPU.
 - **Several GPUs.** A solve uses the first GPU unless you pass a `jax.Device`. VMEX does not shard one
-  solve across GPUs, and no multi-GPU speedup of one solve has been measured.
+  solve across GPUs, and no multi-GPU speedup of one solve has been measured. Independent cases
+  scale across GPUs with one `device=` per case, or with one process per GPU; under
+  `jax.distributed`, `"cpu"`, `"gpu"` and `"auto"` name the process's own devices.
 - **Ensembles and finite differences.** `workers=None` runs up to one thread per available CPU,
   honouring affinity and the scheduler's allocation.
 - **Jacobian chunks.** `jac_chunk_size="auto"` bounds memory and avoids compiling a second graph.

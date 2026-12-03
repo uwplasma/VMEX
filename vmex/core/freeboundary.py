@@ -881,7 +881,7 @@ def _vacuum_executables(resolution, *, mf: int, nf: int, signgs: int, wint,
     """
     plasma_device = next(iter(jnp.asarray(axis_r0).devices()))
     solve_device = None if solve_on_plasma_device else (
-        jax.devices("cpu")[0] if plasma_device.platform == "gpu" else None
+        jax.local_devices(backend="cpu")[0] if plasma_device.platform == "gpu" else None
     )
     key = (
         resolution, int(signgs), int(mf), int(nf), bool(use_fft),

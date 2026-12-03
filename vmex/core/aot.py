@@ -130,7 +130,7 @@ def _device(leaves: list) -> Any:
         return found.pop()
     default = jax.config.jax_default_device
     if default is None or isinstance(default, str):
-        return jax.devices(default)[0]
+        return jax.local_devices(backend=default)[0]
     return default
 
 

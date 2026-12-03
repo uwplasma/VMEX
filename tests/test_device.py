@@ -138,6 +138,16 @@ def test_explicit_cpu_returns_a_cpu_device():
     assert resolved is not None and resolved.platform == "cpu"
 
 
+def test_named_devices_are_this_process_devices(monkeypatch):
+    # Under jax.distributed, jax.devices() lists every process's devices and its
+    # first entry belongs to process 0; other ranks must get one of their own.
+    monkeypatch.setattr(jax, "devices", lambda *_: pytest.fail("global device list"))
+    cpu = jax.local_devices(backend="cpu")[0]
+    assert dev.resolve_device("cpu") == cpu
+    assert dev.resolve_mirror_device("cpu") == cpu
+    assert dev._placement_device(dev.AUTO, _res(ns=11, mpol=6, ntor=0)) == jax.local_devices()[0]
+
+
 def test_explicit_jax_device_is_returned_unchanged():
     cpu0 = jax.devices("cpu")[0]
     assert dev.resolve_device(cpu0, _res(ns=11, mpol=6, ntor=0)) is cpu0
@@ -632,7 +642,7 @@ def test_free_boundary_auto_takes_the_gpu_only_when_large(
     from vmex.core import implicit as im
 
     base = im.make_config(VmecInput.from_file(DATA / "input.solovev"), multigrid=True)
-    monkeypatch.setattr(fbi.jax, "devices", lambda _: ["gpu"])
+    monkeypatch.setattr(fbi.jax, "local_devices", lambda **_: ["gpu"])
     monkeypatch.setattr(fbi, "resolve_implicit_device", lambda *_: "cpu")
     monkeypatch.setattr(fbi, "recommended_device", lambda _: recommended)
     monkeypatch.setattr(fbi.jax, "default_backend", lambda: backend)
