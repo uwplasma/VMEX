@@ -1,6 +1,34 @@
 References
 ==========
 
+Citing VMEX
+-----------
+
+If you use VMEX in published work, please cite the article and the repository:
+
+.. code-block:: bibtex
+
+   @article{gil2026singleshot,
+     author  = {Gil, Pedro F. and Fu, Lanke and Jorge, Rogerio and Kaptanoglu, Alan A.},
+     title   = {Single-Shot Single-Stage Stellarators},
+     journal = {arXiv preprint arXiv:2611.29090},
+     year    = {2026},
+     doi     = {10.48550/arXiv.2611.29090},
+     url     = {https://arxiv.org/abs/2611.29090}
+   }
+
+   @software{vmex,
+     author = {Jorge, Rogerio},
+     title  = {{VMEX}: Differentiable {3D} {MHD} equilibrium solver in {JAX}},
+     year   = {2026},
+     url    = {https://github.com/uwplasma/vmex}
+   }
+
+GitHub's "Cite this repository" button reads the same entries from ``CITATION.cff``.
+
+Background
+----------
+
 Background and canonical references for VMEC and related equilibrium methods:
 
 1. S. P. Hirshman and J. C. Whitson, “Steepest-descent moment method for
@@ -183,7 +211,7 @@ Confinement objectives and optimization:
 39. V. V. Nemov et al., “Poloidal motion of trapped particle orbits in
     real-space coordinates,” *Physics of Plasmas* 15, 052501 (2008),
     doi:10.1063/1.2912456 — defines the :math:`\Gamma_c` fast-ion proxy
-    (eq. 61) evaluated by :class:`~vmex.core.gammac.GammaC`.
+    (eq. 61), in the Boozer form of Velasco et al. (2021), evaluated by :class:`~vmex.core.fastion.GammaC`.
 
 40. J. L. Velasco et al. and the W7-X Team, “A model for the fast evaluation
     of prompt losses of energetic ions in stellarators,” *Nuclear Fusion* 61,

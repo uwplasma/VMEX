@@ -65,6 +65,7 @@ from typing import Any, Callable
 import contextvars
 import functools
 import platform
+import warnings
 
 import numpy as np
 
@@ -138,14 +139,14 @@ from .forces import (
     spectral_mhd_forces,
 )
 from .fourier import ModeTable, Resolution, TrigTables, mode_table, trig_tables
-from .geometry import apply_lambda_axis_closure, half_mesh_jacobian, real_space_geometry
+from .geometry import apply_lambda_axis_closure, apply_lambda_cos_axis_closure, half_mesh_jacobian, real_space_geometry
 from .input import VmecInput
 from .preconditioner import (
     RadialPreconditionerCoefficients, TridiagonalMatrices,
     angular_integration_weights, lamcal, lamcal_m0_radial, precondn,
     scalfor_matrices,
 )
-from .preconditioner_2d import Prec2DConfig, newton_direction
+from .preconditioner_2d import Prec2DConfig, block_hessian_factors, newton_direction
 from .printing import (
     FORCE_ITERATIONS_BANNER, compile_notice, emit_flushed, improved_axis_block,
     polish_banner, screen_header, screen_line, stage_banner,
@@ -340,6 +341,7 @@ class _LoopCarry:
     iteration: Array; iter1: Array; ijacob: Array
     done: Array; ier: Array
     trajectory: Array
+    newton: Any = None  # (built, block-Thomas factors) of the 2D Newton step
 
 
 for _cls in (
@@ -611,7 +613,7 @@ def _geometry(
     lambda_sin = apply_lambda_axis_closure(state.L_sin, modes=rt.modes, ntor=rt.resolution.ntor)
     geometry = real_space_geometry(
         R_cos=R_cos, R_sin=R_sin, Z_cos=Z_cos, Z_sin=Z_sin,
-        lambda_cos=state.L_cos, lambda_sin=lambda_sin,
+        lambda_cos=apply_lambda_cos_axis_closure(state.L_cos, modes=rt.modes), lambda_sin=lambda_sin,
         modes=rt.modes, trig=rt.trig, s=setup.s_full, use_fft=use_fft,
         odd_m_scaling=setup.scalxc,
     )
@@ -646,27 +648,45 @@ def _resolve_prec2d(
     An explicit ``prec2d`` config wins (used verbatim); otherwise it is built
     from ``precon_type``/``prec2d_threshold`` (input defaults, overridable).
     ``NONE`` and VMEC2000's ``DEFAULT`` select the parity 1-D path.  ``GMRES``
-    selects VMEX's documented matrix-free JAX/SOLVAX Newton--GMRES path.
-    VMEC2000's distinct ``CG``, ``GMRESR`` and ``TFQMR`` algorithms are
-    rejected rather than silently aliased to GMRES.
+    selects VMEX's block-preconditioned JAX/SOLVAX Newton--GMRES path.
+    VMEC2000's ``CG``, ``GMRESR`` and ``TFQMR`` solve the same preconditioned
+    step and run on that GMRES path with a warning.  The Newton step holds the
+    vacuum field fixed, so a free-boundary input warns and keeps the 1-D path;
+    an explicit ``prec2d`` with a free-boundary input raises.
     """
-    if prec2d is not None:
-        return prec2d
-    if isinstance(source, VmecInput):
-        pt = source.precon_type if precon_type is None else precon_type
-        thr = source.prec2d_threshold if prec2d_threshold is None else prec2d_threshold
-    else:
-        pt = "NONE" if precon_type is None else precon_type
-        thr = 1e-30 if prec2d_threshold is None else prec2d_threshold
-    pt_normalized = str(pt).strip().upper()
-    if pt_normalized in {"NONE", "DEFAULT"}:
-        return None
-    if pt_normalized != "GMRES":
-        raise NotImplementedError(
-            "PRECON_TYPE must be NONE/DEFAULT or GMRES; VMEC2000's distinct "
-            "CG, GMRESR, and TFQMR evolution algorithms are not implemented"
-        )
-    return Prec2DConfig(threshold=float(thr), finest=bool(finest))
+    if prec2d is None:
+        if isinstance(source, VmecInput):
+            pt = source.precon_type if precon_type is None else precon_type
+            thr = source.prec2d_threshold if prec2d_threshold is None else prec2d_threshold
+        else:
+            pt = "NONE" if precon_type is None else precon_type
+            thr = 1e-30 if prec2d_threshold is None else prec2d_threshold
+        pt_normalized = str(pt).strip().upper()
+        if pt_normalized in {"NONE", "DEFAULT"}:
+            return None
+        if pt_normalized in {"CG", "GMRESR", "TFQMR"}:
+            warnings.warn(
+                f"PRECON_TYPE={pt_normalized}: VMEX solves the 2-D preconditioned "
+                "step with GMRES",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        elif pt_normalized != "GMRES":
+            raise NotImplementedError(
+                f"PRECON_TYPE={pt_normalized} is not a VMEC2000 preconditioner type"
+            )
+        if isinstance(source, VmecInput) and source.lfreeb:
+            warnings.warn(
+                f"PRECON_TYPE={pt_normalized}: the 2-D preconditioner is fixed-boundary "
+                "only; this LFREEB = T run uses the 1-D preconditioner (PRECON_TYPE = 'NONE')",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            return None
+        prec2d = Prec2DConfig(threshold=float(thr), finest=bool(finest))
+    elif isinstance(source, VmecInput) and source.lfreeb:
+        raise ValueError("Prec2DConfig: the 2-D Newton preconditioner is fixed-boundary only")
+    return prec2d
 
 
 def _loop_driver_config(
@@ -708,8 +728,12 @@ def prepare_runtime(
     prec2d: Prec2DConfig | None = None,
     use_fft: bool = False,
     lambda_m0_floor: float | None = None,
+    hold_m1: bool | None = None,
 ) -> SolverRuntime:
     """Build the static solver context from an input file or a RunSetup.
+
+    ``hold_m1`` (``None``: the :data:`HOLD_M1` context) never releases the
+    m=1 constrained coordinate; ``False`` releases it as VMEC2000 does.
 
     Raises ``RuntimeError`` when JAX is not in float64 (see :func:`vmex.configure`).
 
@@ -786,7 +810,9 @@ def prepare_runtime(
         jmax=int(resolution.ns) - 1,
         lforbal=bool(defaults["lforbal"] if lforbal is None else lforbal),
         lmove_axis=bool(defaults["lmove_axis"]),
-        hold_m1=bool(HOLD_M1.get() and setup.lconm1 and resolution.ntor > 0),
+        # a no-op on 2-D symmetric decks: keep it False there, so the static key is shared
+        hold_m1=bool((HOLD_M1.get() if hold_m1 is None else hold_m1) and setup.lconm1
+                     and (resolution.ntor > 0 or resolution.lasym)),
         rcon0=jnp.zeros(()), zcon0=jnp.zeros(()),  # placeholder, replaced below
         prec2d=_resolve_prec2d(source, prec2d, precon_type, prec2d_threshold),
         lambda_m0_floor=lambda_m0_floor,
@@ -1137,9 +1163,6 @@ def _force_pipeline(
     rotated = m1_residue_rotation(spectral, lconm1=setup.lconm1)
     zero_gate = m1_zero_condition(fsqz_previous=fsqz_previous, iterations_since_restart=iteration)
     released = zero_m1_z_force(rotated, jnp.asarray(True) if rt.hold_m1 else zero_gate)
-    if rt.hold_m1 and released.force_Z_cc is not None:  # n = 0 lasym: exact gauge, released as VMEC2000
-        cc = jnp.asarray(rotated.force_Z_cc)[:, 1, 0] * (1.0 - jnp.asarray(zero_gate).astype(rotated.force_Z_cc.dtype))
-        released = replace(released, force_Z_cc=jnp.asarray(released.force_Z_cc).at[:, 1, 0].set(cc))
     spectral_finite = (
         _all_finite((spectral, rotated, released)) if collect_health else passing
     )
@@ -1181,9 +1204,13 @@ def _force_pipeline(
 
 def _preconditioned_force_signed(
     state: SpectralState, cache: PreconditionerCache, rt: SolverRuntime,
-    *, iteration: Array, fsqz_previous: Array,
+    *, iteration: Array, fsqz_previous: Array, scaled: bool = False,
 ) -> SpectralState:
     """1D-preconditioned force map ``state -> gc`` at a frozen ``cache``.
+
+    ``scaled=True`` returns the ``scalxc``-scaled force before the radial
+    preconditioner instead: the raw ``gc`` whose Jacobian ``precon2d.f``
+    assembles, block-tridiagonal in radius.
 
     Reproduces the ``gc`` that :func:`_evaluate` returns (same
     :func:`_force_pipeline`, same signed packing via :func:`_force_to_state`),
@@ -1206,12 +1233,12 @@ def _preconditioned_force_signed(
         signgs=setup.signgs, gamma=rt.gamma, mass=setup.mass,
         ncurr=setup.ncurr, enclosed_current=setup.icurv,
     )
-    _, preconditioned, _health = _force_pipeline(
+    raw, preconditioned, _health = _force_pipeline(
         geometry=geometry, jacobian=jacobian, metrics=metrics, fields=fields,
         R_cos=R_cos, R_sin=R_sin, Z_cos=Z_cos, Z_sin=Z_sin,
         cache=cache, rt=rt, iteration=iteration, fsqz_previous=fsqz_previous,
     )
-    return _force_to_state(preconditioned, rt)
+    return _force_to_state(raw if scaled else preconditioned, rt)
 
 
 _ALL_CHANNELS = ("R_cos", "R_sin", "Z_cos", "Z_sin", "L_cos", "L_sin")
@@ -1220,55 +1247,78 @@ _ALL_CHANNELS = ("R_cos", "R_sin", "Z_cos", "Z_sin", "L_cos", "L_sin")
 def _newton_step(
     rt: SolverRuntime, state: SpectralState, gc_signed: SpectralState,
     cache: PreconditionerCache, iteration: Array, fsqz_previous: Array,
-    fsq_raw: Array, gate: Array,
-) -> tuple[SpectralState, Array]:
+    fsq_raw: Array, gate: Array, stored: Any,
+) -> tuple[SpectralState, Array, Any]:
     """2D-preconditioner Newton direction, gated on the activation predicate.
 
-    Returns ``(direction, active)``.  When ``active`` (finest grid,
-    ``fsq_raw < threshold``, ``iteration >= start_iteration``, and the base
-    ``gate``), ``direction`` is the damped-Newton replacement for the 1D force
-    ``gc_signed``: it solves ``J delta = -gc_signed`` with matrix-free GMRES
-    (``J = d(preconditioned force)/d(state)`` at ``state``, exact HVP via
-    ``jax.jvp``), so ``state += cfg.step * delta`` is the block-preconditioned
-    update (``precon2d.f`` ``block_precond``: ``gc <- -H^{-1} gc``).  Otherwise
-    ``direction = gc_signed`` and ``active = False``.  The linear solve runs
-    only over the non-trivial spectral channels (symmetric: R_cos/Z_sin/L_sin).
-    Only reached when ``rt.prec2d is not None`` (the branch is otherwise never
-    traced, keeping the 1D-only path byte-identical).
+    Returns ``(direction, active, stored)``.  When ``active`` (finest grid,
+    ``fsq_raw < threshold`` where the caller passes the best raw residual
+    since the last restart, ``iteration >= start_iteration``, and the base
+    ``gate``), ``direction`` is the Newton step ``delta = -H^{-1} F`` for the
+    ``scalxc``-scaled force ``F`` (``precon2d.f`` ``block_precond``: ``gc <-
+    -H^{-1} gc``; the 1D preconditioner is linear and cancels).  GMRES on the
+    exact ``jax.jvp`` of ``F`` is right-preconditioned by the block-Thomas
+    factors of ``H`` from :func:`block_hessian_factors`, which ``stored =
+    (built, factors)`` keeps for the rest of the solve: ``evolve.f`` computes
+    the blocks once, when ``ictrl_prec2d`` first switches on.  Otherwise
+    ``direction = gc_signed`` and ``active = False``.  The solve runs only
+    over the non-trivial spectral channels (symmetric: R_cos/Z_sin/L_sin).
     """
     cfg = rt.prec2d
     if not cfg.finest:  # non-finest multigrid stage: never activate (static)
-        return gc_signed, jnp.zeros((), dtype=bool)
+        return gc_signed, jnp.zeros((), dtype=bool), stored
 
     active = gate & (fsq_raw < cfg.threshold) & (iteration >= cfg.start_iteration)
-    channels = _ALL_CHANNELS if rt.setup.lasym else ("R_cos", "Z_sin", "L_sin")
-    inactive = tuple(c for c in _ALL_CHANNELS if c not in channels)
+    channels = _newton_channels(rt)
+    force, x0, lam = _newton_force(rt, state, cache, iteration, fsqz_previous)
 
-    def to_full(reduced: dict) -> SpectralState:
-        # inactive (identically-zero) channels are frozen constants of the HVP
-        full = dict(reduced)
-        for c in inactive:
-            full[c] = getattr(state, c) * 0.0
-        return SpectralState(**{c: full[c] for c in _ALL_CHANNELS})
-
-    def g_reduced(reduced: dict) -> dict:
-        gc_full = _preconditioned_force_signed(
-            to_full(reduced), cache, rt, iteration=iteration, fsqz_previous=fsqz_previous,
-        )
-        return {c: getattr(gc_full, c) for c in channels}
-
-    x0 = {c: getattr(state, c) for c in channels}
-    rhs = {c: -getattr(gc_signed, c) for c in channels}  # solve J delta = -g
-
-    def do_newton(_):
-        delta, _sol = newton_direction(g_reduced, x0, rhs, cfg)
+    def do_newton(stored):
+        f0, jvp = jax.linearize(force, x0)
+        # batched probes assemble faster on CPU; single probes compile faster on GPU
+        device = jax.config.jax_default_device
+        cpu = getattr(device, "platform", device or jax.default_backend()) == "cpu"
+        factors = lax.cond(stored[0], lambda: stored[1],
+                           lambda: block_hessian_factors(jvp, x0.shape, lam, batch=32 if cpu else 1))
+        # the linearized force is its own Jacobian: GMRES reuses the trace
+        delta, _sol = newton_direction(jvp, jnp.zeros_like(x0), -f0, cfg, factors=factors)
+        parts = dict(zip(channels, jnp.split(delta, len(channels), axis=1)))
         return SpectralState(**{
-            c: (delta[c] if c in channels else getattr(gc_signed, c))
-            for c in _ALL_CHANNELS
-        })
+            c: parts.get(c, getattr(gc_signed, c)) for c in _ALL_CHANNELS
+        }), (jnp.ones((), dtype=bool), factors)
 
-    direction = lax.cond(active, do_newton, lambda _: gc_signed, operand=None)
-    return direction, active
+    direction, stored = lax.cond(active, do_newton, lambda s: (gc_signed, s), stored)
+    return direction, active, stored
+
+
+def _newton_channels(rt: SolverRuntime) -> tuple[str, ...]:
+    return _ALL_CHANNELS if rt.setup.lasym else ("R_cos", "Z_sin", "L_sin")
+
+
+def _newton_force(rt, state, cache, iteration, fsqz_previous):
+    """Scaled force on ``(ns, m)`` channel blocks, its point, lambda columns."""
+    channels = _newton_channels(rt)
+
+    def force(x: Array) -> Array:
+        parts = dict(zip(channels, jnp.split(x, len(channels), axis=1)))
+        f = _preconditioned_force_signed(
+            SpectralState(**{c: parts.get(c, getattr(state, c) * 0.0) for c in _ALL_CHANNELS}),
+            cache, rt, iteration=iteration, fsqz_previous=fsqz_previous, scaled=True,
+        )
+        return jnp.concatenate([getattr(f, c) for c in channels], axis=1)
+
+    lam = np.repeat([c.startswith("L") for c in channels], state.R_cos.shape[1]).astype(float)
+    return force, jnp.concatenate([getattr(state, c) for c in channels], axis=1), lam
+
+
+def _newton_storage(rt: SolverRuntime, state: SpectralState) -> Any:
+    """Zero ``(built, factors)`` slot of the loop carry (``None`` without 2D)."""
+    if rt.prec2d is None or not rt.prec2d.finest:
+        return None
+    shape = (state.R_cos.shape[0], state.R_cos.shape[1] * len(_newton_channels(rt)))
+    lam = np.zeros(shape[1])
+    factors = jax.eval_shape(lambda: block_hessian_factors(lambda v: v, shape, lam))
+    return (jnp.zeros((), dtype=bool),
+            jax.tree.map(lambda a: jnp.zeros(a.shape, a.dtype), factors))
 
 
 def _evaluate(
@@ -1913,11 +1963,16 @@ def _make_body(
         # and the default 1D path is byte-identical.  When active, take a
         # damped Newton step (state += cfg.step * (-J^{-1} gc)) with zeroed
         # velocity, mirroring evolve.f's xcdot reset on prec2d activation.
+        # evolve.f latches ictrl_prec2d once fsq drops below the threshold:
+        # a Newton step that raises fsq must not hand control back to the
+        # 1D path, so the gate reads the best raw fsq since the last restart.
+        newton_stored = carry.newton
         if rt.prec2d is not None:
             fsqz_prev_used = jnp.where(restart, fsqz_c, carry.fsqz)
-            newton_dir, prec2d_active = _newton_step(
+            newton_dir, prec2d_active, newton_stored = _newton_step(
                 rt, state_r, gc_f, cache_f, it, fsqz_prev_used,
-                fsqr_f + fsqz_f + fsql_f, stepping & (~reeval_bad),
+                jnp.minimum(fsqr_f + fsqz_f + fsql_f, res1_n),
+                stepping & (~reeval_bad), carry.newton,
             )
             state_newton = jax.tree.map(
                 lambda x, d: x + rt.prec2d.step * d, state_r, newton_dir
@@ -1994,6 +2049,7 @@ def _make_body(
             iteration=iteration_n, iter1=gate(stepping, iter1_n, carry.iter1),
             ijacob=gate(stepping, ijacob_n, carry.ijacob),
             done=done_n, ier=ier_n, trajectory=trajectory_n,
+            newton=newton_stored,
         )
 
     return body
@@ -2058,6 +2114,7 @@ def _initial_carry(
         ijacob=int_(ijacob),
         done=_host_zeros((), bool), ier=int_(NORM_TERM_FLAG),
         trajectory=_host_zeros((_trajectory_rows(rt), _TRAJ_COLS), dtype),
+        newton=_newton_storage(rt, state),
     )
 
 
@@ -2792,8 +2849,15 @@ def solve(
     polish_force_balance: bool | str = False,
     polish_config: Any = None,
     raise_on_max_iterations: bool = True,
+    hold_m1: bool | None = None,
 ) -> SolveResult:
     """Single-grid fixed-boundary solve (VMEC2000 ``eqsolve.f``).
+
+    ``hold_m1=True`` never releases the m=1 constrained coordinate and keeps
+    it on the ``profil3d.f`` guess, as the implicit lanes do, so the root is a
+    function of the input alone; ``False`` releases it below ``fsqz = 1e-6``
+    as VMEC2000 does; the default ``None`` follows :data:`HOLD_M1` (unset:
+    released).
 
     ``source`` is a parsed :class:`vmex.core.input.VmecInput`
     (recommended; supplies the ``delt/tcon0/gamma/nstep/ftol/niter`` defaults,
@@ -2914,6 +2978,7 @@ def solve(
             lconm1=lconm1, precon_type=precon_type,
             prec2d_threshold=prec2d_threshold, prec2d=prec2d,
             use_fft=use_fft_resolved, lambda_m0_floor=lambda_m0_floor,
+            hold_m1=hold_m1,
         )
     with device_context(device, rt.resolution):
         if initial_state is not None:
