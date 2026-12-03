@@ -13,13 +13,16 @@ finite-n growth rate.  It performs no equilibrium solve and no file I/O.
 
 Conventions (SI throughout)
 ---------------------------
-AGNI works in PEST coordinates ``(rho, v, phi)`` with ``rho = sqrt(s)``, ``phi``
-the geometric toroidal angle on one field period ``[0, 2*pi/nfp)`` and ``v`` the
-straight-field-line poloidal angle.  VMEX has ``signgs = -1`` (left-handed
-``(s, u, zeta)``) and the lambda convention ``theta* = u + lambda``; the AGNI
-chart is therefore ``v = sigma * (u + lambda)`` with ``sigma = signgs``, so that
-``(rho, v, phi)`` is right-handed in the sense of the stored ``sqrtg`` sign
-convention (a single global sign, checked by ``EquilibriumData.validate``).
+AGNI's ``EquilibriumData`` is defined in PEST coordinates ``(rho, v, phi)`` with
+``rho = sqrt(s)``, ``phi`` the geometric toroidal angle on one field period
+``[0, 2*pi/nfp)`` and ``v`` the straight-field-line poloidal angle.  The change of
+chart from VMEC's ``(s, u, zeta)`` is made in one place, the PEST root and the
+matrix ``T = d(rho, u, zeta)/d(rho, v, phi)`` in :func:`make_agni_map`.  VMEX has
+``signgs = -1`` (left-handed ``(s, u, zeta)``) and the lambda convention
+``theta* = u + lambda``; the AGNI chart is therefore ``v = sigma * (u + lambda)``
+with ``sigma = signgs``, so that ``(rho, v, phi)`` is right-handed in the sense of
+the stored ``sqrtg`` sign convention (a single global sign, checked by
+``EquilibriumData.validate``).
 Consequently
 
 - ``Psi = sigma * 2*pi * psi_edge = phiedge`` is the signed toroidal flux, and
@@ -416,30 +419,37 @@ def _top_mode(eq, basis, family: int, axisym: bool, emit):
     """``(gamma2, v, residual, op)`` of the most unstable mode of one family, by a dense eigensolve.
 
     The matrix is the whitened operator on the represented space, ``H = U^H A U``, built
-    in column blocks.  A dense ``eigh`` needs no shift, so it cannot lock onto a mode
-    other than the lowest.  The residual ``||H y + gamma2 y||`` of the unit eigenvector
-    is on the scale of ``gamma2``.
+    in column blocks from the matrix-free ``A``; with agnimhd after 0.3.1 ``U`` is applied
+    one radial shell at a time and never formed, so the ``r x r`` matrix ``H`` is the only
+    large array.  A dense ``eigh`` needs no shift, so it cannot lock onto a mode other
+    than the lowest.  The residual ``||H y + gamma2 y||`` of the unit eigenvector is on
+    the scale of ``gamma2``.
     """
     import agnimhd as ag
+    import agnimhd.assemble as asm
     import scipy.linalg
-    from agnimhd.assemble import matfree_operator, represented_basis
 
     t0 = time.perf_counter()
     config = ag.AssemblyConfig(axisym=True, n_mode_axisym=family) if axisym else ag.AssemblyConfig()
     _, diffmat = basis.nodes_and_diffmat(eq.NFP, 0 if axisym else family)
-    op = matfree_operator(eq, diffmat, config)
-    U = np.asarray(jax.jit(lambda: represented_basis(op, diffmat))())  # jit: half the eager peak memory
+    op, dtype = asm.matfree_operator(eq, diffmat, config), asm.operator_dtype(config, diffmat)
+    if hasattr(asm, "represented_shells"):
+        shells = asm.represented_shells(op, diffmat)
+        expand, reduce, r = shells.expand_vector, shells.reduce_vector, shells.r
+    else:  # agnimhd 0.3.1: U written out
+        U = jax.jit(lambda: asm.represented_basis(op, diffmat))()
+        expand, reduce, r = (lambda y: U @ y), (lambda x: U.conj().T @ x), U.shape[1]
     name = f"n = {family}" if axisym else f"family {family}"
-    emit(f"   {name}: operator {U.shape[1]} x {U.shape[1]} {'complex' if np.iscomplexobj(U) else 'real'}")
-    apply, Uh = jax.jit(jax.vmap(op["Ax"])), U.conj().T
-    H = np.empty((U.shape[1], U.shape[1]), dtype=np.result_type(U, complex if axisym else U.dtype))
-    for j in range(0, U.shape[1], 32):
-        H[:, j:j + 32] = Uh @ np.asarray(apply(U[:, j:j + 32].T)).T
+    emit(f"   {name}: operator {r} x {r} {'complex' if np.dtype(dtype).kind == 'c' else 'real'}")
+    columns = jax.jit(jax.vmap(lambda j: reduce(op["Ax"](expand(jnp.zeros(r, dtype).at[j].set(1))))))
+    H = np.empty((r, r), dtype=dtype)
+    for j in range(0, r, 32):
+        H[:, j:j + 32] = np.asarray(columns(jnp.arange(j, min(j + 32, r)))).T
     lam, y = scipy.linalg.eigh(H, subset_by_index=[0, 0], overwrite_a=True, check_finite=False)
     gamma2, y = -float(lam[0]), y[:, 0]
-    residual = float(np.linalg.norm(Uh @ np.asarray(op["Ax"](U @ y)) + gamma2 * y))
+    residual = float(np.linalg.norm(np.asarray(reduce(op["Ax"](expand(y)))) + gamma2 * y))
     emit(f"   {name}: gamma^2 = {gamma2:+.4e} ({time.perf_counter() - t0:.1f} s)")
-    return gamma2, U @ y, residual, op
+    return gamma2, expand(y), residual, op
 
 
 def require_agnimhd() -> None:
@@ -511,7 +521,7 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     nodes, _ = basis.nodes_and_diffmat(nfp, 0)
     shape = (basis.n_rho, basis.n_theta, basis.n_zeta)
     size = 3 * resolution[0] * (2 * resolution[1] + 1) * (2 * resolution[2] + 1)
-    gigabytes = 0.5 + 4 * 16 * size * 3 * np.prod(shape) / 1e9  # measured: about four complex copies of U
+    gigabytes = 1.0 + 16 * size ** 2 / 1e9 + 3.4e-4 * np.prod(shape)  # measured: the complex H and the matvec batches
     seconds = len(families) * 2.5 * (size / 2600) ** 3  # measured on a 10-core laptop
     emit(f" AGNI finite-n ideal-MHD stability, conducting wall at the boundary: {Path(wout_path).name}")
     emit(f"   resolution: {resolution[0]} radial shells over {_AUTOMORPHISM['eps']} <= rho <= 1, "

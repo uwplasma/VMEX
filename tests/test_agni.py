@@ -320,6 +320,26 @@ def test_jitted_value_and_grad_matches_finite_differences(deck):
 
 
 @needs_agni
+@pytest.mark.parametrize("shells", [True, False], ids=["shells", "agnimhd-0.3.1"])
+def test_top_mode_is_the_lowest_eigenpair_of_the_restricted_operator(deck, mapped, shells, monkeypatch):
+    """``_top_mode`` against ``U^H A U`` written out from AGNI's own ``A`` and ``U`` and diagonalized by NumPy."""
+    from agnimhd.assemble import matfree_operator, represented_basis
+
+    eq, _ = mapped
+    basis = agnimhd.Basis(*SHAPE, radial="lobatto", automorphism=AUTOMORPHISM, restrict=True)
+    diffmat = basis.nodes_and_diffmat(eq.NFP, 1)[1]
+    U = np.asarray(represented_basis(matfree_operator(eq, diffmat), diffmat))
+    if not shells:  # agnimhd 0.3.1: no represented_shells, and represented_basis writes U out
+        monkeypatch.delattr(agnimhd.assemble, "represented_shells")
+        monkeypatch.setattr(agnimhd.assemble, "represented_basis", lambda op, diffmat: jnp.asarray(U))
+    gamma2, v, residual, op = agni._top_mode(eq, basis, 1, False, lambda *a: None)
+    A = np.asarray(jax.vmap(op["Ax"], out_axes=1)(jnp.eye(op["n_keep"], dtype=U.dtype)))
+    lam, y = np.linalg.eigh(U.conj().T @ A @ U)
+    assert gamma2 == pytest.approx(-lam[0], rel=1e-9, abs=1e-12) and residual < 1e-9 * np.abs(lam).max()
+    assert abs(np.vdot(U @ y[:, 0], v)) == pytest.approx(1.0, rel=1e-8)  # the same unit eigenvector
+
+
+@needs_agni
 def test_unsupported_inputs_are_rejected(deck):
     inp, _, runtime, nodes, _ = deck
     with pytest.raises(NotImplementedError, match="APHI"):

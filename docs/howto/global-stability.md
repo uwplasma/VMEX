@@ -121,21 +121,40 @@ over `0.02 <= rho <= 1` and the Fourier bandwidth of the displacement, which is
 restricted to the represented space; the angular nodes are `2 MPOL + 16` and
 about `2 NTOR + 14` per period, since fewer alias the equilibrium coefficients
 into spurious growth. Defaults are `10 5 4` for stellarators and `32 12 0` when
-`NTOR = 0`. Measured on a 10-core laptop, from the WOUT:
+`NTOR = 0`. The inner cutoff 0.02 is measured: at AGNI's default of 0.001 the
+vacuum QH gives `gamma^2` of about `1e-8` in every family on the innermost
+interior shell, the circular tokamak's `n = 1` continuum mode gives way to a mode
+at `rho = 0.045`, and DSHAPE `n = 2, 3` rise to `2.94e-4` at 48 shells, 5 to 6 %
+above AGNI's benchmark, while the QI families move by less than 0.4 %. The
+near-axis lobe of the DSHAPE `n = 2` mode stays at `rho = 0.04` for every cutoff
+from 0.01 down to 0.0003. Measured on a 10-core laptop, from the WOUT:
 
 | case | `gamma^2` | time | peak memory |
 |---|---|---|---|
-| quick-start vacuum QH (`vmex --test --stability`, solve and `--plot` figures included) | below `1e-10` | 20 s | 4.5 GB |
-| `input.nfp4_QI_finite_beta` at twice its pressure, from the WOUT | the table above | 17 s | 4.2 GB |
-| AGNI's DSHAPE case, `n = 1, 2, 3`, from the WOUT, with the continuum check | `6.4e-6`, `2.771e-4`, `2.886e-4` | 79 s | 2.0 GB |
+| quick-start vacuum QH (`vmex --test --stability`, solve and `--plot` figures included) | below `1e-10` | 20 s | 3.0 GB |
+| `input.nfp4_QI_finite_beta` at twice its pressure, from the WOUT | the table above | 17 s | 2.0 GB |
+| AGNI's DSHAPE case, `n = 1, 2, 3`, from the WOUT, with the continuum check | `6.4e-6`, `2.771e-4`, `2.886e-4` | 79 s | 1.6 GB |
 
 Of these, the dense eigensolves take 3 to 7 s per family, the mapping to AGNI's
 nodes 1 to 4 s and re-converging a VMEX WOUT under 2 s; the rest is start-up
 and compilation.
 
+Each family's operator is built column by column from AGNI's matrix-free
+operator on the represented space and diagonalized as a dense `r x r` matrix,
+`r = 3 NRHO (2 MPOL + 1)(2 NTOR + 1)`; it takes `16 r^2` bytes when complex. With
+the AGNI commit above the represented basis itself is never formed (agnimhd 0.3.1
+writes it out, which more than doubles the memory at `(8, 7)`). On the QI case at
+twice its pressure, one family at `(8, 7)` peaks at 3.8 GB and 81 s and at
+`(10, 9)` (`r = 11970`) at 6.0 GB and 4 min on a 36-core Linux workstation, so the
+cubic cost of the eigensolve, not memory, limits the bandwidth. AGNI's matrix-free
+Jacobi-Davidson solver (`eigensolver="jd"`) needs a shift above `gamma^2` and a
+penalty instead of the restriction to the represented space; on the default
+basis it gave `7.68e-4` with a penalty of 100, as the dense solve does, in 19 s
+and 1.8 GB on the laptop against 10 s and 1.3 GB for the dense solve.
+
 `gamma^2` depends on the resolution. On the QI case it rises with the bandwidth
 (families 0 and 1: `5.5e-4`, `7.7e-4` at `(5, 4)`; `6.4e-4`, `8.5e-4` at
-`(6, 5)`, 32 s and 6.1 GB; `7.8e-4`, `1.4e-3` at `(7, 6)`, about 75 s) and changes by 3 % from
+`(6, 5)`, 32 s and 2.1 GB; `7.8e-4`, `1.4e-3` at `(7, 6)`, about 75 s) and changes by 3 % from
 10 to 20 shells and by 1 % from `ns = 45` to `91`. On DSHAPE, `n = 2` and
 `n = 3` change by 1 % and 3 % from 32 to 48 shells; at 48 shells and `ns = 201`
 they are `2.797e-4` and `2.801e-4`, against `2.7706e-4` and `2.7911e-4` in AGNI's
@@ -165,7 +184,9 @@ at a higher bandwidth and with more shells.
 
 `vmex.core.agni.run_stability` is the command as a function and returns one
 record per family. `vmex.core.agni.make_agni_map` maps a converged
-`(state, runtime)` pair to an `agnimhd.EquilibriumData` on AGNI's nodes. It is
+`(state, runtime)` pair to an `agnimhd.EquilibriumData` on AGNI's nodes, in the
+PEST coordinates AGNI expects (`rho = sqrt(s)`, the straight-field-line poloidal
+angle and the geometric toroidal angle). It is
 traceable and differentiable, so it can be passed to
 `agnimhd.growth_rate(..., equilibrium_map=...)` for gradients of `gamma^2`;
 `force_balance=True` selects the force-balance current, which needs uniform

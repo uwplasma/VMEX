@@ -505,7 +505,7 @@ solved equilibrium or a WOUT: the energy principle with a conducting wall at the
 unstable mode of each toroidal mode family (`n = q + NFP k`; one `n` per family for a tokamak). It prints `gamma^2`
 per family in units of `(v_A/a)^2`, positive when unstable, and draws `xi^rho` of each family's mode at three toroidal
 planes. The current density is solved from force balance and `div J = 0` on each flux surface, as TERPSICHORE does,
-so a vacuum gives no drive. At the defaults the QI and DSHAPE decks below take 20 to 80 s and 1 to 5 GB on a laptop
+so a vacuum gives no drive. At the defaults the QI and DSHAPE decks below take 20 to 80 s and 1.5 to 2 GB on a laptop
 ([guide](docs/howto/global-stability.md)).
 
 ```console
