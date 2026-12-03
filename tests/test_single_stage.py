@@ -632,4 +632,3 @@ def test_free_boundary_check_can_use_more_modes_than_the_optimized_deck(harness,
         ss.VmecError("stop here")))
     *_, held = ss.verify_design(h.joint, np.ones(5), prefix="test", ns=31, free_mpol=8, verbose=False)
     assert seen == [{"mpol": 8, "ntor": 8, "ntheta": 32, "nzeta": 32}] and "error" in held
-
