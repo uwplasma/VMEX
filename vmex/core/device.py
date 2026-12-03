@@ -123,16 +123,16 @@ def resolve_device(device: Any = AUTO, resolution: Any = None):
             if default != "cpu":
                 return None  # already going to run on the accelerator
             try:
-                return jax.devices("gpu")[0]
+                return jax.local_devices(backend="gpu")[0]
             except RuntimeError:
                 return None  # CPU-only machine: nothing to do
         if default == "cpu":
             return None  # already on CPU
-        return jax.devices("cpu")[0]
+        return jax.local_devices(backend="cpu")[0]
     if kind in ("gpu", "cuda", "rocm"):
-        return jax.devices("gpu")[0]
+        return jax.local_devices(backend="gpu")[0]
     if kind in ("cpu", "tpu"):
-        return jax.devices(kind)[0]
+        return jax.local_devices(backend=kind)[0]
     raise ValueError(
         f"unknown device {device!r}; expected 'auto', None, 'cpu', 'gpu', "
         "'cuda', 'rocm', 'tpu' or a jax.Device"
@@ -170,7 +170,7 @@ def resolve_implicit_device(device: Any = AUTO, resolution: Any = None):
     if jax.default_backend() == "cpu":
         return None
     try:
-        return jax.devices("cpu")[0]
+        return jax.local_devices(backend="cpu")[0]
     except RuntimeError:  # pragma: no cover - CPU device always present
         return None
 
@@ -190,7 +190,7 @@ def resolve_mirror_device(device: Any = AUTO):
         return resolve_device(device)
     if _user_selected_placement() or jax.default_backend() == "cpu":
         return None
-    return jax.devices("cpu")[0]
+    return jax.local_devices(backend="cpu")[0]
 
 
 def device_context(device: Any = AUTO, resolution: Any = None):
@@ -253,7 +253,7 @@ def _placement_device(device: Any = AUTO, resolution: Any = None):
     if dev is not None or device is None:
         return dev
     configured = jax.config.jax_default_device
-    return configured if configured is not None else jax.devices()[0]
+    return configured if configured is not None else jax.local_devices()[0]
 
 
 def _mirror_placement_device(device: Any = AUTO):
@@ -262,7 +262,7 @@ def _mirror_placement_device(device: Any = AUTO):
     if dev is not None or device is None:
         return dev
     configured = jax.config.jax_default_device
-    return configured if configured is not None else jax.devices()[0]
+    return configured if configured is not None else jax.local_devices()[0]
 
 
 def _put_numeric_leaves(value: Any, device: Any):
