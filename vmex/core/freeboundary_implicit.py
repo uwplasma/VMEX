@@ -1495,7 +1495,9 @@ def _anchor_root(cfg, params, field_parameters, state, mask, rcon0, zcon0,
     preconditioner is the exact Jacobian where it is built: the block
     factors of the radial block tridiagonal at frozen vacuum pressure (the
     Schur adjoint's bulk operator) plus NESTOR's low-rank coupling through
-    the Woodbury identity (:func:`_anchor_coupling`).  It is rebuilt only
+    the Woodbury identity (:func:`_anchor_coupling`).  An anchor starts from
+    the previous anchor's preconditioner of the same configuration (lagged
+    preconditioning; Knoll & Keyes, J. Comput. Phys. 193, 2004) and rebuilds it only
     when GMRES says it has gone stale.  Steps are damped on
     Deuflhard's natural monotonicity test (the NLEQ-ERR strategy): the
     simplified correction ``J^-1 F(z + a dz)`` must be shorter than ``dz``.
