@@ -1,0 +1,367 @@
+{
+ "note": "Nodes with 4 A100 40 GB GPUs and one 64-core CPU, NVIDIA JAX container (JAX 0.11.2); a workstation with RTX A4000 GPUs and a Xeon W-2295 (12 pinned cores, shared host). float64. Wall times are warm (compile cache filled); 'runs' lists every round, 'wall_s'/'warm_s' is the fastest.",
+ "task_farm": {
+  "case": "QA reactor deck, ns 16/51/101, mpol = ntor = 8, one process per GPU",
+  "members_per_gpu": 8,
+  "members_strong": 128,
+  "weak": [
+   {
+    "gpus": 4,
+    "runs": [
+     69.5,
+     43.7
+    ],
+    "wall_s": 43.7
+   },
+   {
+    "gpus": 8,
+    "runs": [
+     72.1,
+     43.0
+    ],
+    "wall_s": 43.0
+   },
+   {
+    "gpus": 12,
+    "runs": [
+     43.3,
+     42.9
+    ],
+    "wall_s": 42.9
+   },
+   {
+    "gpus": 16,
+    "runs": [
+     43.9,
+     34.3
+    ],
+    "wall_s": 34.3
+   }
+  ],
+  "strong": [
+   {
+    "gpus": 4,
+    "runs": [
+     171.7,
+     122.4
+    ],
+    "wall_s": 122.4
+   },
+   {
+    "gpus": 8,
+    "runs": [
+     77.9,
+     65.9
+    ],
+    "wall_s": 65.9
+   },
+   {
+    "gpus": 12,
+    "runs": [
+     49.1,
+     50.0
+    ],
+    "wall_s": 49.1
+   },
+   {
+    "gpus": 16,
+    "runs": [
+     34.5,
+     34.3
+    ],
+    "wall_s": 34.3
+   }
+  ]
+ },
+ "one_node_ensemble": [
+  {
+   "label": "1 GPU (devices=[])",
+   "members": 16,
+   "wall_s": 50.71,
+   "runs": [
+    55.25,
+    50.71
+   ]
+  },
+  {
+   "label": "4 GPUs, default",
+   "members": 16,
+   "wall_s": 16.78,
+   "runs": [
+    19.27,
+    16.78
+   ]
+  },
+  {
+   "label": "4 GPUs, devices=",
+   "members": 16,
+   "wall_s": 16.4,
+   "runs": [
+    16.4,
+    16.43
+   ]
+  }
+ ],
+ "single_solve": {
+  "case": "QA reactor deck, ns 16/51, warm",
+  "series": {
+   "datacenter GPU": [
+    {
+     "mnmax": 32,
+     "warm_s": 1.309,
+     "runs": [
+      1.32,
+      1.309
+     ],
+     "peak_MiB": 12
+    },
+    {
+     "mnmax": 128,
+     "warm_s": 2.067,
+     "runs": [
+      2.101,
+      2.067
+     ],
+     "peak_MiB": 23
+    },
+    {
+     "mnmax": 288,
+     "warm_s": 1.738,
+     "runs": [
+      1.771,
+      1.738
+     ],
+     "peak_MiB": 42
+    },
+    {
+     "mnmax": 512,
+     "warm_s": 2.013,
+     "runs": [
+      2.034,
+      2.013
+     ],
+     "peak_MiB": 46
+    },
+    {
+     "mnmax": 800,
+     "warm_s": 1.774,
+     "runs": [
+      1.791,
+      1.774
+     ],
+     "peak_MiB": 85
+    },
+    {
+     "mnmax": 1152,
+     "warm_s": 2.125,
+     "runs": [
+      2.125,
+      2.129
+     ],
+     "peak_MiB": 96
+    }
+   ],
+   "datacenter host CPU": [
+    {
+     "mnmax": 32,
+     "warm_s": 1.16,
+     "runs": [
+      1.16,
+      1.184
+     ],
+     "peak_MiB": 554
+    },
+    {
+     "mnmax": 128,
+     "warm_s": 3.833,
+     "runs": [
+      3.833,
+      3.905
+     ],
+     "peak_MiB": 553
+    },
+    {
+     "mnmax": 288,
+     "warm_s": 5.041,
+     "runs": [
+      5.041,
+      5.239
+     ],
+     "peak_MiB": 557
+    },
+    {
+     "mnmax": 512,
+     "warm_s": 8.428,
+     "runs": [
+      8.428,
+      8.435
+     ],
+     "peak_MiB": 589
+    },
+    {
+     "mnmax": 800,
+     "warm_s": 11.452,
+     "runs": [
+      11.569,
+      11.452
+     ],
+     "peak_MiB": 627
+    },
+    {
+     "mnmax": 1152,
+     "warm_s": 17.443,
+     "runs": [
+      17.515,
+      17.443
+     ],
+     "peak_MiB": 650
+    }
+   ],
+   "workstation GPU": [
+    {
+     "mnmax": 32,
+     "warm_s": 1.298,
+     "runs": [
+      1.298,
+      1.562
+     ],
+     "peak_MiB": 11
+    },
+    {
+     "mnmax": 128,
+     "warm_s": 2.073,
+     "runs": [
+      2.076,
+      2.073
+     ],
+     "peak_MiB": 23
+    },
+    {
+     "mnmax": 288,
+     "warm_s": 1.938,
+     "runs": [
+      1.962,
+      1.938
+     ],
+     "peak_MiB": 42
+    },
+    {
+     "mnmax": 512,
+     "warm_s": 2.736,
+     "runs": [
+      2.793,
+      2.736
+     ],
+     "peak_MiB": 46
+    },
+    {
+     "mnmax": 800,
+     "warm_s": 3.343,
+     "runs": [
+      3.343,
+      3.419
+     ],
+     "peak_MiB": 85
+    },
+    {
+     "mnmax": 1152,
+     "warm_s": 4.476,
+     "runs": [
+      4.476,
+      4.509
+     ],
+     "peak_MiB": 97
+    }
+   ],
+   "workstation host CPU": [
+    {
+     "mnmax": 32,
+     "warm_s": 2.615,
+     "runs": [
+      3.064,
+      2.615
+     ],
+     "peak_MiB": 689
+    },
+    {
+     "mnmax": 128,
+     "warm_s": 9.072,
+     "runs": [
+      9.847,
+      9.072
+     ],
+     "peak_MiB": 712
+    },
+    {
+     "mnmax": 288,
+     "warm_s": 11.312,
+     "runs": [
+      11.677,
+      11.312
+     ],
+     "peak_MiB": 739
+    },
+    {
+     "mnmax": 512,
+     "warm_s": 13.349,
+     "runs": [
+      16.923,
+      13.349
+     ],
+     "peak_MiB": 762
+    },
+    {
+     "mnmax": 800,
+     "warm_s": 20.172,
+     "runs": [
+      20.172,
+      22.343
+     ],
+     "peak_MiB": 800
+    },
+    {
+     "mnmax": 1152,
+     "warm_s": 32.022,
+     "runs": [
+      32.022,
+      74.424
+     ],
+     "peak_MiB": 823
+    }
+   ]
+  },
+  "memory_note": "GPU: peak device memory; CPU: peak process RSS; compile cache filled"
+ },
+ "jacobian": {
+  "title": "QA least squares, 24 coefficients",
+  "rows": [
+   {
+    "label": "exact, datacenter GPU",
+    "device": "datacenter GPU",
+    "warm_s": 0.7,
+    "runs": [
+     0.71,
+     0.7
+    ]
+   },
+   {
+    "label": "exact, 16 host cores",
+    "device": "datacenter host CPU",
+    "warm_s": 4.13,
+    "runs": [
+     4.15,
+     4.13
+    ]
+   },
+   {
+    "label": "finite differences, 32 threads",
+    "device": "datacenter host CPU",
+    "warm_s": 36.0,
+    "runs": [
+     36.19,
+     36.0
+    ]
+   }
+  ]
+ }
+}

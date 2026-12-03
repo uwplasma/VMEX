@@ -209,6 +209,10 @@ EXECUTED_EXAMPLES = {
     "examples/optimization/stellarator_asymmetry/QI_optimization.py",
     "examples/optimization/stellarator_asymmetry/QP_optimization.py",
     "examples/parallel_ensemble_scan.py",
+    "examples/parallel/gpu_jacobian_optimization.py",
+    "examples/parallel/multi_gpu_scan.py",
+    "examples/parallel/slurm_task_farm.py",
+    "examples/parallel/threaded_cpu_solve.py",
     "examples/plot_and_boozer.py",
     "examples/profiles_power_and_spline.py",
     "examples/run_from_json.py",
@@ -545,6 +549,21 @@ def test_parallel_ensemble_scan(tmp_path):
     assert "iterations identical: True" in out
     # the strong-scaling table printed at least one worker row
     assert re.search(r"^\s*\d+\s+[0-9.]+\s+[0-9.]+x", out, re.M) is not None
+
+
+@pytest.mark.parametrize("script, expected", [
+    ("threaded_cpu_solve", "all converged True"),
+    ("multi_gpu_scan", "stacked R_cos: ("),
+    ("slurm_task_farm", "saved output_task_farm/task_farm_rank0000.npz"),
+    ("gpu_jacobian_optimization", "relative difference of the two cost gradients"),
+])
+def test_parallel_examples(tmp_path, script, expected):
+    out = _run_example(EXAMPLES / "parallel" / f"{script}.py", tmp_path, timeout=900,
+                       VMEX_COMPILATION_CACHE_DIR=str(tmp_path / "cache"))
+    assert expected in out
+    if script == "gpu_jacobian_optimization":
+        # exact against central differences at the default step: agree to a few digits
+        assert float(re.search(r"cost gradients: ([0-9.e+-]+)", out).group(1)) < 1e-2
 
 
 @pytest.mark.full  # nightly: free-bdy NESTOR solve ~10s; parity already covered in shard-a
