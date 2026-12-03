@@ -885,6 +885,44 @@
         "README.md"
       ],
       "note": "pwO_optimization.py (ASPECT_TARGET 6, ELONGATION_LIMIT 9, no IOTA_CEILING) with BOOTSTRAP_TERM None and band: |B| in Boozer coordinates and on the boundary, DKX <j.B> on five surfaces (I_bs -135 and -5 kA), and alpha losses (1000 particles, 5 ms, s = 0.3). WebP quality 70."
+    },
+    {
+      "path": "docs/_static/figures/readme_stability_tokamak.webp",
+      "sha256": "dc9b37103fbbbb3dd87e56cd978d3892e30a7d4f5da7ecb1bf5e507952f091c4",
+      "bytes": 43640,
+      "generator": "vmex/core/agni.py",
+      "command": "vmex examples/data/input.DSHAPE_iota_axis_098 --stability",
+      "inputs": [
+        "examples/data/input.DSHAPE_iota_axis_098"
+      ],
+      "record": null,
+      "generated": "2026-12-01",
+      "hardware": "x86_64 Linux workstation, CPU",
+      "reproducible": "manual",
+      "bytes_verified": false,
+      "used_in": [
+        "README.md"
+      ],
+      "note": "The *_finite_n.png of vmex --stability (n = 1, 2, 3, default resolution, agnimhd at the commit CI pins), resized to 900 px and converted to WebP (quality 72) with Pillow."
+    },
+    {
+      "path": "docs/_static/figures/readme_stability_stellarator.webp",
+      "sha256": "b54f3d8ee3f1c04366153a356980935c96d5b95ae21a5dbda875195c55a98505",
+      "bytes": 40124,
+      "generator": "vmex/core/agni.py",
+      "command": "vmex examples/data/input.nfp4_QI_finite_beta --stability",
+      "inputs": [
+        "examples/data/input.nfp4_QI_finite_beta"
+      ],
+      "record": null,
+      "generated": "2026-12-01",
+      "hardware": "x86_64 Linux workstation, CPU",
+      "reproducible": "manual",
+      "bytes_verified": false,
+      "used_in": [
+        "README.md"
+      ],
+      "note": "The *_finite_n.png of vmex --stability (the three distinct families, default resolution, agnimhd at the commit CI pins), resized to 900 px and converted to WebP (quality 72) with Pillow."
     }
   ]
 }

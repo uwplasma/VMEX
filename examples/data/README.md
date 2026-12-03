@@ -4,6 +4,9 @@ This folder contains VMEC input decks and small checked-in fixtures used by
 examples, tests, and documentation.
 
 - `input.*`: VMEC input decks.
+- `input.DSHAPE_iota_axis_098`: the DSHAPE boundary at `R0 = 4` m with
+  `iota(0) = 0.978` and finite pressure, the tokamak of AGNI's DSHAPE stability
+  benchmark (`vmex --stability`).
 - `ESSOS_biot_savart_LandremanPaulQA.json`: vacuum coils for the low-resolution
   Landreman--Paul QA boundary. All three coil files use the public
   `dofs_curves` / `dofs_currents` schema supported by ESSOS 0.16.

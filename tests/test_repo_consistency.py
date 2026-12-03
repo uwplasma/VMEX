@@ -106,7 +106,7 @@ def test_declared_floors_match_every_copy() -> None:
     core = _floors(python=".".join(map(str, sys.version_info[:2])))
     assert {name: Version(core[name]).release for name in vmex._MINIMUM_VERSIONS} \
         == vmex._MINIMUM_VERSIONS
-    everything = _floors(*EXTRAS)
+    everything = _floors(*EXTRAS, python="3.12")  # agnimhd is declared for Python >= 3.12 only
     assert {name: everything[name] for name in OPTIONAL_MINIMUMS} == OPTIONAL_MINIMUMS
     readme = _read("README.md")
     quoted = dict(re.findall(r'"([A-Za-z0-9_.-]+)>=([0-9][^"]*)"', readme))
@@ -212,7 +212,7 @@ def test_cited_record_paths_exist() -> None:
      "Missing: benchmarks/missing.json\n", "benchmarks/missing.json"),
     ("check_cited_paths", "p.rst", "Generate::\n\n   write --out benchmarks/generated.json\n\n"
      "Missing: benchmarks/missing.json\n", "benchmarks/missing.json"),
-    ("check_root_limits", "README.md", "text\n" * 701, "line cap"),
+    ("check_root_limits", "README.md", "text\n" * 732, "line cap"),
     ("check_prose", "p.rst", ".. code-block:: python\n\n   robust = True\n\n``robust``\nRobust prose.\n",
      "banned phrase"),
 ])

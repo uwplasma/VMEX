@@ -166,6 +166,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  vmex --turbulence input.X — solve, then GKX linear + nonlinear turbulence\n"
             "  vmex --neoclassical wout_*.nc — DKX neoclassical transport, plot panels\n"
             "  vmex --alfven wout_*.nc — ALFVEX Alfven continuum gaps and a gap mode\n"
+            "  vmex --stability wout_*.nc — AGNI finite-n ideal-MHD stability per mode family\n"
             "  vmex --scale input.X [B R] — scale an input or WOUT\n"
             "  vmex --to-input wout_*.nc — reconstruct input.* from a WOUT\n"
             "  vmex --doctor          — installation and JAX backend diagnostics\n"
@@ -495,6 +496,22 @@ def build_parser() -> argparse.ArgumentParser:
                    help="--alfven ion number density [m^-3] (default: 1e19).")
     p.add_argument("--alfven-ion-mass", type=float, default=None, metavar="AMU",
                    help="--alfven ion mass [amu] (default: 2).")
+    p.add_argument(
+        "--stability", action="store_true",
+        help=(
+            "Global ideal-MHD stability with AGNI (pip install 'vmex[stability]', Python 3.12+) after "
+            "solving an input file, or from a wout_*.nc: the most unstable mode of each toroidal mode "
+            "family (fixed boundary), a table of gamma^2 and *_finite_n.png with xi^rho at three planes."
+        ),
+    )
+    p.add_argument("--stability-families", type=int, nargs="+", default=None, metavar="Q",
+                   help="--stability families: q in 0..NFP-1 (n = q + NFP k), or toroidal mode numbers n "
+                        "for an axisymmetric equilibrium (default: every family; n = 1 2 3).")
+    p.add_argument("--stability-resolution", type=int, nargs=3, default=None, metavar=("NRHO", "MPOL", "NTOR"),
+                   help="--stability radial shells and displacement bandwidth "
+                        "(default: 10 5 4 for stellarators, 32 12 0 for tokamaks).")
+    p.add_argument("--stability-no-reconverge", action="store_true",
+                   help="--stability on a wout_*.nc: use it as written instead of re-converging it at its ns first.")
     p.add_argument(
         "--doctor",
         action="store_true",
@@ -1024,6 +1041,8 @@ def _solve_input_file(args, input_path: Path, outdir: Path | None, *, emit) -> i
         _run_neoclassical(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
     if bool(args.alfven):
         _run_alfven(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
+    if bool(args.stability):
+        _run_stability(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet), solved=True)
     if not bool(result.converged):  # NITER exhaustion: wout kept, distinct code
         return int(result.ier_flag) or 1
     return 0
@@ -1316,6 +1335,21 @@ def _run_alfven(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> No
         raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=f"--alfven-config: {exc}") from exc
 
 
+def _run_stability(wout_path: Path, args, outdir: Path, *, emit, quiet: bool, solved: bool = False) -> None:
+    """``--stability`` driver (requires agnimhd); a WOUT this run did not solve is re-converged first."""
+    from .agni import run_stability
+
+    outdir.mkdir(parents=True, exist_ok=True)
+    try:
+        run_stability(wout_path, outdir, families=args.stability_families, resolution=args.stability_resolution,
+                      reconverge=not (solved or args.stability_no_reconverge),
+                      emit=(lambda *a, **k: None) if quiet else emit)
+    except ImportError as exc:
+        raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
+    except (ValueError, NotImplementedError) as exc:  # a family out of range, or lasym/lflip/APHI
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=f"--stability: {exc}") from exc
+
+
 # ---------------------------------------------------------------------------
 # Bundled quick-start case (--test)
 # ---------------------------------------------------------------------------
@@ -1534,6 +1568,13 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
         from ..doctor import main as doctor_main
 
         return int(doctor_main())
+    if bool(args.stability):  # before a solve whose result it could not analyse
+        from .agni import require_agnimhd
+
+        try:
+            require_agnimhd()
+        except ImportError as exc:
+            raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
 
     if bool(args.test):
         return _run_bundled_test(args, parser, emit=emit)
@@ -1605,9 +1646,9 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
 
     if _is_wout_path(input_path):
         if not (plot_requested or args.booz or args.trace or args.turbulence or args.neoclassical
-                or args.alfven):
+                or args.alfven or args.stability):
             parser.error("wout_*.nc inputs require --plot, --booz, --trace, --turbulence, "
-                         "--neoclassical, and/or --alfven")
+                         "--neoclassical, --alfven, and/or --stability")
         if plot_requested:
             _plot_wout_file(input_path, plot_outdir, emit=emit, quiet=quiet)
         if bool(args.booz):
@@ -1620,6 +1661,8 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
             _run_neoclassical(input_path, args, plot_outdir, emit=emit, quiet=quiet)
         if bool(args.alfven):
             _run_alfven(input_path, args, plot_outdir, emit=emit, quiet=quiet)
+        if bool(args.stability):
+            _run_stability(input_path, args, plot_outdir, emit=emit, quiet=quiet)
         return 0
 
     from vmex.mirror.free_boundary import is_mirror_input

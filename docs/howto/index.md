@@ -21,6 +21,7 @@ trace-resolution
 trace-to-the-wall
 turbulence
 neoclassical-transport
+global-stability
 profiles
 scale-a-configuration
 ```
