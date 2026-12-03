@@ -71,9 +71,18 @@ def _proxies(data, budget, s):
     tables = _concrete(arrays.values())
     if tables is not None and not all(np.all(np.isfinite(t)) for t in tables):
         raise ValueError(f"non-finite Boozer tables at s = {s:.4g}: is the equilibrium solved and finite?")
-    kernel = _kernel(tuple(np.asarray(data.ixm).tolist()), tuple(np.asarray(data.ixn).tolist()), int(data.nfp), budget)
-    out = tuple(v[0] for v in kernel(arrays))
-    values = _concrete(out)
+    from neo_jax.fastion import FastIonBudget
+
+    # NEO_JAX returns NaN when a line holds more wells than its slots, by default two per field period and
+    # transit; a rippled field has more, and its proxies are still defined, so unsized slots double, twice.
+    bud, sized = budget or FastIonBudget(), budget is not None and budget.max_wells is not None
+    for _ in range(3):
+        kernel = _kernel(tuple(np.asarray(data.ixm).tolist()), tuple(np.asarray(data.ixn).tolist()), int(data.nfp), bud)
+        out = tuple(v[0] for v in kernel(arrays))
+        values = _concrete(out)
+        if sized or values is None or np.all(np.isfinite(values)):
+            break
+        bud = dataclasses.replace(bud, max_wells=2 * (bud.max_wells or 2 * int(data.nfp) * bud.n_transits + 4))
     if values is not None:
         if not np.all(np.isfinite(values)):
             raise ValueError(f"non-finite fast-ion proxies at s = {s:.4g}: raise FastIonBudget.max_wells")
