@@ -696,5 +696,5 @@ then the [API](https://vmex.readthedocs.io/en/latest/reference/api/basic.html),
 [VMEC compatibility](https://vmex.readthedocs.io/en/latest/reference/vmec2000-compatibility.html) and
 [troubleshooting](https://vmex.readthedocs.io/en/latest/howto/troubleshoot.html) pages. For development,
 `pip install -e ".[dev]"` and `python tools/preflight.py --static`. Report issues with the input deck
-and `vmex --doctor` output. See [citation](CITATION.cff),
-[license](LICENSE) and the [archived plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md).
+and `vmex --doctor` output. See the [license](LICENSE) and the [archived plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md).
+If you use VMEX, please cite [Single-Shot Single-Stage Stellarators](https://arxiv.org/abs/2611.29090) (P. F. Gil, L. Fu, R. Jorge and A. A. Kaptanoglu, arXiv:2611.29090, 2026) and this repository; BibTeX entries are on the [references page](https://vmex.readthedocs.io/en/latest/project/references.html) and in [CITATION.cff](CITATION.cff).

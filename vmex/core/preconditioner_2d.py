@@ -1,52 +1,33 @@
-"""2D block preconditioner: a matrix-free Newton step via ``jax.jvp`` + SOLVAX.
+"""2D block preconditioner: Newton steps on the radially block-tridiagonal Hessian.
 
 VMEC2000 counterpart
 --------------------
-``Sources/Hessian/precon2d.f`` — VMEC2000's optional 2D (``ictrl_prec2d``)
-preconditioner.  It builds the full block-tridiagonal-in-radius Hessian of the
-1D-preconditioned force map ``gc = g(xc)`` by finite-difference "jogs" of every
-``(mode, type)`` column (``compute_blocks``), LU-factors it with BCYCLIC
-(``blk3d_factor``), and in ``residue`` replaces the force by the block-solve
-``gc <- -H^{-1} gc`` (``block_precond``, where ``H = d gc / d xc``).  This is a
-Newton step on the already-1D-preconditioned residual; it converges stiff cases
-(high beta, high aspect, high mode number) in far fewer iterations than the 1D
-radial preconditioner alone.  Activation (``evolve.f``): finest grid only, once
-``fsqr + fsqz + fsql < prec2d_threshold`` and ``iter2 >= 10``.
+``Sources/Hessian/precon2d.f`` (``ictrl_prec2d``).  ``compute_blocks`` builds
+the Hessian ``H = d gc / d xc`` of the raw force, block-tridiagonal in radius,
+from finite-difference jogs of every ``(mode, type)`` column on every third
+surface (``sweep3_blocks``), and ``blk3d_factor`` (BCYCLIC: Hirshman et al.,
+J. Comput. Phys. 229, 6392, 2010) factors it.  ``block_precond`` then replaces
+the force by ``gc <- -H^{-1} gc`` and ``gmres_mod.f`` iterates GMRES(20) on
+that preconditioned map.  ``evolve.f`` computes the blocks once, when
+``fsqr + fsqz + fsql < prec2d_threshold`` first holds on the finest grid
+(``iter2 >= 10``), and keeps them for the rest of the run.
 
-Modern (JAX) approach
----------------------
-The forces are already traceable, so we get **exact** Hessian-vector products
-for free from ``jax.jvp`` — no finite-difference jogs, no assembled blocks, no
-BCYCLIC factorization.  Let ``g`` be the 1D-preconditioned force map
-``state -> gc`` (frozen ``ns4`` cache — the 1D operator is a fixed linear
-preconditioner during the Newton solve).  The Newton direction that drives
-``g -> 0`` is
+JAX approach
+------------
+The force is traceable, so the jogs are exact ``jax.jvp`` products.
+:func:`block_hessian_factors` recovers the three bands from ``3 m`` probes
+(``m`` unknowns per surface) with the same three-surface colouring and
+factors them with :func:`solvax.block_thomas_factor`.  :func:`newton_direction`
+solves ``H delta = -F`` by GMRES on the exact Jacobian-vector product (Saad &
+Schultz, SIAM J. Sci. Stat. Comput. 7, 856, 1986), right-preconditioned by
+those factors, so each Newton solve takes a few iterations however poorly
+conditioned ``H`` is.  The radial and lambda preconditioners of the 1D path
+are linear with a frozen cache and cancel from the Newton step.
 
-    delta = -J^{-1} g,     J = d g / d state   (block-tridiagonal in radius),
-
-obtained by solving ``J delta = -g`` with **matrix-free GMRES**
-(:func:`solvax.gmres`) whose matvec is ``v -> jvp(g, state, v)``.  Because the
-1D preconditioner is baked into ``g`` (and hence into both ``J`` and the
-right-hand side ``-g``), the ``M_1D^{-1}`` factor cancels exactly out of the
-solve: ``delta`` is the *same* full Newton step ``-(dF/dstate)^{-1} F`` on the
-raw force ``F`` regardless of the 1D operator — the 1D preconditioner only
-accelerates GMRES (it makes ``J`` close to the identity near equilibrium, where
-``M_1D`` approximates ``dF/dstate``).  This matches ``block_precond``'s sign:
-``gc_out = -H^{-1} gc`` with ``H = d gc / d xc`` (``precon2d.f`` factorization
-check ``block_dsave * x = -gc_save``).
-
-The module is deliberately VMEC-agnostic: :func:`newton_direction` takes any
-pytree-valued force map and a linearization point, so it is unit-testable
-against a dense reference (``tests/test_preconditioner_2d.py``) and
-could equally drive the block-tridiagonal :func:`solvax.block_thomas_truncated`
-route if the blocks were assembled explicitly (they are not, by design — the
-matrix-free HVP keeps peak memory at one force graph).
-
-Wiring lives in :mod:`vmex.core.solver` (``_make_body``): when VMEX's explicit
-``PRECON_TYPE='GMRES'`` mode is selected, the traced iteration replaces the
-1D force direction by :func:`newton_direction` under a ``lax.cond`` gated on
-the activation predicate.  ``NONE`` and ``DEFAULT`` retain VMEC2000's ordinary
-1D radial/lambda preconditioner.
+The functions are VMEC-agnostic and tested against dense references in
+``tests/test_preconditioner_2d.py``.  Wiring lives in :mod:`vmex.core.solver`
+(``_newton_step``), which keeps the factors in the loop carry.  ``NONE`` and
+``DEFAULT`` retain VMEC2000's ordinary 1D radial/lambda preconditioner.
 """
 
 from __future__ import annotations
@@ -55,11 +36,14 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 import jax
+import jax.numpy as jnp
+import numpy as np
+from jax import lax
 from jax.flatten_util import ravel_pytree
 
-from solvax import gmres
+from solvax import block_thomas_factor, block_thomas_solve, gmres
 
-__all__ = ["Prec2DConfig", "flat_operator", "newton_direction"]
+__all__ = ["Prec2DConfig", "block_hessian_factors", "flat_operator", "newton_direction"]
 
 Array = Any
 PyTree = Any
@@ -85,15 +69,9 @@ class Prec2DConfig:
         into its second-order Richardson stepper with ``time_step = 0.5``.
     gmres_restart:
         Arnoldi cycle size ``m`` of the inner GMRES (clamped to the problem
-        size for tiny cases).  The Jacobian of the 1D-preconditioned force
-        has eigenvalues spread over several decades, and short cycles
-        stagnate: on the STELLOPT ``belt20`` tokamak GMRES(40) keeps 90 %
-        of the residual after 2000 iterations, while unrestarted GMRES
-        reaches ``rtol = 1e-2`` in 373 (restarted GMRES can stagnate,
-        Saad & Schultz 1986, SIAM J. Sci. Stat. Comput. 7, 856;
-        VMEC2000's ``gmres_mod.f`` gets by with ``m = 20`` because it
-        iterates on the block-preconditioned force).  Memory is ``m + 1``
-        vectors of the reduced state.
+        size for tiny cases).  With the block-Hessian preconditioner each
+        Newton solve takes one to four iterations on ``belt20`` and
+        ``atf14_10X8``; 20 is the cycle of VMEC2000's ``gmres_mod.f``.
     gmres_max_restarts:
         Maximum number of GMRES restart cycles (outer iterations).
     gmres_rtol, gmres_atol:
@@ -109,7 +87,7 @@ class Prec2DConfig:
     threshold: float
     start_iteration: int = 10
     step: float = 1.0
-    gmres_restart: int = 400
+    gmres_restart: int = 20
     gmres_max_restarts: int = 3
     gmres_rtol: float = 1.0e-2
     gmres_atol: float = 0.0
@@ -139,6 +117,36 @@ def flat_operator(
     return matvec, unravel, n
 
 
+def block_hessian_factors(
+    jvp: Callable[[Array], Array], shape: tuple[int, int], lambda_columns: np.ndarray, batch: int = 32
+):
+    """Block-Thomas factors of a radially block-tridiagonal Jacobian.
+
+    ``jvp`` maps an ``(n_blocks, m)`` array to one of the same shape and
+    couples block ``k`` only to ``k - 1, k, k + 1``.  A probe holding unit
+    column ``c`` in every block ``k = r (mod 3)`` answers without overlap, so
+    ``3 m`` products give all three bands, as in ``precon2d.f``
+    ``sweep3_blocks``.  The diagonal follows ``compute_blocks`` there: a zero
+    entry takes the block's ``R(m=0, n=0)`` entry (``diag_val``), the
+    ``lambda_columns`` entries are scaled by 1.0001 (its Levenberg-like
+    offset), and every entry gains ``1e-12`` of ``diag_val`` so the exact
+    angle-relabelling null space of 3-D decks cannot zero a Schur pivot.
+    Column 0 must be ``R(m=0, n=0)``.
+    """
+    n_blocks, m = shape
+    seeds = np.zeros((3, m, n_blocks, m))
+    for r in range(3):
+        seeds[r, :, r::3, :] = np.eye(m)[:, None, :]
+    image = lax.map(jvp, jnp.asarray(seeds.reshape(3 * m, n_blocks, m)), batch_size=batch).reshape(3, m, n_blocks, m)
+    k = np.arange(n_blocks)
+    lower, diag, upper = (jnp.swapaxes(image[(k + s) % 3, :, k, :], 1, 2) for s in (-1, 0, 1))
+    entries = jnp.diagonal(diag, axis1=1, axis2=2)
+    anchor = entries[:, :1]
+    anchor = jnp.where(anchor == 0, jnp.max(jnp.abs(entries)), anchor)
+    shift = jnp.where(entries == 0, anchor, 1e-4 * lambda_columns * entries) + 1e-12 * jnp.abs(anchor)
+    return block_thomas_factor(lower, diag + shift[..., None] * jnp.eye(m), upper)
+
+
 def newton_direction(
     force_map: Callable[[PyTree], PyTree],
     x0: PyTree,
@@ -146,6 +154,7 @@ def newton_direction(
     cfg: Prec2DConfig,
     *,
     guess: PyTree | None = None,
+    factors: Any = None,
 ):
     """Matrix-free Newton direction: solve ``J delta = rhs`` for ``delta``.
 
@@ -165,6 +174,9 @@ def newton_direction(
         :class:`Prec2DConfig` supplying the GMRES parameters.
     guess:
         Optional initial-guess pytree for ``delta`` (defaults to zeros).
+    factors:
+        Optional :func:`block_hessian_factors` of an approximate ``J`` for
+        an ``(n_blocks, m)`` array ``x0``, applied as a right preconditioner.
 
     Returns
     -------
@@ -176,10 +188,12 @@ def newton_direction(
     b_flat = ravel_pytree(rhs)[0]
     x0_flat = None if guess is None else ravel_pytree(guess)[0]
     restart = min(int(cfg.gmres_restart), max(n, 1))
+    precond = None if factors is None else (lambda v: block_thomas_solve(factors, v.reshape(jnp.shape(x0))).ravel())
     solution = gmres(
         matvec,
         b_flat,
         x0=x0_flat,
+        precond=precond,
         restart=restart,
         rtol=float(cfg.gmres_rtol),
         atol=float(cfg.gmres_atol),

@@ -23,7 +23,6 @@ import hashlib
 import os
 import pickle
 import tempfile
-import threading
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, Callable
@@ -36,26 +35,22 @@ from jax.experimental import serialize_executable as _se
 _LANES: list = []               #: every AotLane, for :func:`release`
 MAX_FILES = 64                  #: executables kept per cache directory
 _SOURCE_HASH: str | None = None
-_BUILD_LOCK = threading.Lock()
 
 
 def _compile(lower: Callable[[], Any]) -> Any:
-    """Compile ``lower()`` with the persistent compilation cache bypassed.
+    """Compile ``lower()`` fresh, without reading or writing the persistent cache.
 
     An executable served by that cache serializes into a blob which fails at
     execution (``call_kernel not found``) once loaded, after its donated
-    inputs are already consumed.  A fresh compile serializes into a loadable
-    one; it happens once per source hash, after which the blob is reused.
+    inputs are already consumed.  The lowered module is named after the blob
+    (:meth:`AotLane._flat`), so the cache never holds it; the write threshold
+    is raised for this thread only, because the cache switch is process-wide
+    and turning it off would also stop other threads (the multigrid
+    prefetch) from reading and writing their compiles.
     """
-    from jax._src import compilation_cache as cc
-    with _BUILD_LOCK:
-        jax.config.update("jax_enable_compilation_cache", False)
-        cc.reset_cache()
-        try:
-            return lower().compile()
-        finally:
-            jax.config.update("jax_enable_compilation_cache", True)
-            cc.reset_cache()
+    from jax._src import config
+    with config.persistent_cache_min_compile_time_secs(float("inf")):
+        return lower().compile()
 
 
 def _source_hash() -> str | None:
@@ -229,14 +224,14 @@ class AotLane:
         except Exception:                        # absent, stale or corrupt
             compiled = None
         if compiled is None:
-            compiled = _compile(lambda: self._flat(args, static).lower(
+            compiled = _compile(lambda: self._flat(args, static, digest).lower(
                 *jax.tree_util.tree_leaves(args)))
             self._store(directory, path, compiled)
         compiled = _Flat(compiled)
         self._memory[text] = compiled
         return compiled
 
-    def _flat(self, args: tuple, static: dict) -> Any:
+    def _flat(self, args: tuple, static: dict, digest: str) -> Any:
         """The lane jitted on the leaves of ``args``.
 
         Lowering a structured call unflattens the argument pytrees around
@@ -252,7 +247,7 @@ class AotLane:
         def flat(*leaves):
             return self.fn(*jax.tree_util.tree_unflatten(treedef, leaves), **static)
 
-        flat.__name__ = self.name
+        flat.__name__ = f"{self.name}_{digest}"
         return jax.jit(flat, donate_argnums=donate)
 
     @staticmethod
