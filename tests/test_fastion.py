@@ -106,7 +106,7 @@ def test_guards_reject_non_finite_data_and_lines_that_miss_the_surface(li383):
     with pytest.raises(ValueError, match="max_wells"):
         fastion._proxies(data, dataclasses.replace(FAST, max_wells=1), 0.5)
     # A 10% (m, n) = (0, 4 nfp) ripple puts about four wells in each field period, twice the default slots:
-    # unsized slots double until they hold them, and the values are those of a budget sized by hand.
+    # unsized slots are raised to the field, and the values are those of a budget sized by hand.
     bmnc = np.array(data.bmnc)
     bmnc[:, (np.asarray(data.ixm) == 0) & (np.asarray(data.ixn) == 4 * data.nfp)] = 0.1 * bmnc[:, :1]
     rippled = dataclasses.replace(data, bmnc=bmnc)
