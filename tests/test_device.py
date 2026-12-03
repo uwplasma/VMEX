@@ -655,7 +655,7 @@ def test_free_boundary_auto_gpu_is_for_eager_calls_and_falls_back(monkeypatch):
     from vmex.core import freeboundary_implicit as fbi
 
     gpu = type("Gpu", (), {"concrete": None})()
-    cfg = type("Auto", (), {"concrete": gpu})()
+    cfg = type("Auto", (), {"concrete": gpu, "implicit": SimpleNamespace(device=None)})()
     seen = []
 
     def solve(p, f, c):
@@ -679,6 +679,27 @@ def test_free_boundary_auto_gpu_is_for_eager_calls_and_falls_back(monkeypatch):
     with pytest.warns(RuntimeWarning, match="GPU memory"):
         assert placed(1.0, "RESOURCE_EXHAUSTED", cfg) == 2.0
     assert placed(1.0, None, cfg) == 2.0 and seen[4:] == [gpu, cfg, cfg]
+
+
+def test_free_boundary_auto_gpu_returns_results_on_the_config_device():
+    """An eager solve on the GPU sibling hands its state back on ``cfg.implicit.device``.
+
+    Objectives pair that state with ``runtime_from_params(params, cfg.implicit)``;
+    left on the sibling's device, their first jitted call raised "incompatible
+    devices" (cpu:1 stands in for the GPU).
+    """
+    from vmex.core import freeboundary_implicit as fbi
+
+    if len(jax.devices("cpu")) < 2:
+        pytest.skip("needs two host devices (--xla_force_host_platform_device_count=2)")
+    home, gpu = jax.devices("cpu")[:2]
+    sibling = type("Gpu", (), {"concrete": None, "implicit": SimpleNamespace(device=gpu)})()
+    cfg = type("Auto", (), {"concrete": sibling, "implicit": SimpleNamespace(device=home)})()
+    placed = fbi._auto_placed(lambda p, _f, c: jax.device_put(2.0 * p, c.implicit.device))
+    runtime = jax.device_put(jnp.ones(()), home)
+    value, grad = jax.value_and_grad(
+        lambda p: jax.jit(jnp.multiply)(placed(p, None, cfg), runtime))(jnp.ones(()))
+    assert value == 2.0 and grad == 2.0
 
 
 @pytest.mark.parametrize("error", ["RESOURCE_EXHAUSTED: Out of memory", "INVALID_ARGUMENT"])
