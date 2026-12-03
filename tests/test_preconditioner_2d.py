@@ -8,6 +8,7 @@ FEWER iterations (the R20 showcase claim).
 
 from __future__ import annotations
 
+import functools
 from dataclasses import replace
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from vmex.core.fourier import Resolution
 from vmex.core.input import VmecInput
 from vmex.core import solver as solver_module
 from vmex.core.preconditioner_2d import (
-    Prec2DConfig, flat_operator, newton_direction,
+    Prec2DConfig, block_hessian_factors, flat_operator, newton_direction,
 )
 from vmex.core.solver import (
     SpectralState, _initial_state, _preconditioned_force_signed, _resolve_prec2d,
@@ -130,8 +131,8 @@ def test_prec2d_config_is_hashable():
     assert hash(cfg) != hash(Prec2DConfig(threshold=1e-7))
 
 
-def test_precon_type_has_explicit_non_aliasing_semantics() -> None:
-    """NONE/DEFAULT are 1-D; other VMEC Krylov names are not GMRES aliases."""
+def test_precon_type_runs_vmec_krylov_names_on_gmres() -> None:
+    """NONE/DEFAULT are 1-D; VMEC2000's other Krylov names warn and use GMRES."""
     assert _resolve_prec2d(
         VmecInput(precon_type="NONE"), None, None, None
     ) is None
@@ -142,8 +143,14 @@ def test_precon_type_has_explicit_non_aliasing_semantics() -> None:
         _resolve_prec2d(VmecInput(precon_type="GMRES"), None, None, None),
         Prec2DConfig,
     )
-    with pytest.raises(NotImplementedError, match="CG, GMRESR, and TFQMR"):
-        _resolve_prec2d(VmecInput(precon_type="TFQMR"), None, None, None)
+    for name in ("CG", "GMRESR", "TFQMR"):
+        with pytest.warns(RuntimeWarning, match=f"PRECON_TYPE={name}"):
+            config = _resolve_prec2d(VmecInput(precon_type=name), None, None, None)
+        assert config == _resolve_prec2d(
+            VmecInput(precon_type="GMRES"), None, None, None
+        )
+    with pytest.raises(NotImplementedError, match="BICGSTAB"):
+        _resolve_prec2d(VmecInput(precon_type="BICGSTAB"), None, None, None)
 
 
 def test_precon_none_keeps_vmec2000_radial_preconditioner(monkeypatch) -> None:
@@ -201,3 +208,83 @@ def test_2d_fewer_iterations_same_equilibrium():
     np.testing.assert_allclose(r2.zmns, r1.zmns, rtol=1e-4, atol=1e-5 * scale)
     # fewer iterations (comfortable margin; measured ~5x on this case)
     assert r2.iterations < 0.75 * r1.iterations
+
+
+# STELLOPT benchmark tokamak ``input.belt20`` (finite beta, CURTOR 1.58 MA)
+# with MPOL lowered from 14 to 8 and PRECON_TYPE = 'GMRES' (the deck asks for
+# VMEC2000's 'CG', which solves the same preconditioned step).
+_BELT20_MPOL8 = """&INDATA
+ PRECON_TYPE = 'GMRES'
+ PREC2D_THRESHOLD = 1.E-10
+ DELT = 1.1, NS_ARRAY = 16 31 61, MPOL = 8, TCON0 = 1,
+ FTOL_ARRAY = 2*1.E-6, 1.E-20, NITER = 20000, NSTEP = 200, NVACSKIP = 12,
+ NFP = 1, NCURR = 0, GAMMA = 0.0,
+ AI = 2.354498895432447, -9.907517672615517, 42.86570171033211,
+      -122.8693254810872, 188.6838680668763, -143.1773314731515,
+      42.19838185779675,
+ AM = 0.2762993401771816E7, -1.398637555311701E7, 6.435929178901299E7,
+      -19.13351221515564E7, 30.46522063279099E7, -23.99696824024823E7,
+      7.363942466650127E7,
+ RAXIS = 3.0, ZAXIS = 0.0,
+ RBC(0,0) = 3.000   ZBS(0,0) = 0.000
+ RBC(0,1) = 0.465   ZBS(0,1) = 0.600
+ RBC(0,3) = -0.0158 ZBS(0,3) = 0.177
+ RBC(0,5) = 0.000   ZBS(0,5) =-0.0197
+ CURTOR = 1.582E+06, PHIEDGE = -1.3534E+01,
+/
+"""
+
+
+def test_newton_phase_reaches_ftol_in_few_steps(tmp_path) -> None:
+    """Once switched on, the GMRES path converges like a Newton method.
+
+    VMEC2000 finishes ``belt20`` about 60 iterations after its block
+    preconditioner switches on.  The first Newton step can raise fsq above
+    PREC2D_THRESHOLD, and GMRES(40) stagnates on the Jacobian's spread
+    spectrum.  With the threshold re-tested every iteration and 40-vector
+    cycles this rung takes 38 iterations after switch-on and the full deck
+    stalls near fsq = 1e-14; with the latched gate and the block-Hessian
+    preconditioner it takes three.
+    """
+    from vmex.core.multigrid import solve_multigrid
+
+    deck = tmp_path / "input.belt20_mpol8"
+    deck.write_text(_BELT20_MPOL8)
+    inp = VmecInput.from_file(str(deck))
+    result = solve_multigrid(
+        inp, ns_array=[16, 31], ftol_array=[1e-6, 1e-20],
+        niter_array=[20000, 4000], raise_on_max_iterations=False,
+    )
+    assert result.converged
+    history = np.asarray(result.fsq_history)[: result.iterations]
+    total = history[:, :3].sum(axis=1)
+    switch_on = int(np.argmax((total < 1e-10) & (np.arange(len(total)) >= 9)))
+    assert 0 < switch_on
+    assert result.iterations - switch_on <= 8
+
+
+def test_block_hessian_preconditions_the_newton_solve() -> None:
+    """The three-colour block assembly of ``precon2d.f`` recovers the Jacobian.
+
+    The scaled force couples radial neighbours only, so solving with the
+    assembled bands inverts the exact Jacobian and preconditioned GMRES
+    needs a few iterations, whatever the conditioning of the Jacobian.
+    """
+    inp = VmecInput.from_file(str(DATA_DIR / "input.circular_tokamak"))
+    r0 = resolution_from_input(inp)
+    rt = prepare_runtime(inp, replace(r0, ns=6))
+    state = _initial_state(rt.setup)
+    _gc, _res, diag = evaluate_forces(state, rt)
+    force, x0, lam = solver_module._newton_force(
+        rt, state, diag.cache, jnp.asarray(30), jnp.asarray(1e-8))
+    cfg = Prec2DConfig(threshold=1.0, gmres_rtol=1e-10)
+
+    @functools.partial(jax.jit, static_argnums=1)
+    def iterations(x0, preconditioned):
+        f0, jvp = jax.linearize(force, x0)
+        factors = block_hessian_factors(jvp, x0.shape, lam) if preconditioned else None
+        return newton_direction(force, x0, -f0, cfg, factors=factors)[1]
+
+    sol = iterations(x0, True)
+    assert bool(sol.converged) and int(sol.iterations) <= 5
+    assert not bool(iterations(x0, False).converged)  # 60 plain GMRES iterations

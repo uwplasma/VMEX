@@ -57,7 +57,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: "3.12"
           enable-cache: false
@@ -110,7 +110,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: "3.12"
           enable-cache: false
@@ -147,7 +147,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: false
@@ -197,9 +197,7 @@ jobs:
               --cov=vmex --cov-report=term
             mv .coverage coverage.fast
           else
-            # The examples need Python >= 3.11 (SciPy 1.16 least_squares callbacks).
-            pytest -q -n 4 -m "not full and not weekly" $FILES --durations=20 \
-              ${{ matrix.python-version == '3.10' && '--deselect tests/test_example_contracts.py::test_pwo_example_optimization_stage_runs_and_lowers_its_cost' || '' }}
+            pytest -q -n 4 -m "not full and not weekly" $FILES --durations=20
           fi
       - &xla-collect
         id: xla-collect
@@ -214,7 +212,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/xla-cache
           key: ${{ steps.xla-restore.outputs.cache-primary-key }}
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.python-version == '3.12'
         with:
           name: coverage-fast
@@ -246,7 +244,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: "3.12"
           enable-cache: false
@@ -254,7 +252,7 @@ jobs:
           venv-path: ${{ runner.temp }}/venv
       - name: Install
         run: |
-          uv pip install ".[coils,turbulence,freeb]" pytest pytest-cov pytest-xdist
+          uv pip install ".[coils,turbulence,freeb,neoclassical]" pytest pytest-cov pytest-xdist
       - name: Add XLA compile headroom
         if: runner.os == 'Linux'
         run: |
@@ -287,7 +285,7 @@ jobs:
       - *xla-save
       - name: Stash coverage
         run: mv .coverage coverage.parity-${{ matrix.lane }}
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-parity-${{ matrix.lane }}
           path: coverage.parity-${{ matrix.lane }}
@@ -310,7 +308,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: "3.12"
           enable-cache: false
@@ -333,7 +331,7 @@ jobs:
       - *xla-save
       - name: Stash coverage
         run: mv .coverage coverage.device
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-device
           path: coverage.device
@@ -353,7 +351,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: "3.12"
           enable-cache: false
@@ -372,7 +370,7 @@ jobs:
           mv .coverage coverage.desc
       - *xla-collect
       - *xla-save
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-desc
           path: coverage.desc
@@ -392,7 +390,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: "3.12"
           enable-cache: false
@@ -440,14 +438,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: "3.12"
           enable-cache: false
           activate-environment: true
           venv-path: ${{ runner.temp }}/venv
       - run: uv pip install coverage diff-cover
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: coverage-*
           merge-multiple: true
@@ -457,7 +455,7 @@ jobs:
           coverage report --include='*/vmex/mirror/*' --fail-under=90
           coverage xml
       - name: Publish combined coverage
-        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           # OIDC upload 404s ("Repository not found") because the Codecov
           # project still carries the pre-rename vmec_jax identity, so the
@@ -493,10 +491,10 @@ jobs:
       - name: Install with CUDA 12 JAX
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          uv venv --python 3.10 .venv
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          echo "VIRTUAL_ENV=$PWD/.venv" >> "$GITHUB_ENV"
-          uv pip install . pytest 'jax[cuda12]'
+          uv venv --python 3.10 "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          echo "VIRTUAL_ENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" . pytest 'jax[cuda12]'
       - name: Require the GPU backend
         run: python -c "import jax; assert jax.default_backend() == 'gpu', jax.devices()"
       - name: GPU tests
@@ -504,7 +502,7 @@ jobs:
         run: pytest -q -x -m gpu $(python tools/test_manifest.py select pr-gpu-ci) --durations=10
       - name: Remove the virtual environment
         if: always()
-        run: rm -rf .venv
+        run: rm -rf "$RUNNER_TEMP/venv"
 
   install:
     # One cheap Linux cell plus the two platforms CI never otherwise touches.
@@ -524,7 +522,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
       - name: Install, import and run the CLI

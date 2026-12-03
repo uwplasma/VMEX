@@ -52,9 +52,9 @@ Module map
      - 1D radial preconditioner, vectorized tridiagonal (Thomas) solve
      - ``precondn.f``, ``scalfor.f``, ``lamcal.f90``, ``tridslv``
    * - :mod:`~vmex.core.preconditioner_2d`
-     - 2D block preconditioner: matrix-free Newton step (``jax.jvp``
-       Hessian-vector products + SOLVAX GMRES)
-     - ``Hessian/precon2d.f`` (jog-free)
+     - 2D block preconditioner: Newton step, ``jax.jvp``-assembled
+       block-tridiagonal Hessian preconditioning SOLVAX GMRES
+     - ``Hessian/precon2d.f``
    * - :mod:`~vmex.core.step`
      - damped 2nd-order Richardson step, ``dtau`` damping (``ndamp=10``),
        ``irst`` back-off
@@ -107,7 +107,7 @@ The modules without a VMEC2000 counterpart group as follows:
   drivers and optimizer-neutral callables), :mod:`~vmex.core.monitoring`.
 - **Objectives and diagnostics:** :mod:`~vmex.core.omnigenity`,
   :mod:`~vmex.core.qi`, :mod:`~vmex.core.maxj`, :mod:`~vmex.core.bounce`,
-  :mod:`~vmex.core.gammac`, :mod:`~vmex.core.bootstrap`,
+  :mod:`~vmex.core.fastion`, :mod:`~vmex.core.bootstrap`,
   :mod:`~vmex.core.stability`, :mod:`~vmex.core.turbulence`,
   :mod:`~vmex.core.neoclassical`, :mod:`~vmex.core.boozer`,
   :mod:`~vmex.core.boozer_tables`, :mod:`~vmex.core.statephysics`.

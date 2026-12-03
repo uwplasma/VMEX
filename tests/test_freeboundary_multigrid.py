@@ -24,7 +24,7 @@ from vmex.core.multigrid import (  # noqa: E402
     interpolate_state, solve_free_boundary_multigrid,
 )
 from vmex.core.preconditioner_2d import Prec2DConfig  # noqa: E402
-from vmex.core.solver import SpectralState, resolution_from_input  # noqa: E402
+from vmex.core.solver import SpectralState, _resolve_prec2d, resolution_from_input  # noqa: E402
 REPO = Path(__file__).resolve().parents[1]
 DECK = REPO / "examples" / "data" / "input.cth_like_free_bdy_lasym_small"
 MGRID = REPO / "examples" / "data" / "mgrid_cth_like_lasym_small.nc"
@@ -243,14 +243,16 @@ def test_niter_exhausted_free_stage_transfers_final_xc_vmec2000_parity() -> None
         niter_array=[2, 1], mgrid_path=MGRID,
         raise_on_max_iterations=False,
     )
-    # Local xvmec2000/PARVMEC 9.0 on these public assets gives the same first
-    # ns=15 row (vacuum is deliberately not yet active).
+    # VMEC2000 (PARVMEC 9.0) on this deck with NS_ARRAY = 7 15,
+    # FTOL_ARRAY = 1e-30 1e-30, NITER_ARRAY = 2 1 gives the same first ns=15
+    # row (vacuum is deliberately not yet active); r00 is its RAX(v=0) of that
+    # row printed at full precision (es25.16 in printout.f).
     np.testing.assert_allclose(
         result.fsq_history[0, :3],
         [0.03192713, 0.00284142, 0.00899460],
         rtol=2e-6,
     )
-    assert result.r00 == pytest.approx(0.7430588672, rel=2e-10)
+    assert result.r00 == pytest.approx(0.7430588677457465, rel=2e-10)
 
 
 def test_lforbal_free_ladder_matches_vmec2000_before_vacuum_activation() -> None:
@@ -267,7 +269,9 @@ def test_lforbal_free_ladder_matches_vmec2000_before_vacuum_activation() -> None
         raise_on_max_iterations=False,
         device="cpu",
     )
-    # Fresh local xvmec2000/PARVMEC 9.0 prints on the ns=15 pass:
+    # VMEC2000 (PARVMEC 9.0) on this deck with LFORBAL = T, LMOVE_AXIS = F,
+    # NS_ARRAY = 7 15, FTOL_ARRAY = 1e-30 1e-30, NITER_ARRAY = 2 1 prints on
+    # the ns=15 pass:
     #   1  1.89E-02  3.61E-03  8.96E-03 ... WMHD 5.0791E-02
     # Vacuum is deliberately not active yet (DEL-BSQ remains 1).
     np.testing.assert_allclose(
@@ -275,11 +279,11 @@ def test_lforbal_free_ladder_matches_vmec2000_before_vacuum_activation() -> None
         [1.89e-2, 3.61e-3, 8.96e-3],
         rtol=7e-3,
     )
-    # The full-mesh chipf reconstruction used by calc_fbal/add_fluxes also
-    # restores the VMEC2000 energy row (5.079117E-02) rather than the former
-    # half-mesh-substitution value.
-    assert result.r00 == pytest.approx(0.7430400335, rel=2e-10)
-    assert result.wmhd == pytest.approx(0.05079117051, rel=2e-9)
+    # r00 and WMHD (w * 4 pi^2) are the same VMEC2000 row printed at full
+    # precision (es25.16 in printout.f).  The full-mesh chipf reconstruction
+    # used by calc_fbal/add_fluxes is what reproduces the energy row.
+    assert result.r00 == pytest.approx(0.7430400340358579, rel=2e-10)
+    assert result.wmhd == pytest.approx(0.05079117047163, rel=2e-9)
 
 
 @pytest.mark.full
@@ -361,20 +365,13 @@ def test_rejects_fixed_boundary_input() -> None:
         solve_free_boundary_multigrid(inp, external_field=object())
 
 
-@pytest.mark.full
-def test_free_boundary_accepts_active_2d_preconditioner() -> None:
-    """The fixed-boundary preconditioner controls remain live in free mode."""
-    inp = VmecInput.from_file(DECK)
-    cfg = Prec2DConfig(
-        threshold=1e-2, start_iteration=45, step=0.05,
-        gmres_restart=2, gmres_max_restarts=1, gmres_rtol=0.1,
-    )
-    result = FB.solve_free_boundary(
-        inp, mgrid_path=MGRID, resolution=resolution_from_input(inp, ns=7),
-        max_iterations=55, error_on_no_convergence=False, prec2d=cfg,
-    )
-    assert result.iterations == 55
-    assert np.all(np.isfinite([result.fsqr, result.fsqz, result.fsql]))
+def test_free_boundary_keeps_1d_preconditioner() -> None:
+    """The 2D Newton step holds the vacuum field fixed: fixed-boundary only."""
+    inp = replace(VmecInput.from_file(DECK), precon_type="GMRES")
+    with pytest.warns(RuntimeWarning, match="fixed-boundary only"):
+        assert _resolve_prec2d(inp, None, None, None) is None
+    with pytest.raises(ValueError, match="fixed-boundary only"):
+        _resolve_prec2d(inp, Prec2DConfig(threshold=1e-2), None, None)
 
 
 @pytest.mark.full
