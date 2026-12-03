@@ -172,24 +172,28 @@ so VMEX leaves both out.
 While an individual VMEC equilibrium solve stays on one device, the dominant
 single-stage coil and exterior-field evaluations (`essos.BiotSavart.B_batch`,
 `virtual_casing_jax`, and `booz_xform_jax`) shard automatically across all
-visible JAX devices when launched with multiple GPUs or multi-node Slurm ranks:
+visible JAX devices when launched with multiple GPUs or multi-node Slurm ranks
+(provided `jax_default_device` is not pinned).
 
-- **Multi-core CPUs:** XLA uses host threads by default; expose multiple
-  logical host devices for sharded coil/virtual-casing/Boozer objectives with
-  `XLA_FLAGS="--xla_force_host_platform_device_count=4"`.
-- **Multi-node GPUs (Slurm / NERSC Perlmutter):** call
-  `solvax.initialize_distributed()` (or `jax.distributed.initialize()`) at
-  script startup and launch one rank per GPU with the interconnect NCCL plugin:
+Key parameters and settings for single-stage and HPC runs:
+
+| Parameter / Setting | Default | Use / Tune for HPC & Single-Stage |
+| --- | --- | --- |
+| `chunk_size`, `target_chunk_size` (`plan_vc_precision`, `plasma_field_on_boundary`, `PlasmaVacuumInterface`) | `"auto"` | Keep `"auto"` on GPUs (small fixed values like `8` underutilize GPUs by 2–3×); lower only if VRAM is tight |
+| `CoilPenalty(..., normalized=True, geometry_segments=, surface_grid=)` | `normalized=False` | Enables symmetry-reduced, checkpointed blockwise coil-coil and coil-surface distances; calls `essos.BiotSavart.B_batch` once per step |
+| `BoozerConfig(mboz=, nboz=, surface_chunk=8)` | `surface_chunk=8` (>8 surfaces) | Bounds reverse-mode AD memory per device and composes with multi-device surface sharding in `booz_xform_jax` |
+| `device=` / `--device`, `jac_chunk_size=`, `adjoint_solver=` | `"auto"`, `"auto"`, `"boundary_schur"` | Pass `device="gpu"` to force GPU equilibrium solves; lower `jac_chunk_size` if implicit Jacobians hit memory limits |
+| `workers=`, `NPROC`, `OPENBLAS_NUM_THREADS` | available CPUs / `min(cpus, 16)` | Control thread pools for multi-core CPU ensembles (`parallel-ensembles`) or shared cluster nodes |
+| `XLA_FLAGS="--xla_force_host_platform_device_count=N"` | 1 host CPU device | Expose `N` logical CPU devices for sharded coil, virtual-casing, and Boozer evaluations |
+| `JAX_ENABLE_X64=1`, `XLA_PYTHON_CLIENT_PREALLOCATE=false`, `VMEX_COMPILATION_CACHE_DIR` | float64, `false`, `~/.cache/vmex/jax_cache` | Keep float64 on all ranks, avoid multi-rank GPU OOM, and point cache to fast shared scratch on HPC clusters |
+| `solvax.initialize_distributed()` + `--module=gpu,nccl-cu13-plugin` | single process | Call before any JAX array creation on Slurm/Perlmutter; enables Slingshot-11 RDMA instead of TCP |
 
 ```bash
+export JAX_ENABLE_X64=1 XLA_PYTHON_CLIENT_PREALLOCATE=false
 srun -N 2 -n 8 --gpus-per-node=4 --gpu-bind=none \
   shifter --module=gpu,nccl-cu13-plugin --image=nvcr.io/nvidia/jax:26.10-py3 \
   python3 run_single_stage.py
 ```
-
-`CoilPenalty` batches surface Biot-Savart queries through `B_batch`, avoids
-redundant quadrature re-evaluation across terms, and pairs with checkpointed
-virtual-casing and Boozer chunks to keep reverse-mode memory bounded per GPU.
 
 ## Verify what you got
 
