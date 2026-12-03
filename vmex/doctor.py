@@ -161,9 +161,10 @@ class DoctorReport:
 
 #: Environment variables that change what VMEX and JAX do; names matching
 #: ``_SECRET`` are never printed.
-_ENV_PREFIXES = ("VMEX_", "JAX_", "XLA_", "CUDA_", "NCCL_", "TF_", "SLURM_")
+_ENV_PREFIXES = ("VMEX_", "JAX_", "XLA_", "NCCL_", "SLURM_")
 _ENV_NAMES = ("NPROC", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
-              "ESSOS_CPU_DEVICES", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES")
+              "ESSOS_CPU_DEVICES", "CUDA_VISIBLE_DEVICES", "CUDA_VERSION", "CUDA_DRIVER_VERSION",
+              "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES")
 _SLURM_NAMES = ("SLURM_JOB_ID", "SLURM_JOB_NUM_NODES", "SLURM_NTASKS", "SLURM_NTASKS_PER_NODE",
                 "SLURM_CPUS_PER_TASK", "SLURM_GPUS_PER_NODE", "SLURM_GPUS_PER_TASK",
                 "SLURM_STEP_NUM_TASKS", "SLURM_PROCID", "SLURM_LOCALID", "SLURM_JOB_PARTITION")
@@ -256,7 +257,8 @@ def _compilation_cache_line() -> str:
         os.path.realpath(os.path.expanduser("~"))) else ""
     return (f"VMEX compile cache:    {used / 2**30:.2f} of "
             f"{cap / 2**30:.2f} GiB in {directory}{note}\n"
-            f"  {free / 2**30:.0f} GiB free, file system {_filesystem(directory)}{home}")
+            f"  {f'{free / 2**30:.0f} GiB' if free < 2**40 else f'{free / 2**40:.0f} TiB'} free, "
+            f"file system {_filesystem(directory)}{home}")
 
 
 def _threads_line() -> str:
@@ -280,7 +282,7 @@ def _environment_lines() -> list[str]:
     names = sorted(name for name in os.environ if name in _ENV_NAMES or (
         name.startswith(_ENV_PREFIXES) and (not name.startswith("SLURM_") or name in _SLURM_NAMES)))
     rows = [f"  {name}={'<hidden>' if any(word in name for word in _SECRET) else os.environ[name]}"
-            for name in names if not name.startswith(("CUDA_HOME", "CUDA_PATH"))]
+            for name in names]
     return ["Environment:"] + (rows or ["  (none of JAX_*, XLA_*, CUDA_*, SLURM_*, VMEX_*, thread counts)"])
 
 
@@ -301,7 +303,7 @@ def _device_lines() -> list[str]:
     for dev in _local_devices():
         stats = (dev.memory_stats() or {}) if dev.platform != "cpu" else {}
         free = policy._measured_memory_bytes(dev)
-        memory = (f"{stats.get('bytes_limit', 0) / 2**30:.1f} GiB pool" if stats else "host RAM")
+        memory = (f"{stats.get('bytes_limit', 0) / 2**30:.1f} GiB usable" if stats else "host RAM")
         fp64 = ("fast float64" if policy.fast_fp64(dev) else "float64 1/32-1/64 rate") \
             if dev.platform == "gpu" else ""
         cc = getattr(dev, "compute_capability", None)
