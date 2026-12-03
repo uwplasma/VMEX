@@ -139,7 +139,8 @@ def resolve_device(device: Any = AUTO, resolution: Any = None):
     )
 
 
-def resolve_implicit_device(device: Any = AUTO, resolution: Any = None):
+def resolve_implicit_device(device: Any = AUTO, resolution: Any = None, *,
+                            block_jacobian: bool = False):
     """Device for the implicit-gradient Jacobian / adjoint GMRES (or ``None``).
 
     Unlike the forward solve, the ``jac="implicit"`` path builds a per-dof
@@ -151,15 +152,22 @@ def resolve_implicit_device(device: Any = AUTO, resolution: Any = None):
     (24 dofs) did not finish a single Jacobian eval in 37 min on the GPU,
     versus minutes on the CPU.  The forward equilibrium callback uses the
     solver's independent automatic per-stage policy; this resolver controls
-    only the residual/Jacobian work.  So the default here is always the CPU:
+    only the residual/Jacobian work.  So the default here is the CPU:
 
     - explicit devices are honored (delegated to :func:`resolve_device`);
     - ``None`` leaves placement to JAX;
     - ``"auto"`` stands down for an active JAX device/platform selection and
-      otherwise pins to CPU on an accelerator backend.
+      otherwise pins to CPU on an accelerator backend, except for the block
+      Jacobian below.
 
     ``resolution`` is accepted for signature parity with :func:`resolve_device`
     (and in case a size-dependent rule is wanted later); it is unused today.
+
+    ``block_jacobian=True`` (the least-squares problem's block-tridiagonal
+    Jacobian and its anchor) keeps ``"auto"`` on a GPU backend: there the
+    route is one block factorization and batched column solves, not per-dof
+    GMRES, and on a workstation GPU it runs ``QA_optimization.py`` with a
+    third of the host CPU time and the same result.
     """
     if device is None:
         return None
@@ -169,6 +177,8 @@ def resolve_implicit_device(device: Any = AUTO, resolution: Any = None):
         return None
     if jax.default_backend() == "cpu":
         return None
+    if block_jacobian and jax.default_backend() == "gpu":
+        return jax.local_devices(backend="gpu")[0]
     try:
         return jax.local_devices(backend="cpu")[0]
     except RuntimeError:  # pragma: no cover - CPU device always present
