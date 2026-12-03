@@ -48,104 +48,40 @@ These numbers are from one busy node; time your own deck before changing a defau
 
 ## Running on an HPC system
 
-VMEX solves one equilibrium on one device; it does not split a solve across GPUs
-or nodes. Parallel work on a cluster is many independent solves: ensemble members,
-finite-difference probes or optimization trials, one per GPU or per group of cores.
-The scripts below assume Slurm and nodes with 4 GPUs; adjust the account, the
-container or environment line, and the core counts to your system.
-
-One GPU:
-
-```bash
-#!/bin/bash
-#SBATCH -N 1 --gpus-per-node=1 -c 32 -t 00:30:00
-export VMEX_COMPILATION_CACHE_DIR=$SCRATCH/vmex-cache   # not $HOME: see below
-srun -n 1 --cpu-bind=cores vmex input.my_case --device gpu
-```
-
-Several independent cases on the 4 GPUs of one node, in one process:
-
-```python
-import jax
-import vmex as vj
-from vmex.core.parallel import solve_ensemble
-
-results = solve_ensemble(members, devices=jax.local_devices(backend="gpu"))
-```
-
-Many cases over several nodes, one process per GPU and no communication between
-them; each task takes its share by rank:
+VMEX solves each equilibrium on one device. Parallel work on a cluster is many
+independent solves, one per GPU or per group of cores. With Slurm and 4 GPUs per node:
 
 ```bash
 #!/bin/bash
 #SBATCH -N 4 --gpus-per-node=4 --ntasks-per-node=4 -c 32 -t 00:30:00
-export VMEX_COMPILATION_CACHE_DIR=$SCRATCH/vmex-cache
-srun --gpus-per-task=1 --cpu-bind=cores python my_scan.py   # members[SLURM_PROCID::SLURM_NTASKS]
+export VMEX_COMPILATION_CACHE_DIR=$SCRATCH/vmex-cache    # not $HOME, see below
+srun --gpus-per-task=1 --cpu-bind=cores python my_scan.py  # members[SLURM_PROCID::SLURM_NTASKS]
 ```
 
-Programs that shard the coil or virtual-casing kernels of the dependencies across
-nodes need `jax.distributed`: start it before any JAX computation, with
-`jax.distributed.initialize()` or `solvax.parallel.initialize_distributed()`, and
-launch one task per GPU with `--gpus-per-node=4 --gpu-bind=none`. VMEX picks devices
-among the calling process's own devices, but it does not start the distributed
-runtime itself, and each process still solves its own equilibrium.
+For one GPU, use `-N 1 --gpus-per-node=1 -c 32` and `srun -n 1 vmex input.case --device gpu`.
+One process can also use every GPU of its node:
+`solve_ensemble(members, devices=jax.local_devices(backend="gpu"))`. Programs that shard
+the coil or virtual-casing kernels of the dependencies need `jax.distributed`, started
+before any JAX computation (`solvax.parallel.initialize_distributed()`), with one task per
+GPU and `--gpu-bind=none`; VMEX then uses each process's own devices, but does not start it.
 
-The settings that matter:
+- **Compile cache.** `~/.cache` is usually a small, quota-limited home filesystem, and the
+  cache bound comes from free disk space, which does not see a quota. Use scratch.
+- **Threads.** VMEX follows the Slurm CPU mask and caps XLA at 16 threads; `--cpu-bind=cores`
+  keeps tasks on a node apart. `vmex --doctor` prints what it uses.
+- **Devices.** `device="auto"` uses the first GPU only; above 512 modes it picks the CPU.
 
-- **Compile cache.** The default cache sits in `~/.cache`, which on most clusters
-  is a small, quota-limited home filesystem; the cache bound is computed from the
-  free space of the filesystem, which does not see a user quota. Point
-  `VMEX_COMPILATION_CACHE_DIR` at scratch. Ranks that start together all compile
-  and write the same entries; a second job then loads them instead (table below).
-- **CPU threads.** VMEX reads the Slurm allocation and the affinity mask, and caps
-  XLA's threads at 16 (`NPROC`). Bind tasks to their cores with `--cpu-bind=cores`
-  so that tasks sharing a node do not share cores.
-- **GPU memory.** Allocated on demand (`XLA_PYTHON_CLIENT_PREALLOCATE=false`), so
-  several processes can share a GPU. With one process per GPU, preallocation
-  changes little (table below).
-- **Device per case.** `device="auto"` places every solve on the first visible GPU.
-  Use `devices=` of `solve_ensemble`, an explicit `device=` per case, or one
-  process per GPU, to use the others.
+Measured with 4 A100 GPUs (40 GB) and one 64-core CPU per node, JAX 0.11.2, float64:
 
-Measured on an HPC system with 4 A100 GPUs (40 GB) and one 64-core CPU per node,
-JAX 0.11.2 in the NVIDIA container, float64. Warm wall of one solve; the CPU runs
-use VMEX's default of 16 XLA threads:
-
-| Case (`ns` of the finest grid, `mpol = ntor`) | A100 | CPU | First run, A100 / CPU |
-| --- | --- | --- | --- |
-| QA, `ns = 51`, 4 | 1.3 s | 1.2 s | 21 s / 12 s |
-| QA, `ns = 51`, 8 | 2.1 s | 4.0 s | 22 s / 15 s |
-| QA, `ns = 51`, 16 | 2.0 s | 7.9 s | 23 s / 20 s |
-| QA, `ns = 51`, 24 (1152 modes) | 2.1 s | 17.3 s | 23 s / 29 s |
-| QA, `ns = 201`, 8 | 7.3 s | 26.9 s | 35 s / 41 s |
-| QA, `ns = 201`, 16 | 5.7 s | 53.0 s | 35 s / 68 s |
-| `NuhrenbergZille_1988_QHS`, `ns = 201` | 23.5 s | not repeated | 76 s / 139 s |
-| QA, `ns = 401`, 16 | 165 s | not run | 204 s / not run |
-
-A first run pays 13-29 s of compilation on the GPU against 5-8 s on the CPU; a
-second process with the cache on scratch pays 13-16 s on the GPU for the same `ns = 201`
-decks. Peak GPU memory stayed below 0.4 GB. Above 512 modes `auto` chooses the CPU,
-which on this GPU is 6-8x slower; pass `device="gpu"` there. More XLA threads did not
-help: `NPROC` of 16, 32 and 64 gave 12.2, 12.5 and 13.2 s on `QA, ns = 101, 12`.
-
-| 16 members, `QA, ns = 101, mpol = 8` | Wall |
+| Case | Result |
 | --- | --- |
-| one after another on one GPU | 67 s |
-| `solve_ensemble(members)` (all on the first GPU) | 54-56 s |
-| `solve_ensemble(members, devices=<2 GPUs>)` | 27 s |
-| `solve_ensemble(members, devices=<4 GPUs>)` | 15.5-19 s |
-| one process per GPU, 4 processes (start-up included) | 29 s |
-
-| First solve of each of 8 ranks on 2 nodes | Wall |
-| --- | --- |
-| no compile cache | 25 s |
-| cache on scratch, empty | 26 s |
-| cache on scratch, filled by an earlier job | 8 s |
-| cache in `$HOME`, empty | 47 s |
-
-One process per GPU with 4 members each finished in 43 s on 2, 3 and 4 nodes alike
-with an empty cache on scratch, and in 22 s with a filled one; 64 members took 43, 34
-and 22 s on 2, 3 and 4 nodes.
+| QA `ns = 201`, `mpol = ntor = 16`, warm: A100 / CPU (16 threads) | 5.7 s / 53 s |
+| QA `ns = 51`, `mpol = ntor = 4` / 24 (1152 modes), A100 vs CPU | 1.3 / 1.2 s, 2.1 / 17.3 s |
+| `ns = 201` decks, first run with compilation, A100 | 35-76 s |
+| 16 members on a node: `solve_ensemble`, default / `devices=` 4 GPUs | 54-56 s / 15.5-19 s |
+| 4 members per GPU, one process per GPU, 2, 3 or 4 nodes: cache empty / filled | 43 s / 22 s |
+| First solve per rank: no cache / scratch empty / scratch filled / `$HOME` empty | 25 / 26 / 8 / 47 s |
+| CPU solve with `NPROC` 16 / 32 / 64 | 12.2 / 12.5 / 13.2 s |
 
 ## Select the device
 
