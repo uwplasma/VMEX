@@ -1,9 +1,10 @@
 cff-version: 1.2.0
-message: "If you use VMEX in published work, please cite it as below."
+message: "If you use VMEX in published work, please cite the article below and this repository."
 type: software
-title: "VMEX: a differentiable JAX implementation of VMEC with certified force-balance polishing"
+title: "VMEX"
+abstract: "Differentiable 3D MHD equilibrium solver and optimizer for fusion plasmas."
 version: 0.15.0
-date-released: 2026-11-13
+date-released: 2026-11-16
 license: MIT
 repository-code: "https://github.com/uwplasma/VMEX"
 url: "https://vmex.readthedocs.io"
@@ -18,6 +19,23 @@ keywords:
   - JAX
   - automatic differentiation
   - plasma physics
+preferred-citation:
+  type: article
+  title: "Single-Shot Single-Stage Stellarators"
+  authors:
+    - family-names: Gil
+      given-names: Pedro F.
+    - family-names: Fu
+      given-names: Lanke
+    - family-names: Jorge
+      given-names: Rogerio
+    - family-names: Kaptanoglu
+      given-names: Alan A.
+  journal: "arXiv preprint arXiv:2611.29090"
+  year: 2026
+  month: 11
+  doi: "10.48550/arXiv.2611.29090"
+  url: "https://arxiv.org/abs/2611.29090"
 references:
   - type: article
     title: "Steepest-descent moment method for three-dimensional magnetohydrodynamic equilibria"
