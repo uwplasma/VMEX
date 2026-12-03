@@ -7,8 +7,8 @@ size of the synthesis contractions of one ``funct3d`` pass) is at least
 (:func:`working_set_bytes`) fits in the GPU's free memory.  Below the work
 threshold the GPU's fixed launch cost per iteration (1-2 ms) exceeds the
 CPU's whole iteration.  Above it the GPU wins at every measured mode count,
-up to 1152 modes: 6-8x on an A100 and 5-7x on an RTX A4000, whose float64
-rate is 1/64 of its float32 rate, against 12-16 host cores
+up to 1152 modes, where it is 8x faster on an A100 and 7x on an RTX A4000
+(whose float64 rate is 1/64 of its float32 rate) than 12-16 host cores
 (``docs/howto/run-on-gpu.md``).  :func:`fast_fp64` tells the two GPU classes
 apart for reports.
 

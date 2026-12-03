@@ -56,8 +56,8 @@ cores.
   `solve_ensemble` deals the members over them, one worker per GPU, and returns
   every result on the first GPU so the states stack. `devices=[...]` picks the
   GPUs (results stay where solved); `devices=[]` or `device=` turns this off.
-  Sixteen QA members (`ns = 101`, `mpol = 8`) took 50-67 s on one A100 and
-  15.5 s over four (`examples/parallel/multi_gpu_scan.py`).
+  Sixteen QA members (`ns = 101`, `mpol = 8`) took 51-55 s on one A100 and
+  16.8-19.3 s spread over four; gathering their results took 0.01 s.
 
 The mechanism, and why `pmap` and `vmap` were rejected, is in
 {doc}`/explanation/architecture`.

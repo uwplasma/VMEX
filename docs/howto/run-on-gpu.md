@@ -37,15 +37,17 @@ A solve stage goes to the GPU when its per-iteration work `ns * mnmax * nznt`
 fixed cost of launching the GPU iteration (about 1-2 ms) exceeds the CPU's whole
 iteration. There is no upper limit on the mode count: the GPU's lead grows with it.
 
-Warm solves of the QA reactor deck (`ns = 16, 51`, `mpol = ntor` from 4 to 24),
-float64:
+Warm solves, float64, two alternated rounds (QA reactor deck, `mpol = ntor` from 4
+to 24; the workstation host was shared with other jobs):
 
-| Modes | Datacenter GPU (A100) | 16 host cores | Workstation GPU (RTX A4000) | 12 host cores |
+| Case, modes | Datacenter GPU (A100) | 16 host cores | Workstation GPU (RTX A4000) | 12 host cores |
 | --- | --- | --- | --- | --- |
-| 32 | 1.3 s | 1.2 s | 1.3-1.6 s | 2.6-3.1 s |
-| 288 | 1.7 s | 4.4 s | 1.9 s | 11.3-11.7 s |
-| 800 | 1.8 s | 11.4 s | 3.3-3.4 s | 20-22 s |
-| 1152 | 2.1 s | 17.3 s | 4.5 s | 32 s |
+| QA `ns = 51`, 32 | 1.3 s | 1.2 s | 1.3-1.6 s | 2.6-3.1 s |
+| QA `ns = 51`, 288 | 1.7 s | 5.0-5.2 s | 1.9 s | 11.3-11.7 s |
+| QA `ns = 51`, 800 | 1.8 s | 11.5 s | 3.3-3.4 s | 20-22 s |
+| QA `ns = 51`, 1152 | 2.1 s | 17.4-17.5 s | 4.5 s | 32 s or more |
+| QA `ns = 201`, 1152 | 6.1-6.2 s | 106 s | | |
+| Nuhrenberg-Zille QHS, `ns = 201`, 162 | | | 35-37 s | 186-195 s |
 
 Why the two GPUs differ: one force evaluation at 1152 modes and `ns = 201` does
 1.4 GFLOP over 1.6 GB of memory traffic. The A100 does it in 3.7 ms, latency-bound;
@@ -100,7 +102,8 @@ float64, QA members at `ns = 101`, `mpol = ntor = 8` (about 3-4 s each on one A1
 | Case | Result |
 | --- | --- |
 | QA, `ns = 201`, `mpol = ntor = 16`, warm: A100 / 16 host cores | 5.7 s / 53 s |
-| 16 members on one node: one GPU / `solve_ensemble` over 4 GPUs | 50-67 s / 15.5 s |
+| 16 members on one node: `devices=[]` (one GPU) / default (4 GPUs) | 51-55 s / 16.8-19.3 s |
+| Gathering those 16 results on the first GPU | 0.01 s |
 | Task farm, 8 members per GPU, 4 / 8 / 12 / 16 GPUs (weak), cache filled | 44 / 43 / 43 / 34 s |
 | Task farm, 128 members, 4 / 8 / 12 / 16 GPUs (strong), cache filled | 122 / 66 / 50 / 34 s |
 
