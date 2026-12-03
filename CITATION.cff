@@ -3,8 +3,8 @@ message: "If you use VMEX in published work, please cite the article below and t
 type: software
 title: "VMEX"
 abstract: "Differentiable 3D MHD equilibrium solver and optimizer for fusion plasmas."
-version: 0.15.0
-date-released: 2026-11-16
+version: 0.16.0
+date-released: 2026-12-02
 license: MIT
 repository-code: "https://github.com/uwplasma/VMEX"
 url: "https://vmex.readthedocs.io"
