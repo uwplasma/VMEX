@@ -101,11 +101,7 @@ The same packages can be installed by name; the floors are the ones in `pyprojec
 - VMEX does not force a GPU build of JAX: the right wheel depends on the platform and the CUDA or
   ROCm version. Install VMEX, then JAX for your accelerator, for example `pip install -U "jax[cuda13]"`.
   See the [JAX installation guide](https://docs.jax.dev/en/latest/installation.html) and the
-  [VMEX GPU guide](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html) for device placement
-  (`device=`, `jac_chunk_size="auto"`, `adjoint_solver="boundary_schur"`), multi-core CPU threads
-  (`NPROC`, `workers=`), and multi-GPU / Slurm single-stage settings (`chunk_size="auto"`,
-  `target_chunk_size="auto"`, `CoilPenalty(..., normalized=True)`, `solvax.initialize_distributed()`,
-  and `--module=gpu,nccl-cu13-plugin`).
+  [VMEX GPU guide](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html) (`device=`, `workers=`, `NPROC`, `chunk_size="auto"`, `target_chunk_size="auto"`, `CoilPenalty(..., normalized=True)`, `solvax.initialize_distributed()`, `--module=gpu,nccl-cu13-plugin`).
 - `conda install --channel conda-forge vmex` installs the core package. The feedstock may lag PyPI,
   and the extras come from pip.
 
