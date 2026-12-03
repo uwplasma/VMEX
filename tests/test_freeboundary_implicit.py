@@ -1168,7 +1168,8 @@ def test_newton_anchor_lands_on_the_root_and_reports_what_it_did(
     assert report.displacement > 0.0
     assert "[vmex anchor] step 1" in capsys.readouterr().out
 
-    # The next anchor of this config starts from that preconditioner.
+    # The next anchor of this config starts from that preconditioner, the only one kept.
+    assert list(fbi._FREE_LAST_BULK) == [cfg]
     calls.update(response=0, factor=0)
     _, report = run()
     assert report.certified and report.factorizations == 0 and calls["factor"] == 0

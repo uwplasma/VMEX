@@ -408,8 +408,9 @@ _FREE_HOT_CACHE: dict[FreeBoundaryImplicitConfig, Any] = {}
 _FREE_LAST_RESULT: dict[FreeBoundaryImplicitConfig, Any] = {}
 #: What :func:`_anchor_root` reported for the last solve (``None``: skipped).
 _FREE_LAST_ANCHOR: dict[FreeBoundaryImplicitConfig, Any] = {}
-#: The last anchor's preconditioner per config: the next trial's anchor starts
-#: from it and rebuilds when GMRES says it is stale (``_ANCHOR_REFACTOR_KRYLOV``).
+#: The last anchor's preconditioner and its config, one entry only (block factors
+#: are large): the next trial's anchor of that config starts from it and rebuilds
+#: when GMRES says it is stale (``_ANCHOR_REFACTOR_KRYLOV``).
 _FREE_LAST_BULK: dict[FreeBoundaryImplicitConfig, Any] = {}
 
 
@@ -1612,6 +1613,7 @@ def _anchor_root(cfg, params, field_parameters, state, mask, rcon0, zcon0,
                 factorizations += 1
                 newton, iterations, linear = correction(force, z, _ANCHOR_FORCING)
                 krylov += iterations
+            _FREE_LAST_BULK.clear()
             _FREE_LAST_BULK[cfg] = bulk
             refactor = iterations > _ANCHOR_REFACTOR_KRYLOV
             level = float(jnp.linalg.norm(newton))
