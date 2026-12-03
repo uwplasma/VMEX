@@ -158,6 +158,7 @@ def _boozer_kernel_state(state, rt, *, rows, s_half, mboz, nboz, oversample,
     states add the independent sine families.
     """
     from booz_xform_jax.jax_api import (
+        BoozerConfig,
         booz_xform_jax_impl,
         prepare_booz_xform_constants,
     )
@@ -195,13 +196,11 @@ def _boozer_kernel_state(state, rt, *, rows, s_half, mboz, nboz, oversample,
     impl_params = inspect.signature(booz_xform_jax_impl).parameters
     magnetic_only = not geometry and ("magnetic_only" in impl_params)
     extra_kw = {"magnetic_only": True} if magnetic_only else {}
-    if "config" in impl_params and len(rows) > 8:
-        try:
-            from booz_xform_jax.jax_api import BoozerConfig
-            extra_kw["config"] = BoozerConfig(
-                mboz=int(mboz), nboz=int(nboz), surface_chunk=8)
-        except Exception:
-            pass
+    if len(rows) > 8:
+        # Checkpointed blocks of 8 surfaces bound reverse-mode memory by the
+        # block instead of the surface count; values are unchanged.
+        extra_kw["config"] = dataclasses.replace(BoozerConfig.from_env(
+            mboz=int(mboz), nboz=int(nboz)), surface_chunk=8)
     out = booz_xform_jax_impl(
         **extra_kw,
         rmnc=stack("rmnc"), zmns=stack("zmns"), lmns=stack("lmns"),
