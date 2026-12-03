@@ -263,26 +263,23 @@ def test_batched_coil_field_preserves_point_shape(harness, monkeypatch):
 
 
 def test_total_normal_field_uses_equilibrium_strength_and_the_frozen_precision(monkeypatch):
-    monkeypatch.setattr(ss, "jnp", np)
-    data = NS(B_total=np.array([[[0., 0.]], [[0., 0.]], [[3., 4.]]]))
-    field, weights, calls = object(), np.array([[.25, .75]]), []
-
-    def residual(external_field):
-        assert external_field is field
-        return np.array([[.3, .8]])
-
-    interface = NS(weights=weights, bnormal_residual=residual,
-                   pressure_balance_residual=lambda external_field: np.array([[.9, 3.2]]))
-    monkeypatch.setattr(ss, "coil_field", lambda coils: field)
+    data = NS(B_total=jnp.array([[[0., 0.]], [[0., 0.]], [[3., 4.]]]))
+    weights, calls, fields = jnp.array([[.25, .75]]), [], []
+    interface = NS(
+        weights=weights, normal=jnp.array([[[0., 0.]], [[0., 0.]], [[1., 1.]]]),
+        B_plasma=jnp.zeros((3, 1, 2)), Bn_plasma=jnp.zeros((1, 2)), Bin_mag2=jnp.array([[9., 16.]]),
+        p_edge=0.0, external_B=lambda field: fields.append(field) or jnp.ones((3, 1, 2)))
+    monkeypatch.setattr(ss, "coil_field", lambda coils: "coil field")
     monkeypatch.setattr(ss.vc, "surface_field_data_from_state", lambda *a, **kw: data)
     monkeypatch.setattr(ss.vc, "PlasmaVacuumInterface", NS(from_surface_data=lambda *a, **kw: (
         calls.append(kw) or interface)))
     normal, actual_weights, jump = ss.total_normal_field(Deck(), "coils", "state", "context", 1, 2,
                                                       "caller precision", digits=5)
-    np.testing.assert_allclose(normal, [[.1, .2]])
-    np.testing.assert_allclose(jump, [[.1, .2]])
+    np.testing.assert_allclose(normal, [[1 / 3, 1 / 4]])
+    np.testing.assert_allclose(jump, [[(3 - 9) / 9, (3 - 16) / 16]])
     assert actual_weights is weights
     assert calls == [{"digits": 5, "precision": "caller precision"}]
+    assert fields == ["coil field"]  # one Biot-Savart evaluation serves both residuals
 
 
 def test_common_current_scale_fits_external_target_with_area_weights():
@@ -320,6 +317,9 @@ def _geometry_objectives(monkeypatch):
     # These tests concern geometric normalization, not AD or ESSOS integration.
     monkeypatch.setattr(ss.jax, "vmap", lambda function: lambda *xs: np.asarray([
         function(*row) for row in zip(*xs)]))
+    monkeypatch.setattr(ss.jax, "checkpoint", lambda function: function)
+    monkeypatch.setattr(ss.jax.lax, "map", lambda function, xs, batch_size=None: np.asarray([
+        function(row) for row in xs]))
 
 
 class _GeometryCoils:
@@ -636,30 +636,3 @@ def test_free_boundary_check_can_use_more_modes_than_the_optimized_deck(harness,
     *_, held = ss.verify_design(h.joint, np.ones(5), prefix="test", ns=31, free_mpol=8, verbose=False)
     assert seen == [{"mpol": 8, "ntor": 8, "ntheta": 32, "nzeta": 32}] and "error" in held
 
-
-def test_total_normal_field_evaluates_external_B_once(monkeypatch):
-    data = NS(B_total=jnp.array([[[0., 0.]], [[0., 0.]], [[3., 4.]]]))
-    ext_calls = []
-    ones = jnp.ones((3, 1, 2))
-
-    def ext_B(ext):
-        ext_calls.append(ext)
-        return ones
-
-    interface = NS(
-        weights=jnp.array([[.25, .75]]),
-        normal=jnp.array([[[0., 0.]], [[0., 0.]], [[1., 1.]]]),
-        B_plasma=jnp.zeros((3, 1, 2)),
-        Bn_plasma=jnp.zeros((1, 2)),
-        Bin_mag2=jnp.array([[9., 16.]]),
-        p_edge=0.0,
-        external_B=ext_B,
-    )
-    monkeypatch.setattr(ss, "coil_field", lambda coils: "batched-field")
-    monkeypatch.setattr(ss.vc, "surface_field_data_from_state", lambda *a, **kw: data)
-    monkeypatch.setattr(ss.vc, "PlasmaVacuumInterface", NS(from_surface_data=lambda *a, **kw: interface))
-    normal, weights, jump = ss.total_normal_field(Deck(), "coils", "state", "context", 1, 2, None)
-    assert ext_calls == ["batched-field"]
-    np.testing.assert_allclose(normal, [[1 / 3, 1 / 4]])
-    np.testing.assert_allclose(jump, [[(3 - 9) / 9, (3 - 16) / 16]])
-    assert weights is interface.weights
