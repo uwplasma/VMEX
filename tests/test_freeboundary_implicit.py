@@ -80,7 +80,12 @@ def test_axisymmetric_table_runs_on_one_toroidal_plane():
     assert int(base.nzeta) == 4
     field = lasym_free_field()
     assert field.br.shape[1] == 1
-    assert free_boundary_resolution(base, field, ns=8).nzeta == 1
+    # Only an explicit NZETA > 1 is overridden with a warning (VMEC2000 rejects it).
+    with pytest.warns(RuntimeWarning, match=r"NZETA = 4 .* NZETA = 1") as record:
+        assert all(free_boundary_resolution(
+            dataclasses.replace(base, nzeta=nzeta), field, ns=8).nzeta == 1
+            for nzeta in (4, 1, 0))
+    assert len(record) == 1
     assert make_free_boundary_config(base, field, ns=8).resolution.nzeta == 1
 
     class _Analytic:
@@ -107,6 +112,11 @@ def test_axisymmetric_cold_solve_converges_at_any_nzeta():
     field = lasym_free_field()
     result = solve_free_boundary(inp, external_field=field, device="cpu")
     assert result.converged and result.iterations < 600
+    # The WOUT is written on the plane the solve ran on, as VMEC2000 at NZETA = 1.
+    from vmex.core.wout import wout_from_state
+    assert not np.any(wout_from_state(
+        inp=inp, state=result.state, fsqr=result.fsqr, fsqz=result.fsqz,
+        fsql=result.fsql, vacuum_output=result.vacuum).xn_nyq)
 
 
 def test_free_boundary_config_rejects_fixed_boundary_input():
@@ -216,7 +226,7 @@ def test_edge_response_models_nestor_and_drives_the_adjoint_lane():
     """
     inp = dataclasses.replace(
         lasym_free_input(DATA).change_resolution(
-            mpol=3, ntor=0, ntheta=10, nzeta=4),
+            mpol=3, ntor=0, ntheta=10, nzeta=1),
         ns_array=np.array([5]), ftol_array=np.array([1.0e-6]),
         niter_array=np.array([400]))
     field = lasym_free_field()
@@ -383,7 +393,7 @@ def test_schur_lanes_are_reusable_and_leak_nothing_per_gradient(monkeypatch, cap
     """
     inp = dataclasses.replace(
         lasym_free_input(DATA).change_resolution(
-            mpol=3, ntor=0, ntheta=10, nzeta=4),
+            mpol=3, ntor=0, ntheta=10, nzeta=1),
         ns_array=np.array([5]), ftol_array=np.array([1.0e-5]),
         niter_array=np.array([1000]))
     field = lasym_free_field()
@@ -994,7 +1004,7 @@ def test_anchor_linear_solve_is_a_newton_correction_of_the_coupled_residual():
     """
     inp = dataclasses.replace(
         lasym_free_input(DATA).change_resolution(
-            mpol=3, ntor=0, ntheta=10, nzeta=4),
+            mpol=3, ntor=0, ntheta=10, nzeta=1),
         ns_array=np.array([5]), ftol_array=np.array([1.0e-6]),
         niter_array=np.array([400]))
     field = lasym_free_field()
@@ -1473,7 +1483,7 @@ def test_boundary_schur_adjoint_reproduces_the_coupled_gcrot_gradient(monkeypatc
     # the same DIII-D equilibrium at mpol=10, which preserves the 2% agreement
     # while reducing the measured call from 791 s to 128 s.
     base = lasym_free_input(DATA).change_resolution(
-        mpol=10, ntor=0, ntheta=30, nzeta=4)
+        mpol=10, ntor=0, ntheta=30, nzeta=1)
     inp = dataclasses.replace(
         base, ns_array=np.array([8]),
         ftol_array=np.array([1.0e-8]), niter_array=np.array([2500]))
@@ -1528,16 +1538,16 @@ def test_edge_response_is_the_exact_linearization_of_nestor():
     root, where both lanes solve the same operator to the same tolerance.
     """
     base = lasym_free_input(DATA).change_resolution(
-        mpol=10, ntor=0, ntheta=30, nzeta=4)
+        mpol=10, ntor=0, ntheta=30, nzeta=1)
     inp = dataclasses.replace(
         base, ns_array=np.array([8]),
-        ftol_array=np.array([1.0e-8]), niter_array=np.array([2500]))
+        ftol_array=np.array([1.0e-8]), niter_array=np.array([1000]))
     field = lasym_free_field()
     params = im.params_from_input(inp)
 
     def configure(solver):
         return make_free_boundary_config(
-            inp, field, ns=8, ftol=1.0e-8, max_iterations=2500,
+            inp, field, ns=8, ftol=1.0e-8, max_iterations=1000,
             adjoint_tol=1.0e-9, adjoint_maxiter=100, adjoint_solver=solver,
             field_from_parameters=lambda current: dataclasses.replace(
                 field, extcur=current),
@@ -1947,7 +1957,7 @@ def test_anchor_factor_backends_invert_the_scaled_bulk_bands(block_factor):
     """
     inp = dataclasses.replace(
         lasym_free_input(DATA).change_resolution(
-            mpol=3, ntor=0, ntheta=10, nzeta=4),
+            mpol=3, ntor=0, ntheta=10, nzeta=1),
         ns_array=np.array([5]), ftol_array=np.array([1.0e-6]),
         niter_array=np.array([400]))
     field = lasym_free_field()

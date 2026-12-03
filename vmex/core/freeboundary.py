@@ -366,7 +366,8 @@ def free_boundary_resolution(
     * explicit incompatible ``NZETA`` -> typed :class:`VmecInputError`
       (VMEC2000 rejects the same deck before solving);
     * ``NTOR = 0`` with a one-plane (axisymmetric) table -> ``nzeta = 1``,
-      whatever ``NZETA`` says: every plane holds the same field;
+      whatever ``NZETA`` says (a :class:`RuntimeWarning` when an explicit
+      ``NZETA > 1`` is overridden): every plane holds the same field;
     * automatic resolution (``NZETA = 0``) -> the smallest divisor of the
       table's plane count at or above the ``read_indata.f`` floor
       ``2*ntor + 4`` (e.g. a 24-plane table with ``ntor = 9`` selects 24,
@@ -390,8 +391,18 @@ def free_boundary_resolution(
         # sums the toroidal images of the surface exactly there, while the
         # 2 to 4 planes of an explicit ``NZETA`` leave its kernel unresolved
         # (inconsistent vacuum field; the solve then stalls or not with the
-        # rounding of the machine).
-        return replace(resolution, nzeta=1) if kp == 1 else resolution
+        # rounding of the machine).  NESTOR sums 64 toroidal images only when
+        # nv = 1 (precal.f; Merkel 1986, J. Comput. Phys. 66, 83).
+        if kp != 1:
+            return resolution
+        if int(inp.nzeta) > 1:
+            warnings.warn(
+                f"NZETA = {int(inp.nzeta)} with an axisymmetric (one-plane) mgrid and "
+                "NTOR = 0: VMEX solves with NZETA = 1, where NESTOR resolves the toroidal "
+                "images of the surface exactly. VMEC2000 rejects this pairing (mgrid_mod.f, "
+                "ier_flag = 9); set NZETA = 1 or 0 to silence this warning.",
+                RuntimeWarning)  # one location, so a ladder warns once
+        return replace(resolution, nzeta=1)
     if int(inp.nzeta) > 0:
         if kp % int(inp.nzeta) != 0:
             raise VmecInputError(
