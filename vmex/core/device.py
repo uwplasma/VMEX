@@ -178,7 +178,7 @@ def resolve_implicit_device(device: Any = AUTO, resolution: Any = None, *,
     if jax.default_backend() == "cpu":
         return None
     if block_jacobian and jax.default_backend() == "gpu":
-        return jax.devices("gpu")[0]
+        return jax.local_devices(backend="gpu")[0]
     try:
         return jax.devices("cpu")[0]
     except RuntimeError:  # pragma: no cover - CPU device always present

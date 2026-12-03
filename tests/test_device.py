@@ -778,7 +778,8 @@ def test_block_jacobian_stays_on_the_gpu_backend(monkeypatch):
     res = _res(ns=35, mpol=6, ntor=6, nfp=4)
     gpu, cpu = object(), object()
     monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
-    monkeypatch.setattr(dev.jax, "devices", lambda kind=None: [gpu if kind == "gpu" else cpu])
+    for name in ("devices", "local_devices"):  # either listing: one process sees the same devices in both
+        monkeypatch.setattr(dev.jax, name, lambda kind=None, backend=None: [gpu if "gpu" in (kind, backend) else cpu])
     for backend, want, want_block in (("gpu", cpu, gpu), ("cpu", None, None)):
         monkeypatch.setattr(dev.jax, "default_backend", lambda b=backend: b)
         assert dev.resolve_implicit_device(dev.AUTO, res) is want
