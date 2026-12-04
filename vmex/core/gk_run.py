@@ -347,11 +347,12 @@ def run_turbulence(wout_path: Path, outdir: Path, cfg: TurbulenceSettings = Turb
 def _run(wout_path: Path, outdir: Path, cfg: TurbulenceSettings, emit) -> dict:
     import dataclasses
 
-    from gkx.config import TimeConfig
-
     from .turbulence import gk_fieldline_geometry_from_wout
 
     gkx = _gkx()
+    from gkx.config import TimeConfig
+    from gkx.core_grid import build_spectral_grid
+    from gkx.runtime import run_runtime_linear
     import jax
 
     wout_path = Path(wout_path).resolve()
@@ -395,7 +396,7 @@ def _run(wout_path: Path, outdir: Path, cfg: TurbulenceSettings, emit) -> dict:
 
     stages.begin("mode", f"Linear eigenfunction at ky={ky[ipk]:.3g}")
     with _gkx_warnings(emit):
-        mode = gkx.run_runtime_linear(lin_case, ky_target=float(ky[ipk]), Nl=lin_nl, Nm=lin_nm)
+        mode = run_runtime_linear(lin_case, ky_target=float(ky[ipk]), Nl=lin_nl, Nm=lin_nm)
     stages.end(f"gamma={float(mode.gamma):.4f}")
 
     stages.begin("nl", f"Nonlinear run to saturation or t={cfg.t_max:g}")
@@ -409,7 +410,7 @@ def _run(wout_path: Path, outdir: Path, cfg: TurbulenceSettings, emit) -> dict:
         nl = gkx.solve(nl_case, Nl=cfg.nl, Nm=_ELECTRON_MOMENTS[1] if cfg.kinetic_electrons else cfg.nm, return_state=True, status_callback=rep)
         if hasattr(rep, "finish"):  # summary line and Q(t) / Q(ky) plots next to the output file
             rep.finish(nl, plot=str(out).removesuffix(".out.nc").removesuffix(".nc"),
-                       ky=np.asarray(gkx.build_spectral_grid(nl_case.grid).ky))
+                       ky=np.asarray(build_spectral_grid(nl_case.grid).ky))
     d = nl.diagnostics
     t = np.asarray(d.t, float)
     # GKX's own decision (window, mean, SEM, status); the last half of the run when it made none.
@@ -442,7 +443,7 @@ def _run(wout_path: Path, outdir: Path, cfg: TurbulenceSettings, emit) -> dict:
         "status": status, "saturation": nl.saturation, "output": str(out),
         "steps": int(getattr(nl.diagnostics, "n_steps", 0) or 0), "wall_time_s": time.perf_counter() - stages.start,
     }
-    grid = gkx.build_spectral_grid(nl_case.grid)
+    grid = build_spectral_grid(nl_case.grid)
     written = plot_turbulence(summary, geom, mode, nl, np.asarray(grid.ky), outdir, name=label)
     path = outdir / f"{label}_turbulence.json"
     path.write_text(json.dumps(summary, indent=2, default=str) + "\n")

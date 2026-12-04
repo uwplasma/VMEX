@@ -8,7 +8,7 @@ two layers:
 
 1. **Geometry adapter** — :func:`gk_fieldline_geometry` samples one field
    line of the converged interior solution and emits the flux-tube
-   geometry contract of ``gkx.flux_tube_geometry_from_mapping``
+   geometry contract of ``gkx.geometry.flux_tube_contract.flux_tube_geometry_from_mapping``
    (``bmag``, ``gradpar``, ``gds2/gds21/gds22``, ``gbdrift/gbdrift0``,
    ``cvdrift/cvdrift0``, ``bgrad``, …) in the GS2/GX normalizations of
    simsopt's ``vmec_fieldlines`` (Landreman) — the conventions of the
@@ -62,7 +62,7 @@ Scope notes
   different quantities, and the parity test encodes exactly that split.
 - Surfaces need ``iota != 0`` (field-line parameterization divides by iota).
 - The flux tube covers one poloidal turn ``theta in [-pi, pi)`` (the solver
-  z-grid convention of ``gkx.core.grid.build_spectral_grid``); the
+  z-grid convention of ``gkx.core_grid.build_spectral_grid``); the
   parallel boundary is handled by GKX's twist-shift machinery from
   the emitted ``q``/``s_hat``/``nfp``.
 - ``gds21``/``gbdrift0`` signs follow simsopt ``vmec_fieldlines`` with
@@ -121,7 +121,7 @@ GK_GEOMETRY_FIELDS = (
 )
 
 #: Ordered observables of :func:`turbulence_objective_vector`
-#: (``gkx.SOLVER_OBJECTIVE_NAMES``).
+#: (``gkx.objectives.core.SOLVER_OBJECTIVE_NAMES``).
 TURBULENCE_OBJECTIVE_NAMES = (
     "gamma",
     "omega",
@@ -295,7 +295,7 @@ def _gk_fieldline_geometry_from_context(
     """Flux-tube geometry mapping from a normalized spectral context.
 
     Returns the in-memory geometry contract consumed by
-    ``gkx.flux_tube_geometry_from_mapping`` (keys
+    ``gkx.geometry.flux_tube_contract.flux_tube_geometry_from_mapping`` (keys
     :data:`GK_GEOMETRY_FIELDS` plus ``grho``/``jacobian`` and the scalar
     metadata ``q``, ``s_hat``, ``epsilon``, ``R0``, ``B0``, ``alpha``,
     ``nfp``), all in the GS2/GX normalizations of simsopt
@@ -575,12 +575,14 @@ def flux_tube_geometry(
     """GKX ``FluxTubeGeometryData`` for one field line (needs gkx).
 
     Thin wrapper: :func:`gk_fieldline_geometry` ->
-    ``gkx.flux_tube_geometry_from_mapping``.  ``validate=True`` turns
+    ``gkx.geometry.flux_tube_contract.flux_tube_geometry_from_mapping``.  ``validate=True`` turns
     on gkx's host-side finite/constant-``gradpar`` checks (concrete
     arrays only — leave ``False`` under jit/grad tracing).
     """
-    gkx = _gkx()
-    return gkx.flux_tube_geometry_from_mapping(
+    _gkx()
+    from gkx.geometry.flux_tube_contract import flux_tube_geometry_from_mapping
+
+    return flux_tube_geometry_from_mapping(
         gk_fieldline_geometry(state, rt, **geometry_kwargs),
         source_model="vmex:core.turbulence",
         validate_finite=bool(validate),
@@ -673,7 +675,7 @@ def turbulence_objective_vector(
     ``selected_ky_index`` binormal wavenumber (``ky = 2 pi k / ly`` in
     ``rho_ref`` units), selects the maximum-growth eigenbranch, and returns
     :data:`TURBULENCE_OBJECTIVE_NAMES`
-    (``gkx.solver_objective_vector_from_geometry``).
+    (``gkx.objectives.core.solver_objective_vector_from_geometry``).
 
     The drive gradients live in GKX's ``LinearParams`` (``params_linear``;
     default: its collisionless optimization defaults ``a/L_n = 0.8``,
@@ -684,11 +686,12 @@ def turbulence_objective_vector(
     directly, or ``a_over_lt``/``a_over_ln`` to set only the drive in
     ``a/L`` on top of the defaults.
     """
-    gkx = _gkx()
     geom = flux_tube_geometry(state, rt, **geometry_kwargs)
+    from gkx.objectives.core import solver_objective_vector_from_geometry
+
     params = _linear_params(params_linear, r_over_lt, r_over_ln,
                             aspect_ratio(state, rt), a_over_lt, a_over_ln, geom)
-    return gkx.solver_objective_vector_from_geometry(
+    return solver_objective_vector_from_geometry(
         geom,
         selected_ky_index=int(selected_ky_index),
         n_laguerre=int(n_laguerre), n_hermite=int(n_hermite),
@@ -715,15 +718,16 @@ def turbulent_growth_rate(state: SpectralState, rt: SolverRuntime, **kwargs) -> 
     ``jac="implicit"``.
     """
     geometry_kwargs, solver_kwargs = _split_kwargs(dict(kwargs))
-    gkx = _gkx()
     geom = flux_tube_geometry(state, rt, **geometry_kwargs)
+    from gkx.objectives.core import solver_growth_rate_from_geometry
+
     params_linear = _linear_params(
         solver_kwargs.pop("params_linear", None),
         solver_kwargs.pop("r_over_lt", None), solver_kwargs.pop("r_over_ln", None),
         aspect_ratio(state, rt),
         solver_kwargs.pop("a_over_lt", None), solver_kwargs.pop("a_over_ln", None),
         geom)
-    return gkx.solver_growth_rate_from_geometry(
+    return solver_growth_rate_from_geometry(
         geom, params_linear=params_linear, **solver_kwargs)
 
 
@@ -737,8 +741,9 @@ def quasilinear_flux_proxy(state: SpectralState, rt: SolverRuntime, **kwargs) ->
     differentiates it in both modes.  Keyword arguments as
     :func:`turbulence_objective_vector`.
     """
-    gkx = _gkx()
     vector = turbulence_objective_vector(state, rt, **kwargs)
-    return gkx.solver_scalar_objective_from_vector(vector, "quasilinear_flux")
+    from gkx.objectives.core import solver_scalar_objective_from_vector
+
+    return solver_scalar_objective_from_vector(vector, "quasilinear_flux")
 
 
