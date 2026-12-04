@@ -203,9 +203,15 @@ def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypat
     profiles.write_text('{"ne_coeffs": [1e20, -1e20], "Te_coeffs": [2e3, -2e3], "Ti_coeffs": [2e3, -2e3]}')
     argv = [str(wout_path), "--neoclassical", "--nc-preset", "quick", "--nc-profiles", str(profiles),
             "--nc-er", "-5", "--outdir", str(tmp_path), "--quiet"]
-    monkeypatch.setitem(sys.modules, "dkx.representative", None)
+    from vmex import _compat
+
+    found = {"dkx": "2.13.0"}  # below the floor: the upgrade command, not a TypeError
+    real_version = _compat.importlib_metadata.version
+    monkeypatch.setattr(_compat.importlib_metadata, "version",
+                        lambda name: found[name] if name in found else real_version(name))
     rc, stdout = run_cli(argv)
-    assert rc != 0 and 'pip install "dkx>=' in stdout
+    assert rc != 0 and 'needs dkx>=2.14.0 (found 2.13.0); run: pip install -U "dkx>=' in stdout
+    found["dkx"] = _compat.OPTIONAL_MINIMUMS["dkx"]
     calls = []
 
     def run_representative(path, *, out_path, quick, full, emit, er=None, profiles=None, redl_jdotb=None):
@@ -227,6 +233,29 @@ def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypat
     (tmp_path / "boozmn_solovev.nc").touch()
     with pytest.raises(SystemExit):
         run_cli([str(tmp_path / "boozmn_solovev.nc"), "--neoclassical"])
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["input.x", "--neoclasical"], "unrecognized arguments: --neoclasical (did you mean --neoclassical?)"),
+    (["input.x", "--nc-er", "1"], "--nc-er applies only with --neoclassical"),
+    (["input.x", "--collisional"], "--collisional applies only with --trace"),
+    (["input.x", "--ftol", "-1"], "argument --ftol: must be greater than zero, got -1"),
+])
+def test_cli_usage_errors_name_the_fix(argv, message, capsys):
+    """Misspelled flags, options without their flag and non-positive values stop before any work."""
+    with pytest.raises(SystemExit):
+        cli.main(argv)
+    assert message in capsys.readouterr().err
+
+
+def test_cli_reports_a_missing_accelerator_and_an_unreadable_file(tmp_path, monkeypatch):
+    """An absent GPU and a non-netCDF wout give a message and exit code 5, not a traceback."""
+    (tmp_path / "wout_x.nc").write_text("not netCDF")
+    rc, stdout = run_cli([str(tmp_path / "wout_x.nc"), "--plot"])
+    assert rc == INPUT_ERROR_FLAG and "CANNOT READ OR WRITE A FILE" in stdout and "wout_x.nc" in stdout
+    monkeypatch.setattr(jax, "local_devices", lambda backend: (_ for _ in ()).throw(RuntimeError(backend)))
+    rc, stdout = run_cli([str(SOLOVEV_DECK), "--device", "cuda"])
+    assert rc == INPUT_ERROR_FLAG and "NO CUDA DEVICE" in stdout and "--device auto" in stdout
 
 
 # ---------------------------------------------------------------------------

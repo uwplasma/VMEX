@@ -138,11 +138,8 @@ def test_turbulence_smoke(tmp_path, capsys):
         assert (tmp_path / f"smoke_turbulence{suffix}.png").stat().st_size > 10_000
 
 
-def test_turbulence_flag_runs_after_a_solve_and_reports_missing_gkx(tmp_path, monkeypatch):
+def test_turbulence_flag_runs_after_a_solve_and_reports_missing_gkx(tmp_path, monkeypatch, capsys):
     """The solve path hands its WOUT to the driver; an ImportError becomes the dependency message."""
-    from vmex.core import cli
-    from vmex.core.errors import VmecInputError
-
     calls = []
     monkeypatch.setattr(gk_run, "run_turbulence", lambda wout, outdir, cfg, emit: calls.append((wout, cfg)))
     assert main(["--test", "--turbulence", "--turbulence-s", "0.3", "--outdir", str(tmp_path), "--quiet"]) == 0
@@ -152,6 +149,5 @@ def test_turbulence_flag_runs_after_a_solve_and_reports_missing_gkx(tmp_path, mo
         raise ImportError("vmex --turbulence needs gkx>=2.6.0")
 
     monkeypatch.setattr(gk_run, "run_turbulence", missing)
-    args = cli.build_parser().parse_args([str(calls[0][0]), "--turbulence"])
-    with pytest.raises(VmecInputError, match="OPTIONAL DEPENDENCY"):
-        cli._run_turbulence(calls[0][0], args, tmp_path, emit=print, quiet=True)
+    assert main([str(calls[0][0]), "--turbulence", "--quiet"]) == 5
+    assert "OPTIONAL DEPENDENCY\n\n HINT : vmex --turbulence needs gkx>=2.6.0" in capsys.readouterr().out

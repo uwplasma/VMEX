@@ -574,6 +574,14 @@ def _indata_values(
     return list(scalars.get(name, ())) + list(indexed.get(name, {}).values())
 
 
+def _unknown_names(unknown, known) -> str:
+    """``unknown`` names, each with the closest known spelling when there is one."""
+    import difflib
+
+    return ", ".join(name + "".join(f" (did you mean {match}?)" for match in difflib.get_close_matches(name, known, 1))
+                     for name in unknown)
+
+
 def _validate_indata_modes(
     scalars: Dict[str, List[Scalar]],
     indexed: Dict[str, Dict[Tuple[int, ...], Scalar]],
@@ -588,7 +596,7 @@ def _validate_indata_modes(
 
     unknown = sorted((set(scalars) | set(indexed)) - _KNOWN_INDATA_NAMES)
     if unknown:
-        raise ValueError("unknown INDATA variable(s): " + ", ".join(unknown))
+        raise ValueError("unknown INDATA variable(s): " + _unknown_names(unknown, _KNOWN_INDATA_NAMES))
 
     def first(name: str, default: Scalar) -> Scalar:
         values = scalars.get(name)
@@ -763,7 +771,7 @@ def _validate_json_modes(data: Dict[str, Any]) -> None:
     unknown = sorted(set(data) - known)
     if unknown:
         raise ValueError(
-            "unknown structured JSON input key(s): " + ", ".join(unknown)
+            "unknown structured JSON input key(s): " + _unknown_names(unknown, known)
         )
 
 
@@ -873,8 +881,14 @@ class VmecInput:
                      "gamma", "spres_ped", "curtor", "bloat",
                      "prec2d_threshold"):
             set_(self, name, float(getattr(self, name)))
-        for name in ("pmass_type", "pcurr_type", "piota_type"):
+        from .profiles import _PCURR_KINDS, _PIOTA_KINDS, _PMASS_KINDS
+
+        for name, kinds in (("pmass_type", _PMASS_KINDS), ("pcurr_type", _PCURR_KINDS),
+                            ("piota_type", _PIOTA_KINDS)):
             set_(self, name, str(getattr(self, name)).strip().lower())
+            if getattr(self, name) not in kinds:
+                raise ValueError(f"{name.upper()} = {getattr(self, name)!r} is not implemented; "
+                                 f"supported: {', '.join(sorted(kinds))}")
         set_(self, "precon_type", str(self.precon_type).strip())
         set_(self, "mgrid_file", str(self.mgrid_file).strip())
         set_(self, "restart_wout", str(self.restart_wout).strip())
@@ -1182,6 +1196,10 @@ class VmecInput:
         """Build from ``&INDATA`` namelist text (VMEC2000 read_indata_namelist)."""
         scalars, indexed = _read_indata_text(text)
         _validate_indata_modes(scalars, indexed)
+        if re.search(r"^[ \t]*&\s*BOOZ_XFORM_JAX\b[^/]*?\bLBOOZ\s*=\s*\.?T", text, re.I | re.M):
+            raise UnsupportedInputModeError(
+                "D00J_OUTPUT_MODE_UNSUPPORTED", "LBOOZ",
+                "INDATA-driven Boozer output is not implemented; use the --booz CLI option")
 
         def get(name: str, default=None):
             values = scalars.get(name)

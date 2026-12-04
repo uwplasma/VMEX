@@ -370,7 +370,7 @@ def test_structured_json_modes_and_unknown_keys_are_not_ignored() -> None:
         VmecInput.from_json_text('{"free_boundary_method": "only_coils"}')
     assert caught.value.code == "D00K_FREE_BOUNDARY_METHOD_UNSUPPORTED"
 
-    with pytest.raises(ValueError, match="unknown structured JSON input key"):
+    with pytest.raises(ValueError, match=r"unknown structured JSON input key\(s\): mpoll \(did you mean mpol\?\)"):
         VmecInput.from_json_text('{"free_boundary_method": "nestor", "mpoll": 6}')
 
 
@@ -399,10 +399,15 @@ def test_cxx_vmec_json_defaults_are_accepted_and_others_raise() -> None:
         assert caught.value.code == "D00L_JSON_KEY_UNSUPPORTED"
 
 
-def test_unknown_indata_name_is_not_ignored() -> None:
-    """A misspelled physics control cannot become an accidental default."""
-    with pytest.raises(ValueError, match="unknown INDATA variable.*PHIEDG"):
-        VmecInput.from_indata_text("&INDATA\nPHIEDG = 0.5\n/\n")
+@pytest.mark.parametrize("text, message", [
+    ("&INDATA\nPHIEDG = 0.5\n/\n", r"unknown INDATA variable\(s\): PHIEDG \(did you mean PHIEDGE\?\)"),
+    ("&INDATA\nPMASS_TYPE = 'two_pwr'\n/\n", "PMASS_TYPE = 'two_pwr' is not implemented; supported: .*two_power"),
+    ("&INDATA\n/\n&BOOZ_XFORM_JAX\n  LBOOZ = T\n/\n", "LBOOZ: .*use the --booz CLI option"),
+])
+def test_unknown_or_unsupported_indata_fails_with_the_alternative(text, message) -> None:
+    """A misspelled or unsupported control fails before setup and names what to write instead."""
+    with pytest.raises(ValueError, match=message):
+        VmecInput.from_indata_text(text)
 
 
 def test_indexed_indata_vectors_overlay_vmec_defaults() -> None:

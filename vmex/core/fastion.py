@@ -22,7 +22,7 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
-from .neoclassical import _half_mesh, _neo_boozer_data, _state_boozer
+from .neoclassical import _half_mesh, _neo_boozer_data, _neo_imports, _state_boozer
 from .omnigenity import _ResidualTerm
 
 __all__ = ["GammaAlpha", "GammaC", "fast_ion_from_state", "fast_ion_from_wout"]
@@ -100,6 +100,7 @@ def _proxies(data, budget, s):
 def fast_ion_from_state(state, rt, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, budget=None,
                         mboz: int = 12, nboz: int = 9) -> dict:
     """``gamma_c``, ``gamma_alpha`` and ``f_trapped`` at ``surfaces`` of a solved state (traceable)."""
+    _neo_imports()
     from neo_jax import booz_xform_to_boozerdata_jax
 
     s_half = _half_mesh(rt)
@@ -115,9 +116,15 @@ def fast_ion_from_state(state, rt, surfaces: Sequence[float] = (0.35, 0.6, 0.85)
 
 def fast_ion_from_wout(wout, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, budget=None,
                        mboz: int = 12, nboz: int = 9) -> dict:
-    """The same from a (VMEX or VMEC) ``wout``, without a solve."""
+    """The same from a (VMEX or VMEC) ``wout`` or its path, without a solve."""
     from booz_xform_jax import Booz_xform
+
+    from .wout import read_wout
+
+    _neo_imports()
     from neo_jax import booz_xform_to_boozerdata_jax
+
+    wout = wout if hasattr(wout, "nfp") else read_wout(wout)
 
     out, used = [], []
     s_half = (np.arange(int(wout.ns) - 1) + 0.5) / (int(wout.ns) - 1)
