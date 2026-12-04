@@ -679,7 +679,8 @@ def test_traced_pullback_runs_the_host_schur_lane(monkeypatch):
     monkeypatch.setattr(fbi, "_host_boundary_schur_adjoint",
                         lambda *_a, **_k: (_ for _ in ()).throw(failure))
     with pytest.raises(Exception, match="AdjointSolveError: stalled"):
-        jax.jit(lambda value: fbi._solve_bwd_impl(cfg, saved, value))(2.0 * bar)
+        # Blocks: an accelerator dispatches asynchronously and raises on use.
+        jax.block_until_ready(jax.jit(lambda value: fbi._solve_bwd_impl(cfg, saved, value))(2.0 * bar))
     assert im._HOST_ERROR == [failure]
     im._HOST_ERROR.clear()
 

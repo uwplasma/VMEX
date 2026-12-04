@@ -26,6 +26,18 @@ from vmex.core.input import VmecInput
 DECK = Path(__file__).resolve().parents[1] / "examples" / "data" / "input.solovev"
 
 
+@pytest.fixture(autouse=True)
+def _cpu_lane():
+    """Pin the CPU: the block lane under test is the one CPU solves take.
+
+    On a GPU a silent CLI solve takes the single-sync while lane instead.
+    """
+    import jax
+
+    with jax.default_device(jax.local_devices(backend="cpu")[0]):
+        yield
+
+
 def _small_runtime(ftol: float = 1e-10) -> solver.SolverRuntime:
     inp = VmecInput.from_file(str(DECK))
     resolution = solver.resolution_from_input(inp, ns=5)
