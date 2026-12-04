@@ -964,10 +964,11 @@ def test_trace_devices_default_to_every_cpu_or_one_gpu(solovev_wout, monkeypatch
         return original(*args, **kwargs)
 
     local = jax.local_devices()
+    default = local if jax.default_backend() == "cpu" else local[:1]
     monkeypatch.setattr(essos.boozer, "trace_boozer", recording)
     monkeypatch.setattr(jax, "devices", lambda *_: pytest.fail("global device list"))
     cpu = trace_alphas(solovev_wout, **TRACE_KWARGS)
-    assert seen[-1] == local and cpu.metadata["devices"] == len(local)
+    assert seen[-1] == default and cpu.metadata["devices"] == len(default)
     explicit = trace_alphas(solovev_wout, **TRACE_KWARGS, devices=local[:1])
     assert seen[-1] == local[:1] and explicit.metadata["devices"] == 1
     gpus = [local[0]] * 2
