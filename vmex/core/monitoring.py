@@ -310,6 +310,9 @@ class OptimizationMonitor:
         Print one row every ``print_every`` records (the first record is
         always printed, together with the header).  Must be at least 1;
         recording is unaffected.
+    trace:
+        Also print one ``trial`` line per objective evaluation (default
+        ``True``).
     """
 
     def __init__(

@@ -177,9 +177,8 @@ def _boozer_kernel_state(state, rt, *, rows, s_half, mboz, nboz, oversample,
     xm, xn = np.asarray(xm), np.asarray(xn)
     # An axisymmetric state (no toroidal input harmonics) has exactly no
     # n != 0 Boozer content -- the Boozer relabelling of an axisymmetric
-    # field is axisymmetric -- so drop the toroidal band outright.  This
-    # keeps the historical mode-list contract (tokamak decks return no
-    # toroidal harmonics) and skips the dead quadrature.
+    # field is axisymmetric -- so drop the toroidal band outright: tokamak
+    # decks return no toroidal harmonics and skip the dead quadrature.
     if not np.any(xn):
         nboz = 0
     # booz_xform's convenience wrapper prepares shape constants with Python

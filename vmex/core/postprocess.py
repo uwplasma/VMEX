@@ -162,9 +162,9 @@ def _current_terms(bs, bu, bv, xm_nyq, xn_nyq, *, shalf, sfull, ohs, ns):
     """Shared js-loop of ``Compute_Currents`` for one parity block.
 
     Both stellarator-symmetric and asymmetric blocks use the inner
-    half-mesh ``sqrt(s)`` for the inner covariant coefficient.  A historical
-    ``read_wout_mod.f90`` asymmetric branch used the outer value for both
-    terms; VMEC++ corrected that indexing defect against PARVMEC in v0.7.1.
+    half-mesh ``sqrt(s)`` for the inner covariant coefficient, as PARVMEC
+    does.  The asymmetric branch of VMEC2000's ``read_wout_mod.f90`` uses the
+    outer value for both terms, an indexing defect.
     """
     mn = bs.shape[1]
     t1 = np.zeros((ns, mn))

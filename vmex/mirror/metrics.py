@@ -1,10 +1,9 @@
 """One definition of the reported mirror ratios and mirror lengths.
 
-The mirror lanes previously reported a quantity called "mirror ratio" with
-four different meanings (a prescribed boundary-shape parameter, the grid
-maximum of the on-axis vacuum field, the LCFS ``max/min``, and a field-line
-``max/min``), which makes numbers from different examples, tests, and doc
-pages incomparable.  This module fixes the definitions once:
+"Mirror ratio" can mean four different things (a prescribed boundary-shape
+parameter, the grid maximum of the on-axis vacuum field, the LCFS ``max/min``,
+and a field-line ``max/min``), which makes numbers from different examples,
+tests, and doc pages incomparable.  This module fixes the definitions once:
 
 ``R_m,axis`` (per well)
     ``max|B| / min|B|`` on the magnetic axis over one ``|B|`` well, where the well

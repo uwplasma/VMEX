@@ -40,7 +40,7 @@ __all__ = [
 
 
 #: Source sampling per field period when the caller does not choose one.  The
-#: floor is the historical constant; the ceiling bounds the cost of the
+#: ceiling bounds the cost of the
 #: geometry rule on a very high aspect ratio boundary.
 _DEFAULT_SOURCE_NPHI = 32
 _MAX_SOURCE_NPHI = 256
@@ -1266,12 +1266,12 @@ def _has_plasma_sources(wout: Any) -> bool:
     The quantities are dimensional, so they are judged against this
     equilibrium's own field scale rather than an absolute floor.  A fixed
     ``1e-14`` misfires: the shipped vacuum QA wout carries ``ctor`` of 1.5e-10 A
-    and up to 9.9e4 A/m^2 of axis noise in the current-density spectra, so
-    ``plasma="auto"`` ran virtual casing on a vacuum equilibrium and returned
-    quadrature noise where the answer is zero.  The current-density spectra are
-    no longer consulted at all: near the axis they are noise with no scale of
-    their own to be judged against, and a pressure or a net current is what
-    actually sources an exterior plasma field.
+    and up to 9.9e4 A/m^2 of axis noise in the current-density spectra, which
+    would run virtual casing on a vacuum equilibrium and return quadrature
+    noise where the answer is zero.  The current-density spectra are not
+    consulted: near the axis they are noise with no scale of their own to be
+    judged against, and a pressure or a net current is what sources an
+    exterior plasma field.
     """
     if abs(_scalar(wout, "betatotal")) > _SOURCE_FLOOR:
         return True

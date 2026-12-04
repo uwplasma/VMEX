@@ -2589,18 +2589,17 @@ def _solve_implicit_status_fwd(params, tol, cfg):
 # independent of any caller-held context; cheap no-ops when no device is
 # carried.
 #
-# The scalar reverse rule itself no longer builds that Krylov loop eagerly:
+# The scalar reverse rule does not build that Krylov loop eagerly:
 # ``_solve_implicit_bwd_impl`` calls :func:`_adjoint_gcrot_core`, a
 # module-level ``jax.jit`` keyed on the (canonical) static config that takes
 # the per-call linearization data — ``(params, z_star, frozen, dof_mask,
-# b)`` — as traced ARGUMENTS.  The previous eager path re-closed the loop
-# body over each call's fresh linearization residuals, so the ``jit(while)``
-# compile cache missed on every un-jitted ``jax.grad`` repeat (5.4-6.5 s per
-# warm F11 gradient).  Placement of the staged core follows its committed
-# inputs — exactly the explicit ``device_put`` pins ``_solve_implicit_bwd``
-# already applies at the boundary — so the hardware-verified device binding
-# is unchanged.  The eager pin+context binding below remains the execution
-# contract for the lanes that still call :func:`_adjoint_solve_gcrot` /
+# b)`` — as traced arguments.  Closing the loop body over each call's
+# linearization residuals instead would miss the ``jit(while)`` compile
+# cache on every un-jitted ``jax.grad`` repeat (5.4-6.5 s per warm
+# gradient).  Placement of the staged core follows its committed inputs —
+# the explicit ``device_put`` pins ``_solve_implicit_bwd`` applies at the
+# boundary.  The eager pin+context binding below is the execution
+# contract for the lanes that call :func:`_adjoint_solve_gcrot` /
 # :func:`_adjoint_solve` directly (fixed-point refinement, multi-RHS rows,
 # Jacobian correctors, frozen-path FD, free-boundary traced branch).
 
