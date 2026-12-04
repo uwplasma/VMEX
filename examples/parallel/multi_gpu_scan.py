@@ -53,7 +53,8 @@ print("devices:", jax.local_devices())
 
 ### Solve the scan ############################################################
 
-vj.solve_multigrid(members[0], verbose=False)  # compile once
+# Compile (or load from the cache) on every device first, so the timing below is the scan:
+vj.parallel.solve_ensemble(members[:jax.local_device_count()], devices=DEVICES, verbose=False)
 started = time.perf_counter()
 results = vj.parallel.solve_ensemble(members, devices=DEVICES, verbose=False)
 seconds = time.perf_counter() - started
