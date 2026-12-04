@@ -1931,13 +1931,34 @@ def _auto_placed(solve):
             return solve(params, field_parameters, _traced_config(cfg))
         if cfg.concrete is None or cfg in _GPU_EXHAUSTED:
             return solve(params, field_parameters, cfg)
-        try:  # results live where cfg.implicit says, beside runtime_from_params(.., cfg.implicit)
-            return jax.device_put(solve(params, field_parameters, cfg.concrete), cfg.implicit.device)
+        try:  # results and input cotangents live where cfg.implicit says, as without the sibling
+            inputs = jax.tree.map(lambda leaf: _cotangents_on(leaf, cfg.implicit.device)
+                                  if _inexact(leaf) else leaf, (params, field_parameters))
+            return jax.device_put(solve(*inputs, cfg.concrete), cfg.implicit.device)
         except Exception as error:
             if not _exhausted(error, cfg, "solve"):
                 raise
         return solve(params, field_parameters, cfg)
     return placed
+
+
+@functools.partial(jax.custom_vjp, nondiff_argnums=(1,))
+def _cotangents_on(leaf, device):
+    """Identity whose cotangent is put on ``device``.
+
+    The GPU sibling's adjoint returns it on the GPU; an objective that also
+    uses the same input beside the returned state adds a CPU cotangent to it.
+    """
+    return leaf
+
+
+_cotangents_on.defvjp(lambda leaf, device: (leaf, None),
+                      lambda device, _, cotangent: (jax.device_put(cotangent, device),))
+
+
+def _inexact(leaf) -> bool:
+    return isinstance(leaf, (jax.Array, np.ndarray, float)) and jnp.issubdtype(
+        jnp.result_type(leaf), jnp.inexact)
 
 
 def _traced_config(cfg):
