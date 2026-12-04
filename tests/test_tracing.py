@@ -949,7 +949,11 @@ def test_integrator_keywords_reach_essos(solovev_wout, monkeypatch):
 
 
 def test_trace_devices_default_to_every_cpu_or_one_gpu(solovev_wout, monkeypatch):
-    """CPU runs split over every device, GPU runs keep one; an explicit list wins."""
+    """CPU runs split over every device, GPU runs keep one; an explicit list wins.
+
+    Only this process's devices: under ``jax.distributed`` ``jax.devices()``
+    also lists the other ranks' devices, and tracing on them fails on every rank.
+    """
     import essos.boozer
     import jax
 
@@ -959,14 +963,16 @@ def test_trace_devices_default_to_every_cpu_or_one_gpu(solovev_wout, monkeypatch
         seen.append(kwargs["devices"])
         return original(*args, **kwargs)
 
+    local = jax.local_devices()
     monkeypatch.setattr(essos.boozer, "trace_boozer", recording)
+    monkeypatch.setattr(jax, "devices", lambda *_: pytest.fail("global device list"))
     cpu = trace_alphas(solovev_wout, **TRACE_KWARGS)
-    assert seen[-1] == jax.devices() and cpu.metadata["devices"] == len(jax.devices())
-    explicit = trace_alphas(solovev_wout, **TRACE_KWARGS, devices=jax.devices()[:1])
-    assert seen[-1] == jax.devices()[:1] and explicit.metadata["devices"] == 1
-    gpus = [jax.devices()[0]] * 2
+    assert seen[-1] == local and cpu.metadata["devices"] == len(local)
+    explicit = trace_alphas(solovev_wout, **TRACE_KWARGS, devices=local[:1])
+    assert seen[-1] == local[:1] and explicit.metadata["devices"] == 1
+    gpus = [local[0]] * 2
     monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
-    monkeypatch.setattr(jax, "devices", lambda: gpus)
+    monkeypatch.setattr(jax, "local_devices", lambda: gpus)
     trace_alphas(solovev_wout, **TRACE_KWARGS)
     assert seen[-1] == gpus[:1]
 
