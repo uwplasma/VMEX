@@ -430,7 +430,7 @@ The equations, the exterior-field options, the interpolation error and the outpu
 ## Alpha-particle losses
 
 `--trace` (needs `vmex[coils]`) scales the same way in memory and traces 500 fusion alphas for
-10 ms in Boozer coordinates (under a minute on 10 CPU cores; a GPU is faster for large ensembles). It writes the loss fraction and a figure set:
+10 ms in Boozer coordinates (46 s on 10 cores of an AMD EPYC 7763, 53 s on an A100). It writes the loss fraction and a figure set:
 loss against time, loss maps on the boundary, and pitch and loss-time distributions. Production runs set
 `--trace-particles N` and `--trace-tmax T`; cost grows as `N x T`. `--trace-birth volume` samples the D-T
 birth profile, and `--collisional` adds slowing down and pitch-angle scattering

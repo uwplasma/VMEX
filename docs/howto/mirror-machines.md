@@ -26,7 +26,7 @@ boundary):
 import numpy as np
 from vmex.mirror import MirrorInput, solve_mirror
 
-inp = MirrorInput(ns=7, elements=6, phiedge=0.045, rbc=[[0.12, 0.10, 0.12]])
+inp = MirrorInput(ns=7, elements=6, phiedge=0.045, rbc=[[0.10, 0.12, 0.10]])
 solution = solve_mirror(inp)
 solution.write_mout("mout_example.nc")
 print(solution.summary())
