@@ -23,17 +23,16 @@ member.
 """
 
 import os
-import tempfile
 import time
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
-# The compile cache on scratch, before VMEX starts JAX ($SCRATCH or $PSCRATCH on
-# most systems; a temporary directory otherwise):
-SCRATCH = os.environ.get("PSCRATCH") or os.environ.get("SCRATCH") or tempfile.gettempdir()
-os.environ.setdefault("VMEX_COMPILATION_CACHE_DIR", os.path.join(SCRATCH, "vmex-compile-cache"))
+# The compile cache on $SCRATCH, before VMEX starts JAX (VMEX's default location
+# when $SCRATCH is not set):
+if os.environ.get("SCRATCH"):
+    os.environ.setdefault("VMEX_COMPILATION_CACHE_DIR", os.path.join(os.environ["SCRATCH"], "vmex-compile-cache"))
 
 import vmex as vj  # noqa: E402
 
@@ -65,6 +64,7 @@ inp = replace(inp, ns_array=NS_ARRAY, ftol_array=[1e-6] * (len(NS_ARRAY) - 1) + 
               niter_array=[20000] * len(NS_ARRAY))
 phiedge = inp.phiedge * (1 + 0.02 * (np.arange(SCAN_SIZE) / max(SCAN_SIZE - 1, 1) - 0.5))
 mine = range(rank, SCAN_SIZE, ntasks)
+assert len(mine) > 0, f"{ntasks} tasks for {SCAN_SIZE} members: rank {rank} has none; raise SCAN_SIZE"
 
 ### Solve this process's share ################################################
 
