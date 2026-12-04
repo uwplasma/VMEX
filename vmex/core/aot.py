@@ -8,7 +8,9 @@ executable next to the persistent cache (``<cache>/aot``), and later
 processes deserialize it directly, with no trace, lower or key hash.
 
 Entries are keyed on the lane name, VMEX and solver dependency source hashes,
-JAX/JAXlib and target compiler versions, the backend and call structure (pytree definition, leaf shapes,
+JAX/JAXlib and target compiler versions, the backend, the device kind (one
+cache directory serves every node with the same CPU, whatever its GPUs) and
+call structure (pytree definition, leaf shapes,
 dtypes, weak types, commitment, static arguments).  The lowering is the one
 the jitted lane would build, so results are bit-identical.  Any miss, load
 error or argument mismatch falls back to the jitted lane; tracers (calls
@@ -209,7 +211,7 @@ class AotLane:
             return None
         digest = hashlib.sha256("\n".join(
             (self.name, self.identity, source_hash, jax.__version__, jaxlib.__version__,
-             str(getattr(device.client, "platform_version", "")),
+             str(getattr(device.client, "platform_version", "")), device.device_kind,
              jax.default_backend(), os.environ.get("XLA_FLAGS", ""),
              text)).encode()).hexdigest()[:32]
         path = directory / f"{self.name}-{digest}.aot"

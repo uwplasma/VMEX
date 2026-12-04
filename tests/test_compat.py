@@ -48,8 +48,11 @@ def test_cache_dir_env_precedence(clean_cache_env):
     path = _compat._default_compilation_cache_dir()
     assert path is not None and "vmex" in path and "jax_cache" in path
 
-    # explicit JAX var wins verbatim; 'disabled' turns it off
     fingerprint = _compat._cache_machine_fingerprint()
+    mp.setenv("XDG_CACHE_HOME", "/tmp/xdg")
+    assert _compat._default_compilation_cache_dir() == f"/tmp/xdg/vmex/jax_cache/{fingerprint}"
+
+    # explicit JAX var wins verbatim; 'disabled' turns it off
     mp.setenv("JAX_COMPILATION_CACHE_DIR", "/tmp/jaxcache")
     assert _compat._default_compilation_cache_dir() == f"/tmp/jaxcache/{fingerprint}"
     mp.setenv("JAX_COMPILATION_CACHE_DIR", "disabled")
@@ -117,19 +120,24 @@ def test_machine_scoped_never_nests_machines():
     assert _compat._machine_scoped(f"/shared/c/{other}") == f"/shared/c/{fingerprint}"
 
 
-def test_fingerprint_separates_hosts(monkeypatch):
-    """Two cluster nodes never share a cache directory, whatever their
-    /proc/cpuinfo says: XLA:CPU loads an entry built for other CPU features
-    after only logging the mismatch."""
-    real = _compat._host_identity()
-    assert real and real == _compat._host_identity()
-    monkeypatch.setattr(_compat.platform, "system", lambda: "Darwin")
-    assert _compat._host_identity()        # hardware UUID, or the hostname
-    monkeypatch.undo()
-    monkeypatch.setattr(_compat, "_host_identity", lambda: "node001")
-    first = _compat._cache_machine_fingerprint()
-    monkeypatch.setattr(_compat, "_host_identity", lambda: "node002")
-    assert _compat._cache_machine_fingerprint() != first
+def test_fingerprint_follows_the_cpu_not_the_host(monkeypatch, tmp_path):
+    """Nodes with one CPU description share a cache; any CPU difference
+    splits it, because XLA:CPU loads an entry built for other CPU features
+    after only logging the mismatch.  The hostname keys it only when no CPU
+    description is readable."""
+    monkeypatch.setattr(_compat.platform, "system", lambda: "Linux")
+    cpuinfo = tmp_path / "cpuinfo"
+    monkeypatch.setattr(_compat, "_CPUINFO_FILE", str(cpuinfo))
+
+    def fingerprint(node, flags):
+        monkeypatch.setattr(_compat.platform, "node", lambda: node)
+        cpuinfo.write_text("" if flags is None else
+                           f"model name\t: EPYC 7763\nflags\t\t: {flags}\n")
+        return _compat._cache_machine_fingerprint()
+
+    assert fingerprint("nid001", "avx2 fma") == fingerprint("nid002", "avx2 fma")
+    assert fingerprint("nid001", "avx2 fma") != fingerprint("nid001", "avx2 fma avx512f")
+    assert fingerprint("nid001", None) != fingerprint("nid002", None)
 
 
 class _PolicyConfig:
