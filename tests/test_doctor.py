@@ -121,22 +121,32 @@ def test_main_prints_report_and_returns_zero(capsys):
                     "auto, small solve", "auto, large solve", "Environment:"):
         assert section in out
     test = out.split("Self-test solve")[1].splitlines()
-    assert "residual" in test[1] and "NOT CONVERGED" not in test[1]
+    assert "residual" in test[1] and "NOT CONVERGED" not in test[1] and not test[2].startswith("  - ")
 
 
-def test_report_hides_home_user_and_secrets(monkeypatch):
-    """The text is meant to be pasted: no home path, user name or credential value."""
+def test_report_hides_home_user_secrets_and_hosts(monkeypatch):
+    """The text is meant to be pasted: no home path, user name, credential or host name.
+
+    Variables VMEX set itself are marked, and container variables are left out.
+    """
     import os
 
+    from vmex import _compat
+
     monkeypatch.setattr(doctor.getpass, "getuser", lambda: "someone")
+    monkeypatch.setattr(_compat, "_USER_ENVIRONMENT", frozenset(
+        ("VMEX_COMPILATION_CACHE_DIR", "VMEX_API_TOKEN", "SLURM_CPUS_PER_TASK", "JAX_COORDINATOR_ADDRESS")))
     monkeypatch.setenv("VMEX_COMPILATION_CACHE_DIR", os.path.expanduser("~/x/someone/cache"))
-    monkeypatch.setenv("JAX_API_TOKEN", "abc123")
+    monkeypatch.setenv("VMEX_API_TOKEN", "abc123")
     monkeypatch.setenv("SLURM_CPUS_PER_TASK", "32")
-    monkeypatch.setenv("SLURM_TOPOLOGY_ADDR", "skipped")
-    monkeypatch.setenv("CUDA_BASE_IMAGE", "skipped")
+    monkeypatch.setenv("JAX_COORDINATOR_ADDRESS", "nid001234:1234")
+    monkeypatch.setenv("NPROC", "16")
+    for name in ("SLURM_TOPOLOGY_ADDR", "CUDA_BASE_IMAGE", "JAX_TOOLBOX_REF", "NCCL_SOCKET_IFNAME"):
+        monkeypatch.setenv(name, "skipped")
     env = "\n".join(doctor._environment_lines())
-    assert "JAX_API_TOKEN=<hidden>" in env and "abc123" not in env
-    assert "SLURM_CPUS_PER_TASK=32" in env and "skipped" not in env
+    assert "VMEX_API_TOKEN=<hidden>\n" in env + "\n" and "abc123" not in env
+    assert "SLURM_CPUS_PER_TASK=32\n" in env and "skipped" not in env
+    assert "JAX_COORDINATOR_ADDRESS=<host>:1234" in env and "NPROC=16  (set by VMEX)" in env
     text = doctor._tidy(env)
     assert "~/x/<user>/cache" in text and os.path.expanduser("~") not in text
 

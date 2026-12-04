@@ -39,10 +39,12 @@ _CORE_PACKAGES = (
     "booz_xform_jax", "essos", "virtual-casing-jax", "neo-jax", "dkx", "gkx", "alfvex",
     "psutil", "setuptools", "packaging", "pip",
 )
-#: Environment variables that steer JAX, XLA, CUDA, threads and VMEX.
-_ENV_PREFIXES = ("VMEX_", "JAX_", "XLA_", "NCCL_")
-_ENV_NAMES = ("CUDA_VISIBLE_DEVICES", "CUDA_VERSION", "CUDA_DRIVER_VERSION", "NVIDIA_TF32_OVERRIDE",
-              "NVIDIA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "NPROC", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+#: Environment variables that steer JAX, XLA, CUDA, threads and VMEX (and every VMEX_*).
+_ENV_NAMES = ("JAX_PLATFORMS", "JAX_PLATFORM_NAME", "JAX_ENABLE_X64", "JAX_DEFAULT_MATMUL_PRECISION",
+              "JAX_COMPILATION_CACHE_DIR", "JAX_COORDINATOR_ADDRESS", "JAX_NUM_PROCESSES", "JAX_PROCESS_ID",
+              "XLA_FLAGS", "XLA_PYTHON_CLIENT_PREALLOCATE", "XLA_PYTHON_CLIENT_MEM_FRACTION",
+              "XLA_PYTHON_CLIENT_ALLOCATOR", "NCCL_DEBUG", "CUDA_VISIBLE_DEVICES", "CUDA_VERSION",
+              "CUDA_DRIVER_VERSION", "NVIDIA_TF32_OVERRIDE", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "NPROC", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
               "ESSOS_CPU_DEVICES", "SLURM_JOB_ID", "SLURM_JOB_NUM_NODES", "SLURM_NTASKS",
               "SLURM_CPUS_PER_TASK", "SLURM_GPUS_PER_NODE", "SLURM_GPUS_PER_TASK",
               "SLURM_STEP_NUM_TASKS", "SLURM_PROCID", "SLURM_LOCALID")
@@ -181,18 +183,26 @@ def _local_devices() -> list:
 
 
 def _environment_lines() -> list[str]:
-    names = sorted(n for n in os.environ if n in _ENV_NAMES or n.startswith(_ENV_PREFIXES))
-    return ["Environment:"] + [
-        f"  {n}={'<hidden>' if any(word in n for word in _SECRET) else os.environ[n]}" for n in names]
+    """The steering variables; values VMEX set itself are marked, secrets and host names hidden."""
+    from ._compat import _USER_ENVIRONMENT
+
+    def value(name: str) -> str:
+        text = "<hidden>" if any(word in name for word in _SECRET) else os.environ[name]
+        text = re.sub(r"^[^:/]+(?=:\d+$)", "<host>", text) if name.endswith("_ADDRESS") else text
+        return text + ("" if name in _USER_ENVIRONMENT else "  (set by VMEX)")
+
+    names = sorted(n for n in os.environ if n in _ENV_NAMES or n.startswith("VMEX_"))
+    return ["Environment:"] + [f"  {n}={value(n)}" for n in names]
 
 
 def _self_test_lines() -> list[str]:
-    """Solve a small circular tokamak on every local device: wall time and residual."""
+    """Solve a small circular tokamak on the CPU and the first accelerator: wall time and residual."""
     from .core.input import VmecInput
     from .core.solver import solve
 
+    devices = _local_devices()
     lines = ["Self-test solve (ns 9, mpol 4; time includes compilation):"]
-    for dev in _local_devices():
+    for dev in [d for d in devices if d.platform != "cpu"][:1] + [d for d in devices if d.platform == "cpu"][:1]:
         started = perf_counter()
         try:
             r = solve(VmecInput.from_indata_text(_SELF_TEST_DECK), device=dev, verbose=False)
