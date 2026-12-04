@@ -34,7 +34,7 @@ def _res(ns: int, mpol: int, ntor: int, nfp: int = 1) -> Resolution:
 
 
 def test_iteration_work_and_recommendation_threshold():
-    """Small work stays on the CPU; large work goes to a GPU whose free memory holds it.
+    """Small work stays on the CPU; large work goes to a GPU whose JAX pool still holds it.
 
     The mode count is no limit: a 1152-mode solve is measured 8x faster on an
     A100 and 7x on an RTX A4000 than on their host CPUs.

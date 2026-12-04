@@ -420,7 +420,7 @@ def format_report(report: DoctorReport, self_test: bool = False) -> str:
         import vmex
 
         lines.append(f"VMEX imported:         {vmex.__version__} from {os.path.dirname(vmex.__file__)}")
-        lines += ["VMEX forward default:  CPU or GPU from problem size and free GPU memory",
+        lines += ["VMEX forward default:  CPU or GPU from problem size and GPU memory",
                   "VMEX implicit default: CPU on accelerator hosts; the least-squares block Jacobian "
                   "stays on the GPU",
                   "VMEX mirror default:   CPU for host-SciPy/JAX callback solves",

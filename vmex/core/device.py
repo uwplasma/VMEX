@@ -4,7 +4,9 @@
 ``ns * mnmax * nznt`` (radial surfaces x spectral modes x angular grid, the
 size of the synthesis contractions of one ``funct3d`` pass) is at least
 :data:`GPU_MIN_ITERATION_WORK` and its estimated working set
-(:func:`working_set_bytes`) fits in the GPU's free memory.  Below the work
+(:func:`working_set_bytes`) fits in what JAX can still allocate there
+(``memory_stats()``: its pool, by default 75 % of the card, minus what this
+process holds; memory held by other processes is not visible).  Below the work
 threshold the GPU's fixed launch cost per iteration (1-2 ms) exceeds the
 CPU's whole iteration.  Above it the GPU wins at every measured mode count,
 up to 1152 modes, where it is 8x faster on an A100 and 7x on an RTX A4000
@@ -70,7 +72,7 @@ def recommended_device(resolution: Any, gpu: Any = None) -> str:
     """``"cpu"`` or ``"gpu"`` for one stage (see the module docstring).
 
     ``gpu`` is the candidate device, by default this process's first GPU,
-    whose free memory is measured.  Does not check user pins or whether a GPU
+    whose allocatable memory is read.  Does not check user pins or whether a GPU
     exists; :func:`resolve_device` does.
     """
     if iteration_work(resolution) < GPU_MIN_ITERATION_WORK:
