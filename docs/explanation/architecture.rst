@@ -145,13 +145,14 @@ Device placement
 always wins; ``device=None`` follows JAX placement; the default
 ``device="auto"`` stands down for an active ``jax.default_device`` context or
 a user-pinned JAX platform, and otherwise applies a per-stage rule
-(:func:`~vmex.core.device.recommended_device`): CPU below
-:data:`~vmex.core.device.GPU_MIN_ITERATION_WORK` (``100_000``) of the work
-proxy :math:`w = \mathrm{ns} \times \mathrm{mnmax} \times \mathrm{nznt}`
-(:func:`~vmex.core.device.iteration_work`), GPU otherwise, and the CPU
-again if the GPU runs out of memory. Measured on an A100 and an RTX A4000 against
-12-16 host cores, the GPU won at every mode count above the work threshold,
-up to 1152 modes (:doc:`/howto/run-on-gpu`).
+(:func:`~vmex.core.device.recommended_device`) on the work proxy
+:math:`w = \mathrm{ns} \times \mathrm{mnmax} \times \mathrm{nznt}`
+(:func:`~vmex.core.device.iteration_work`): an axisymmetric stage stays on the
+CPU; a 3-D stage goes to the GPU from
+:data:`~vmex.core.device.GPU_MIN_ITERATION_WORK` (``100_000``) with at least
+:data:`~vmex.core.device.GPU_MIN_SURFACES` (32) surfaces and from ten times that
+work otherwise; a stage reruns on the CPU if the GPU runs out of memory
+(:doc:`/howto/run-on-gpu`).
 
 Three paths differ from the rule. Free-boundary accelerator runs keep the
 plasma iteration on the selected device but run the dense NESTOR block on the

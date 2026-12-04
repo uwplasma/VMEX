@@ -33,20 +33,18 @@ def _res(ns: int, mpol: int, ntor: int, nfp: int = 1) -> Resolution:
                       lasym=False, ns=ns)
 
 
-def test_iteration_work_and_recommendation_threshold():
-    """Small work stays on the CPU and large work goes to the GPU.
+def test_recommendation_follows_the_measured_crossover():
+    """Cases the A100 measurements decide clearly (warm, against 16 host threads).
 
-    The mode count is no limit: a 1152-mode solve is measured 8x faster on an
-    A100 and 7x on an RTX A4000 than on their host CPUs.
+    CPU: a 3-D stage on 16 surfaces with 128 modes (1.3x faster there) and an
+    axisymmetric stage at ns = 501 (2.5x).  GPU: 3-D at ns = 51 with 50 modes
+    (1.4x), at ns = 16 with 800 modes (3.5x), and at ns = 201 with 1152 modes (17x).
     """
-    small = _res(ns=11, mpol=6, ntor=0)          # tiny tokamak-like
-    big = _res(ns=101, mpol=12, ntor=12, nfp=4)  # reactor-scale 3D
-    high_mode = _res(ns=101, mpol=18, ntor=24, nfp=4)
-    assert dev.iteration_work(small) < dev.GPU_MIN_ITERATION_WORK
-    assert dev.iteration_work(big) >= dev.GPU_MIN_ITERATION_WORK
-
-    assert dev.recommended_device(small) == "cpu"
-    assert dev.recommended_device(big) == dev.recommended_device(high_mode) == "gpu"
+    assert dev.recommended_device(_res(ns=16, mpol=8, ntor=8)) == "cpu"
+    assert dev.recommended_device(_res(ns=501, mpol=24, ntor=0)) == "cpu"
+    assert dev.recommended_device(_res(ns=11, mpol=6, ntor=6)) == "cpu"
+    for ns, mpol in ((51, 5), (16, 20), (201, 24)):
+        assert dev.recommended_device(_res(ns=ns, mpol=mpol, ntor=mpol, nfp=2)) == "gpu"
 
 
 def test_auto_reruns_on_the_cpu_when_the_gpu_is_full(monkeypatch):

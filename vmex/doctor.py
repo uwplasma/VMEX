@@ -167,7 +167,8 @@ def _device_lines() -> list[str]:
             mpol=mpol, ntor=mpol), ns=ns)
         lines.append(f"auto, {label} solve (ns {ns}, {res.mnmax} modes): "
                      f"{policy._placement_device('auto', res)}; work {policy.iteration_work(res)} "
-                     f"(GPU from {policy.GPU_MIN_ITERATION_WORK}){user}")
+                     f"(3-D GPU from {policy.GPU_MIN_ITERATION_WORK}, x10 below "
+                     f"{policy.GPU_MIN_SURFACES} surfaces){user}")
     return lines
 
 
@@ -434,7 +435,7 @@ def format_report(report: DoctorReport, self_test: bool = False) -> str:
         import vmex
 
         lines.append(f"VMEX imported:         {vmex.__version__} from {os.path.dirname(vmex.__file__)}")
-        lines += ["VMEX forward default:  CPU or GPU from problem size and GPU memory",
+        lines += ["VMEX forward default:  CPU or GPU from problem size; CPU if the GPU runs out of memory",
                   "VMEX implicit default: CPU on accelerator hosts; the least-squares block Jacobian "
                   "stays on the GPU",
                   "VMEX mirror default:   CPU for host-SciPy/JAX callback solves",

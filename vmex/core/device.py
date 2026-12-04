@@ -1,14 +1,22 @@
 """Backend (CPU/GPU) selection policy for the core solve lanes.
 
-``device="auto"`` sends a solve stage to the GPU when its per-iteration work
-``ns * mnmax * nznt`` (radial surfaces x spectral modes x angular grid, the
-size of the synthesis contractions of one ``funct3d`` pass) is at least
-:data:`GPU_MIN_ITERATION_WORK`.  :func:`cpu_if_gpu_full` reruns a stage on
-the CPU when the GPU runs out of memory.  Below the work
-threshold the GPU's fixed launch cost per iteration (1-2 ms) exceeds the
-CPU's whole iteration.  Above it the GPU wins at every measured mode count,
-up to 1152 modes, where it is 8x faster on an A100 and 7x on an RTX A4000
-than 12-16 host cores (``docs/howto/run-on-gpu.md``).
+``device="auto"`` places each solve stage by its per-iteration work
+``ns * mnmax * nznt`` (radial surfaces x spectral modes x angular grid points).
+A GPU pays a fixed cost per kernel launch and per solve that the CPU does not,
+and its radial sweeps are sequential, so it gains only when each surface
+carries enough angular and spectral work and the solve is long enough:
+
+- an axisymmetric stage (one toroidal plane) stays on the CPU: its surfaces
+  carry a few hundred points and modes, and the A100 lost up to 2.5x there;
+- a 3-D stage goes to the GPU from :data:`GPU_MIN_ITERATION_WORK` when it has
+  at least :data:`GPU_MIN_SURFACES` surfaces, and from ten times that work
+  otherwise (short radial grids converge in a fraction of a second, which the
+  GPU's per-solve cost does not repay).
+
+On an A100 against 16 host threads the worst measured loss is 1.39x (an
+axisymmetric deck at ``ns = 256``) and the GPU wins up to 17x at 1152 modes
+(``docs/howto/run-on-gpu.md``).  :func:`cpu_if_gpu_full` reruns a stage on
+the CPU when the GPU runs out of memory.
 
 The policy is a *default* only: an explicit ``device=`` argument to
 ``solve``/``solve_multigrid`` always wins, while ``device=None`` follows
@@ -29,6 +37,7 @@ import numpy as np
 __all__ = [
     "AUTO",
     "GPU_MIN_ITERATION_WORK",
+    "GPU_MIN_SURFACES",
     "FFT_SYNTHESIS_MODES",
     "iteration_work",
     "recommended_device",
@@ -44,9 +53,10 @@ __all__ = [
 #: usual JAX meaning: do not add a placement context.
 AUTO = "auto"
 
-#: Minimum ``ns * mnmax * nznt`` per-iteration work for the GPU to be the
-#: recommended default (see the module docstring).
+#: Minimum ``ns * mnmax * nznt`` for a 3-D stage on the GPU (module docstring).
 GPU_MIN_ITERATION_WORK = 100_000
+#: Below this many surfaces a 3-D stage needs ten times the work for the GPU.
+GPU_MIN_SURFACES = 32
 
 #: Above this many active Fourier modes the solver synthesizes with separable
 #: FFTs on accelerators and ARM CPUs (``solve(use_fft=None)``).
@@ -63,7 +73,9 @@ def recommended_device(resolution: Any) -> str:
 
     Does not check user pins or whether a GPU exists; :func:`resolve_device` does.
     """
-    return "cpu" if iteration_work(resolution) < GPU_MIN_ITERATION_WORK else "gpu"
+    work = iteration_work(resolution)
+    floor = GPU_MIN_ITERATION_WORK * (1 if int(resolution.ns) >= GPU_MIN_SURFACES else 10)
+    return "cpu" if int(resolution.nzeta) == 1 or work < floor else "gpu"
 
 
 def cpu_if_gpu_full(solve):
