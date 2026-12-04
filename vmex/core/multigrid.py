@@ -256,6 +256,38 @@ def _launch_lane_prefetch(
     return thread
 
 
+def _stage_ladder(inp, ns_array, ftol_array, niter_array, restart_from, initial_state):
+    """``(ns, ftol, niter, initial_state)`` of the radial ladder to run.
+
+    Short ``ftol``/``niter`` arrays repeat their last entry (VmecInput
+    convention).  A ``restart_from`` file seeds the state and drops the rungs
+    at or below its ``ns``.
+    """
+    ns_arr = _vmec_ns_prefix(inp.ns_array if ns_array is None else ns_array)
+    if ns_arr.size == 0:
+        raise ValueError("ns_array has no positive stages")
+    n_stages = int(ns_arr.size)
+
+    def stage_values(values, default, dtype):
+        arr = np.atleast_1d(np.asarray(
+            default if values is None else values, dtype=dtype)).ravel()
+        if arr.size == 0:
+            raise ValueError("empty ftol/niter stage array")
+        if arr.size < n_stages:
+            arr = np.concatenate([arr, np.full(n_stages - arr.size, arr[-1], dtype=dtype)])
+        return arr[:n_stages]
+
+    ftol_arr = stage_values(ftol_array, inp.ftol_array, np.float64)
+    niter_arr = stage_values(niter_array, inp.niter_array, np.int64)
+    if restart_from is not None:
+        if initial_state is not None:
+            raise ValueError("pass either restart_from or initial_state, not both")
+        initial_state = restart_state(restart_from, inp)
+        first = skip_ladder_rungs(ns_arr, int(initial_state.R_cos.shape[0]))
+        ns_arr, ftol_arr, niter_arr = ns_arr[first:], ftol_arr[first:], niter_arr[first:]
+    return ns_arr, ftol_arr, niter_arr, initial_state
+
+
 def solve_multigrid(
     inp: VmecInput,
     ns_array=None,
@@ -395,36 +427,9 @@ def solve_multigrid(
     polish = _resolve_force_balance_polish(
         inp, None, polish_force_balance
     )
-    ns_arr = _vmec_ns_prefix(inp.ns_array if ns_array is None else ns_array)
-    if ns_arr.size == 0:
-        raise ValueError("ns_array has no positive stages")
+    ns_arr, ftol_arr, niter_arr, initial_state = _stage_ladder(
+        inp, ns_array, ftol_array, niter_array, restart_from, initial_state)
     n_stages = int(ns_arr.size)
-
-    def _stage_values(values, default, dtype):
-        arr = np.atleast_1d(np.asarray(
-            default if values is None else values, dtype=dtype)).ravel()
-        if arr.size == 0:
-            raise ValueError("empty ftol/niter stage array")
-        if arr.size < n_stages:  # repeat the last entry (VmecInput convention)
-            arr = np.concatenate([arr, np.full(n_stages - arr.size, arr[-1], dtype=dtype)])
-        return arr[:n_stages]
-
-    ftol_arr = _stage_values(ftol_array, inp.ftol_array, np.float64)
-    niter_arr = _stage_values(niter_array, inp.niter_array, np.int64)
-
-    if restart_from is not None:
-        if initial_state is not None:
-            raise ValueError(
-                "pass either restart_from or initial_state, not both"
-            )
-        initial_state = restart_state(restart_from, inp)
-        first_rung = skip_ladder_rungs(
-            ns_arr, int(initial_state.R_cos.shape[0])
-        )
-        ns_arr = ns_arr[first_rung:]
-        ftol_arr = ftol_arr[first_rung:]
-        niter_arr = niter_arr[first_rung:]
-        n_stages = int(ns_arr.size)
 
     state: SpectralState | None = initial_state
     first_executed = True
@@ -731,38 +736,9 @@ def solve_free_boundary_multigrid(
     from .position_control import resolve_position_control
     position_control = resolve_position_control(position_control, inp)
 
-    ns_arr = _vmec_ns_prefix(inp.ns_array if ns_array is None else ns_array)
-    if ns_arr.size == 0:
-        raise ValueError("ns_array has no positive stages")
+    ns_arr, ftol_arr, niter_arr, initial_state = _stage_ladder(
+        inp, ns_array, ftol_array, niter_array, restart_from, initial_state)
     n_stages = int(ns_arr.size)
-
-    def _stage_values(values, default, dtype):
-        arr = np.atleast_1d(np.asarray(
-            default if values is None else values, dtype=dtype)).ravel()
-        if arr.size == 0:
-            raise ValueError("empty ftol/niter stage array")
-        if arr.size < n_stages:
-            arr = np.concatenate([
-                arr, np.full(n_stages - arr.size, arr[-1], dtype=dtype),
-            ])
-        return arr[:n_stages]
-
-    ftol_arr = _stage_values(ftol_array, inp.ftol_array, np.float64)
-    niter_arr = _stage_values(niter_array, inp.niter_array, np.int64)
-
-    if restart_from is not None:
-        if initial_state is not None:
-            raise ValueError(
-                "pass either restart_from or initial_state, not both"
-            )
-        initial_state = restart_state(restart_from, inp)
-        first_rung = skip_ladder_rungs(
-            ns_arr, int(initial_state.R_cos.shape[0])
-        )
-        ns_arr = ns_arr[first_rung:]
-        ftol_arr = ftol_arr[first_rung:]
-        niter_arr = niter_arr[first_rung:]
-        n_stages = int(ns_arr.size)
 
     # Lazy import avoids a module cycle: freeboundary uses SolverRuntime while
     # this module owns the shared interp.f transfer.
