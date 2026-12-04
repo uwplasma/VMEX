@@ -63,7 +63,7 @@ or pick what you need:
 | Install | Adds | Enables |
 |---|---|---|
 | `pip install "vmex[coils]"` | `essos>=0.22.0` | ESSOS coil fields, `vmex --coils` free boundary, single-stage plasma and coil optimization, field-line and alpha-particle tracing |
-| `pip install "vmex[freeb]"` | `virtual-casing-jax>=0.0.17` | the virtual-casing exterior field of the plasma (`VmecExtender`) |
+| `pip install "vmex[freeb]"` | `virtual-casing-jax>=0.0.18` | the virtual-casing exterior field of the plasma (`VmecExtender`) |
 | `pip install "vmex[neoclassical]"` | `neo-jax>=1.3.0`, `dkx>=2.14.0` | the differentiable effective ripple `vmex.epsilon_effective_3_2_from_state` (NEO_JAX bounce integrals), the NEO_JAX transport screen (`vmex.core.neoclassical.screen_transport`) and `vmex --neoclassical` |
 | `pip install "vmex[turbulence]"` | `gkx>=2.6.0` (with `jax>=0.10.1`) | gyrokinetic turbulence-proxy objectives (`vmex.core.turbulence`) and `vmex --turbulence` |
 | `pip install "vmex[alfven]"` | `alfvex>=2.0.0`, `matplotlib` | shear-Alfven continuum gaps and a gap eigenmode with `vmex --alfven` |
@@ -77,7 +77,7 @@ The same packages can be installed by name; the floors are the ones in `pyprojec
 | `solvax` | 0.37.0 | `pip install vmex` | `pip install "solvax>=0.37.0"` |
 | `booz_xform_jax` | 0.5.2 | `pip install vmex` | `pip install "booz_xform_jax>=0.5.2"` |
 | `essos` | 0.22.0 | `vmex[coils]` | `pip install "essos>=0.22.0"` |
-| `virtual-casing-jax` | 0.0.17 | `vmex[freeb]` | `pip install "virtual-casing-jax>=0.0.17"` |
+| `virtual-casing-jax` | 0.0.18 | `vmex[freeb]` | `pip install "virtual-casing-jax>=0.0.18"` |
 | `neo-jax` | 1.3.0 | `vmex[neoclassical]` | `pip install "neo-jax>=1.3.0"` |
 | `dkx` | 2.14.0 | `vmex[neoclassical]` | `pip install "dkx>=2.14.0"` |
 | `gkx` | 2.6.0 | `vmex[turbulence]` | `pip install "gkx>=2.6.0"` |

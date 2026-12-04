@@ -83,7 +83,7 @@ neoclassical = [
 ]
 # Virtual-casing fields and adjoints with traced geometry isolated from host caches.
 freeb = [
-    "virtual-casing-jax>=0.0.17",
+    "virtual-casing-jax>=0.0.18",
 ]
 #
 # Gyrokinetic turbulence-proxy objectives (``vmex.core.turbulence``) via GKX,
@@ -166,7 +166,7 @@ markers = [
 # Coverage files from different runners (Linux and macOS paths) combine only
 # when the recorded paths are relative to the repository root.
 relative_files = true
-# virtual_casing.py requires the optional virtual-casing-jax >= 0.0.17
+# virtual_casing.py requires the optional virtual-casing-jax >= 0.0.18
 # extra (see [project.optional-dependencies]). Its FD-validated gradient
 # tests are importorskip-gated and skip in the dependency-minimal core CI,
 # so the module is excluded from the core >=95% coverage gate. It is

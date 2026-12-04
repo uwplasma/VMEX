@@ -125,7 +125,7 @@ def _require_vcj() -> None:
             "vmex.core.virtual_casing requires the optional dependency "
             "'virtual_casing_jax' (canonical repository "
             "https://github.com/uwplasma/virtual_casing_jax). Install it "
-            "with `pip install vmex[freeb]` (virtual-casing-jax>=0.0.8)."
+            "with `pip install vmex[freeb]` (virtual-casing-jax>=0.0.18)."
         ) from _IMPORT_ERROR
 
 
@@ -640,7 +640,8 @@ def plan_vc_precision(
     surface_data: "VmecSurfaceFieldData",
     *,
     digits: int = 4,
-    chunk_size: int = 1024,
+    chunk_size: int | str = "auto",
+    target_chunk_size: int | str = "auto",
     quad_nt: int | None = None,
     quad_np: int | None = None,
 ):
@@ -657,7 +658,7 @@ def plan_vc_precision(
     cfg = ExteriorFieldConfig(
         digits=int(digits),
         chunk_size=chunk_size,
-        target_chunk_size=8,
+        target_chunk_size=target_chunk_size,
         dtype="float64",
     )
     field = VirtualCasingExteriorField(surface_data, cfg)
@@ -668,7 +669,8 @@ def plasma_field_on_boundary(
     surface_data: "VmecSurfaceFieldData",
     *,
     digits: int = 4,
-    chunk_size: int = 1024,
+    chunk_size: int | str = "auto",
+    target_chunk_size: int | str = "auto",
     quad_nt: int | None = None,
     quad_np: int | None = None,
     precision=None,
@@ -693,13 +695,17 @@ def plasma_field_on_boundary(
         cfg = ExteriorFieldConfig(
             digits=int(digits),
             chunk_size=chunk_size,
-            target_chunk_size=8,
+            target_chunk_size=target_chunk_size,
             dtype="float64",
         )
         field = VirtualCasingExteriorField(surface_data, cfg)
     elif getattr(field, "surface_data", None) is not surface_data:
         raise ValueError("virtual_casing_field must be prepared from surface_data")
-    kwargs: dict[str, Any] = dict(digits=int(digits), chunk_size=int(chunk_size))
+    kwargs: dict[str, Any] = dict(
+        digits=int(digits),
+        chunk_size=chunk_size,
+        target_chunk_size=target_chunk_size,
+    )
     if quad_nt is not None:
         kwargs["quad_nt"] = int(quad_nt)
     if quad_np is not None:
@@ -927,7 +933,8 @@ class PlasmaVacuumInterface:
         *,
         p_edge: float = 0.0,
         digits: int = 4,
-        chunk_size: int = 1024,
+        chunk_size: int | str = "auto",
+        target_chunk_size: int | str = "auto",
         quad_nt: int | None = None,
         quad_np: int | None = None,
         precision=None,
@@ -950,6 +957,7 @@ class PlasmaVacuumInterface:
 
         B_plasma = plasma_field_on_boundary(
             surface_data, digits=digits, chunk_size=chunk_size,
+            target_chunk_size=target_chunk_size,
             quad_nt=quad_nt, quad_np=quad_np, precision=precision,
             virtual_casing_field=virtual_casing_field,
         )
@@ -977,7 +985,8 @@ class PlasmaVacuumInterface:
         s_index: int = -1,
         p_edge: float = 0.0,
         digits: int = 4,
-        chunk_size: int = 1024,
+        chunk_size: int | str = "auto",
+        target_chunk_size: int | str = "auto",
         quad_nt: int | None = None,
         quad_np: int | None = None,
     ) -> "PlasmaVacuumInterface":
@@ -985,7 +994,8 @@ class PlasmaVacuumInterface:
 
         sd = surface_field_data_from_wout(wout, nphi=nphi, ntheta=ntheta, s_index=s_index)
         return cls.from_surface_data(
-            sd, p_edge=p_edge, digits=digits, chunk_size=chunk_size, quad_nt=quad_nt, quad_np=quad_np
+            sd, p_edge=p_edge, digits=digits, chunk_size=chunk_size,
+            target_chunk_size=target_chunk_size, quad_nt=quad_nt, quad_np=quad_np,
         )
 
     @classmethod

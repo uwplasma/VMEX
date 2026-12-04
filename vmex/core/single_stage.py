@@ -153,8 +153,11 @@ def total_normal_field(inp, coils, state, runtime, nphi, ntheta, precision, *, d
         return (jnp.sum(field * data.normal, axis=0) / jnp.sqrt(B2), area / jnp.sum(area),
                 jnp.sum(field**2, axis=0) / B2 - 1)
     interface = vc.PlasmaVacuumInterface.from_surface_data(data, digits=digits, precision=precision)
-    return (interface.bnormal_residual(coil_field(coils)) / jnp.sqrt(B2), interface.weights,
-            interface.pressure_balance_residual(coil_field(coils)) / B2)
+    field = interface.external_B(coil_field(coils))  # one Biot-Savart pass serves both residuals
+    normal = interface.Bn_plasma + jnp.sum(field * interface.normal, axis=0)
+    jump = (jnp.sum((interface.B_plasma + field)**2, axis=0) - interface.Bin_mag2
+            - 2 * vc.MU0 * interface.p_edge)
+    return normal / jnp.sqrt(B2), interface.weights, jump / B2
 
 
 def coils_around_boundary(inp, n_coils, order, offset, *, n_segments=64, stellsym=True, current=1.0):

@@ -167,6 +167,17 @@ so VMEX leaves both out.
   assembly/factor/solve is explicitly placed on CPU
   ({doc}`/explanation/nestor-vacuum`).
 
+## Single-stage coil and exterior-field costs
+
+The single-stage path evaluates three batched kernels besides the equilibrium:
+the coil Biot-Savart field on the boundary, the plasma's own field there by
+virtual casing, and the coil geometry penalties. Their memory controls:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `chunk_size`, `target_chunk_size` (`plan_vc_precision`, `plasma_field_on_boundary`, `PlasmaVacuumInterface`) | `"auto"` | `virtual_casing_jax` picks source and target blocks for the backend; pass integers to cap device memory |
+| `XLA_PYTHON_CLIENT_PREALLOCATE=false` | JAX preallocates | lets several processes share one GPU |
+
 ## Verify what you got
 
 ```console
