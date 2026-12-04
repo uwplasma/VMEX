@@ -2,8 +2,7 @@
 
 Wires the gyrokinetic turbulence proxies of `GKX
 <https://github.com/uwplasma/GKX>`_ (uwplasma; JAX-native Hermite-Laguerre
-flux-tube solver; PyPI ``gkx`` >= 2.4.0, formerly published as
-``spectraxgk``) to converged ``(SpectralState, SolverRuntime)`` pairs, in
+flux-tube solver; PyPI ``gkx`` >= 2.6.0) to converged ``(SpectralState, SolverRuntime)`` pairs, in
 two layers:
 
 1. **Geometry adapter** — :func:`gk_fieldline_geometry` samples one field
@@ -80,7 +79,7 @@ Scope notes
   ``L_ref``.  :func:`vmex.mirror.gk_closed_fieldline_geometry` exports the
   same two definitions (there ``R0 = L_axis / (2 pi)``, the same volume
   identity), so the lanes never split on either key.  Neither enters GKX's
-  solver.  ``std(|B|) / mean(|B|)`` is no longer exported under the key.
+  solver.
 """
 
 from __future__ import annotations
@@ -135,9 +134,8 @@ TURBULENCE_OBJECTIVE_NAMES = (
 def _gkx():
     """Import the optional GKX dependency with a helpful error.
 
-    Only ``gkx`` (>= 2.4.0; formerly published as ``spectraxgk``) works:
-    the objective wrappers import ``gkx.objectives`` submodules directly,
-    so a pre-rename ``spectraxgk`` install can never satisfy them.
+    Needs ``gkx`` >= 2.6.0: the objective wrappers import
+    ``gkx.objectives`` submodules directly.
     """
     from .._compat import require_optional
 

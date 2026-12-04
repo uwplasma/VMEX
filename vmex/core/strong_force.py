@@ -1609,7 +1609,8 @@ def certify_strong_force(
         which ``window_normalizations`` is averaged.
     theta_shift, zeta_shift:
         Fractions of one angular cell used to shift the independent uniform
-        validation grid.  Defaults preserve the historical certificate.
+        validation grid; the defaults ``(0.5, 0.375)`` place its nodes between
+        the points of an unshifted uniform grid of the same size.
 
     Returns
     -------

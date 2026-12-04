@@ -485,6 +485,10 @@ def solve_equilibrium(
     ``hold_m1=True`` (a :func:`~vmex.core.multigrid.solve_multigrid` keyword)
     holds the m=1 constrained coordinate on the initial guess, as the
     implicit lanes do; the default releases it as VMEC2000 does.
+
+    Returns an :class:`Equilibrium` holding ``inp``, the final (or polished)
+    state, the runtime at the final ``ns`` and the solve result; its
+    ``wout`` attribute gives the VMEC2000 output tables in SI units.
     """
     if forward_ftol is not None and "ftol_array" in solve_kwargs:
         raise ValueError("forward_ftol and ftol_array cannot both be supplied")
@@ -522,11 +526,17 @@ class QuasisymmetryRatioResidual:
     ``f = [(B x grad B . grad psi)(nn - iota*m) - (B . grad B)(m*G + nn*I)] / B^3``
 
     (``m = helicity_m``, ``nn = helicity_n * nfp``, ``G``/``I`` the Boozer
-    covariant field averages ``bvco``/``buco``) is weighted by the
-    flux-surface measure ``sqrt(nfp*dtheta*dphi*|sqrt g| / V')`` so that
-    ``total = sum(residuals**2)`` is simsopt's surface-averaged QS ratio.
-    ``f`` vanishes identically iff ``|B|`` depends on the angles only through
-    ``helicity_m*theta - nn*phi``.
+    covariant field averages ``bvco``/``buco``, ``psi`` the toroidal flux over
+    ``2 pi``) is multiplied by ``sqrt(w_j * nfp*dtheta*dphi*|sqrt g| / V')``
+    so that ``total = sum(residuals**2) = sum_j w_j <f^2>_j``, simsopt's
+    surface-averaged QS ratio (Landreman & Paul, Phys. Rev. Lett. 128,
+    035001, 2022).  ``f`` vanishes identically iff ``|B|`` depends on the
+    Boozer angles only through ``helicity_m*theta_B - nn*phi_B``.
+
+    ``surfaces`` are normalized toroidal fluxes ``s_j``, interpolated linearly
+    on the half mesh; ``weights`` ``w_j`` default to 1.  The grid is
+    ``ntheta x nphi`` (default 63 x 64) uniform VMEC angles over one field
+    period.
 
     The evaluation consumes the parity-proven wout-engine tables
     (``bmnc/gmnc/bsub*/bsup*``, :mod:`vmex.core.nyquist`) of a
@@ -2419,13 +2429,10 @@ def _least_squares_implicit(
     from .device import commit_to_single_device, resolve_implicit_device
 
     # ``jac=None`` forwards the complete ``solve_kwargs`` dictionary to
-    # ``solve_equilibrium``.  The implicit lane has a static solver config,
-    # so historically it silently ignored the three multigrid ladder
-    # controls in that dictionary and fell back to the input deck.  That
-    # makes a supposedly matched FD/implicit comparison use different
-    # equilibria whenever the caller supplies ``ns_array``, ``ftol_array``
-    # or ``niter_array``.  Materialize those controls in the immutable input
-    # before constructing the config; ``_host_solve`` then uses exactly the
+    # ``solve_equilibrium``.  The implicit lane has a static solver config
+    # built from the input deck, so the three multigrid ladder controls
+    # (``ns_array``, ``ftol_array``, ``niter_array``) are written into the
+    # immutable input before constructing the config; ``_host_solve`` then uses exactly the
     # same ladder as the finite-difference lane.  ``device`` is intentionally
     # left to the public implicit ``device`` argument, since it controls the
     # traced residual/Jacobian placement as well as the host callback.

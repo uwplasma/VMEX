@@ -16,7 +16,7 @@ One home for the small private helpers that :mod:`~vmex.core.optimize`,
   conventions), re-exported unchanged by :mod:`~vmex.core.optimize`.
   :func:`elongation_profile` / :func:`max_elongation` evaluate the boundary
   cross-section elongation from the same physical edge coefficients;
-  :mod:`~vmex.core.implicit` keeps its historical ``aspect_ratio`` /
+  :mod:`~vmex.core.implicit` keeps its own ``aspect_ratio`` /
   ``plasma_volume`` variants (shoelace boundary area on a fresh grid /
   ``sum(vp)``) because :class:`~vmex.core.implicit.ImplicitSolution`
   fields and the FD-cached gradient tables of ``tests/test_implicit_grad.py``
@@ -247,7 +247,7 @@ def aspect_ratio(state: SpectralState, rt: SolverRuntime) -> Array:
     (wout-parity) implementation, re-exported as
     ``vmex.core.optimize.aspect_ratio``;
     :func:`vmex.core.implicit.aspect_ratio` is the implicit module's
-    historical shoelace-quadrature variant of the same scalar (see there).
+    shoelace-quadrature variant of the same scalar (see there).
     """
     return _aspect_scalars(state, rt)[2]
 

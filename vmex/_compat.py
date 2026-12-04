@@ -50,9 +50,9 @@ def _default_cache_max_size(path: str | None = None) -> int:
 
     The bound has to be large.  One free-boundary or single-stage executable
     is tens of megabytes and a single optimization walks a whole family of
-    them, so the historical 1 GiB bound sat permanently at its cap and evicted
-    the executables the next stage asked for -- every run paid a cold compile
-    that the cache existed to avoid.  Scale with the filesystem that holds the
+    them, so a 1 GiB bound sits permanently at its cap and evicts the
+    executables the next stage asks for -- every run pays a cold compile that
+    the cache exists to avoid.  Scale with the filesystem that holds the
     cache and cap at a size any current workstation can spare.
     """
     try:
