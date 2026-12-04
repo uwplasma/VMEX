@@ -888,16 +888,16 @@
     },
     {
       "path": "docs/_static/figures/readme_parallel_scaling.webp",
-      "sha256": "cc16731a2e1abcbd499d79c691718e3c4de3c6788a31a63307ad578cd634493b",
-      "bytes": 49306,
+      "sha256": "77950d2aac6c3edd4cf40ec3be7430d153c0a24b30270843926d733a5ca24936",
+      "bytes": 19468,
       "generator": "docs/_static/figures/sources/make_parallel_scaling_figure.py",
       "command": "python docs/_static/figures/sources/make_parallel_scaling_figure.py",
       "inputs": [
         "benchmarks/parallel_scaling.json"
       ],
       "record": "benchmarks/parallel_scaling.json",
-      "generated": "2026-12-03",
-      "hardware": "HPC nodes with 4 A100 40 GB GPUs and one 64-core CPU (1-4 nodes); a workstation with RTX A4000 GPUs and a 36-thread Xeon, float64",
+      "generated": "2026-12-04",
+      "hardware": "HPC nodes with 4 A100 GPUs and one 64-core CPU, float64",
       "reproducible": "command",
       "bytes_verified": true,
       "used_in": [

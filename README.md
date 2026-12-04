@@ -640,19 +640,18 @@ scores VMEX, VMEC2000 and DESC against them.
 
 ## Performance and parallel execution
 
-VMEX uses the hardware it finds. `device="auto"` runs each solve stage on the GPU when the stage is
-large enough to gain (about 100 000 units of `ns * mnmax * nznt`) and fits in the GPU's free
-memory, and on the CPU otherwise; CPU solves use the cores of the process's allocation (at most 16
-XLA threads). `solve_ensemble` spreads a scan over every local GPU, and finite-difference probes use
-every available CPU. Each choice has one switch: `device=`, `devices=`, `workers=`, `NPROC` or
-`JAX_PLATFORMS=cpu`, all listed in
+VMEX uses the hardware it finds. `device="auto"` runs a 3-D solve stage on the GPU when it is
+large enough to gain (100 000 units of `ns * mnmax * nznt` with 32 or more surfaces), and
+axisymmetric or smaller stages on the CPU, which uses the cores of the process's allocation (at
+most 16 XLA threads). `solve_ensemble` spreads a scan over every local GPU, and finite-difference
+probes use every available CPU. Each choice has one switch: `device=`, `devices=`, `workers=`,
+`NPROC` or `JAX_PLATFORMS=cpu`, all listed in
 [what VMEX does automatically](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html#gpu-auto-defaults).
-`vmex --doctor` prints the versions, devices, threads, cache and environment VMEX sees, with a test
-solve on each device, in a form meant to be pasted into an issue.
+`vmex --doctor` prints what VMEX sees, in a form meant to be pasted into an issue.
 
-![Weak and strong scaling of a task-farmed scan on 1-16 GPUs, one solve against resolution on two GPU classes and their host CPUs, and an exact Jacobian against finite differences](docs/_static/figures/readme_parallel_scaling.webp)
+![A 16-member scan on one GPU and on four, one solve against resolution on a GPU and its host CPU, and an exact Jacobian against finite differences](docs/_static/figures/readme_parallel_scaling.webp)
 
-Measured on an HPC system with 4 A100 GPUs per node and on a workstation GPU, float64
+Measured on an HPC node with A100 GPUs, float64
 (`python docs/_static/figures/sources/make_parallel_scaling_figure.py`). Scripts for each pattern are
 in [`examples/parallel`](examples/parallel): CPU threads, a scan over the GPUs of a node, a Slurm task
 farm over nodes, and an optimization with the exact Jacobian on the GPU; Slurm settings are in
