@@ -127,13 +127,7 @@ def run_booz_xform(
     -------
     Path to the written ``boozmn`` netCDF file.
     """
-    try:
-        from booz_xform_jax import Booz_xform
-    except Exception as exc:  # pragma: no cover - optional dependency
-        raise ImportError(
-            "Boozer transforms require booz_xform_jax; "
-            "run `pip install booz_xform_jax`."
-        ) from exc
+    from booz_xform_jax import Booz_xform
 
     wout = Path(wout_path).expanduser()
     if not wout.exists():

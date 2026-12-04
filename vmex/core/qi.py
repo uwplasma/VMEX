@@ -334,15 +334,9 @@ def boozer_modes_from_wout(
     Returns ``{bmnc_b, bmns_b, xm_b, xn_b, iota_b, nfp, s_b}`` with the
     spectra shaped ``(nsurf, nmodes)``. ``bmns_b`` is zero for symmetric
     equilibria and contains the independent sine spectrum for ``lasym``.
-
-    ``booz_xform_jax`` is an optional dependency (soft import).
     """
-    try:
-        from booz_xform_jax import Booz_xform
-    except Exception as exc:  # pragma: no cover - optional dependency
-        raise ImportError(
-            "Boozer-based objectives require booz_xform_jax; "
-            "run `pip install booz_xform_jax`.") from exc
+    from booz_xform_jax import Booz_xform
+
     from .optimize import Equilibrium  # lazy: optimize re-exports this module
 
     if isinstance(wout, Equilibrium):

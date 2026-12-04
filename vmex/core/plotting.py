@@ -2358,12 +2358,8 @@ def _load_boozmn(boozmn):
     """Accept a Booz_xform object or a ``boozmn_*.nc`` path."""
     if hasattr(boozmn, "bmnc_b") and hasattr(boozmn, "xm_b"):
         return boozmn
-    try:
-        from booz_xform_jax import Booz_xform
-    except Exception as exc:  # pragma: no cover - optional dependency
-        raise ImportError(
-            "Boozer plotting requires booz_xform_jax; run `pip install booz_xform_jax`."
-        ) from exc
+    from booz_xform_jax import Booz_xform
+
     bx = Booz_xform(verbose=0)
     bx.read_boozmn(str(boozmn))
     return bx
