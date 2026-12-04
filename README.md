@@ -470,8 +470,8 @@ vmex wout_LandremanPaul2021_QA_beta2p5_bootstrap.nc --neoclassical \
 ```
 
 It writes `*_neoclassical.png` and `*_neoclassical.h5`. The figure below is drawn from that `.h5`
-([script](docs/_static/figures/sources/make_neoclassical_figure.py)). Runtime: 6.5 min on 4 CPU cores,
-compilation included.
+([script](docs/_static/figures/sources/make_neoclassical_figure.py)). It took 3 min on 4 cores of an
+AMD EPYC 7763, compilation included.
 
 ![vmex --neoclassical: monoenergetic D11, D31, D33, |B|, ambipolar Er, bootstrap current from DKX, Redl and the equilibrium, particle and heat fluxes](docs/_static/figures/readme_neoclassical_output.webp)
 
@@ -490,7 +490,7 @@ summary figure, the geometry and the flux traces; on tokamaks the seed alone mov
 
 `vmex --alfven` (needs `vmex[alfven]`) runs [ALFVEX](https://github.com/uwplasma/ALFVEX) on a solved equilibrium or a WOUT:
 the continuum of each mode family, its gaps (TAE, EAE, MAE, HAE, and BAE with pressure) and one gap eigenmode
-clear of the continuum ([options](docs/reference/cli.rst)), in about 30 s after the solve.
+clear of the continuum ([options](docs/reference/cli.rst)).
 
 ![vmex --alfven: continuum of one mode family coloured by dominant m with the gaps over their radial range, the mode harmonics, and the mode in the poloidal plane](docs/_static/figures/readme_alfven.webp)
 
@@ -531,7 +531,7 @@ from a deck, add one comment line at the top of the INDATA file (VMEC2000 ignore
 ```
 
 **Tokamak** (certified; `NCURR = 0`, `GAMMA = 0`, `LASYM = F`). `python examples/force_balance_polishing.py`
-takes about a minute.
+took 6.5 min on an HPC node with an A100, 4.5 min of it in the polish.
 
 ![Force error of a shaped finite-pressure tokamak before and after polishing](docs/_static/figures/readme_polish_before_after.webp)
 
@@ -542,14 +542,14 @@ takes about a minute.
   metrics with it.
 
 **Stellarator** (finite-beta QA, prescribed toroidal current, no certificate yet).
-`python examples/prescribed_current_polishing.py` takes 46 s on a laptop (9 s for the solve, 16 s
-for the polish).
+`python examples/prescribed_current_polishing.py` took 88 s on an HPC node with an A100 (14 s for
+the solve, 24 s for the polish).
 
 <img src="docs/_static/figures/readme_polish_stellarator.webp" alt="Force over pressure gradient of the finite-beta QA stellarator before and after polishing">
 
-- The RMS force relative to the pressure gradient falls 12× near the axis, 9× in the bulk and
-  20× at the edge on a held-out grid.
-- L-BFGS stops at |grad| = 4.6e-4 after 150 iterations: a forward result, not a converged one.
+- The RMS force relative to the pressure gradient falls 18× near the axis, 14× in the bulk and
+  30× at the edge on a held-out grid.
+- L-BFGS stops at |grad| = 2.0e-4 after 300 iterations: a forward result, not a converged one.
 
 `vmex.core.strong_force.traced_lift` is the differentiable form of the lift, for force-balance
 certificates inside gradient-based objectives.
@@ -587,17 +587,14 @@ pip install "git+https://github.com/ToBlick/mrx@dd1942e9efae05c57d62c02dc3207f87
   Nührenberg–Zille), the worst relative difference from VMEC2000 was `2.5e-10`, and the iteration
   counts were identical on five and one apart on the sixth
   ([performance records](docs/reference/performance.rst), VMEX 0.8.1).
-- **Speed.** On those decks (Apple M4 CPU, one run each) VMEX took 0.50–1.34 times the VMEC2000
-  wall time with a warm compilation cache and 0.60–3.13 times with it cleared; the difference is
-  mostly XLA compilation, which a repeated solve in one process skips.
-
-  CPU/GPU performance depends on the problem, software versions and cache state.
-  Measure complete solves and derivatives on your hardware using the
-  [performance guidance](https://vmex.readthedocs.io/en/latest/reference/performance.html#measuring-a-workload).
+- **Speed.** Run time depends on the problem, the software versions and the compilation cache;
+  the [performance reference](https://vmex.readthedocs.io/en/latest/reference/performance.html#measuring-a-workload)
+  holds the dated VMEC2000 comparison and how to measure a workload.
 - **Derivatives.** CI compares adjoint gradients with central finite differences: four Solov'ev
-  gradients to `1e-6` relative and a 3-D `li383` boundary gradient to `2e-4`. One warm
-  value-plus-Jacobian evaluation of a 48-parameter QA problem took 16.6 s on an Apple M4
-  ([record](benchmarks/qa_optimization_startup_least_squares_m4.json), VMEX 0.7.0).
+  gradients to `1e-6` relative and a 3-D `li383` boundary gradient to `2e-4`. A warm
+  residual-plus-Jacobian evaluation of a 48-parameter QA problem (6723 rows) takes 0.2 s on one
+  A100 and 0.4 s on 32 host cores of the same HPC node (VMEX 0.16.0, median of three); the first
+  evaluation compiles, 24 s on the CPU and 51 s on the GPU with an empty compilation cache.
 - **Validation record.** The [validation record](docs/explanation/validation.md) lists every
   gate, tolerance and benchmark record, with the measured accuracy of each lane.
 
