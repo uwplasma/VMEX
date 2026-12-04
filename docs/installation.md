@@ -50,9 +50,9 @@ can reproduce each step yourself.
 |---|---|---|
 | `vmex[coils]` | `essos>=0.22.0` | coil fields, free boundary from coils, single-stage examples, alpha tracing |
 | `vmex[freeb]` | `virtual-casing-jax>=0.0.18` | virtual-casing exterior fields (`VmecExtender`) |
-| `vmex[neoclassical]` | `neo-jax>=1.3.0` | effective ripple |
+| `vmex[neoclassical]` | `neo-jax>=1.3.0`, `dkx>=2.14.0` (Python 3.11+) | effective ripple, `vmex --neoclassical` |
 | `vmex[alfven]` | `alfvex>=2.0.0`, `matplotlib` | shear-Alfven continuum gaps and modes (`vmex --alfven`, via ALFVEX) |
-| `vmex[turbulence]` | `gkx>=2.6.0` (and `jax>=0.10.1`) | gyrokinetic turbulence proxies |
+| `vmex[turbulence]` | `gkx>=2.6.0` (and `jax>=0.10.1` on Python 3.11+) | gyrokinetic turbulence proxies |
 | `vmex[optimizers]` | `jaxopt`, `optax` | the JAXopt and Optax example drivers |
 | `vmex[all]` | all of the above | every example |
 
@@ -69,7 +69,7 @@ nightly CI lane installs `vmex[all]` over a stale environment to keep it so.
 
 DESC (`desc-opt`, which requires `jax<0.10`) and other packages that cap JAX
 below 0.10 need their own environment: `vmex[turbulence]` and `vmex[all]`
-require `jax>=0.10.1`, so pip either upgrades JAX past their cap (and warns)
+require `jax>=0.10.1` on Python 3.11 and newer, so pip either upgrades JAX past their cap (and warns)
 or cannot resolve. The core `pip install vmex` still accepts JAX 0.9.2 and can
 share an environment with DESC.
 

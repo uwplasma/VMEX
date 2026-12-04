@@ -1108,7 +1108,9 @@ def _run_neoclassical(wout_path: Path, args, outdir: Path, *, emit, quiet: bool)
         from dkx.representative import run_representative
     except ImportError as exc:
         raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY",
-                             hint=f"--neoclassical needs {pin}; run: pip install {pin}") from exc
+                             hint=f"--neoclassical needs {pin}; " + (
+                                 "DKX needs Python 3.11 or newer" if sys.version_info < (3, 11)
+                                 else f"run: pip install {pin}")) from exc
     extra: dict[str, object] = {} if args.nc_er is None else {"er": float(args.nc_er)}
     if args.nc_profiles:
         import json
