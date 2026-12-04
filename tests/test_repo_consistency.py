@@ -490,7 +490,7 @@ def test_tests_keep_solves_in_the_result_cache(tmp_path, monkeypatch):
     from tests.conftest import result_cache
 
     fixed = [p.name for p in (ROOT / "tests").rglob("test_*.py")
-             if re.search(r"""Path\(\s*["']/tmp""", p.read_text())]
+             if re.search(r"""Path\(\s*["']/tmp|gettempdir\(\)\)""", p.read_text())]
     assert not fixed, fixed
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
     path = result_cache("probe")

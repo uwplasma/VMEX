@@ -26,7 +26,6 @@ import dataclasses
 import gc
 import os
 import pickle
-import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -45,10 +44,22 @@ from vmex.core import stability as stab
 from vmex.core.errors import AdjointSolveError
 from vmex.core.input import VmecInput
 
+from tests.conftest import result_cache
+
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
-FD_CACHE = Path(tempfile.gettempdir()) / "vmex_implicit_fd_cache_held_m1_n0.pkl"
 # Host solves as the implicit path runs them: the m=1 constrained family held.
 _held_solve = im._holding_m1(solver.solve)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _cpu():
+    """The CPU, where the implicit path's ``auto`` runs on a GPU host too.
+
+    The fixtures call its internals directly, outside that placement, and
+    would otherwise mix CPU solves with GPU parameters.
+    """
+    with jax.default_device(jax.local_devices(backend="cpu")[0]):
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -72,10 +83,14 @@ CASES = {
 # ---------------------------------------------------------------------------
 
 
+def _fd_cache() -> Path:
+    return result_cache("implicit_grad") / "fd_held_m1_n0.pkl"
+
+
 def _load_cache() -> dict:
-    if FD_CACHE.exists():
+    if _fd_cache().exists():
         try:
-            with FD_CACHE.open("rb") as fh:
+            with _fd_cache().open("rb") as fh:
                 return pickle.load(fh)
         except Exception:
             return {}
@@ -84,7 +99,7 @@ def _load_cache() -> dict:
 
 def _store_cache(cache: dict) -> None:
     try:
-        with FD_CACHE.open("wb") as fh:
+        with _fd_cache().open("wb") as fh:
             pickle.dump(cache, fh)
     except OSError:
         pass
