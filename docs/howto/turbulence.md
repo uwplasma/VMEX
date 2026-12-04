@@ -58,7 +58,7 @@ shaped tokamak, the circular tokamak and the Landreman-Paul QA stellarator:
 | `(N_l, N_m)` | `(4, 8)` is adequate; `(6, 12)` lowers `Q` by a further 8 to 14%. |
 | `N_z` per turn | 48 at least; stellarators 16 per field period (`nfp > 1`), tokamaks `8 ceil(4 abs(ŝ))`. Stellarators (two tokamaks and three stellarators, nfp 2 to 6): the linear growth rate moves by 1% or less from 48 to 96 points per turn, by 1 to 5% at 24, and the nfp 3 and 6 cases leave the physical branch below 16 to 32. Tokamaks (γ(k_y) at k_y = 0.1 to 1 within 2% of 96): at `q` 1.4 to 5 and `ŝ` ≤ 1.1, 24 to 32 points whatever `q`; `ŝ` = 1.8, 32; `ŝ` = 2.7, about 80 (48 is 6% off). |
 | `D_hyper`, precision | 0.05 and `float32` were adequate. |
-| Saturation window | starting no earlier than `t = 300` instead of 800 saves 22 to 33% of the run time with the same mean. |
+| Saturation window | starting no earlier than `t = 300` instead of 800 shortens the run with the same mean. |
 | Random seed | about 10% spread of `Q` on tokamaks, the largest single error. |
 
 The printed `±` is the statistical error of one run and does not include the seed spread or the moment
@@ -92,8 +92,7 @@ the stella W7-X study of González-Jerez et al. (2022, *J. Plasma Phys.*).
 
 ## Cost
 
-On an RTX A4000 in `float32` the default 96 x 96 run saturated after `t ≈ 540` to `620` in the study; at 96 x 96 a run to `t = 400` took 1 to 1.3 hours
-on a shared GPU, so expect one to two hours. On a CPU one step at this resolution costs seconds and the CFL step is near 0.03, so the run takes many
-hours. Kinetic electrons add 48 Hermite moments for the electrons, so they run on GKX's 16 x 16 example grid: a
-32 x 32 grid exhausted host memory while compiling the IMEX stepper. The linear scan and the nonlinear run take
-hours on a GPU, and the result is a coarse survey, not a converged flux.
+The default run is a GPU job: on an RTX A4000 in `float32` it saturated after `t ≈ 540` to `620` in the study,
+and on a CPU it takes many hours. Kinetic electrons add 48 Hermite moments for the electrons, so they run on
+GKX's 16 x 16 example grid: a 32 x 32 grid exhausted host memory while compiling the IMEX stepper. The result
+is a coarse survey, not a converged flux.

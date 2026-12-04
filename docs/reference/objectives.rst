@@ -188,7 +188,7 @@ hard maximum and the limit are nonsmooth only at exact ties or at the threshold;
 away from those points their implicit derivatives are exact.
 
 The surface convention matters when reproducing another workflow.  Goodman's
-original SIMSOPT helper evaluates mirror ratio near the axis, while the VMEX
+SIMSOPT helper evaluates mirror ratio near the axis, while the VMEX
 default uses the outer half-mesh.  Select the former explicitly instead of
 retuning an unexplained weight:
 
@@ -200,7 +200,7 @@ retuning an unexplained weight:
 
 VMEX elongation uses constant-toroidal-angle boundary sections and an
 equivalent ellipse reconstructed from exact Fourier area/perimeter
-integrals.  The legacy SIMSOPT helper intersects planes normal to the magnetic
+integrals.  The SIMSOPT helper intersects planes normal to the magnetic
 axis and fits the same area/perimeter ellipse.  They agree closely on modest
 shaping but are not identical; report the convention when a result sits on
 the elongation threshold.
@@ -311,9 +311,9 @@ elongation limits met.  Stages of 15 evaluations stall near 5e-3: with the
 grid argmin the constructed-QI rows are discontinuous in the boundary and
 trust-region steps stay near 1e-4;
 :doc:`/howto/optimize-a-boundary` describes the workflow.  The
-earlier Goodman-style *wout-lane* residual
+Goodman-style *wout-lane* residual
 (:func:`~vmex.core.qi.quasi_isodynamic_residual`, host NumPy,
-``jac=None``) remains available for diagnostics and cross-checks.
+``jac=None``) serves diagnostics and cross-checks.
 
 The sampled value is part of the objective definition: always report the
 surface set and discretization with a QI total.  For example, an outer-surface
@@ -388,8 +388,7 @@ cost-weighted rows after one shared Boozer transform.
 
 The constructed-QI interpolation fixes the first well wall at its prescribed
 maximum field. This removes roundoff amplification at nearly coincident nodes
-and preserves its derivative. Existing ``ConstructedQIResidual`` optimizers
-use the correction without script changes; it does not change the QI target.
+and preserves its derivative; it does not change the QI target.
 
 .. _objectives-mapped-pwo:
 
@@ -559,7 +558,7 @@ setup has two distinct steps:
 
 Before each continuation stage the examples call
 ``resample_current_profile(inp, n_spline)`` and then use
-``current_dofs=n_spline-1``. The new uniform ``I'(s)`` knots preserve ``I(s)``
+``current_dofs=n_spline-1``. The uniform ``I'(s)`` knots preserve ``I(s)``
 at the stage boundary; one ordinate stays fixed while the others and
 ``CURTOR`` become optimization variables. The fixed ordinate removes the
 otherwise redundant profile scale. Increasing ``N_CURRENT_SPLINE`` adds radial
@@ -652,8 +651,8 @@ Three choices are worth making deliberately:
 - **Scan** ``zeta0``.  ``λ`` peaks at a configuration-dependent ballooning
   parameter (Gaur *et al.* 2023, footnote 2), and the single-point default
   ``zeta0s=(0.0,)`` under-reports it on three-dimensional states.
-- **Resolve the line.**  Keep about 128 points per poloidal turn (the
-  default 641 over five turns); fewer read ``λ`` low.  Raise it for
+- **Resolve the line.**  Keep at least about 64 points per poloidal turn
+  (the default 321 over five turns); fewer read ``λ`` low.  Raise it for
   configurations with many field periods or toroidal modes.
 - **Name surfaces by** ``s``.  ``surfaces=`` evaluates the same flux surface
   on every radial grid; ``s_indices=`` picks grid nodes, which move when
@@ -680,8 +679,8 @@ Turbulence proxies (GKX)
 
 :mod:`vmex.core.turbulence` wires the gyrokinetic proxies of
 `GKX <https://github.com/uwplasma/GKX>`_ (uwplasma's
-JAX-native Hermite–Laguerre flux-tube solver, formerly SPECTRAX-GK;
-``pip install gkx``, optional dependency) into the objective protocol:
+JAX-native Hermite–Laguerre flux-tube solver;
+``pip install "vmex[turbulence]"``) into the objective protocol:
 
 - :func:`~vmex.core.turbulence.gk_fieldline_geometry` /
   :func:`~vmex.core.turbulence.gk_fieldline_geometry_from_wout` /

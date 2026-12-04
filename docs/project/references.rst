@@ -82,11 +82,11 @@ Background and canonical references for VMEC and related equilibrium methods:
 
 14. P. Kim, R. Jorge, and W. Dorland, “The On-Axis Magnetic Well and
     Mercier's Criterion for Arbitrary Stellarator Geometries,” *Journal of
-    Plasma Physics* 87(4), 905870409 (2021), arXiv:2011.07416.
+    Plasma Physics* 87(2), 905870231 (2021), arXiv:2011.07416.
 
-15. J. Schilling et al., “Magnetohydrodynamic equilibrium and stability
+15. J. C. Schmitt et al., “Magnetohydrodynamic equilibrium and stability
     properties of the Infinity Two fusion pilot plant,” *Journal of Plasma
-    Physics* 90(6), 905900615 (2024), Appendix B.
+    Physics* 91(3), E88 (2025), doi:10.1017/S0022377825000406, Appendix B.
 
 16. J. Schilling et al., “VMEC++: The Numerics of VMEC,” arXiv:2502.04374 —
     hot restart, JSON input schema, zero-crash policy, and the wout
@@ -151,7 +151,8 @@ Confinement objectives and optimization:
     comparison protocol used by the single-stage examples.
 
 28. R. Jorge, A. Giuliani, and J. Loizu, “Simplified and flexible coils for
-    stellarators using single-stage optimization,” arXiv:2406.07830 (2024) —
+    stellarators using single-stage optimization,” *Physics of Plasmas* 31,
+    112501 (2024), arXiv:2406.07830 —
     cold-start single-stage optimization with staged Fourier-mode release.
 
 29. F. Wechsung et al., “Precise stellarator quasi-symmetry can be achieved
@@ -251,8 +252,8 @@ Numerical implementation:
 
 47. X. S. Li, “An Overview of SuperLU: Algorithms, Implementation, and User
     Interface,” *ACM Transactions on Mathematical Software* 31, 302–325
-    (2005) — the sparse factorization the boundary-Schur bulk solve used
-    before its banded LU, doi:10.1145/1089014.1089017.
+    (2005), doi:10.1145/1089014.1089017 — the sparse factorization of the
+    force-balance polish KKT system.
 
 48. D. Panici, R. Conlin, D. W. Dudt, K. Unalmis, and E. Kolemen, “The DESC
     stellarator code suite. Part 1: Quick and accurate equilibria
@@ -285,8 +286,9 @@ Numerical implementation:
 
 Piecewise omnigenity:
 
-52. J. L. Velasco et al., “Piecewise omnigenous stellarators,” arXiv:2405.07634
-    (2024) — the pwO class and its well-class conditions.
+52. J. L. Velasco et al., “Piecewise omnigenous stellarators,” *Physical Review
+    Letters* 133, 185101 (2024), arXiv:2405.07634 — the pwO class and its
+    well-class conditions.
 
 53. I. Calvo, J. L. Velasco, P. Helander, and F. I. Parra, “Piecewise omnigenous
     stellarators with zero bootstrap current,” *Physical Review E* 112, L023201
@@ -297,8 +299,10 @@ Piecewise omnigenity:
     current in approximately quasi-axisymmetric magnetic fields,” arXiv:2603.20125
     (2026) — a quasi-axisymmetric field perturbed into a pwO one.
 
-55. Liu et al., arXiv:2603.12139 (2026) — the squeezed coordinate map with
-    parameters :math:`a, b, c` used by :class:`~vmex.core.pwo.MappedPwOResidual`.
+55. Liu et al., “Optimization of stellarator configurations combining
+    omnigenity and piecewise omnigenity,” arXiv:2603.12139 (2026) — the
+    squeezed coordinate map with parameters :math:`a, b, c` used by
+    :class:`~vmex.core.pwo.MappedPwOResidual`.
 
 56. K. C. Shaing and J. D. Callen, “Neoclassical flows and transport in
     nonaxisymmetric toroidal plasmas,” *Physics of Fluids* 26, 3315 (1983);

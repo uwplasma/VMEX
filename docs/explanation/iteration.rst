@@ -234,7 +234,7 @@ and ``prepare_runtime``), so the default keeps VMEC2000 iteration parity.
 preconditioned force Jacobian on these columns is the identity to 1%, against
 eigenvalues from 0.003 to 2 for the diagonal.
 
-Measured effect (warm wall time per solve is equal within 5% in every row):
+Measured iterations (no committed record):
 
 .. list-table::
    :header-rows: 1
@@ -263,7 +263,7 @@ iteration count in general (no 3-D deck gained more than 9%, one lost 7%), and
 the floor does not change that: 0.1 to 0 on ``nfp4_QH_finite_beta`` gives 1813
 to 1929 iterations. Switched on, it moves the trajectory, so the tests pinned
 to VMEC2000 iterates after a fixed number of iterations, or to a converged
-state to 5e-12, no longer hold. That is why it is not the default.
+state to 5e-12, would fail. That is why it is not the default.
 
 This term was introduced by VMEC++ (``lambda_precondition_checkerboard_terms``,
 v0.9.0); VMEC2000 and PARVMEC use the diagonal only.
@@ -360,8 +360,7 @@ VMEX implements this exact pipeline so that stage-to-stage coefficient
 transfer matches VMEC2000.
 
 Each distinct stage structure compiles once; repeated
-ladders with the same structures reuse those executables. A single
-maximum-resolution masked executable is future work, not current behavior.
+ladders with the same structures reuse those executables.
 ``--prefetch-compile`` controls whether upcoming stage executables are
 compiled ahead of time or on first use (the CLI defaults to ahead of time; the
 library functions default to the lower-memory on-demand path).

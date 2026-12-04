@@ -396,8 +396,7 @@ surrogate can be small while the fuller construction remains large.
 
 VMEX keeps the three QI formulations separate:
 
-* :class:`~vmex.core.omnigenity.QIResidual` is the existing compact level-set
-  objective; its call signature and defaults are unchanged.
+* :class:`~vmex.core.omnigenity.QIResidual` is the compact level-set objective.
 * :class:`~vmex.core.qi.ConstructedQIResidual` applies the fuller smooth
   squash-and-shuffle construction to the same traceable Boozer spectrum. Each well starts at its
   :math:`|B|` minimum; the grid argmin jumps a whole cell as the field moves,
@@ -425,10 +424,10 @@ accepts cosine and sine harmonics, and so does the equilibrium objective:
 :func:`~vmex.core.omnigenity.boozer_spectrum_state` runs symmetric and
 ``lasym`` states through the same booz_xform kernel and returns ``bmns_b``
 alongside ``bmnc_b`` (all-zero in the symmetric case),
-which every QI residual above passes through. On an up-down-asymmetric deck
-the traceable cosine and sine spectra are gated against the host
-booz_xform_jax reconstruction at ``2e-2`` and ``3e-2`` relative, and the QI
-state derivative is checked against a finite difference of the same objective.
+which every QI residual above passes through. On a 3-D non-stellarator-symmetric
+deck the traceable cosine and sine spectra match the host booz_xform_jax
+transform to ``1.1e-4`` and ``1.1e-3`` relative L2, and the QI state
+derivative is checked against a finite difference of the same objective.
 
 Maximum-J
 ~~~~~~~~~~~~~
@@ -705,10 +704,9 @@ reduced grid in both symmetry modes, which is the physical-scale norm VMEX
 uses.  On the bundled up-down-asymmetric deck, raised to finite pressure by
 the stability fixture (the shipped deck has ``AM = 0``, so ``DWell`` vanishes
 identically on it), :func:`~vmex.core.stability.d_merc_state` reproduces the
-golden VMEC2000 ``DMerc`` profile to ``1.2e-4`` scale-relative
-(``DGeod`` ``2.1e-3``, ``<J.B>`` ``1.0e-4``) with full interior
-sign agreement — inside the ``5e-2`` tolerance class of the symmetric live
-gate — and an independent NumPy reconstruction of the ``mercier.f``
+golden VMEC2000 ``DMerc`` profile to ``1.6e-4`` scale-relative (gate
+``2e-3`` per element; ``DGeod`` ``3.2e-3`` against ``5e-3``, ``<J.B>``
+``1.5e-4`` scale-relative) with full interior sign agreement, and an independent NumPy reconstruction of the ``mercier.f``
 integrals from the wout Fourier tables (both parities) reproduces the same
 profiles at the few-percent reconstruction class for VMEX and VMEC2000
 alike.  For LASYM :math:`D_R` no external oracle exists (the DCON
@@ -794,8 +792,9 @@ toroidal harmonics, about :math:`n_{fp} N/\iota` times per poloidal turn,
 so the extrapolation needs the grid to resolve them: on the bundled QA seed
 (:math:`n_{fp}=2`, :math:`\iota\approx0.42`) 32 points per turn read
 :math:`\lambda` 13 % low and 64 points 3 % low, while the extrapolation from
-128 points per turn is within 0.4 % of the converged value. The default is
-641 points over :math:`\eta\in[-5\pi,5\pi]`. An unstable mode is localized
+128 points per turn is within 0.4 % of the converged value. The default
+``npoints=321`` over :math:`\eta\in[-5\pi,5\pi]` is 64 points per turn; raise it
+for that accuracy. An unstable mode is localized
 and converged in domain within three turns; a stable line tends to
 :math:`\lambda\to0^-` as the domain grows, so thresholds should not sit just
 below zero.
@@ -956,10 +955,8 @@ grid, a bin of mass :math:`m` is crossed with probability :math:`e^{-5m}`, and
 the probability that the first event met going up or down in :math:`\alpha` is
 outward follows from the competing hazards; each well mixes the two directions
 with its own smooth precession direction.  Averaging :math:`\gamma_c^*` per bin
-before thresholding, as an earlier version did, made any sliver of a well a
-full-strength event and the value jumped by 5 to 10 % between field steps of
-:math:`10^{-4}`; the hazard form removes the jumps (second differences of a
-41-point scan fall by a factor 20).  The residual rows of
+before thresholding would make any sliver of a well a full-strength event, so the
+value would jump between nearby fields; the hazard form avoids that.  The residual rows of
 :class:`~vmex.core.fastion.GammaC` and :class:`~vmex.core.fastion.GammaAlpha`
 are the values per surface, so the cost is the weighted sum of squares.
 Neither is a loss law (Velasco et al. validate :math:`\Gamma_\alpha` as the
@@ -1003,10 +1000,7 @@ values are not checked.
 drift by :math:`|\nabla\rho|\Vert e_\alpha\Vert` at the lowest point of each well,
 which jumps between the dips of a well with several nearly equal ones (every
 quasisymmetric field has them); and it is a real-space ratio, independent of
-the angle gauge, whereas :math:`\partial_sJ` at fixed :math:`\alpha` depends on it.
-The VMEC-angle form this module used before was neither: it mixed
-:math:`\psi` and :math:`\rho` units in the PEST gauge, and differs from the
-Boozer form by up to 2.3 times on QA.  DESC's ``Gamma_c Velasco`` is the
+the angle gauge, whereas :math:`\partial_sJ` at fixed :math:`\alpha` depends on it.  DESC's ``Gamma_c Velasco`` is the
 literal line integral of the poloidal drift with a secular shear term that
 drives the value to zero as the line lengthens; DESC's ``Gamma_c`` is Nemov's.
 No DESC number is quoted because neither is this quantity.
@@ -1051,33 +1045,28 @@ difference from the reference. Alpha losses are 2000 fusion alphas born at
 
 .. list-table:: Settings that rank like the converged reference
    :header-rows: 1
-   :widths: 14 30 30 16 10
+   :widths: 16 32 32 20
 
    * - Metric
      - Optimization loop
      - Acceptance or report
      - Rank, error (loop)
-     - One-tangent JVP
    * - :class:`~vmex.core.pwo.MappedPwOResidual`
      - ``mboz=nboz=8``, ``oversample=1``, ``ngamma=neta=16``
      - ``mboz=nboz=16``, ``oversample=2``, 32 x 32 (the examples)
      - 1.00, 0.02 to 0.2 %
-     - 0.04 s against 0.3 s
    * - :class:`~vmex.core.qi.ConstructedQIResidual`
      - ``mboz=nboz=8``, ``nphi=41``, ``nalpha=12``, ``n_bounce=13``
      - ``mboz=nboz=14``, ``nphi=101``, ``nalpha=29``, ``n_bounce=31``
      - 0.98, 34 %
-     - 0.08 s against 0.25 s
    * - :class:`~vmex.core.fastion.GammaC`
      - ``FastIonBudget(n_lines=8, n_transits=2)``
      - the default (16 lines, 4 transits, 24 nodes per period) or finer
      - see the convergence table below
-     - 4-6 s per surface value on four CPU cores
    * - :func:`~vmex.core.neoclassical.epsilon_effective_3_2_from_state`
      - default budget (16 lines, 3 + 3 transits, 16 nodes per period, 4 pitch nodes, 32 per well)
      - 48 lines, 6 + 6 transits, 48 nodes per period, 8 pitch nodes, 64 per well
      - 0.6 % largest error over 24 surfaces (six boundaries, a QI spectrum); gradient 1.3 % in norm
-     - 1.3 s value and 4.9 s value plus gradient (3 surfaces, nfp = 2, four cores)
 
 The constructed-QI residual is limited by its field-line sampling, not by the
 Boozer resolution (``mboz`` 6 to 24 change it by less than 0.5 %); the sampling
@@ -1136,9 +1125,9 @@ not predict a fraction. Among ten QH perturbations
 :math:`\epsilon_{\mathrm{eff}}^{3/2}` has no rank correlation with the loss
 (0.02) and :math:`\Gamma_c` has 0.6: keep both.
 
-**Alpha tracing.** 500 alphas for 5 ms rank the 39 equilibria at 0.99 for a
-quarter of the cost of 2000 alphas for 10 ms; candidates whose losses differ
-by 1 to 2 % need the 2000-alpha run.
+**Alpha tracing.** 500 alphas for 5 ms rank the 39 equilibria like 2000 alphas
+for 10 ms (Spearman 0.99); candidates whose losses differ by 1 to 2 % need the
+2000-alpha run.
 
 **Kinetic bootstrap current.** On six decks solved with the full Fokker-Planck
 operator (``dkx.bootstrap.KineticBootstrapCurrent``), the

@@ -5,8 +5,8 @@ VMEX's default solver is steepest descent on the MHD energy `W`. The opt-in
 on the exact root of the coupled plasma–vacuum force balance. It uses the
 Krylov Newton anchor of the free-boundary adjoint: GMRES preconditioned by the
 radial block-tridiagonal factors plus NESTOR's low-rank coupling, with steps
-damped by Deuflhard's natural monotonicity test (NLEQ-ERR). Descent stays the
-default; use Newton as a polish step.
+damped by Deuflhard's natural monotonicity test (NLEQ-ERR). Use it as a
+polish step after descent.
 
 ## How
 
@@ -31,9 +31,9 @@ out.wout           # WoutData; fsqr/fsqz/fsql are VMEC's normalized residuals
 
 Every start solves the same residual. The free-boundary loop damps the
 constraint baseline `rcon0/zcon0` by 0.9 per iteration, so it is zero at a
-converged state, and a supplied start uses that zero baseline. On the test
-tokamak a wout restart reproduces the descent root's volume to 5e-10.
-The anchor needs a start converged to about 1e-6 or tighter.
+converged state, and a supplied start uses that zero baseline. A wout restart
+reproduces the descent root's volume to 1e-8 (`tests/test_newton.py`). The
+anchor needs a start converged to about 1e-6 or tighter.
 
 ## What it does not do
 
