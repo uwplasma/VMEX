@@ -133,6 +133,28 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     terminalreporter.write_line(f"VMEX test report: {path} ({len(slowest)} timings, {len(skips)} skips)")
 
 
+def result_cache(name: str) -> Path:
+    """Directory for solves a test module keeps between runs.
+
+    Private to the user (a shared node's ``/tmp`` holds other users' files)
+    and keyed on the code revision, JAX and the default backend, so a GPU run
+    never reads results a CPU run left, nor a new revision an old one's.
+    """
+    import subprocess
+    import tempfile
+
+    try:
+        rev = subprocess.run(["git", "describe", "--always", "--dirty"], cwd=_ROOT,
+                             capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+    except Exception:
+        rev = "nogit"
+    key = f"{name}-{rev}-jax{jax.__version__}-{jax.default_backend()}"
+    path = Path(tempfile.gettempdir()) / f"vmex-tests-{os.getuid() if hasattr(os, 'getuid') else 0}"
+    path = path / "".join(c if c.isalnum() or c in "._-" else "_" for c in key)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 # ---------------------------------------------------------------------------
 # Golden VMEC2000 parity fixtures (stdout, threed1, wout, timings for the
 # benchmark decks).  Resolution order:

@@ -16,16 +16,14 @@ historic ~3% lasym drift was the fixaray.f dnorm defect fixed in
 Per case: convergence at the (possibly relaxed) ftol; iterations within
 +-25% of the golden stdout; ``wb`` within 1e-7 relative; ``rmnc/zmns`` on
 first-interior/mid/boundary surfaces (rtol 1e-5, atol 1e-9 unless noted);
-``iotaf`` rtol 1e-5.  Results are pickle-cached under ``/tmp`` keyed by
-case + git describe.  Deliberately skipped: ``NuhrenbergZille`` (no golden
+``iotaf`` rtol 1e-5.  Results are pickle-cached
+(``conftest.result_cache``).  Deliberately skipped: ``NuhrenbergZille`` (no golden
 fixture, > 120 s) and ``cth_like_free_bdy_lasym_small`` (free boundary).
 """
 
 from __future__ import annotations
 
 import pickle
-import re
-import subprocess
 from pathlib import Path
 
 import jax
@@ -39,7 +37,7 @@ from vmex.core.input import VmecInput
 from vmex.core import solver
 from vmex.core.multigrid import solve_multigrid
 
-from tests.conftest import resolve_golden_dir
+from tests.conftest import resolve_golden_dir, result_cache
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
 GOLDEN_DIR = resolve_golden_dir()
@@ -51,7 +49,7 @@ pytestmark = [
 
 netCDF4 = pytest.importorskip("netCDF4")
 
-#: bump when the solve recipe below changes (invalidates /tmp caches).
+#: bump when the solve recipe below changes (invalidates the cached results).
 #: v2: lasym dnorm fix in core/fourier.py (fixaray.f parity) changed the
 #: up_down_asymmetric_tokamak trajectory/fixed point.
 _SPEC_VERSION = "v2"
@@ -89,21 +87,6 @@ CASES: dict[str, dict] = {
 # ---------------------------------------------------------------------------
 
 
-def _git_describe() -> str:
-    try:
-        out = subprocess.run(
-            ["git", "describe", "--always", "--dirty"],
-            cwd=Path(__file__).resolve().parents[1],
-            capture_output=True, text=True, timeout=10, check=True,
-        ).stdout.strip()
-        return re.sub(r"[^A-Za-z0-9._-]", "_", out) or "nogit"
-    except Exception:
-        return "nogit"
-
-
-_CACHE_DIR = Path("/tmp") / "vmex_parity_breadth"
-_GIT_TAG = _git_describe()
-
 _RESULT_FIELDS = (
     "converged", "iterations", "jacobian_resets", "fsqr", "fsqz", "fsql",
     "wb", "iotaf", "rmnc", "zmns", "rmns", "zmnc", "xm", "xn",
@@ -130,8 +113,7 @@ def golden_final_iteration(stdout_path: Path) -> int:
 def _solve_case(name: str) -> dict:
     """Run (or load from cache) one case; returns plain numpy fields."""
     spec = CASES[name]
-    _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache = _CACHE_DIR / f"{name}-{_GIT_TAG}-{_SPEC_VERSION}.pkl"
+    cache = result_cache("parity_breadth") / f"{name}-{_SPEC_VERSION}.pkl"
     if cache.is_file():
         try:
             with cache.open("rb") as fh:

@@ -476,3 +476,24 @@ def test_tracked_text_has_no_machine_paths_or_ai_mentions():
         for name, pattern in patterns.items():
             bad += [f"{rel}: {name}: {m.group(0)}" for m in re.finditer(pattern, text)]
     assert not bad, "\n".join(bad[:20])
+
+
+def test_tests_keep_solves_in_the_result_cache(tmp_path, monkeypatch):
+    """Solves kept between runs go through ``conftest.result_cache``.
+
+    A fixed ``/tmp`` path is shared by every user of a cluster node (the
+    second user cannot write it) and by every backend, so a GPU run would
+    check the results a CPU run left behind.
+    """
+    import tempfile
+
+    from tests.conftest import result_cache
+
+    fixed = [p.name for p in (ROOT / "tests").rglob("test_*.py")
+             if re.search(r"""Path\(\s*["']/tmp""", p.read_text())]
+    assert not fixed, fixed
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    path = result_cache("probe")
+    assert path.is_dir() and path.parent.parent == tmp_path
+    import jax
+    assert path.name.startswith("probe-") and path.name.endswith(jax.default_backend())
