@@ -47,14 +47,6 @@ to 24; the workstation host was shared with other jobs):
 | QA `ns = 201`, 1152 | 6.1-6.2 s | 106 s | | |
 | Nuhrenberg-Zille QHS, `ns = 201`, 162 | | | 35-37 s | 186-195 s |
 
-Why the two GPUs differ: one force evaluation at 1152 modes and `ns = 201` does
-1.4 GFLOP over 1.6 GB of memory traffic. The A100 does it in 3.7 ms, latency-bound;
-the A4000 needs 16.5 ms, at about 85 GFLOP/s, a quarter of what a float64 matrix
-product reaches on it (0.36 TFLOP/s; 18 on the A100): consumer and workstation
-GPUs have few float64 units. Both are still 5-20 times faster than the host CPUs, which do the
-same evaluation in 73-87 ms. Peak GPU memory of these solves stays under 400 MB, so
-memory decides only for very large grids or many solves held in one process.
-
 `device=None` leaves placement to JAX. `auto` stands down when you chose a JAX
 default device or platform yourself (`jax.config.update("jax_default_device", ...)`,
 `JAX_PLATFORMS`, `jax.default_device(...)`), so VMEX never fights your placement.
@@ -94,17 +86,6 @@ VMEX then uses each process's own devices but does not start it.
   node apart. `NPROC` 16, 32 and 64 gave 12.2, 12.5 and 13.2 s for one CPU solve.
 - **Check.** `srun -n 1 vmex --doctor` shows the allocation as VMEX sees it.
 
-Measured on nodes with 4 A100 GPUs (40 GB) and one 64-core CPU each, JAX 0.11.2,
-float64, QA members at `ns = 101`, `mpol = ntor = 8` (about 3-4 s each on one A100):
-
-| Case | Result |
-| --- | --- |
-| QA, `ns = 201`, `mpol = ntor = 16`, warm: A100 / 16 host cores | 5.7 s / 53 s |
-| 16 members on one node: `device="gpu"` (one GPU) / default (4 GPUs) | 51-55 s / 16.8-19.3 s |
-| Gathering those 16 results on the first GPU | 0.01 s |
-| Task farm, 8 members per GPU, 4 / 8 / 12 / 16 GPUs (weak), cache filled | 44 / 43 / 43 / 34 s |
-| Task farm, 128 members, 4 / 8 / 12 / 16 GPUs (strong), cache filled | 122 / 66 / 50 / 34 s |
-
 
 ## CUDA graphs
 
@@ -136,13 +117,6 @@ virtual casing, and the coil geometry penalties. Their memory controls:
 vmex --doctor
 ```
 
-prints, in plain text meant to be pasted into an issue: the versions of Python,
-VMEX, JAX, jaxlib, SOLVAX and the optional packages; the CPU model; every local
-device with its memory; whether `jax.distributed` is running; the
-threads VMEX will use; the compile cache with its free disk space; the `nvidia-smi` view of each GPU; the
-JAX, XLA, CUDA, Slurm, thread and VMEX environment variables; what `auto` picks
-for a small and a large solve; and a small solve on every device, with its time
-and residual. The home directory is shown as `~` and the user name is hidden.
 Per-deck CPU-vs-GPU timings are in {doc}`/reference/performance`.
 
 
