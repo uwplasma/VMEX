@@ -159,7 +159,6 @@ The ``vmex`` console entry point (``vmec`` is an alias) lives in
 from importlib import import_module as _import_module
 from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
 from importlib.metadata import version as _package_version
-import os as _os
 import sys as _sys
 
 from packaging.version import Version as _Version
@@ -188,13 +187,6 @@ def _check_supported_versions() -> None:
 
 _check_supported_versions()
 __version__ = _declared()[0]
-
-# Suppress noisy XLA/PjRt C++ logs (see _compat._configure_jax_environment).
-# Must be set before *any* ``import jax`` in the process; setdefault keeps
-# user overrides working.
-_os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
-_os.environ.setdefault("ABSL_MIN_LOG_LEVEL", "2")
-_os.environ.setdefault("GLOG_minloglevel", "2")
 
 # ``import vmex`` changes no ``jax.config`` setting: :func:`configure` applies
 # them, explicitly or on first use of ``vmex.core`` / ``vmex.mirror``.

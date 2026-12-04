@@ -74,11 +74,9 @@ optimizers = [
   "jaxopt",
   "optax",
 ]
-# Effective ripple through the independently validated NEO_JAX backend. It is
-# optional so the equilibrium solver and default installation remain slim.
-# 1.1.1 supplies rational-surface validity diagnostics for optimization screens;
-# 1.2.0 adds the differentiable bounce-integral effective ripple (neo_jax.effective_ripple_3_2);
-# 1.3.0 sizes the fast-ion well slots to the field (neo_jax.size_budget).
+# Effective ripple and transport screens through NEO_JAX (the differentiable
+# bounce-integral effective ripple, fast-ion well slots sized to the field) and
+# `vmex --neoclassical` through DKX.
 neoclassical = [
   "neo-jax>=1.3.0",
   "dkx>=2.14.0",
@@ -103,13 +101,10 @@ alfven = [
   "alfvex>=2.0.0",
   "matplotlib",
 ]
-# Coil geometry and VMEC/Boozer tracing, including fixed-step solver options.
-# 0.20.1: per-pair Coulomb logarithms in the collision rates that collisional
-# `vmex --trace` uses (ESSOS #128); needs Python 3.11 and diffrax 0.7.2.
-# 0.20.2: InterpolatedField.around, surface walls and in-memory Vmec, which
-# essos_tracing_fields needs (ESSOS #159).
-# 0.21.0: Boozer |B| from an angle table and stopped particles dropped across
-# devices, which `vmex --trace` relies on for its speed (ESSOS #165).
+# Coil geometry and VMEC/Boozer tracing. `vmex --trace` uses per-pair Coulomb
+# logarithms (ESSOS #128), InterpolatedField.around, surface walls and in-memory
+# Vmec (ESSOS #159), and Boozer |B| from an angle table with stopped particles
+# dropped across devices (ESSOS #165). ESSOS needs Python 3.11 and diffrax 0.7.2.
 coils = [
   "essos>=0.22.0",
 ]

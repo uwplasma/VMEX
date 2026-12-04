@@ -88,6 +88,34 @@ def test_release_metadata_agrees() -> None:
     assert not {"plots", "plot", "qi", "booz"} & set(EXTRAS)
 
 
+def _reference_floors(*extras: str, python: str) -> dict[str, str]:
+    """``vmex._compat.floors`` recomputed with tomllib and packaging, the reference TOML and PEP 508 parsers."""
+    found: dict[str, str] = {}
+    for extra, lines in (("", PROJECT["dependencies"]), *EXTRAS.items()):
+        for req in map(Requirement, lines if extra in ("", *extras) else ()):
+            if req.marker is None or req.marker.evaluate({"python_version": python, "extra": extra}):
+                for spec in (spec for spec in req.specifier if spec.operator == ">="):
+                    found[req.name] = max(found.get(req.name, spec.version), spec.version, key=Version)
+    return found
+
+
+@pytest.mark.parametrize("source", ["pyproject", "metadata"])
+def test_floors_match_the_reference_parsers(monkeypatch, source) -> None:
+    """A checkout reads pyproject.toml and a wheel its metadata: both give the floors packaging gives."""
+    from vmex import _compat
+
+    monkeypatch.setattr(_compat, "__file__", str(ROOT / ("" if source == "pyproject" else "missing") / "vmex" / "x.py"))
+    version, extras = _compat.declared.__wrapped__()
+    if version == "0+unknown":
+        pytest.skip("a checkout on PYTHONPATH has no installed metadata")
+    assert version == PROJECT["version"], "stale installed metadata: pip install -e ."
+    assert source == "metadata" or extras == {"": PROJECT["dependencies"], **EXTRAS}
+    monkeypatch.setattr(_compat, "declared", lambda: (version, extras))
+    for python in ("3.10", "3.11", "3.12", "3.13"):
+        for chosen in [(), *((extra,) for extra in EXTRAS), tuple(EXTRAS)]:
+            assert _compat.floors(*chosen, python=python) == _reference_floors(*chosen, python=python)
+
+
 _STATED_FLOOR = re.compile(r"([A-Za-z][\w.-]*)['\"`]?\s*(?:>=|≥)\s*v?(\d+(?:\.\d+)*)"
                            r"|([A-Za-z][\w-]*)\s+v?(\d+(?:\.\d+)+)\s+or\s+(?:later|newer)")
 
@@ -100,12 +128,8 @@ def test_floors_are_written_once() -> None:
     """
     from packaging.utils import canonicalize_name
 
-    from vmex._compat import floors
-
-    highest: dict[str, Version] = {}
-    for python in ("3.10", "3.11", "3.12", "3.13"):
-        for name, floor in floors(*EXTRAS, python=python).items():
-            highest[canonicalize_name(name)] = max(highest.get(canonicalize_name(name), Version(floor)), Version(floor))
+    highest = {canonicalize_name(name): max(Version(_reference_floors(*EXTRAS, python=python).get(name, "0"))
+                                            for python in ("3.10", "3.13")) for name in _reference_floors(*EXTRAS, python="3.13")}
     assert {"jax", "scipy", "solvax", "booz-xform-jax", "essos", "virtual-casing-jax", "gkx", "dkx"} <= set(highest)
     texts = {rel: _read(rel) for rel in subprocess.run(
         ["git", "ls-files", "README.md", "docs", "examples", "vmex", "tools"], cwd=ROOT,
@@ -124,25 +148,8 @@ def test_floors_are_written_once() -> None:
     assert not {canonicalize_name(name) for name in re.findall(r"([\w.-]+)==", lane)} & set(highest)
     printed = subprocess.run([sys.executable, str(ROOT / "tools" / "dependency_floors.py"), "coils"],
                              capture_output=True, text=True, check=True).stdout.split()
-    assert printed == [f"{name}=={floor}" for name, floor in floors("coils").items()]
-
-
-def test_installed_metadata_declares_what_pyproject_declares(monkeypatch) -> None:
-    """A wheel, which has no pyproject.toml beside it, reads the same version and floors from its metadata."""
-    from vmex import _compat
-
-    monkeypatch.setattr(_compat, "__file__", str(ROOT / "missing" / "vmex" / "_compat.py"))
-    _compat.declared.cache_clear()
-    try:
-        version, extras = _compat.declared()
-        installed = {python: _compat.floors(*extras, python=python) for python in ("3.10", "3.13")}
-    finally:
-        _compat.declared.cache_clear()
-    if version == "0+unknown":  # a checkout on PYTHONPATH, never installed
-        assert extras == {"": []}
-        return
-    assert version == PROJECT["version"], "the installed metadata is stale: pip install -e ."
-    assert installed == {python: _compat.floors(*EXTRAS, python=python) for python in ("3.10", "3.13")}
+    py = "%d.%d" % sys.version_info[:2]
+    assert printed == [f"{name}=={floor}" for name, floor in _reference_floors("coils", python=py).items()]
 
 
 @pytest.mark.parametrize("found, message", [

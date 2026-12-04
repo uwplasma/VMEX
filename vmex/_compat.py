@@ -766,22 +766,18 @@ def require_x64() -> None:
 
 @functools.cache
 def declared() -> tuple[str, dict[str, list[str]]]:
-    """VMEX's version and requirements by extra (``""`` is the core), as written in ``pyproject.toml``.
-
-    A source checkout, installed editable or only on ``PYTHONPATH``, reads the
-    file beside the package; an installed wheel reads its metadata, which is
-    built from the same file.
-    """
+    """VMEX's version and requirements by extra (``""``: core) from the ``pyproject.toml`` of a checkout
+    (editable or on ``PYTHONPATH``), else from the installed metadata, which a wheel builds from that file."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pyproject.toml")
-    if os.path.exists(path):
-        try:
-            import tomllib
-        except ModuleNotFoundError:  # Python 3.10
-            import tomli as tomllib
-        with open(path, "rb") as file:
-            project = tomllib.load(file).get("project", {})
-        if project.get("name") == "vmex":
-            return project["version"], {"": project["dependencies"], **project["optional-dependencies"]}
+    if os.path.exists(path):  # a test checks this reading against tomllib, whose import costs 7 ms
+        with open(path, encoding="utf-8") as file:
+            tables = dict(re.findall(r"^\[([\w.-]+)\]\n(.*?)(?=^\[|\Z)", file.read(), re.M | re.S))
+        arrays = {table: dict((key, re.findall(r'^\s*"([^"]+)"', body, re.M)) for key, body in
+                              re.findall(r"^([\w-]+) = \[\n(.*?)^\]", tables.get(table, ""), re.M | re.S))
+                  for table in ("project", "project.optional-dependencies")}
+        if re.search(r'^name = "vmex"$', tables.get("project", ""), re.M):
+            version = re.search(r'^version = "(.+)"$', tables["project"], re.M)[1]
+            return version, {"": arrays["project"]["dependencies"], **arrays["project.optional-dependencies"]}
     try:
         meta = importlib_metadata.metadata("vmex")
     except importlib_metadata.PackageNotFoundError:
@@ -790,24 +786,32 @@ def declared() -> tuple[str, dict[str, list[str]]]:
                              **dict.fromkeys(meta.get_all("Provides-Extra") or [], [])}
 
 
+_REQUIREMENT = re.compile(r"\s*([\w.-]+)\s*(?:\[[^\]]*\])?([^;]*)(?:;(.*))?")
+_CLAUSE = re.compile(r"""(\w+)\s*([<>=!]=?)\s*['"]([^'"]*)['"]""")
+_OPERATOR = {"<": "__lt__", "<=": "__le__", "==": "__eq__", "!=": "__ne__", ">=": "__ge__", ">": "__gt__"}
+
+
 def floors(*extras: str, python: str | None = None) -> dict[str, str]:
-    """Lowest version (``>=``) of each requirement of the core and ``extras`` on this (or ``python``'s) Python."""
-    from packaging.requirements import Requirement
+    """Lowest version (``>=``) of each requirement of the core and ``extras`` on this (or ``python``'s) Python.
+
+    Markers are ``and``-joined clauses; a test checks this against ``packaging``, which costs 30 ms to import.
+    """
     from packaging.version import Version
 
-    env = {} if python is None else {"python_version": python}
+    def holds(marker: str, extra: str) -> bool:
+        env = {"python_version": python or "%d.%d" % sys.version_info[:2], "sys_platform": sys.platform, "extra": extra}
+        for key, op, value in _CLAUSE.findall(marker):
+            have, want = (Version(env[key]), Version(value)) if key == "python_version" else (env[key], value)
+            if not getattr(have, _OPERATOR[op])(want):
+                return False
+        return True
+
     found: dict[str, str] = {}
     for extra, lines in declared()[1].items():
-        if extra and extra not in extras:
-            continue
-        for line in lines:
-            requirement = Requirement(line)
-            if requirement.marker is not None and not any(
-                    requirement.marker.evaluate({**env, "extra": e}) for e in (extra, *extras)):
-                continue
-            for spec in requirement.specifier:
-                if spec.operator == ">=":
-                    found[requirement.name] = max(found.get(requirement.name, spec.version), spec.version, key=Version)
+        for name, specifiers, marker in (_REQUIREMENT.fullmatch(line).groups() for line in lines if extra in ("", *extras)):
+            if any(holds(marker or "", e) for e in (extra, *extras)):
+                for low in re.findall(r">=\s*([\w.+!-]+)", specifiers):
+                    found[name] = max(found.get(name, low), low, key=Version)
     return found
 
 
@@ -817,12 +821,7 @@ def floor(name: str) -> str:
 
 
 def require_optional(name: str, feature: str) -> None:
-    """Raise ImportError naming the fix if ``name`` is missing or below its floor.
-
-    Checked where each optional package is first used, so that an environment
-    left behind by ``git pull`` over an editable install fails with the fix,
-    not a TypeError.
-    """
+    """Raise ImportError naming the fix if ``name`` is missing or below its floor (a stale environment)."""
     from packaging.version import Version
 
     minimum = floor(name)
