@@ -32,30 +32,10 @@ FAST = dict(npoints=81, nturns=3.0)
 
 
 @pytest.fixture(scope="module")
-def vacuum_eq():
-    """Zero-pressure circular tokamak (AM = 0): the ballooning-stable limit."""
-    eq = opt.solve_equilibrium(VmecInput.from_file(DATA_DIR / "input.circular_tokamak"))
-    assert eq.result.converged
-    return eq
-
-
-@pytest.fixture(scope="module")
 def highbeta_eq():
     """Solovev deck at pres_scale = 3e4 (few-percent beta): ballooning-unstable."""
     inp = VmecInput.from_file(DATA_DIR / "input.solovev")
     eq = opt.solve_equilibrium(dataclasses.replace(inp, pres_scale=3.0e4))
-    assert eq.result.converged
-    return eq
-
-
-@pytest.fixture(scope="module")
-def shaped_eq():
-    """Finite-beta shaped tokamak, single 13-surface stage (fast)."""
-    inp = VmecInput.from_file(DATA_DIR / "input.shaped_tokamak_pressure")
-    inp = dataclasses.replace(inp, ns_array=np.array([13]),
-                              ftol_array=np.array([1e-12]),
-                              niter_array=np.array([2000]))
-    eq = opt.solve_equilibrium(inp)
     assert eq.result.converged
     return eq
 
@@ -88,8 +68,8 @@ def lasym_finite_beta_eq():
     return eq
 
 
-def test_zero_pressure_case_is_ballooning_stable(vacuum_eq):
-    lam = np.asarray(stab.ballooning_lambda(vacuum_eq.state, vacuum_eq.runtime, **FAST))
+def test_zero_pressure_case_is_ballooning_stable(circular_tokamak_eq):
+    lam = np.asarray(stab.ballooning_lambda(circular_tokamak_eq.state, circular_tokamak_eq.runtime, **FAST))
     assert lam.shape == (3, 8, 1)  # default surfaces x alphas x zeta0s
     assert np.all(np.isfinite(lam))
     assert np.all(lam < 0.0)
@@ -106,19 +86,19 @@ def test_high_pressure_case_is_ballooning_unstable(highbeta_eq):
     assert np.all(spread < 1e-2 * np.max(np.abs(lam)))
 
 
-def test_growth_rate_sign_agrees_with_mercier(shaped_eq):
+def test_growth_rate_sign_agrees_with_mercier(shaped_tokamak_eq):
     """Mercier-stable finite-beta deck is also ballooning-stable (sign gate)."""
-    dmerc = np.asarray(opt.d_merc(shaped_eq))
+    dmerc = np.asarray(opt.d_merc(shaped_tokamak_eq))
     assert np.all(dmerc[2:-1] > 0.0)  # interior Mercier-stable at this beta
     lam_max = float(stab.ballooning_growth_rate(
-        shaped_eq.state, shaped_eq.runtime, reduction="max", **FAST))
+        shaped_tokamak_eq.state, shaped_tokamak_eq.runtime, reduction="max", **FAST))
     assert lam_max < 0.0
 
 
-def test_traceable_dmerc_matches_wout_and_has_state_jvp(shaped_eq):
+def test_traceable_dmerc_matches_wout_and_has_state_jvp(shaped_tokamak_eq):
     """Pure-JAX Mercier profile retains wout parity and a finite tangent."""
-    state, rt = shaped_eq.state, shaped_eq.runtime
-    expected = np.asarray(opt.d_merc(shaped_eq))
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
+    expected = np.asarray(opt.d_merc(shaped_tokamak_eq))
     actual = np.asarray(jax.jit(stab.d_merc_state)(state, rt))
     np.testing.assert_allclose(actual[2:-1], expected[2:-1], rtol=1e-8,
                                atol=1e-13)
@@ -144,15 +124,15 @@ def test_traceable_dmerc_matches_wout_and_has_state_jvp(shaped_eq):
     np.testing.assert_allclose(pressure_grad, pressure_fd, rtol=1e-7)
 
 
-def test_traceable_jdotb_and_glasser_profiles(shaped_eq):
+def test_traceable_jdotb_and_glasser_profiles(shaped_tokamak_eq):
     """J.B matches WOUT and D_R follows the published GGJ relation."""
-    state, rt = shaped_eq.state, shaped_eq.runtime
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
     dmerc, jdotb, bdotb, shear, h_glasser = jax.jit(
         stab._mercier_profiles_state
     )(state, rt)
     np.testing.assert_allclose(
         np.asarray(jdotb),
-        np.asarray(shaped_eq.wout.jdotb),
+        np.asarray(shaped_tokamak_eq.wout.jdotb),
         rtol=1e-8,
         atol=1e-6,
     )
@@ -163,7 +143,7 @@ def test_traceable_jdotb_and_glasser_profiles(shaped_eq):
     )
     np.testing.assert_allclose(
         np.asarray(bdotb),
-        np.asarray(shaped_eq.wout.bdotb),
+        np.asarray(shaped_tokamak_eq.wout.bdotb),
         rtol=1e-8,
         atol=1e-12,
     )
@@ -193,9 +173,9 @@ def test_traceable_jdotb_and_glasser_profiles(shaped_eq):
         assert np.any(interior != 0.0)
 
 
-def test_trial_pressure_proxy_recovers_the_prescribed_pressure(shaped_eq):
+def test_trial_pressure_proxy_recovers_the_prescribed_pressure(shaped_tokamak_eq):
     """At the equilibrium beta/profile, replacing explicit p' is an identity."""
-    state, rt, wout = shaped_eq.state, shaped_eq.runtime, shaped_eq.wout
+    state, rt, wout = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime, shaped_tokamak_eq.wout
     pressure = np.asarray(wout.pres, dtype=float)
     shape = pressure[1:] / np.max(np.abs(pressure[1:]))
     trial_dmerc, trial_dr = jax.jit(
@@ -281,9 +261,9 @@ def test_mercier_data_is_zero_on_a_radially_degenerate_grid():
                for p in profiles)
 
 
-def test_mercier_stability_residual_is_smooth_interior_hinge(shaped_eq):
+def test_mercier_stability_residual_is_smooth_interior_hinge(shaped_tokamak_eq):
     """The optimizer residual excludes noisy surfaces and follows its formula."""
-    state, rt = shaped_eq.state, shaped_eq.runtime
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
     profile = stab.d_merc_state(state, rt)
     margin, smoothing = 2.0e-6, 3.0e-6
     actual = jax.jit(
@@ -301,9 +281,9 @@ def test_mercier_stability_residual_is_smooth_interior_hinge(shaped_eq):
         stab.mercier_stability_residual(state, rt, smoothing=0.0)
 
 
-def test_glasser_stability_residual_is_smooth_upper_bound(shaped_eq):
+def test_glasser_stability_residual_is_smooth_upper_bound(shaped_tokamak_eq):
     """The D_R objective penalizes positive values on validated surfaces."""
-    state, rt = shaped_eq.state, shaped_eq.runtime
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
     margin, smoothing, shear_epsilon = 2.0e-6, 3.0e-6, 1.0e-8
     profile = stab.glasser_d_r_state(
         state, rt, shear_epsilon=shear_epsilon
@@ -763,7 +743,7 @@ def test_lasym_ballooning_is_finite_and_agrees_with_mercier(lasym_finite_beta_eq
     assert np.all(spread > 1e-2 * np.abs(np.max(lam, axis=(1, 2))))
 
 
-def test_lasym_breaks_the_alpha_parity(lasym_finite_beta_eq, shaped_eq):
+def test_lasym_breaks_the_alpha_parity(lasym_finite_beta_eq, shaped_tokamak_eq):
     """``λ(-α, -ζ0) = λ(α, ζ0)`` is a stellarator-symmetry identity only.
 
     This is why the default field lines span ``[0, 2π)`` for an asymmetric
@@ -776,7 +756,7 @@ def test_lasym_breaks_the_alpha_parity(lasym_finite_beta_eq, shaped_eq):
         minus = np.asarray(stab.ballooning_lambda(eq.state, eq.runtime, alphas=[-0.7], **line))
         return float(np.max(np.abs(plus - minus)) / np.max(np.abs(plus)))
 
-    assert parity_violation(shaped_eq) < 1e-10          # symmetric: identity holds
+    assert parity_violation(shaped_tokamak_eq) < 1e-10          # symmetric: identity holds
     assert parity_violation(lasym_finite_beta_eq) > 1e-4  # asymmetric: it does not
 
     ctx = stab._ballooning_context(lasym_finite_beta_eq.state,
