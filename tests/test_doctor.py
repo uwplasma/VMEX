@@ -128,7 +128,7 @@ def test_report_hides_home_user_and_secrets(monkeypatch):
     """The text is meant to be pasted: no home path, user name or credential value."""
     import os
 
-    monkeypatch.setenv("USER", "someone")
+    monkeypatch.setattr(doctor.getpass, "getuser", lambda: "someone")
     monkeypatch.setenv("VMEX_COMPILATION_CACHE_DIR", os.path.expanduser("~/x/someone/cache"))
     monkeypatch.setenv("JAX_API_TOKEN", "abc123")
     monkeypatch.setenv("SLURM_CPUS_PER_TASK", "32")
@@ -167,7 +167,7 @@ def test_wsl2_gpu_reports_known_jaxlib_fixes(monkeypatch):
     assert "two-component Windows NVIDIA driver versions" in joined
     text = doctor.format_report(report)
     assert "WSL2:        yes" in text
-    assert "WSL2 NVIDIA: NVIDIA GeForce RTX 4090, 566.36" in text
+    assert "nvidia-smi:  NVIDIA GeForce RTX 4090, 566.36" in text
 
 
 def test_wsl2_detection_and_nvidia_smi_fallback(monkeypatch):
@@ -327,15 +327,30 @@ def test_compilation_cache_line_reports_each_cache_state(monkeypatch, tmp_path):
     assert "GiB" in line and "at the bound" in line
 
 
-def test_threads_line_reports_the_allocation(monkeypatch):
-    """The CPU line names the XLA thread count and, inside Slurm, the step's allocation."""
+def test_cpu_line_and_fallbacks(monkeypatch):
+    """The CPU line names the XLA thread count; a missing /proc or user name never breaks the report."""
     monkeypatch.setattr("solvax.available_cpus", lambda: 32)
     monkeypatch.delenv("NPROC", raising=False)
-    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
-    assert doctor._threads_line().endswith("32 available, XLA threads 16, ensemble and finite-difference workers 32")
+    assert doctor._cpu_line().endswith("VMEX uses 32 (XLA threads 16, ensemble and finite-difference workers 32)")
     monkeypatch.setenv("NPROC", "8")
-    monkeypatch.setenv("SLURM_JOB_ID", "1")
-    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "32")
-    monkeypatch.setenv("SLURM_STEP_NUM_TASKS", "4")
-    assert doctor._threads_line().endswith("XLA threads 8, ensemble and finite-difference workers 32 "
-                                          "(Slurm: 32 CPUs per task, 4 tasks in this step)")
+    monkeypatch.setattr(doctor, "open", lambda *a: (_ for _ in ()).throw(OSError()), raising=False)
+    assert "XLA threads 8" in doctor._cpu_line()
+    monkeypatch.setattr(doctor.getpass, "getuser", lambda: (_ for _ in ()).throw(KeyError()))
+    assert doctor._tidy("x") == "x"
+
+
+def test_device_failures_are_reported_not_raised(monkeypatch):
+    """A failing solve, a backend without CPU and a broken VMEX import each become text."""
+    import jax
+
+    from vmex.core import solver
+
+    monkeypatch.setattr(solver, "solve", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no memory\nmore")))
+    assert doctor._self_test_lines()[1].endswith("FAILED RuntimeError: no memory")
+    devices = jax.local_devices
+    monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
+    monkeypatch.setattr(jax, "local_devices", lambda backend=None: devices() if backend is None else
+                        (_ for _ in ()).throw(RuntimeError("no cpu")))
+    assert doctor._local_devices() == devices()
+    monkeypatch.setattr(doctor, "_device_lines", lambda: 1 / 0)
+    assert "VMEX checks failed: ZeroDivisionError" in doctor.format_report(doctor.collect_report())

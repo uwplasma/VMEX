@@ -8,9 +8,7 @@ size of the synthesis contractions of one ``funct3d`` pass) is at least
 threshold the GPU's fixed launch cost per iteration (1-2 ms) exceeds the
 CPU's whole iteration.  Above it the GPU wins at every measured mode count,
 up to 1152 modes, where it is 8x faster on an A100 and 7x on an RTX A4000
-(whose float64 rate is 1/64 of its float32 rate) than 12-16 host cores
-(``docs/howto/run-on-gpu.md``).  :func:`fast_fp64` tells the two GPU classes
-apart for reports.
+than 12-16 host cores (``docs/howto/run-on-gpu.md``).
 
 The policy is a *default* only: an explicit ``device=`` argument to
 ``solve``/``solve_multigrid`` always wins, while ``device=None`` follows
@@ -30,8 +28,6 @@ __all__ = [
     "AUTO",
     "GPU_MIN_ITERATION_WORK",
     "GPU_MAX_SPECTRAL_MODES",
-    "FAST_FP64_CAPABILITIES",
-    "fast_fp64",
     "iteration_work",
     "recommended_device",
     "resolve_device",
@@ -55,27 +51,10 @@ GPU_MIN_ITERATION_WORK = 100_000
 #: FFTs on accelerators and ARM CPUs (``solve(use_fft=None)``).
 GPU_MAX_SPECTRAL_MODES = 512
 
-#: NVIDIA compute capabilities with float64 at half the float32 rate.
-FAST_FP64_CAPABILITIES = ("6.0", "7.0", "8.0", "9.0", "10.0")
-
 
 def iteration_work(resolution: Any) -> int:
     """Per-iteration work proxy ``ns * mnmax * nznt`` of a ``Resolution``."""
     return int(resolution.ns) * int(resolution.mnmax) * int(resolution.nznt)
-
-
-def fast_fp64(device: Any) -> bool:
-    """Whether ``device`` runs float64 at half its float32 rate.
-
-    NVIDIA compute capabilities 6.0, 7.0, 8.0, 9.0 and 10.0 do (CUDA C++ Best
-    Practices Guide, throughput table of native arithmetic instructions); the
-    others run float64 at 1/32 to 1/64 of float32, about the rate of a
-    workstation CPU.  AMD Instinct parts are counted as fast.
-    """
-    capability = getattr(device, "compute_capability", None)
-    if capability:
-        return str(capability) in FAST_FP64_CAPABILITIES
-    return "instinct" in str(getattr(device, "device_kind", "")).lower()
 
 
 def working_set_bytes(resolution: Any) -> int:
@@ -96,13 +75,12 @@ def recommended_device(resolution: Any, gpu: Any = None) -> str:
     """
     if iteration_work(resolution) < GPU_MIN_ITERATION_WORK:
         return "cpu"
-    if gpu is None:
-        try:
-            gpu = jax.local_devices(backend="gpu")[0]
-        except RuntimeError:
-            return "gpu"  # nothing to measure; resolve_device stays on the CPU
-    free = _measured_memory_bytes(gpu)
-    return "cpu" if free is not None and working_set_bytes(resolution) > free else "gpu"
+    try:
+        stats = (gpu or jax.local_devices(backend="gpu")[0]).memory_stats() or {}
+    except RuntimeError:  # no GPU: resolve_device stays on the CPU
+        stats = {}
+    free = stats.get("bytes_limit", 0) - stats.get("bytes_in_use", 0)
+    return "cpu" if "bytes_limit" in stats and working_set_bytes(resolution) > free else "gpu"
 
 
 def _user_selected_placement() -> bool:
@@ -275,37 +253,6 @@ def mirror_device_context(device: Any = AUTO):
     if dev is None:
         return contextlib.nullcontext()
     return jax.default_device(dev)
-
-
-def _measured_memory_bytes(device: Any = None) -> int | None:
-    """Measured available memory of the execution target, in bytes.
-
-    An accelerator ``jax.Device`` reports through its own runtime
-    (``memory_stats()``: ``bytes_limit - bytes_in_use``).  Host execution
-    measures free RAM via :mod:`psutil` when importable, else Linux
-    ``/proc/meminfo`` ``MemAvailable``.  Returns ``None`` when nothing
-    trustworthy is measurable — callers then fall back to solvax's
-    device-independent square-root heuristic instead of guessing a budget.
-    """
-    if device is not None and getattr(device, "platform", "cpu") != "cpu":
-        stats = getattr(device, "memory_stats", lambda: None)() or {}
-        limit = stats.get("bytes_limit")
-        if limit:
-            return max(int(limit) - int(stats.get("bytes_in_use", 0)), 0)
-        return None
-    try:
-        import psutil
-        return int(psutil.virtual_memory().available)
-    except Exception:
-        pass
-    try:
-        with open("/proc/meminfo") as handle:
-            for line in handle:
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) * 1024
-    except OSError:
-        pass
-    return None
 
 
 def _placement_device(device: Any = AUTO, resolution: Any = None):

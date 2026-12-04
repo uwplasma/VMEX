@@ -19,7 +19,7 @@ will do; paste its output when asking for help.
 | Ensemble and finite-difference workers | one thread per available CPU, at most one per member | `workers=` |
 | Probe threads of an exact Jacobian | available CPUs, at most 8, on a CPU device; one on a GPU | `probe_workers=` |
 | BLAS threads | as XLA threads | `OPENBLAS_NUM_THREADS` |
-| Exact (implicit) Jacobians in optimization | on the CPU of an accelerator host | `device="gpu"` of `VmecProblem.from_tuples` |
+| Exact (implicit) Jacobians in optimization | the least-squares block Jacobian on the GPU when it is the default backend; per-parameter GMRES on the CPU | `device=` of `VmecProblem.from_tuples` |
 | Mirror solves and the dense free-boundary vacuum factor | CPU | `device=` of the mirror solvers |
 | GPU memory | allocated on demand, so processes can share a GPU | `XLA_PYTHON_CLIENT_PREALLOCATE=true` |
 | Compile cache | `~/.cache/vmex/jax_cache`, split per machine, bounded by free disk | `VMEX_COMPILATION_CACHE_DIR` (`disabled` turns it off), `VMEX_COMPILATION_CACHE_MAX_SIZE` |
@@ -51,9 +51,9 @@ to 24; the workstation host was shared with other jobs):
 
 Why the two GPUs differ: one force evaluation at 1152 modes and `ns = 201` does
 1.4 GFLOP over 1.6 GB of memory traffic. The A100 does it in 3.7 ms, latency-bound;
-the A4000 needs 16.5 ms, at about 85 GFLOP/s, because it runs float64 at 1/64 of its
-float32 rate (0.36 TFLOP/s in a float64 matrix product against 37 in float32; the
-A100 reaches 18). Both are still 5-20 times faster than the host CPUs, which do the
+the A4000 needs 16.5 ms, at about 85 GFLOP/s, a quarter of what a float64 matrix
+product reaches on it (0.36 TFLOP/s; 18 on the A100): consumer and workstation
+GPUs have few float64 units. Both are still 5-20 times faster than the host CPUs, which do the
 same evaluation in 73-87 ms. Peak GPU memory of these solves stays under 400 MB, so
 memory decides only for very large grids or a GPU shared with other jobs.
 
@@ -140,8 +140,8 @@ vmex --doctor
 
 prints, in plain text meant to be pasted into an issue: the versions of Python,
 VMEX, JAX, jaxlib, SOLVAX and the optional packages; the CPU model; every local
-device with its memory and float64 rate; whether `jax.distributed` is running; the
-threads VMEX will use; the compile cache with its free space and file system; the
+device with its memory; whether `jax.distributed` is running; the
+threads VMEX will use; the compile cache with its free disk space; the `nvidia-smi` view of each GPU; the
 JAX, XLA, CUDA, Slurm, thread and VMEX environment variables; what `auto` picks
 for a small and a large solve; and a small solve on every device, with its time
 and residual. The home directory is shown as `~` and the user name is hidden.

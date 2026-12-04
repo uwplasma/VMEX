@@ -46,20 +46,16 @@ def test_iteration_work_and_recommendation_threshold():
     assert dev.iteration_work(big) >= dev.GPU_MIN_ITERATION_WORK
     assert high_mode.mnmax > dev.GPU_MAX_SPECTRAL_MODES
 
-    def gpu(capability, free):
-        return SimpleNamespace(platform="gpu", compute_capability=capability,
-                               memory_stats=lambda: {"bytes_limit": free, "bytes_in_use": 0})
+    def gpu(free):
+        return SimpleNamespace(memory_stats=lambda: {"bytes_limit": free, "bytes_in_use": 2**30})
 
-    workstation, datacenter = gpu("8.6", 12 * 2**30), gpu("8.0", 30 * 2**30)
-    assert not dev.fast_fp64(workstation) and dev.fast_fp64(datacenter)
-    for card in (workstation, datacenter):
+    for card in (gpu(13 * 2**30), gpu(30 * 2**30), None):  # RTX A4000, A100, this host's first GPU
         assert dev.recommended_device(small, card) == "cpu"
         assert dev.recommended_device(big, card) == "gpu"
         assert dev.recommended_device(high_mode, card) == "gpu"
     assert dev.working_set_bytes(high_mode) < 2**30
-    assert dev.recommended_device(high_mode, gpu("8.0", dev.working_set_bytes(high_mode) - 1)) == "cpu"
-    assert dev.recommended_device(high_mode, SimpleNamespace(platform="gpu", memory_stats=lambda: None)) == "gpu"
-    assert dev.fast_fp64(SimpleNamespace(device_kind="AMD Instinct MI250X"))
+    assert dev.recommended_device(high_mode, gpu(dev.working_set_bytes(high_mode) + 2**30 - 1)) == "cpu"
+    assert dev.recommended_device(high_mode, SimpleNamespace(memory_stats=lambda: None)) == "gpu"
 
 
 @pytest.mark.parametrize("key", ["jax_platforms", "jax_platform_name"])
