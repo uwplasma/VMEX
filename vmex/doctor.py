@@ -40,8 +40,9 @@ _CORE_PACKAGES = (
     "psutil", "setuptools", "packaging", "pip",
 )
 #: Environment variables that steer JAX, XLA, CUDA, threads and VMEX.
-_ENV_PREFIXES = ("VMEX_", "JAX_", "XLA_", "NCCL_", "CUDA_", "NVIDIA_", "HIP_", "ROCR_")
-_ENV_NAMES = ("NPROC", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+_ENV_PREFIXES = ("VMEX_", "JAX_", "XLA_", "NCCL_")
+_ENV_NAMES = ("CUDA_VISIBLE_DEVICES", "CUDA_VERSION", "CUDA_DRIVER_VERSION", "NVIDIA_TF32_OVERRIDE",
+              "NVIDIA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "NPROC", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
               "ESSOS_CPU_DEVICES", "SLURM_JOB_ID", "SLURM_JOB_NUM_NODES", "SLURM_NTASKS",
               "SLURM_CPUS_PER_TASK", "SLURM_GPUS_PER_NODE", "SLURM_GPUS_PER_TASK",
               "SLURM_STEP_NUM_TASKS", "SLURM_PROCID", "SLURM_LOCALID")
@@ -98,7 +99,11 @@ def _tidy(text: str) -> str:
 
 
 def _gib(value: int | None) -> str:
-    return "?" if value is None else f"{value / 2**30:.1f} GiB"
+    """``value`` bytes in GiB, or TiB/PiB for large file systems."""
+    if value is None:
+        return "?"
+    power = next(p for p in (5, 4, 3) if value >= 1024**p or p == 3)
+    return f"{value / 1024**power:.1f} {'GTP'[power - 3]}iB"
 
 
 def _cpu_line() -> str:

@@ -133,9 +133,10 @@ def test_report_hides_home_user_and_secrets(monkeypatch):
     monkeypatch.setenv("JAX_API_TOKEN", "abc123")
     monkeypatch.setenv("SLURM_CPUS_PER_TASK", "32")
     monkeypatch.setenv("SLURM_TOPOLOGY_ADDR", "skipped")
+    monkeypatch.setenv("CUDA_BASE_IMAGE", "skipped")
     env = "\n".join(doctor._environment_lines())
     assert "JAX_API_TOKEN=<hidden>" in env and "abc123" not in env
-    assert "SLURM_CPUS_PER_TASK=32" in env and "SLURM_TOPOLOGY_ADDR" not in env
+    assert "SLURM_CPUS_PER_TASK=32" in env and "skipped" not in env
     text = doctor._tidy(env)
     assert "~/x/<user>/cache" in text and os.path.expanduser("~") not in text
 
@@ -325,6 +326,8 @@ def test_compilation_cache_line_reports_each_cache_state(monkeypatch, tmp_path):
     monkeypatch.setattr(_compat, "_default_cache_max_size", lambda _dir: 4096.0)
     line = doctor._compilation_cache_line()
     assert "GiB" in line and "at the bound" in line
+    assert (doctor._gib(None), doctor._gib(2**29), doctor._gib(3 * 2**40), doctor._gib(14 * 2**50)) == (
+        "?", "0.5 GiB", "3.0 TiB", "14.0 PiB")
 
 
 def test_cpu_line_and_fallbacks(monkeypatch):
