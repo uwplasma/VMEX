@@ -34,7 +34,7 @@ def _res(ns: int, mpol: int, ntor: int, nfp: int = 1) -> Resolution:
 
 
 def test_iteration_work_and_recommendation_threshold():
-    """Small work stays on the CPU; large work goes to a GPU whose JAX pool still holds it.
+    """Small work stays on the CPU and large work goes to the GPU.
 
     The mode count is no limit: a 1152-mode solve is measured 8x faster on an
     A100 and 7x on an RTX A4000 than on their host CPUs.
@@ -46,16 +46,28 @@ def test_iteration_work_and_recommendation_threshold():
     assert dev.iteration_work(big) >= dev.GPU_MIN_ITERATION_WORK
     assert high_mode.mnmax > dev.GPU_MAX_SPECTRAL_MODES
 
-    def gpu(free):
-        return SimpleNamespace(memory_stats=lambda: {"bytes_limit": free, "bytes_in_use": 2**30})
+    assert dev.recommended_device(small) == "cpu"
+    assert dev.recommended_device(big) == dev.recommended_device(high_mode) == "gpu"
 
-    for card in (gpu(13 * 2**30), gpu(30 * 2**30), None):  # RTX A4000, A100, this host's first GPU
-        assert dev.recommended_device(small, card) == "cpu"
-        assert dev.recommended_device(big, card) == "gpu"
-        assert dev.recommended_device(high_mode, card) == "gpu"
-    assert dev.working_set_bytes(high_mode) < 2**30
-    assert dev.recommended_device(high_mode, gpu(dev.working_set_bytes(high_mode) + 2**30 - 1)) == "cpu"
-    assert dev.recommended_device(high_mode, SimpleNamespace(memory_stats=lambda: None)) == "gpu"
+
+def test_auto_reruns_on_the_cpu_when_the_gpu_is_full(monkeypatch):
+    """A GPU held by another process fails at allocation; ``auto`` then solves on the CPU, once."""
+    calls = []
+
+    def solve(inp, device="auto"):
+        calls.append(device)
+        if device == "auto":
+            raise RuntimeError("INTERNAL: Failed to create cuFFT batched plan with scratch allocator")
+        return device
+
+    monkeypatch.setattr(dev.jax, "default_backend", lambda: "gpu")
+    monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
+    with pytest.warns(RuntimeWarning, match="solving on the CPU"):
+        assert dev.cpu_if_gpu_full(solve)("deck") == "cpu"
+    assert calls == ["auto", "cpu"]
+    for device, error in (("gpu", "cuFFT"), ("auto", "bad input")):
+        with pytest.raises(RuntimeError):
+            dev.cpu_if_gpu_full(lambda inp, device: (_ for _ in ()).throw(RuntimeError(error)))("d", device=device)
 
 
 @pytest.mark.parametrize("key", ["jax_platforms", "jax_platform_name"])
@@ -83,7 +95,7 @@ def test_omitted_device_uses_auto_policy(monkeypatch):
     # A platform or default device another test left in the JAX config would
     # stand the auto policy down; this test is about the policy itself.
     monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
-    monkeypatch.setattr(dev, "recommended_device", lambda res, gpu=None: seen.append(res) or "cpu")
+    monkeypatch.setattr(dev, "recommended_device", lambda res: seen.append(res) or "cpu")
     dev.resolve_device(resolution=_res(ns=11, mpol=6, ntor=0))
     assert len(seen) == 1
 

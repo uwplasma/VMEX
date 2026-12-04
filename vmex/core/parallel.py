@@ -296,7 +296,7 @@ def _spread_devices(inp: Any, multigrid: bool) -> tuple[list[Any] | None, Any]:
         return None, None
     ns = int(inp.ns_array[-1]) if multigrid and len(inp.ns_array) else None
     if len(gpus) < 2 or _user_selected_placement() or recommended_device(
-            resolution_from_input(inp, ns=ns), gpus[0]) != "gpu":
+            resolution_from_input(inp, ns=ns)) != "gpu":
         return None, None
     return gpus, gpus[0]
 

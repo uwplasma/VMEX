@@ -289,7 +289,7 @@ def test_solve_ensemble_spreads_over_local_gpus_and_gathers(monkeypatch):
     real = jax.local_devices
     monkeypatch.setattr(jax, "local_devices", lambda *a, backend=None, **k: gpus if backend == "gpu" else real(*a, **k))
     monkeypatch.setattr(policy, "_user_selected_placement", lambda: False)
-    monkeypatch.setattr(policy, "recommended_device", lambda res, gpu=None: "gpu")
+    monkeypatch.setattr(policy, "recommended_device", lambda res: "gpu")
     assert parallel._spread_devices(_small("solovev"), True) == (gpus, gpus[0])
 
     @dataclasses.dataclass(frozen=True)

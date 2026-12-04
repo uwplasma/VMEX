@@ -11,7 +11,7 @@ will do; paste its output when asking for help.
 
 | What | Automatic behaviour | Change it with |
 | --- | --- | --- |
-| CPU or GPU for a solve stage | `auto`: the CPU below `GPU_MIN_ITERATION_WORK` (`ns * mnmax * nznt` < 100 000) or when the stage's estimated memory exceeds what JAX can still allocate on the GPU, the GPU otherwise ({ref}`gpu-auto-rule`) | `device="cpu"` / `"gpu"` / a `jax.Device`; `--device`; `JAX_PLATFORMS=cpu` or `jax.default_device(...)` turn `auto` off |
+| CPU or GPU for a solve stage | `auto`: the CPU below `GPU_MIN_ITERATION_WORK` (`ns * mnmax * nznt` < 100 000), the GPU otherwise; back on the CPU if the GPU runs out of memory ({ref}`gpu-auto-rule`) | `device="cpu"` / `"gpu"` / a `jax.Device`; `--device`; `JAX_PLATFORMS=cpu` or `jax.default_device(...)` turn `auto` off |
 | Which GPU | the process's first local GPU | `device=jax.local_devices(backend="gpu")[i]`, `CUDA_VISIBLE_DEVICES` |
 | Ensembles with several GPUs | `solve_ensemble` deals the members over the process's GPUs when it sees two or more and the first member is GPU-sized, and returns every result on the first GPU | `devices=[...]` (results stay where solved), `devices=[]` or `device=` (no spreading) |
 | Several processes (`jax.distributed`) | each process uses only its own devices; one equilibrium is never split over devices | one task per GPU (`srun --gpus-per-task=1`) |
@@ -32,12 +32,7 @@ before the JAX backend (or SciPy's BLAS) starts.
 ## How `auto` chooses
 
 A solve stage goes to the GPU when its per-iteration work `ns * mnmax * nznt`
-(radial surfaces x Fourier modes x angular grid points) is at least 100 000 and
-`256 MiB + 1600 bytes x ns x nznt` fits in what JAX can still allocate on that GPU: its
-pool (75 % of the card unless `XLA_PYTHON_CLIENT_MEM_FRACTION` says otherwise) minus
-what this process holds. Memory held by other processes is not visible to JAX; the
-`nvidia-smi` line of `vmex --doctor` shows it. Below that the
-fixed cost of launching the GPU iteration (about 1-2 ms) exceeds the CPU's whole
+(radial surfaces x Fourier modes x angular grid points) is at least 100 000. Below that the fixed cost of launching the GPU iteration (about 1-2 ms) exceeds the CPU's whole
 iteration. There is no upper limit on the mode count: the GPU's lead grows with it.
 
 Warm solves, float64, two alternated rounds (QA reactor deck, `mpol = ntor` from 4
@@ -65,11 +60,11 @@ default device or platform yourself (`jax.config.update("jax_default_device", ..
 `JAX_PLATFORMS`, `jax.default_device(...)`), so VMEX never fights your placement.
 
 ```python
-from vmex.core.device import iteration_work, recommended_device, working_set_bytes
+from vmex.core.device import iteration_work, recommended_device
 from vmex.core.solver import resolution_from_input
 
 resolution = resolution_from_input(inp, ns=int(inp.ns_array[-1]))
-print(iteration_work(resolution), working_set_bytes(resolution), recommended_device(resolution))
+print(iteration_work(resolution), recommended_device(resolution))
 ```
 
 

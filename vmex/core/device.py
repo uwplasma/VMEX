@@ -3,10 +3,8 @@
 ``device="auto"`` sends a solve stage to the GPU when its per-iteration work
 ``ns * mnmax * nznt`` (radial surfaces x spectral modes x angular grid, the
 size of the synthesis contractions of one ``funct3d`` pass) is at least
-:data:`GPU_MIN_ITERATION_WORK` and its estimated working set
-(:func:`working_set_bytes`) fits in what JAX can still allocate there
-(``memory_stats()``: its pool, by default 75 % of the card, minus what this
-process holds; memory held by other processes is not visible).  Below the work
+:data:`GPU_MIN_ITERATION_WORK`.  :func:`cpu_if_gpu_full` reruns a stage on
+the CPU when the GPU runs out of memory.  Below the work
 threshold the GPU's fixed launch cost per iteration (1-2 ms) exceeds the
 CPU's whole iteration.  Above it the GPU wins at every measured mode count,
 up to 1152 modes, where it is 8x faster on an A100 and 7x on an RTX A4000
@@ -21,6 +19,8 @@ JAX default device or platform themselves.
 from __future__ import annotations
 
 import contextlib
+import functools
+import warnings
 from typing import Any
 
 import jax
@@ -35,7 +35,6 @@ __all__ = [
     "resolve_device",
     "resolve_implicit_device",
     "resolve_mirror_device",
-    "working_set_bytes",
     "device_context",
     "device_scope",
     "mirror_device_context",
@@ -59,30 +58,31 @@ def iteration_work(resolution: Any) -> int:
     return int(resolution.ns) * int(resolution.mnmax) * int(resolution.nznt)
 
 
-def working_set_bytes(resolution: Any) -> int:
-    """Upper estimate of one solve's device memory: 256 MiB + 200 float64 per grid point.
-
-    Measured peaks on the GPU stay below half of it (350 MiB at ``ns = 401``,
-    720 angular points).
-    """
-    return 2**28 + 1600 * int(resolution.ns) * int(resolution.nznt)
-
-
-def recommended_device(resolution: Any, gpu: Any = None) -> str:
+def recommended_device(resolution: Any) -> str:
     """``"cpu"`` or ``"gpu"`` for one stage (see the module docstring).
 
-    ``gpu`` is the candidate device, by default this process's first GPU,
-    whose allocatable memory is read.  Does not check user pins or whether a GPU
-    exists; :func:`resolve_device` does.
+    Does not check user pins or whether a GPU exists; :func:`resolve_device` does.
     """
-    if iteration_work(resolution) < GPU_MIN_ITERATION_WORK:
-        return "cpu"
-    try:
-        stats = (gpu or jax.local_devices(backend="gpu")[0]).memory_stats() or {}
-    except RuntimeError:  # no GPU: resolve_device stays on the CPU
-        stats = {}
-    free = stats.get("bytes_limit", 0) - stats.get("bytes_in_use", 0)
-    return "cpu" if "bytes_limit" in stats and working_set_bytes(resolution) > free else "gpu"
+    return "cpu" if iteration_work(resolution) < GPU_MIN_ITERATION_WORK else "gpu"
+
+
+def cpu_if_gpu_full(solve):
+    """Rerun ``device="auto"`` solves on the CPU when the GPU runs out of memory.
+
+    JAX sees only its own process's memory, so a GPU shared with another
+    process can fail at allocation or FFT-plan creation.
+    """
+    @functools.wraps(solve)
+    def placed(*args, device: Any = AUTO, **kwargs):
+        try:
+            return solve(*args, device=device, **kwargs)
+        except Exception as error:
+            full = any(word in str(error) for word in ("RESOURCE_EXHAUSTED", "cuFFT", "out of memory"))
+            if not full or device != AUTO or _user_selected_placement() or jax.default_backend() == "cpu":
+                raise
+        warnings.warn("device='auto': the GPU ran out of memory; solving on the CPU", RuntimeWarning, stacklevel=2)
+        return solve(*args, device="cpu", **kwargs)
+    return placed
 
 
 def _user_selected_placement() -> bool:

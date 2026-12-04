@@ -120,6 +120,7 @@ from .device import (
     _placement_device,
     _put_numeric_leaves,
     commit_to_single_device,
+    cpu_if_gpu_full,
     device_context,
     placement_neutral,
 )
@@ -2828,6 +2829,7 @@ def _polish_solve_result(
     )
 
 
+@cpu_if_gpu_full
 def solve(
     source: VmecInput | RunSetup,
     resolution: Resolution | None = None,

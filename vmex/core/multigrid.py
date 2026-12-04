@@ -45,7 +45,7 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
-from .device import AUTO, _placement_device, _put_numeric_leaves, device_context
+from .device import AUTO, _placement_device, cpu_if_gpu_full, _put_numeric_leaves, device_context
 from .errors import (
     BAD_JACOBIAN_FLAG, MORE_ITER_FLAG, SUCCESSFUL_TERM_FLAG, VmecJacobianError,
 )
@@ -288,6 +288,7 @@ def _stage_ladder(inp, ns_array, ftol_array, niter_array, restart_from, initial_
     return ns_arr, ftol_arr, niter_arr, initial_state
 
 
+@cpu_if_gpu_full
 def solve_multigrid(
     inp: VmecInput,
     ns_array=None,

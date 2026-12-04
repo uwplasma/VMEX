@@ -165,8 +165,7 @@ def _device_lines() -> list[str]:
             mpol=mpol, ntor=mpol), ns=ns)
         lines.append(f"auto, {label} solve (ns {ns}, {res.mnmax} modes): "
                      f"{policy._placement_device('auto', res)}; work {policy.iteration_work(res)} "
-                     f"(GPU from {policy.GPU_MIN_ITERATION_WORK}), working set "
-                     f"{_gib(policy.working_set_bytes(res))}{user}")
+                     f"(GPU from {policy.GPU_MIN_ITERATION_WORK}){user}")
     return lines
 
 

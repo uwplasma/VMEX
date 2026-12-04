@@ -148,9 +148,8 @@ a user-pinned JAX platform, and otherwise applies a per-stage rule
 (:func:`~vmex.core.device.recommended_device`): CPU below
 :data:`~vmex.core.device.GPU_MIN_ITERATION_WORK` (``100_000``) of the work
 proxy :math:`w = \mathrm{ns} \times \mathrm{mnmax} \times \mathrm{nznt}`
-(:func:`~vmex.core.device.iteration_work`) or when the stage's estimated
-working set (:func:`~vmex.core.device.working_set_bytes`) exceeds the GPU's
-free memory, GPU otherwise. Measured on an A100 and an RTX A4000 against
+(:func:`~vmex.core.device.iteration_work`), GPU otherwise, and the CPU
+again if the GPU runs out of memory. Measured on an A100 and an RTX A4000 against
 12-16 host cores, the GPU won at every mode count above the work threshold,
 up to 1152 modes (:doc:`/howto/run-on-gpu`).
 
