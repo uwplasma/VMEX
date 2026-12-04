@@ -3,8 +3,9 @@
 
 A least-squares boundary optimization needs the residual and its Jacobian
 with respect to the boundary coefficients at every step. VMEX computes the
-exact Jacobian by implicit differentiation of the converged equilibrium;
-``device="gpu"`` runs that on the GPU. A finite-difference Jacobian instead
+exact Jacobian by implicit differentiation of the converged equilibrium,
+on the GPU when JAX's default backend is one (``device="gpu"`` below says so
+explicitly). A finite-difference Jacobian instead
 re-solves the equilibrium once per perturbed coefficient; those solves are
 independent, and ``workers`` runs them on that many CPU threads.
 
