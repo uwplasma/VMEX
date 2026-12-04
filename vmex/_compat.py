@@ -173,16 +173,8 @@ def _prune_cache_entries(cache_dir: str, max_entries: int,
 
 
 def _env(name: str, default: str = "") -> str:
-    """Read ``VMEX_<name>``, falling back to the legacy ``VMEC_JAX_<name>``.
-
-    The package was renamed vmec_jax -> vmex; environment variables a user may
-    have set in their shell profile (the ``*_COMPILATION_CACHE*`` knobs in
-    particular) keep working under their old names for one release.
-    """
-    val = os.environ.get(f"VMEX_{name}")
-    if val is not None:
-        return val
-    return os.environ.get(f"VMEC_JAX_{name}", default)
+    """Read the environment variable ``VMEX_<name>``."""
+    return os.environ.get(f"VMEX_{name}", default)
 
 
 _CACHE_DESERIALIZE_SAFE_JAXLIB = (0, 10)
