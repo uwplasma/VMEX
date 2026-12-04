@@ -11,8 +11,9 @@ independent, and ``workers`` runs them on that many CPU threads.
 
 The script evaluates both Jacobians at the starting point, compares them, and
 then runs a short optimization with the exact one. On an HPC node with A100
-GPUs one exact Jacobian of this problem (24 coefficients) took 0.7 s warm on
-the GPU against 4.1 s on 16 host cores; the finite-difference one took 36 s.
+GPUs one exact Jacobian of this problem (24 coefficients) took 0.64-0.68 s warm
+on the GPU and 4.0 s on 16 host cores; the finite-difference one took 36 s on
+32 CPU threads.
 """
 
 import os
