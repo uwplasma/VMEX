@@ -83,9 +83,10 @@ about 1e-13 relative (measured on an RTX A4000): the virtual-casing singular
 quadrature of `virtual-casing-jax` adds into colliding indices, and XLA runs
 those scatter-adds with atomics whose order changes from run to run. The
 equilibrium, the coil field and the coil penalties repeat bit for bit.
-An optimizer amplifies such differences like any round-off: two identical GPU
-runs of ten L-BFGS-B iterations ended 8e-12 apart in the objective, and CPU
-runs whose gradients were perturbed by 1e-13 ended 4e-10 to 8e-10 apart.
+An optimizer amplifies such differences like any round-off. After 40 L-BFGS-B
+iterations two identical GPU runs ended 4e-5 apart in the objective; on CPU,
+where two identical runs ended bit-identical, putting 1e-13 relative noise on
+every gradient moved the end point by 2e-5.
 Differences of this size are the conditioning of the optimization path, not a
 GPU defect. To make GPU runs repeat bit for bit, set
 `XLA_FLAGS=--xla_gpu_deterministic_ops=true`; it made one objective and
