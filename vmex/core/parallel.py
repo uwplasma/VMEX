@@ -240,13 +240,12 @@ def solve_ensemble(
     ``raise_on_max_iterations=True`` to raise instead.
 
     ``devices`` deals member ``k`` to ``devices[k % len(devices)]`` with one
-    worker per device unless ``workers`` is given; each result stays on its
-    member's device.  It replaces ``device``.  With neither given, more than
-    one local GPU, no JAX placement chosen by the user, and the GPU
-    recommended for the first member, the members are dealt over this
-    process's GPUs and every result is returned on the first one, so member
-    states stack as on one device.  ``devices=[]`` keeps all members on the
-    default placement.
+    worker per device unless ``workers`` is given, and returns every result
+    on ``devices[0]``, so member states stack.  It replaces ``device``, which
+    keeps every member on one device.  With neither given, the members are
+    dealt over this process's GPUs when it has more than one, the GPU is
+    recommended for the first member, the user chose no JAX placement, and no
+    other task of a Slurm step without ``jax.distributed`` sees the same GPUs.
 
     Best speedup comes from a *balanced* ensemble — a parameter scan at fixed
     resolution, where the members share a compiled executable and take a
@@ -260,22 +259,18 @@ def solve_ensemble(
 
     runner = solve_multigrid if multigrid else solve
     solve_kwargs.setdefault("raise_on_max_iterations", False)
-    home = None
     if devices is None and "device" not in solve_kwargs and inputs:
-        devices, home = _spread_devices(inputs[0], multigrid)
-    elif devices is not None:
-        devices = list(devices)
-        if devices and "device" in solve_kwargs:
-            raise ValueError("devices replaces device")
-    if devices:
-        workers = workers or len(devices)
+        devices = _spread_devices(inputs[0], multigrid)
+    elif devices is not None and "device" in solve_kwargs:
+        raise ValueError("devices replaces device")
+    devices = list(devices or [])
+    workers = workers or len(devices) or None
 
     def _one(item: tuple[int, Any]) -> Any:
         k, inp = item
         if not devices:
             return runner(inp, **solve_kwargs)
-        result = runner(inp, device=devices[k % len(devices)], **solve_kwargs)
-        return result if home is None else _moved(result, home)
+        return _moved(runner(inp, device=devices[k % len(devices)], **solve_kwargs), devices[0])
 
     return map_ensemble(
         _one, list(enumerate(inputs)), workers=workers,
@@ -283,8 +278,10 @@ def solve_ensemble(
     )
 
 
-def _spread_devices(inp: Any, multigrid: bool) -> tuple[list[Any] | None, Any]:
-    """This process's GPUs and the first one, when ``solve_ensemble`` should spread."""
+def _spread_devices(inp: Any, multigrid: bool) -> list[Any] | None:
+    """This process's GPUs, when ``solve_ensemble`` should spread over them."""
+    import re
+
     import jax
 
     from .device import _user_selected_placement, recommended_device
@@ -293,12 +290,14 @@ def _spread_devices(inp: Any, multigrid: bool) -> tuple[list[Any] | None, Any]:
     try:
         gpus = jax.local_devices(backend="gpu")
     except RuntimeError:
-        return None, None
+        return None
     ns = int(inp.ns_array[-1]) if multigrid and len(inp.ns_array) else None
-    if len(gpus) < 2 or _user_selected_placement() or recommended_device(
+    tasks = os.environ.get("SLURM_NTASKS_PER_NODE") or os.environ.get("SLURM_NTASKS") or "1"
+    shared = int(re.match(r"\d*", tasks).group() or 1) > 1 and jax.process_count() == 1
+    if len(gpus) < 2 or shared or _user_selected_placement() or recommended_device(
             resolution_from_input(inp, ns=ns)) != "gpu":
-        return None, None
-    return gpus, gpus[0]
+        return None
+    return gpus
 
 
 def _moved(result: Any, device: Any) -> Any:

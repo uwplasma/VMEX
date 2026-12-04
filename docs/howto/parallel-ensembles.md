@@ -55,7 +55,9 @@ cores.
 - **GPUs.** With two or more GPUs visible and GPU-sized members,
   `solve_ensemble` deals the members over them, one worker per GPU, and returns
   every result on the first GPU so the states stack. `devices=[...]` picks the
-  GPUs (results stay where solved); `devices=[]` or `device=` turns this off.
+  devices (results also come back on the first); `device=` keeps every member on
+  one device. Tasks of a Slurm step that share the GPUs without
+  `jax.distributed` do not spread.
   Sixteen QA members (`ns = 101`, `mpol = 8`) took 51-55 s on one A100 and
   16.8-19.3 s spread over four; gathering their results took 0.01 s.
 

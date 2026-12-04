@@ -13,7 +13,7 @@ will do; paste its output when asking for help.
 | --- | --- | --- |
 | CPU or GPU for a solve stage | `auto`: the CPU below `GPU_MIN_ITERATION_WORK` (`ns * mnmax * nznt` < 100 000), the GPU otherwise; back on the CPU if the GPU runs out of memory ({ref}`gpu-auto-rule`) | `device="cpu"` / `"gpu"` / a `jax.Device`; `--device`; `JAX_PLATFORMS=cpu` or `jax.default_device(...)` turn `auto` off |
 | Which GPU | the process's first local GPU | `device=jax.local_devices(backend="gpu")[i]`, `CUDA_VISIBLE_DEVICES` |
-| Ensembles with several GPUs | `solve_ensemble` deals the members over the process's GPUs when it sees two or more and the first member is GPU-sized, and returns every result on the first GPU | `devices=[...]` (results stay where solved), `devices=[]` or `device=` (no spreading) |
+| Ensembles with several GPUs | `solve_ensemble` deals the members over the process's GPUs when it sees two or more, the first member is GPU-sized, and no other task of the Slurm step sees the same GPUs without `jax.distributed`; every result comes back on the first device | `devices=[...]`; `device=` (no spreading) |
 | Several processes (`jax.distributed`) | each process uses only its own devices; one equilibrium is never split over devices | one task per GPU (`srun --gpus-per-task=1`) |
 | XLA threads in one CPU solve | the CPUs the process may use (affinity, cgroup, Slurm/PBS/LSF), at most 16 | `NPROC`, set before Python starts |
 | Ensemble and finite-difference workers | one thread per available CPU, at most one per member | `workers=` |
@@ -100,7 +100,7 @@ float64, QA members at `ns = 101`, `mpol = ntor = 8` (about 3-4 s each on one A1
 | Case | Result |
 | --- | --- |
 | QA, `ns = 201`, `mpol = ntor = 16`, warm: A100 / 16 host cores | 5.7 s / 53 s |
-| 16 members on one node: `devices=[]` (one GPU) / default (4 GPUs) | 51-55 s / 16.8-19.3 s |
+| 16 members on one node: `device="gpu"` (one GPU) / default (4 GPUs) | 51-55 s / 16.8-19.3 s |
 | Gathering those 16 results on the first GPU | 0.01 s |
 | Task farm, 8 members per GPU, 4 / 8 / 12 / 16 GPUs (weak), cache filled | 44 / 43 / 43 / 34 s |
 | Task farm, 128 members, 4 / 8 / 12 / 16 GPUs (strong), cache filled | 122 / 66 / 50 / 34 s |

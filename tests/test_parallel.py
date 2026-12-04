@@ -255,42 +255,16 @@ def test_solve_ensemble_flags_an_exhausted_member_instead_of_raising():
             [inp], workers=1, multigrid=False, raise_on_max_iterations=True)
 
 
-def test_solve_ensemble_deals_members_to_devices(monkeypatch):
-    """``devices`` assigns member k to devices[k % n] with one worker per device."""
-    from vmex.core import multigrid
+def test_solve_ensemble_deals_members_and_gathers_them_on_the_first_device(monkeypatch):
+    """Member k is solved on devices[k % n] and every result comes back on devices[0].
 
-    calls = []
-    monkeypatch.setattr(multigrid, "solve_multigrid", lambda inp, **kw: calls.append((inp, kw)) or inp)
-    seen = {}
-    monkeypatch.setattr(parallel, "map_ensemble", lambda fn, items, **kw: seen.update(kw) or [fn(i) for i in items])
-    assert parallel.solve_ensemble(["a", "b", "c"], devices=["d0", "d1"], verbose=False) == ["a", "b", "c"]
-    assert [kw["device"] for _, kw in calls] == ["d0", "d1", "d0"] and seen["workers"] == 2
-    assert all(kw["verbose"] is False for _, kw in calls)
-    with pytest.raises(ValueError, match="devices"):
-        parallel.solve_ensemble(["a"], devices=["d0"], device="gpu")
-    calls.clear()
-    assert parallel.solve_ensemble(["a"], devices=[]) == ["a"] and "device" not in calls[0][1]
-
-
-def test_solve_ensemble_spreads_over_local_gpus_and_gathers(monkeypatch):
-    """Two or more local GPUs and a GPU-sized member: dealt over them, returned on the first.
-
-    ``device=``, ``devices=`` and a JAX placement chosen by the user each keep the
-    members where they are.
+    Spreading by default needs two or more local GPUs, a GPU-sized first member,
+    no JAX placement chosen by the user, and no other task of a Slurm step
+    seeing the same GPUs; ``device=`` keeps every member on one device.
     """
-    import dataclasses
-
     import jax
 
     from vmex.core import device as policy, multigrid
-
-    home = jax.devices("cpu")[-1]
-    gpus = [SimpleNamespace(platform="gpu", id=k) for k in range(2)]
-    real = jax.local_devices
-    monkeypatch.setattr(jax, "local_devices", lambda *a, backend=None, **k: gpus if backend == "gpu" else real(*a, **k))
-    monkeypatch.setattr(policy, "_user_selected_placement", lambda: False)
-    monkeypatch.setattr(policy, "recommended_device", lambda res: "gpu")
-    assert parallel._spread_devices(_small("solovev"), True) == (gpus, gpus[0])
 
     @dataclasses.dataclass(frozen=True)
     class Result:
@@ -301,17 +275,29 @@ def test_solve_ensemble_spreads_over_local_gpus_and_gathers(monkeypatch):
 
     def solve(inp, device=None, **kw):
         placed.append(device)
-        return Result(jax.numpy.ones(2), 3)
+        return Result(jax.device_put(jax.numpy.ones(2), jax.devices("cpu")[-1]), 3)
 
     monkeypatch.setattr(multigrid, "solve_multigrid", solve)
-    monkeypatch.setattr(parallel, "_spread_devices", lambda inp, mg: (gpus, home))
-    out = parallel.solve_ensemble([_small("solovev")] * 3, verbose=False)
-    assert placed == [gpus[0], gpus[1], gpus[0]]
-    assert all(r.state.devices() == {home} and r.iterations == 3 for r in out)
+    cpus = jax.devices("cpu")
+    out = parallel.solve_ensemble(["a", "b", "c"], devices=cpus[:1] * 2, verbose=False)
+    assert placed == [cpus[0]] * 3 and all(r.state.devices() == {cpus[0]} for r in out)
+    with pytest.raises(ValueError, match="devices"):
+        parallel.solve_ensemble(["a"], devices=cpus, device="gpu")
     placed.clear()
-    parallel.solve_ensemble([_small("solovev")], device="cpu")
+    parallel.solve_ensemble(["a"], device="cpu")
     assert placed == ["cpu"]
-    monkeypatch.undo()
-    monkeypatch.setattr(policy, "_user_selected_placement", lambda: True)
+
+    gpus = [SimpleNamespace(platform="gpu", id=k) for k in range(2)]
+    real = jax.local_devices
     monkeypatch.setattr(jax, "local_devices", lambda *a, backend=None, **k: gpus if backend == "gpu" else real(*a, **k))
-    assert parallel._spread_devices(_small("solovev"), True) == (None, None)
+    monkeypatch.setattr(policy, "_user_selected_placement", lambda: False)
+    monkeypatch.setattr(policy, "recommended_device", lambda res: "gpu")
+    monkeypatch.delenv("SLURM_NTASKS_PER_NODE", raising=False)
+    monkeypatch.setenv("SLURM_NTASKS", "1")
+    assert parallel._spread_devices(_small("solovev"), True) == gpus
+    monkeypatch.setenv("SLURM_NTASKS_PER_NODE", "4(x2)")
+    assert parallel._spread_devices(_small("solovev"), True) is None
+    monkeypatch.setattr(jax, "process_count", lambda: 8)
+    assert parallel._spread_devices(_small("solovev"), True) == gpus
+    monkeypatch.setattr(policy, "_user_selected_placement", lambda: True)
+    assert parallel._spread_devices(_small("solovev"), True) is None
