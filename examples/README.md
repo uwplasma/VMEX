@@ -47,9 +47,6 @@ that research budget as one commented set of constants next to the default.
   - `force_balance_polishing.py` — enable the optional, VMEC-safe polishing
     directive on the bundled shaped tokamak, inspect its independent
     certificate, and save/plot the WOUT before and after the correction.
-  - `parallel_ensemble_scan.py` — solve an ensemble of independent equilibria
-    concurrently on CPU (`vmex.parallel.solve_ensemble`); prints the measured
-    strong-scaling curve and checks the results are bit-identical to serial.
   - `parallel/` — one script per way of using a machine: `threaded_cpu_solve.py`
     (XLA threads and ensemble workers on a CPU), `multi_gpu_scan.py` (a scan
     spread over the GPUs of one node), `slurm_task_farm.py` (one process per
