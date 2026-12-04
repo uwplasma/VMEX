@@ -247,7 +247,7 @@ def aspect_ratio(state: SpectralState, rt: SolverRuntime) -> Array:
     (wout-parity) implementation, re-exported as
     ``vmex.core.optimize.aspect_ratio``;
     :func:`vmex.core.implicit.aspect_ratio` is the implicit module's
-    historical shoelace-quadrature variant of the same scalar (see there).
+    shoelace-quadrature variant of the same scalar (see there).
     """
     return _aspect_scalars(state, rt)[2]
 
