@@ -13,6 +13,7 @@ import importlib.util
 import inspect
 import json
 import re
+import subprocess
 import sys
 try:
     import tomllib
@@ -73,9 +74,8 @@ def _tool(name: str):
 
 
 def test_release_metadata_agrees() -> None:
-    citation = next(line.split(":", 1)[1].strip() for line in _read("CITATION.cff").splitlines()
-                    if line.startswith("version:"))
-    assert vmex.__version__ == PROJECT["version"] == citation
+    assert vmex.__version__ == PROJECT["version"]
+    assert not re.search(r"^(version|date-released):", _read("CITATION.cff"), re.MULTILINE)  # the release tag has them
     find = PYPROJECT["tool"]["setuptools"]["packages"]["find"]
     assert find["include"] == ["vmex*"]
     assert {"tests*", "docs*", "examples*", "tools*"} <= set(find["exclude"])
@@ -88,43 +88,66 @@ def test_release_metadata_agrees() -> None:
     assert not {"plots", "plot", "qi", "booz"} & set(EXTRAS)
 
 
-def _floors(*extras: str, python: str = "3.11") -> dict[str, str]:
-    floors: dict[str, str] = {}
-    for dep in [*PROJECT["dependencies"], *(r for name in extras for r in EXTRAS[name])]:
-        requirement = Requirement(dep)
-        if requirement.marker is not None and not requirement.marker.evaluate({"python_version": python}):
-            continue  # floors that apply to another Python (jax, scipy)
-        for spec in (s for s in requirement.specifier if s.operator == ">="):
-            floors[requirement.name] = max(floors.get(requirement.name, spec.version),
-                                           spec.version, key=Version)
-    return floors
+_STATED_FLOOR = re.compile(r"([A-Za-z][\w.-]*)['\"`]?\s*(?:>=|≥)\s*v?(\d+(?:\.\d+)*)"
+                           r"|([A-Za-z][\w-]*)\s+v?(\d+(?:\.\d+)+)\s+or\s+(?:later|newer)")
 
 
-def test_declared_floors_match_every_copy() -> None:
-    from vmex._compat import OPTIONAL_MINIMUMS
+def test_floors_are_written_once() -> None:
+    """pyproject.toml is the only place a dependency floor is written; everything else reads it.
 
-    core = _floors(python=".".join(map(str, sys.version_info[:2])))
-    assert {name: Version(core[name]).release for name in vmex._MINIMUM_VERSIONS} \
-        == vmex._MINIMUM_VERSIONS
-    everything = _floors(*EXTRAS)
-    assert {name: everything[name] for name in OPTIONAL_MINIMUMS} == OPTIONAL_MINIMUMS
-    readme = _read("README.md")
-    quoted = dict(re.findall(r'"([A-Za-z0-9_.-]+)>=([0-9][^"]*)"', readme))
-    assert {"solvax", "booz_xform_jax", "essos", "virtual-casing-jax", "gkx", "dkx"} <= set(quoted)
-    # Optional integrations can require a newer version than the core install.
-    assert all(core.get(n, everything[n]) == f for n, f in quoted.items() if n not in {"jax", "jaxlib"})
+    Public text may name a version above a floor (a feature that needs more),
+    never the floor itself or anything below it, which goes stale.
+    """
+    from packaging.utils import canonicalize_name
+
+    from vmex._compat import floors
+
+    highest: dict[str, Version] = {}
+    for python in ("3.10", "3.11", "3.12", "3.13"):
+        for name, floor in floors(*EXTRAS, python=python).items():
+            highest[canonicalize_name(name)] = max(highest.get(canonicalize_name(name), Version(floor)), Version(floor))
+    assert {"jax", "scipy", "solvax", "booz-xform-jax", "essos", "virtual-casing-jax", "gkx", "dkx"} <= set(highest)
+    texts = {rel: _read(rel) for rel in subprocess.run(
+        ["git", "ls-files", "README.md", "docs", "examples", "vmex", "tools"], cwd=ROOT,
+        capture_output=True, text=True, check=True).stdout.split() if rel.endswith((".md", ".rst", ".py"))}
+    texts["pyproject.toml"] = "\n".join(line for line in _read("pyproject.toml").splitlines() if line.lstrip().startswith("#"))
+    stated = [(rel, match[0]) for rel, text in texts.items() for match in _STATED_FLOOR.finditer(text)
+              if (name := canonicalize_name(match[1] or match[3])) in highest
+              and Version(match[2] or match[4]) <= highest[name]]
+    assert not stated, f"floors restated outside pyproject.toml (name the extra instead): {stated}"
     for extra in ("all", "alfven", "coils", "freeb", "neoclassical", "turbulence", "optimizers"):
-        assert f'pip install "vmex[{extra}]"' in readme, extra
+        assert f'pip install "vmex[{extra}]"' in texts["README.md"], extra
     nightly = WORKFLOWS["nightly.yml"]
     lane = nightly[nightly.index("if: matrix.install == 'floors'"):]
-    pins = dict(re.findall(r"([A-Za-z0-9_.-]+)==(\S+)", lane[:lane.index("- name:")]))
-    for name, floor in _floors("coils", "freeb", "neoclassical", "turbulence").items():
-        assert Version(pins[name]) == Version(floor), (name, floor)
+    lane = lane[:lane.index("- name:")]
+    assert "tools/dependency_floors.py coils turbulence freeb neoclassical" in lane
+    assert not {canonicalize_name(name) for name in re.findall(r"([\w.-]+)==", lane)} & set(highest)
+    printed = subprocess.run([sys.executable, str(ROOT / "tools" / "dependency_floors.py"), "coils"],
+                             capture_output=True, text=True, check=True).stdout.split()
+    assert printed == [f"{name}=={floor}" for name, floor in floors("coils").items()]
+
+
+def test_installed_metadata_declares_what_pyproject_declares(monkeypatch) -> None:
+    """A wheel, which has no pyproject.toml beside it, reads the same version and floors from its metadata."""
+    from vmex import _compat
+
+    monkeypatch.setattr(_compat, "__file__", str(ROOT / "missing" / "vmex" / "_compat.py"))
+    _compat.declared.cache_clear()
+    try:
+        version, extras = _compat.declared()
+        installed = {python: _compat.floors(*extras, python=python) for python in ("3.10", "3.13")}
+    finally:
+        _compat.declared.cache_clear()
+    if version == "0+unknown":  # a checkout on PYTHONPATH, never installed
+        assert extras == {"": []}
+        return
+    assert version == PROJECT["version"], "the installed metadata is stale: pip install -e ."
+    assert installed == {python: _compat.floors(*EXTRAS, python=python) for python in ("3.10", "3.13")}
 
 
 @pytest.mark.parametrize("found, message", [
-    (None, 'essos>=0.22.0; run: pip install "essos>=0.22.0"'),
-    ("0.19.2", 'essos>=0.22.0 (found 0.19.2); run: pip install -U "essos>=0.22.0"'),
+    (None, 'essos>=9.1; run: pip install "essos>=9.1"'),
+    ("0.19.2", 'essos>=9.1 (found 0.19.2); run: pip install -U "essos>=9.1"'),
 ])
 def test_require_optional_names_the_fix(monkeypatch, found, message) -> None:
     from vmex import _compat
@@ -135,6 +158,7 @@ def test_require_optional_names_the_fix(monkeypatch, found, message) -> None:
         return found
 
     monkeypatch.setattr(_compat.importlib_metadata, "version", version)
+    monkeypatch.setattr(_compat, "floor", {"essos": "9.1"}.get)
     with pytest.raises(ImportError, match=re.escape("alpha-particle tracing needs " + message)):
         _compat.require_optional("essos", "alpha-particle tracing")
 
@@ -142,7 +166,7 @@ def test_require_optional_names_the_fix(monkeypatch, found, message) -> None:
 def test_import_guard_names_the_fix_and_skips_unknown_metadata(monkeypatch) -> None:
     monkeypatch.setattr(vmex, "_package_version",
                         lambda name: "1.14.1" if name == "scipy" else "0.11.1")
-    floor = re.escape(".".join(map(str, vmex._MINIMUM_VERSIONS["scipy"])))
+    floor = re.escape(vmex._floors()["scipy"])
     with pytest.raises(ImportError, match=rf'scipy >= {floor} \(found 1\.14\.1\).*pip install -U "scipy>={floor}"'):
         vmex._check_supported_versions()
 

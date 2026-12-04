@@ -253,9 +253,9 @@ The mirror lanes orchestrate their nonlinear solves on the host: bounded
 L-BFGS-B globalization, damped Newton-GMRES polish with exact JAX Hessian
 products, the separable tensor preconditioner, and a dense trust-region
 rescue capped at 2048 unknowns (`vmex.mirror.solver`). `vmex.mirror` does not
-call SOLVAX. The comparison below was made against SOLVAX 0.20.0; the package
-floor is now `solvax>=0.38.0`, whose APIs that VMEX calls keep the 0.20.0
-signatures (`pyproject.toml`), and the lane has not been re-compared since.
+call SOLVAX. The comparison below was made against SOLVAX 0.20.0; the SOLVAX
+APIs that VMEX calls keep those signatures at the floor in `pyproject.toml`,
+and the lane has not been re-compared against a later release.
 Condition by condition:
 
 - **Same equations and convergence contract** — not met. The mirror

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 import contextlib
+import functools
 import hashlib
 import re
 from importlib import metadata as importlib_metadata
@@ -763,19 +764,68 @@ def require_x64() -> None:
             "before solving.")
 
 
-# Floors of the optional extras, equal to pyproject.toml (a test pins them).
-# Checked where each is first used, so that an environment left behind by
-# `git pull` over an editable install fails with the fix, not a TypeError.
-OPTIONAL_MINIMUMS = {"essos": "0.22.0", "virtual-casing-jax": "0.0.18",
-                     "neo-jax": "1.3.0", "gkx": "2.6.0",
-                     "dkx": "2.14.0", "alfvex": "2.0.0"}
+@functools.cache
+def declared() -> tuple[str, dict[str, list[str]]]:
+    """VMEX's version and requirements by extra (``""`` is the core), as written in ``pyproject.toml``.
+
+    A source checkout, installed editable or only on ``PYTHONPATH``, reads the
+    file beside the package; an installed wheel reads its metadata, which is
+    built from the same file.
+    """
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pyproject.toml")
+    if os.path.exists(path):
+        try:
+            import tomllib
+        except ModuleNotFoundError:  # Python 3.10
+            import tomli as tomllib
+        with open(path, "rb") as file:
+            project = tomllib.load(file).get("project", {})
+        if project.get("name") == "vmex":
+            return project["version"], {"": project["dependencies"], **project["optional-dependencies"]}
+    try:
+        meta = importlib_metadata.metadata("vmex")
+    except importlib_metadata.PackageNotFoundError:
+        return "0+unknown", {"": []}
+    return meta["Version"], {"": meta.get_all("Requires-Dist") or [],
+                             **dict.fromkeys(meta.get_all("Provides-Extra") or [], [])}
+
+
+def floors(*extras: str, python: str | None = None) -> dict[str, str]:
+    """Lowest version (``>=``) of each requirement of the core and ``extras`` on this (or ``python``'s) Python."""
+    from packaging.requirements import Requirement
+    from packaging.version import Version
+
+    env = {} if python is None else {"python_version": python}
+    found: dict[str, str] = {}
+    for extra, lines in declared()[1].items():
+        if extra and extra not in extras:
+            continue
+        for line in lines:
+            requirement = Requirement(line)
+            if requirement.marker is not None and not any(
+                    requirement.marker.evaluate({**env, "extra": e}) for e in (extra, *extras)):
+                continue
+            for spec in requirement.specifier:
+                if spec.operator == ">=":
+                    found[requirement.name] = max(found.get(requirement.name, spec.version), spec.version, key=Version)
+    return found
+
+
+def floor(name: str) -> str:
+    """The lowest version of ``name`` that the core or any extra requires."""
+    return floors(*declared()[1])[name]
 
 
 def require_optional(name: str, feature: str) -> None:
-    """Raise ImportError naming the fix if ``name`` is missing or below its floor."""
+    """Raise ImportError naming the fix if ``name`` is missing or below its floor.
+
+    Checked where each optional package is first used, so that an environment
+    left behind by ``git pull`` over an editable install fails with the fix,
+    not a TypeError.
+    """
     from packaging.version import Version
 
-    minimum = OPTIONAL_MINIMUMS[name]
+    minimum = floor(name)
     try:
         found = importlib_metadata.version(name)
     except importlib_metadata.PackageNotFoundError:

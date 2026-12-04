@@ -6,7 +6,7 @@ that leaves the LCFS can drift back in, and one that does not lands somewhere
 on the first wall. VMEX and [ESSOS](https://github.com/uwplasma/ESSOS) trace
 guiding centres across that boundary: in VMEC coordinates inside, in
 Cartesian coordinates outside, until the orbit strikes a wall surface, comes
-back in, or reaches the end time. Requires ESSOS 0.20.2 or newer
+back in, or reaches the end time. Requires the `coils` extra
 (`pip install "vmex[coils]"`).
 
 ```python

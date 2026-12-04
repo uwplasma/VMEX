@@ -1101,9 +1101,9 @@ def _run_neoclassical(wout_path: Path, args, outdir: Path, *, emit, quiet: bool)
     own split of the pressure, and VMEX's Redl ``<j.B>`` on the same profiles
     is drawn beside DKX's.
     """
-    from .._compat import OPTIONAL_MINIMUMS
+    from .._compat import floor
 
-    pin = f'"dkx>={OPTIONAL_MINIMUMS["dkx"]}"'
+    pin = f'"dkx>={floor("dkx")}"'
     try:
         from dkx.representative import run_representative
     except ImportError as exc:

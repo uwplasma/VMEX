@@ -24,11 +24,13 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Physics",
 ]
 
+# The one place a dependency floor is written: `import vmex`, the optional-feature
+# checks and their pip commands, and the nightly floors lane
+# (tools/dependency_floors.py) read it from here.
 dependencies = [
   "numpy",
   # 0.9.2 is the oldest JAX a CI lane tests (ci.yml jax-compatibility).
-  # vmex/__init__.py refuses older jax/jaxlib/scipy at import with the same
-  # floors.  jaxlib 0.9.x crashes loading large cached executables, so
+  # jaxlib 0.9.x crashes loading large cached executables, so
   # vmex/_compat.py keeps the persistent cache off below 0.10.  JAX 0.7 needs
   # Python 3.11, so Python 3.10 resolves to JAX 0.6.2, its last release.
   "jax>=0.9.2; python_version >= '3.11'",
@@ -85,16 +87,10 @@ neoclassical = [
 freeb = [
     "virtual-casing-jax>=0.0.18",
 ]
-#
-# Gyrokinetic turbulence-proxy objectives (``vmex.core.turbulence``) via GKX,
-# uwplasma's JAX-native Hermite-Laguerre flux-tube gyrokinetic solver
-# (https://github.com/uwplasma/GKX; PyPI name ``gkx`` — the package formerly
-# published as ``spectraxgk``). 2.4.0 is the first release whose nonlinear
-# heat-flux window compiles once per shape and bounds its adjoint memory,
-# which the turbulence optimization examples rely on; 2.4.1 adds
-# solvax>=0.27.0 and booz_xform_jax>=0.4.1; 2.4.2 differentiates its dense
-# eigen-objectives in forward mode (the implicit least-squares Jacobian);
-# 2.5.0 is the release `vmex --turbulence` is built and timed against.
+# Gyrokinetic turbulence-proxy objectives (``vmex.core.turbulence``) and
+# ``vmex --turbulence`` via GKX (https://github.com/uwplasma/GKX), whose
+# nonlinear heat-flux window compiles once per shape with bounded adjoint
+# memory and whose dense eigen-objectives differentiate in forward mode.
 turbulence = [
   "gkx>=2.6.0",
   # gkx's own jax floor.
@@ -166,8 +162,7 @@ markers = [
 # Coverage files from different runners (Linux and macOS paths) combine only
 # when the recorded paths are relative to the repository root.
 relative_files = true
-# virtual_casing.py requires the optional virtual-casing-jax >= 0.0.18
-# extra (see [project.optional-dependencies]). Its FD-validated gradient
+# virtual_casing.py requires the optional ``freeb`` extra. Its FD-validated gradient
 # tests are importorskip-gated and skip in the dependency-minimal core CI,
 # so the module is excluded from the core >=95% coverage gate. It is
 # exercised by the optional-integrations CI lane. turbulence.py is

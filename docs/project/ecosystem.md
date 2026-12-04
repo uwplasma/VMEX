@@ -32,9 +32,9 @@ import name `vmec_jax` are retired; use `vmex`.
 
 ## JAX floor
 
-The core accepts `jax>=0.9.2` and `vmex[turbulence]` (GKX) needs
-`jax>=0.10.1`. The core floor stays at 0.9.2 because DESC (`desc-opt` 0.17)
-caps `jax<0.10` and VMEX's DESC interface is tested against it. No floor
+The core JAX floor in `pyproject.toml` stays below 0.10 because DESC
+(`desc-opt` 0.17) caps `jax<0.10` and VMEX's DESC interface is tested
+against it; `vmex[turbulence]` (GKX) needs a newer JAX. No floor
 caps JAX from above, so a fresh environment resolves the newest JAX
 (0.11 on Python 3.12+, 0.10 on 3.11). See {doc}`../installation`.
 

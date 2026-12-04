@@ -10,16 +10,17 @@ virtual casing, effective ripple, turbulence proxies and external optimizers
 - Python 3.10+, and 3.12+ recommended: jax and jaxlib 0.11 require Python 3.12,
   so a 3.11 environment resolves JAX 0.10.2 at the newest, and Python 3.10
   resolves JAX 0.6.2 and SciPy 1.15.3. CI tests 3.10, 3.11, 3.12 and 3.13.
-- Installed automatically: `numpy`, `jax` + `jaxlib` (0.9.2 or newer, the
-  oldest release CI tests; 0.6.2 or newer on Python 3.10), `scipy` (1.16 or
-  newer: the optimization examples pass `least_squares(callback=...)`, which
-  SciPy 1.16 introduced, so on Python 3.10, where SciPy stops at 1.15, those
-  examples do not run, except `QA_optimization.py` and `pwO_optimization.py`,
-  which call `vmex.optimize.scipy_least_squares` to pass the callback there),
-  `netCDF4`, `h5py`, `matplotlib`, `packaging`, `filelock`,
-  `booz_xform_jax>=0.5.2` and `solvax>=0.38.0` (the linear solvers and the profile splines). `import
-  vmex` refuses a too-old `jax`, `jaxlib` or `scipy` and names the package to
-  upgrade.
+- Installed automatically: `numpy`, `jax` + `jaxlib`, `scipy` (the
+  optimization examples pass `least_squares(callback=...)`, which SciPy 1.16
+  introduced, so on Python 3.10, where SciPy stops at 1.15, those examples do
+  not run, except `QA_optimization.py` and `pwO_optimization.py`, which call
+  `vmex.optimize.scipy_least_squares` to pass the callback there), `netCDF4`,
+  `h5py`, `matplotlib`, `packaging`, `filelock`, `booz_xform_jax` and `solvax`
+  (the linear solvers and the profile splines).
+- The minimum version of each package is declared once, in `pyproject.toml`.
+  `import vmex` refuses a required package below it, and a feature whose
+  optional package is missing or too old raises an `ImportError`; both name
+  the `pip install` command that fixes it.
 
 ## From PyPI
 
@@ -48,11 +49,11 @@ can reproduce each step yourself.
 
 | extra | adds | used by |
 |---|---|---|
-| `vmex[coils]` | `essos>=0.22.0` | coil fields, free boundary from coils, single-stage examples, alpha tracing |
-| `vmex[freeb]` | `virtual-casing-jax>=0.0.18` | virtual-casing exterior fields (`VmecExtender`) |
-| `vmex[neoclassical]` | `neo-jax>=1.3.0` | effective ripple |
-| `vmex[alfven]` | `alfvex>=2.0.0`, `matplotlib` | shear-Alfven continuum gaps and modes (`vmex --alfven`, via ALFVEX) |
-| `vmex[turbulence]` | `gkx>=2.6.0` (and `jax>=0.10.1`) | gyrokinetic turbulence proxies |
+| `vmex[coils]` | `essos` | coil fields, free boundary from coils, single-stage examples, alpha tracing |
+| `vmex[freeb]` | `virtual-casing-jax` | virtual-casing exterior fields (`VmecExtender`) |
+| `vmex[neoclassical]` | `neo-jax`, `dkx` | effective ripple, `vmex --neoclassical` |
+| `vmex[alfven]` | `alfvex`, `matplotlib` | shear-Alfven continuum gaps and modes (`vmex --alfven`, via ALFVEX) |
+| `vmex[turbulence]` | `gkx` (and a newer `jax`) | gyrokinetic turbulence proxies |
 | `vmex[optimizers]` | `jaxopt`, `optax` | the JAXopt and Optax example drivers |
 | `vmex[all]` | all of the above | every example |
 
@@ -69,9 +70,9 @@ nightly CI lane installs `vmex[all]` over a stale environment to keep it so.
 
 DESC (`desc-opt`, which requires `jax<0.10`) and other packages that cap JAX
 below 0.10 need their own environment: `vmex[turbulence]` and `vmex[all]`
-require `jax>=0.10.1`, so pip either upgrades JAX past their cap (and warns)
-or cannot resolve. The core `pip install vmex` still accepts JAX 0.9.2 and can
-share an environment with DESC.
+require a newer JAX, so pip either upgrades JAX past their cap (and warns)
+or cannot resolve. The core `pip install vmex` accepts a JAX below 0.10 and
+can share an environment with DESC.
 
 ## From conda-forge
 
