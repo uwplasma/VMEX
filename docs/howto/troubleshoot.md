@@ -74,3 +74,19 @@ iteration traces part ways. Both are described in `tools/README.md`.
 
 A GPU run slower than CPU is usually the policy being right: small decks and
 high mode counts are measured CPU winners ({doc}`run-on-gpu`).
+
+## GPU runs that differ in the last digits
+
+On CPU, the same input gives bit-identical values and gradients. On a GPU,
+the finite-beta single-stage gradient differs between two identical calls by
+about 1e-13 relative (measured on an RTX A4000): the virtual-casing singular
+quadrature of `virtual-casing-jax` adds into colliding indices, and XLA runs
+those scatter-adds with atomics whose order changes from run to run. The
+equilibrium, the coil field and the coil penalties repeat bit for bit.
+An optimizer amplifies such differences like any round-off: two identical GPU
+runs of ten L-BFGS-B iterations ended 8e-12 apart in the objective, and CPU
+runs whose gradients were perturbed by 1e-13 ended 4e-10 to 8e-10 apart.
+Differences of this size are the conditioning of the optimization path, not a
+GPU defect. To make GPU runs repeat bit for bit, set
+`XLA_FLAGS=--xla_gpu_deterministic_ops=true`; it made one objective and
+gradient evaluation about 15x slower (2.2 s to 34 s on that GPU).
