@@ -67,7 +67,6 @@ Scope notes
 from __future__ import annotations
 
 import dataclasses
-import inspect
 from typing import Any, Iterable
 
 import numpy as np
@@ -193,16 +192,12 @@ def _boozer_kernel_state(state, rt, *, rows, s_half, mboz, nboz, oversample,
             constants, grids, oversample, rt.resolution.nfp)
         xm_b = np.asarray(grids.xm_b, dtype=float)
         xn_b = np.asarray(grids.xn_b, dtype=float)
-    impl_params = inspect.signature(booz_xform_jax_impl).parameters
-    magnetic_only = not geometry and ("magnetic_only" in impl_params)
-    extra_kw = {"magnetic_only": True} if magnetic_only else {}
-    if len(rows) > 8:
-        # Checkpointed blocks of 8 surfaces bound reverse-mode memory by the
-        # block instead of the surface count; values are unchanged.
-        extra_kw["config"] = dataclasses.replace(BoozerConfig.from_env(
-            mboz=int(mboz), nboz=int(nboz)), surface_chunk=8)
+    # Blocks of 8 surfaces bound memory by the block instead of the surface
+    # count; with 8 or fewer surfaces this is the single unblocked batch.
     out = booz_xform_jax_impl(
-        **extra_kw,
+        magnetic_only=not geometry,
+        config=dataclasses.replace(BoozerConfig.from_env(
+            mboz=int(mboz), nboz=int(nboz)), surface_chunk=8),
         rmnc=stack("rmnc"), zmns=stack("zmns"), lmns=stack("lmns"),
         bmnc=stack("bmnc"), bsubumnc=stack("bsubumnc"),
         bsubvmnc=stack("bsubvmnc"), iota=stack("iota"),
@@ -336,9 +331,8 @@ def boozer_spectrum_high_order(
         xm_nyq=first["xm_nyq"],
         xn_nyq=first["xn_nyq"],
     )
-    magnetic_only = "magnetic_only" in inspect.signature(booz_xform_jax_impl).parameters
     out = booz_xform_jax_impl(
-        **({"magnetic_only": True} if magnetic_only else {}),
+        magnetic_only=True,
         rmnc=stack("rmnc"),
         zmns=stack("zmns"),
         lmns=stack("lmns"),

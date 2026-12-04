@@ -1353,9 +1353,7 @@ def _essos_lp_qa_coils():
     coils_mod = pytest.importorskip("essos.coils")
     pytest.importorskip("essos.fields")
     path = REPO / "examples" / "data" / "ESSOS_biot_savart_LandremanPaulQA.json"
-    if hasattr(coils_mod.Coils, "from_json"):
-        return coils_mod.Coils.from_json(str(path))
-    return coils_mod.Coils_from_json(str(path))
+    return coils_mod.Coils.from_json(str(path))
 
 
 def test_from_coils_defaults_bracket_the_coil_set() -> None:

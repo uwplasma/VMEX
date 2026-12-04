@@ -697,12 +697,8 @@ def _coils_mgrid_field(path: Path, *, nr: int = 96, nphi: int = 32,
             stellsym = bool(np.asarray(data.get("stellsym", False)).reshape(-1)[0])
             scale = float(np.asarray(data.get("currents_scale", 1.0)).reshape(-1)[0])
             coils = Coils(Curves(dofs, n_segments, nfp, stellsym), currents * scale)
-        elif hasattr(Coils, "from_json"):
+        else:
             coils = Coils.from_json(str(path))
-        else:  # legacy ESSOS predating the Coils.from_json classmethod
-            from essos.coils import Coils_from_json
-
-            coils = Coils_from_json(str(path))
     except (KeyError, ValueError, OSError, TypeError) as exc:
         raise VmecInputError(
             WERROR_MESSAGES[INPUT_ERROR_FLAG],
@@ -1103,11 +1099,8 @@ def _run_neoclassical(wout_path: Path, args, outdir: Path, *, emit, quiet: bool)
 
     With ``--nc-profiles`` DKX solves with those n and T profiles instead of its
     own split of the pressure, and VMEX's Redl ``<j.B>`` on the same profiles
-    is drawn beside DKX's. If the installed DKX lacks the profile interface,
-    the command omits those arguments and prints the upgrade command.
+    is drawn beside DKX's.
     """
-    import inspect
-
     from .._compat import OPTIONAL_MINIMUMS
 
     pin = f'"dkx>={OPTIONAL_MINIMUMS["dkx"]}"'
@@ -1131,9 +1124,6 @@ def _run_neoclassical(wout_path: Path, args, outdir: Path, *, emit, quiet: bool)
         jdotb, _ = j_dot_B_redl(profiles, redl_geometry_from_wout(wout_path, s),
                                 int(spec.get("helicity_n", 0)))
         extra.update(profiles=profiles, redl_jdotb=(s, np.asarray(jdotb)))
-    if extra and "profiles" not in inspect.signature(run_representative).parameters:
-        emit(f" NOTE : this dkx ignores --nc-profiles and --nc-er; run: pip install -U {pin}")
-        extra = {}
     out = outdir / f"{wout_path.stem.removeprefix('wout_')}_neoclassical.png"
     if not quiet:
         emit(f" DKX neoclassical transport ({args.nc_preset} preset): {wout_path.name}")

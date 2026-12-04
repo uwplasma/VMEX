@@ -251,14 +251,9 @@ def test_finite_beta_extender_field_and_gradient_outside_lcfs(monkeypatch):
     live.near_surface = "direct"
     np.testing.assert_allclose(live.B(points), field.B(points), rtol=2e-11, atol=2e-11)
 
-    if hasattr(field.plasma_field, "plan_surface_precision"):
-        plan = field.plasma_field.plan_surface_precision(digits=3)
-        expected_surface_field = field.plasma_field.B_plasma_on_surface(
-            digits=3, precision=plan)
-    else:  # released virtual-casing-jax; public plan reuse arrives in PR #5
-        plan = VC.plan_vc_precision(surface, digits=3)
-        expected_surface_field = field.plasma_field._vc.compute_internal_B(
-            field.plasma_field.B_total, digits=3, chunk_size=64, precision=plan)
+    plan = field.plasma_field.plan_surface_precision(digits=3)
+    expected_surface_field = field.plasma_field.B_plasma_on_surface(
+        digits=3, precision=plan)
     interface = VC.PlasmaVacuumInterface.from_surface_data(
         surface, digits=3, precision=plan,
         virtual_casing_field=field.plasma_field,
@@ -715,8 +710,8 @@ def test_the_derivative_check_stays_quiet_many_surface_sizes_away():
     axis for such a target that the boundary series overflowed: hundreds of
     NumPy RuntimeWarnings per call and a NaN estimate, which the eager
     derivative check read as a missed tolerance and reported as an error "up
-    to inf" at points where the field is exact to rounding.  0.0.8, the floor,
-    fixes it upstream.
+    to inf" at points where the field is exact to rounding.  0.0.8 fixed it
+    upstream.
     """
     surface = _synthetic_surface(nphi=16, ntheta=16, nfp=1)
     field = VmecExtender.from_surface_data(surface, digits=3, accuracy_check="warn")

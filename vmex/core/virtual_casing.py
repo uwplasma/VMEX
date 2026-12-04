@@ -712,9 +712,7 @@ def plasma_field_on_boundary(
         kwargs["quad_np"] = int(quad_np)
     if precision is not None:
         kwargs["precision"] = precision
-    if hasattr(field, "B_plasma_on_surface"):
-        return field.B_plasma_on_surface(**kwargs)
-    return field._vc.compute_internal_B(field.B_total, **kwargs)
+    return field.B_plasma_on_surface(**kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -734,16 +732,11 @@ def _apriori_error_estimate(field, xyz, order: int):
     be traced.  A traced caller is told that here rather than meeting it as a
     tracer error from inside the estimate.
     """
-    try:
-        from virtual_casing_jax.error_estimate import (
-            boundary_series_from_gamma,
-            density_magnitude_from_surface,
-            kst_error_estimate,
-        )
-    except ImportError as error:  # pragma: no cover - exercised by the floor
-        raise NotImplementedError(
-            "a per-order error estimate needs virtual-casing-jax >= 0.0.8"
-        ) from error
+    from virtual_casing_jax.error_estimate import (
+        boundary_series_from_gamma,
+        density_magnitude_from_surface,
+        kst_error_estimate,
+    )
 
     points = jnp.asarray(xyz)
     if isinstance(points, jax.core.Tracer):
@@ -768,7 +761,7 @@ def offsurface_error_estimate(field, xyz, B_plasma=None, *, order: int = 0) -> j
     """Estimated relative error of the direct off-surface plasma field.
 
     Delegates to ``virtual_casing_jax``'s own achieved-error estimate, which
-    also drives the schedule's level choice (>= 0.0.6).  Per target it reports
+    also drives the schedule's level choice.  Per target it reports
     ``max(min(|U|, |1 + U|), (relative change between the last two levels) ** 2)``:
     ``U`` is the double-layer potential of a unit density, exactly 0 at a
     target outside the surface and -1 inside it, and halving the spacing
@@ -814,9 +807,6 @@ def offsurface_error_estimate(field, xyz, B_plasma=None, *, order: int = 0) -> j
         raise NotImplementedError("the estimate reproduces the jitted schedule only")
     if getattr(field.config, "branch", "internal") != "internal":
         raise NotImplementedError("the estimate covers the internal branch only")
-    if not hasattr(field, "B_plasma_error_estimate"):
-        raise NotImplementedError(
-            "the achieved-error estimate needs virtual-casing-jax >= 0.0.6")
     return field.B_plasma_error_estimate(jnp.asarray(xyz))
 
 

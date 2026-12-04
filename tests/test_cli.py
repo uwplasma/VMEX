@@ -204,7 +204,7 @@ def test_booz_and_plot_boozmn_smoke(solovev_cli, tmp_path):
 
 
 def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypatch):
-    """``--neoclassical`` hands the wout, profiles and Redl curve to DKX; old or missing DKX is named."""
+    """``--neoclassical`` hands the wout, profiles and Redl curve to DKX; missing DKX is named."""
     import sys
     import types
 
@@ -230,11 +230,10 @@ def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypat
     path, out, quick, er, kinetic, (s, jdotb) = calls.pop()
     assert (path, out, quick, er) == (wout_path, tmp_path / "solovev_neoclassical.png", True, -5.0)
     assert float(kinetic.ne_coeffs[0]) == 1e20 and s.shape == jdotb.shape and np.all(np.isfinite(jdotb))
-    fake.run_representative = lambda path, **kw: calls.append((path, kw)) or kw["out_path"]  # dkx<2.8
     rc, stdout = _run_cli([str(SOLOVEV_DECK), *argv[1:-1]])  # solve first, not quiet
-    assert rc == 0 and "ignores --nc-profiles" in stdout and "Wrote neoclassical figure" in stdout
-    ((path, kw),) = calls
-    assert path == tmp_path / "wout_solovev.nc" and kw["quick"] and "profiles" not in kw
+    assert rc == 0 and "Wrote neoclassical figure" in stdout
+    ((path, _, quick, _, kinetic, _),) = calls
+    assert path == tmp_path / "wout_solovev.nc" and quick and kinetic is not None
     (tmp_path / "boozmn_solovev.nc").touch()
     with pytest.raises(SystemExit):
         _run_cli([str(tmp_path / "boozmn_solovev.nc"), "--neoclassical"])

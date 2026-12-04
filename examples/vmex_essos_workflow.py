@@ -140,12 +140,7 @@ traj_fixed = report_handoff(fixed, "fixed")
 
 # --------------------------- 2. ESSOS -> vmex -------------------------------
 print("\n2. essos.coils.Coils -> vj.MgridField -> vmex free boundary")
-if hasattr(Coils, "from_json"):
-    coils = Coils.from_json(str(COILS_JSON))
-else:  # legacy ESSOS predating the Coils.from_json classmethod
-    from essos.coils import Coils_from_json
-
-    coils = Coils_from_json(str(COILS_JSON))
+coils = Coils.from_json(str(COILS_JSON))
 coil_field = vj.MgridField.from_coils(coils, **GRID)
 print(f"  {np.asarray(coils.currents).size} filaments tabulated onto "
       f"{GRID['ir']}x{GRID['kp']}x{GRID['jz']} (R, phi, Z)")

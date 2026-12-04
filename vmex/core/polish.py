@@ -677,10 +677,7 @@ def native_tangential_gauge_matrix(
     physical R/Z tangent motion.
     """
 
-    try:
-        from scipy import sparse
-    except ImportError as error:  # pragma: no cover - SciPy is a VMEX dependency
-        raise ImportError("native sparse gauge assembly requires SciPy") from error
+    from scipy import sparse
 
     plan = gauge.variational
     scale = np.asarray(coordinate_scale, dtype=float)

@@ -55,18 +55,12 @@ ON_MACMINI = pytest.mark.skipif(os.environ.get("RUNNER_NAME") == "macmini",
 
 
 def test_released_essos_reads_bundled_coil_fixtures() -> None:
-    """The compact coil files retain the schema supported by ESSOS 0.16."""
+    """The compact coil files load through ``Coils.from_json`` of released ESSOS."""
     pytest.importorskip("essos")
     from essos.coils import Coils
 
-    if hasattr(Coils, "from_json"):
-        load = Coils.from_json
-    else:
-        from essos.coils import Coils_from_json
-
-        load = Coils_from_json
     for path in sorted(DATA_DIR.glob("ESSOS_biot_savart_*.json")):
-        coils = load(str(path))
+        coils = Coils.from_json(str(path))
         assert np.all(np.isfinite(np.asarray(coils.gamma)))
         assert np.all(np.isfinite(np.asarray(coils.currents)))
 
@@ -976,8 +970,7 @@ def test_free_boundary_tokamak_pf_response(tmp_path):
 @pytest.mark.full  # nightly: free-bdy NESTOR solve with direct-coil Biot-Savart (~90s)
 def test_free_boundary_essos_coils(tmp_path):
     # The example needs only ``essos.coils`` (loading) + ``essos.fields.BiotSavart``
-    # (tabulation) — present in every released ESSOS >= 0.16, with an in-example
-    # fallback to the legacy ``Coils_from_json`` loader.  Under VMEX_EXAMPLES_CI=1
+    # (tabulation), both in every ESSOS release VMEX supports.  Under VMEX_EXAMPLES_CI=1
     # the script solves a single coarse beta point (ns=16), keeping this bounded.
     pytest.importorskip("essos.coils")
     pytest.importorskip("essos.fields")
