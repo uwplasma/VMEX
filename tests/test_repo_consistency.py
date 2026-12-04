@@ -100,6 +100,16 @@ def _reference_floors(*extras: str, python: str) -> dict[str, str]:
     return found
 
 
+def test_extras_keep_the_python_310_jax_floor() -> None:
+    on_310 = _reference_floors(*EXTRAS, python="3.10")
+    assert on_310["jax"] == on_310["jaxlib"] == "0.6.2"
+    assert {"neo-jax", "essos", "alfvex", "gkx", "virtual-casing-jax"} <= set(on_310)
+    assert "dkx" not in on_310
+    on_311 = _reference_floors(*EXTRAS, python="3.11")
+    assert on_311["jax"] == on_311["jaxlib"] == "0.10.1"
+    assert "dkx" in on_311
+
+
 @pytest.mark.parametrize("source", ["pyproject", "metadata"])
 def test_floors_match_the_reference_parsers(monkeypatch, source) -> None:
     """A checkout reads pyproject.toml and a wheel its metadata: both give the floors packaging gives."""
@@ -562,7 +572,7 @@ def test_device_parity_driver_contracts(tmp_path) -> None:
 
 
 def test_tracked_text_has_no_machine_paths_or_ai_mentions():
-    """Tracked text must not contain machine paths or AI-assistant mentions."""
+    """Tracked text must omit machine paths and automated-tool attribution."""
     import re
     import subprocess
     from pathlib import Path

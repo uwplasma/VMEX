@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -193,9 +194,9 @@ def test_booz_and_plot_boozmn_smoke(solovev_cli, tmp_path):
     assert (tmp_path / "boozmn_solovev_modB.png").exists()
 
 
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="DKX requires Python 3.11 or newer")
 def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypatch):
     """``--neoclassical`` hands the wout, profiles and Redl curve to DKX; an outdated DKX is named."""
-    import sys
     import types
 
     _, _, wout_path = solovev_cli
@@ -270,7 +271,8 @@ def test_cli_checks_flag_packages_first_and_shows_other_import_errors(monkeypatc
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
         _compat.importlib_metadata.PackageNotFoundError(name)))
     rc, stdout = run_cli([str(SOLOVEV_DECK), "--neoclassical"])
-    assert rc == INPUT_ERROR_FLAG and 'pip install "dkx>=' in stdout and "WOUT" not in stdout
+    hint = "dkx, which requires Python 3.11 or newer" if sys.version_info < (3, 11) else 'pip install "dkx>='
+    assert rc == INPUT_ERROR_FLAG and hint in stdout and "WOUT" not in stdout
     monkeypatch.undo()
     monkeypatch.setattr(cli, "_dispatch", lambda *a, **k: (_ for _ in ()).throw(ImportError("symbol not found")))
     with pytest.raises(ImportError, match="symbol not found"):

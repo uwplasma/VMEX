@@ -1408,7 +1408,7 @@ def _copy_test_input(outdir: Path) -> Path:
     """Copy the packaged quick-start deck into ``outdir`` (quick-start ftol)."""
     outdir.mkdir(parents=True, exist_ok=True)
     dst = outdir / _TEST_INPUT_NAME
-    resource = resources.files("vmex").joinpath("resources", _TEST_INPUT_NAME)
+    resource = resources.files("vmex").joinpath("resources").joinpath(_TEST_INPUT_NAME)
     with resources.as_file(resource) as src:
         shutil.copyfile(src, dst)
     text = dst.read_text()

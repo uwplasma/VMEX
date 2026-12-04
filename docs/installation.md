@@ -19,8 +19,8 @@ virtual casing, effective ripple, turbulence proxies and external optimizers
   (the linear solvers and the profile splines).
 - The minimum version of each package is declared once, in `pyproject.toml`.
   `import vmex` refuses a required package below it, and a feature whose
-  optional package is missing or too old raises an `ImportError`; both name
-  the `pip install` command that fixes it.
+  optional package is missing or too old raises an `ImportError`. The message
+  gives the installation command or the required Python version.
 
 ## From PyPI
 
@@ -51,11 +51,15 @@ can reproduce each step yourself.
 |---|---|---|
 | `vmex[coils]` | `essos` | coil fields, free boundary from coils, single-stage examples, alpha tracing |
 | `vmex[freeb]` | `virtual-casing-jax` | virtual-casing exterior fields (`VmecExtender`) |
-| `vmex[neoclassical]` | `neo-jax`, `dkx` | effective ripple, `vmex --neoclassical` |
+| `vmex[neoclassical]` | `neo-jax`, plus `dkx` on Python 3.11+ | effective ripple, `vmex --neoclassical` on Python 3.11+ |
 | `vmex[alfven]` | `alfvex`, `matplotlib` | shear-Alfven continuum gaps and modes (`vmex --alfven`, via ALFVEX) |
 | `vmex[turbulence]` | `gkx` (and the JAX that GKX requires) | gyrokinetic turbulence proxies |
 | `vmex[optimizers]` | `jaxopt`, `optax` | the JAXopt and Optax example drivers |
 | `vmex[all]` | all of the above | every example |
+
+On Python 3.10, `vmex[neoclassical]` and `vmex[all]` install without DKX, and
+`vmex[turbulence]` uses a GKX release compatible with JAX 0.6.2. For the
+DKX-based `vmex --neoclassical` command, use Python 3.11 or newer.
 
 `vmex[alfven]` installs [ALFVEX](https://github.com/uwplasma/ALFVEX) (module and command `alfvex`).
 

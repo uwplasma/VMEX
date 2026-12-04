@@ -80,7 +80,7 @@ optimizers = [
 # `vmex --neoclassical` through DKX.
 neoclassical = [
   "neo-jax>=1.3.1",
-  "dkx>=2.14.0",
+  "dkx>=2.14.0; python_version >= '3.11'",
 ]
 # Virtual-casing fields and adjoints with traced geometry isolated from host caches.
 freeb = [
@@ -92,9 +92,9 @@ freeb = [
 # memory and whose dense eigen-objectives differentiate in forward mode.
 turbulence = [
   "gkx>=2.6.0",
-  # gkx's own jax floor.
-  "jax>=0.10.1",
-  "jaxlib>=0.10.1",
+  # GKX uses the newer JAX floor on Python 3.11 and up.
+  "jax>=0.10.1; python_version >= '3.11'",
+  "jaxlib>=0.10.1; python_version >= '3.11'",
 ]
 # Shear-Alfven continuum and global modes (``vmex --alfven``) via ALFVEX (PyPI
 # ``alfvex``).
@@ -105,7 +105,7 @@ alfven = [
 # Coil geometry and VMEC/Boozer tracing. `vmex --trace` uses per-pair Coulomb
 # logarithms (ESSOS #128), InterpolatedField.around, surface walls and in-memory
 # Vmec (ESSOS #159), and Boozer |B| from an angle table with stopped particles
-# dropped across devices (ESSOS #165). ESSOS needs Python 3.11 and diffrax 0.7.2.
+# dropped across devices (ESSOS #165).
 # `vmex --coils` needs `from_booz_xform(dpsi_ds=...)` and `optimize_coils_for_wout`.
 coils = [
   "essos>=0.24.0",
