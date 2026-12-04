@@ -29,7 +29,7 @@ import numpy as np
 __all__ = [
     "AUTO",
     "GPU_MIN_ITERATION_WORK",
-    "GPU_MAX_SPECTRAL_MODES",
+    "FFT_SYNTHESIS_MODES",
     "iteration_work",
     "recommended_device",
     "resolve_device",
@@ -50,7 +50,7 @@ GPU_MIN_ITERATION_WORK = 100_000
 
 #: Above this many active Fourier modes the solver synthesizes with separable
 #: FFTs on accelerators and ARM CPUs (``solve(use_fft=None)``).
-GPU_MAX_SPECTRAL_MODES = 512
+FFT_SYNTHESIS_MODES = 512
 
 
 def iteration_work(resolution: Any) -> int:

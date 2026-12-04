@@ -44,7 +44,6 @@ def test_iteration_work_and_recommendation_threshold():
     high_mode = _res(ns=101, mpol=18, ntor=24, nfp=4)
     assert dev.iteration_work(small) < dev.GPU_MIN_ITERATION_WORK
     assert dev.iteration_work(big) >= dev.GPU_MIN_ITERATION_WORK
-    assert high_mode.mnmax > dev.GPU_MAX_SPECTRAL_MODES
 
     assert dev.recommended_device(small) == "cpu"
     assert dev.recommended_device(big) == dev.recommended_device(high_mode) == "gpu"

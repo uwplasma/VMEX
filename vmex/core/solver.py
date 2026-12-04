@@ -116,7 +116,7 @@ from jax import lax
 from .aot import aot_lane, compile_lane, release as aot_release
 from .device import (
     AUTO,
-    GPU_MAX_SPECTRAL_MODES,
+    FFT_SYNTHESIS_MODES,
     _placement_device,
     _put_numeric_leaves,
     commit_to_single_device,
@@ -2421,7 +2421,7 @@ def _resolve_use_fft(
     """Select the measured synthesis kernel without environment routing."""
     if use_fft is not None:
         return bool(use_fft)
-    if int(resolution.mnmax) <= GPU_MAX_SPECTRAL_MODES:
+    if int(resolution.mnmax) <= FFT_SYNTHESIS_MODES:
         return False
     target = _placement_device(device, resolution)
     if target is None:
