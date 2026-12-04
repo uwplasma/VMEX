@@ -18,8 +18,8 @@ The goal is fast, differentiable and VMEC2000-compatible equilibria for stellara
 - **Inspect the physics:** Boozer transforms, the magnetic field and its first three spatial
   derivatives, effective ripple, the `--plot` diagnostic summary, `--scale` to reactor size,
   `--trace` alpha-particle losses and `--turbulence` gyrokinetic runs.
-- **Choose the hardware:** CPU or GPU equilibrium solves (optimization gradients default to CPU),
-  reusable compilation and independent-case ensembles.
+- **Choose the hardware:** CPU or GPU solves and derivatives, reusable compilation and
+  independent-case ensembles.
 - **Connect coils:** ESSOS coil fields, NESTOR free boundary from an MGRID table or coils, and the
   virtual-casing exterior field of a finite-beta plasma.
 
@@ -86,12 +86,11 @@ The same packages can be installed by name; the floors are the ones in `pyprojec
 
 ### Existing environments
 
-- Installing over an environment with older packages is supported. Every floor above, and the
-  floors those packages declare (such as solvax's `equinox>=0.13.3`), upgrades an older copy. A
-  nightly CI lane installs `vmex[all]` over a stale environment to keep this true.
-- DESC (`desc-opt`) requires `jax<0.10`, so it needs its own environment. The same holds for other
-  packages that cap JAX below 0.10: `vmex[turbulence]` and `vmex[all]` require `jax>=0.10.1`, so pip
-  either upgrades JAX past their cap (with a warning) or cannot resolve.
+- Installing over older packages upgrades each one below its floor, including the floors those
+  packages declare (such as solvax's `equinox>=0.13.3`); a nightly CI lane installs `vmex[all]` over
+  a stale environment.
+- A package that caps JAX shares the environment when its range overlaps VMEX's: DESC 0.17.4
+  accepts `jax<=0.12.0.1`, and `vmex[turbulence]` and `vmex[all]` need `jax>=0.10.1`.
 - NESTOR free boundary from an MGRID table needs no extra.
 - A feature whose package is missing raises an `ImportError` that names the package to install.
   The core solver never imports the optional packages.
@@ -113,8 +112,8 @@ cd VMEX
 pip install -e ".[all,dev]"
 ```
 
-`--filter=blob:none` fetches old file versions on demand: the clone is about 8.5 MB instead of
-45 MB, and the full history stays available.
+`--filter=blob:none` fetches old file versions on demand: the clone downloads about 10 MB instead of
+50 MB, and the full history stays available.
 
 ### JAX settings
 
@@ -221,7 +220,7 @@ convergence checks, constraints, scaling and finite-difference verification.
 
 ## Ballooning stability
 
-The infinite-n ideal ballooning mode ([Dewar and Glasser 1983](https://doi.org/10.1063/1.864113),
+The infinite-n ideal ballooning mode ([Dewar and Glasser 1983](https://doi.org/10.1063/1.864028),
 [Gaur et al. 2023](https://arxiv.org/abs/2302.07673)) is the eigenproblem along a field line,
 
 $$
@@ -237,16 +236,13 @@ step in the grid spacing, and differentiates it with Hellmann–Feynman, `dλ = 
 ![Ballooning eigenvalue map, comparison with COBRAVMEC and field-line convergence for the finite-beta QA seed](docs/_static/figures/readme_ballooning.webp)
 
 Finite-beta QA seed (`input.nfp2_QA_finite_beta`, ns = 71)
-([script](docs/_static/figures/sources/make_ballooning_figure.py), about 3 minutes on a laptop):
+([script](docs/_static/figures/sources/make_ballooning_figure.py)):
 
-- **COBRAVMEC parity:** with COBRA's three-point radial stencil, four lines agree within 1.7%
+- **COBRAVMEC parity:** with COBRA's three-point radial stencil, four lines agree within 2%
   (`tests/test_stability.py`). The default five-point stencil reads 2–6% higher and is closer to
   the converged value.
 - **Field-line grid:** the Richardson step from 128 points per poloidal turn is within 0.05% of
   the converged eigenvalue; the plain three-point result is 1% low.
-- **Radial grid:** the maximum over 16 field lines and 9 ballooning parameters agrees within 5%
-  between ns = 41 and 101, while `λ(s)` on one line is rough and changes sign twice between
-  s = 0.80 and 0.83.
 
 Details and the optimization recipe: [stability theory](docs/explanation/confinement.rst) and
 [objectives](docs/reference/objectives.rst).
@@ -288,7 +284,7 @@ python examples/optimization/QI_optimization_bootstrap_er.py
 | β (target 1.5 %) | 1.50 % | 1.50 % |
 | rms(`<j·B>` equilibrium − DKX) / rms(DKX) | 1.8 % | 1.7 % |
 
-The consistency error is taken on four kinetic surfaces, between which the profile is a monotone cubic through the DKX values; the script asserts it stays below 5 %. The final toroidal current is 269 kA. A full run takes 10 to 12 min on 8 CPU cores of a shared workstation, compilation included, and the CI smoke pass about 5 min ([figure script](docs/_static/figures/sources/make_qi_bootstrap_er_figure.py)).
+The consistency error is taken on four kinetic surfaces, between which the profile is a monotone cubic through the DKX values; the script asserts it stays below 5 %. The final toroidal current is 269 kA ([figure script](docs/_static/figures/sources/make_qi_bootstrap_er_figure.py)).
 
 ### Piecewise omnigenity
 
@@ -321,8 +317,8 @@ Accepted iterates of `single_stage_optimization.py` (left, fixed boundary in vac
 `examples/optimization/single_stage_optimization.py` adjusts the plasma boundary and the coils
 against one weighted objective, solving the equilibrium implicitly at every step;
 `single_stage_free_boundary_optimization.py` couples them through a true free-boundary solve. Both
-print final plasma and coil metrics. Each free-boundary trial is Newton-refined onto the root of the
-coupled plasma-vacuum residual, where its gradient is exact.
+print final plasma and coil metrics. Each free-boundary trial is Newton-anchored on the root of the
+coupled plasma-vacuum residual and differentiated there.
 
 ## Open mirrors and stellarator-mirror hybrids
 
@@ -368,10 +364,10 @@ which lanes are validated: [mirror guide](https://vmex.readthedocs.io/en/latest/
 ## Fields, coils and free boundary
 
 The equilibrium exposes Cartesian `B()` and its first three derivatives, with VJPs, anywhere inside
-the plasma (`set_points_xyz`, `set_points_flux`); it reads the current 10 to 70 times more
-accurately than the WOUT file. Outside, `vj.VmecExtender.from_file("wout_my_case.nc",
-external_field=coils.B)` adds the plasma's virtual-casing field to the coils, accurate to about 1e-12
-down to 0.01 minor radii. Coil and MGRID fields enter free-boundary solves as `MgridField`
+the plasma (`set_points_xyz`, `set_points_flux`); between s = 0.25 and 0.75 it reads the current 10
+to 70 times more accurately than the WOUT file. Outside, `vj.VmecExtender.from_file("wout_my_case.nc",
+external_field=coils.B)` adds the plasma's virtual-casing field to the coils; with 96 source samples
+per period its relative error stays below 1e-8 from 1e-4 minor radii outward. Coil and MGRID fields enter free-boundary solves as `MgridField`
 (trilinear or tricubic).
 
 ![Poincare sections of the extended field around finite-beta free-boundary QA equilibria, one with an iota = 1/2 island chain](docs/_static/figures/readme_extender_islands.webp)
@@ -402,14 +398,14 @@ Off by default, so VMEC2000 iteration parity is kept:
   ([explanation](https://vmex.readthedocs.io/en/latest/explanation/position-control.html)).
 - `vmex.relax_free_boundary_constraint` continues a converged free-boundary state with a weak
   spectral constraint, removing the bias that makes the LCFS differ from the coil field by 1e-3 to
-  1e-2 in `|B|`. It helps on vacuum and well-resolved decks (`|B|` error 3-10x lower, force error
-  4-15x lower); check it against the coil field at low resolution, where it can be worse.
+  1e-2 in `|B|`. It helps on vacuum and well-resolved decks (`|B|` error 3-9x lower, force error
+  2-15x lower); check it against the coil field at low resolution, where it can be worse.
   `result = vmex.solve_free_boundary(inp, external_field=field)`, then
   `relaxed = vmex.relax_free_boundary_constraint(inp, result, external_field=field)`.
   Example: `python examples/free_boundary_relax_constraint.py`
   ([how-to](https://vmex.readthedocs.io/en/latest/howto/free-boundary.html)).
 - `solve_multigrid(inp, lambda_m0_floor=1e-3)` adds a radial preconditioner for the m = 0 lambda
-  force of fixed-boundary stellarators converged to a very small `ftol`; iterations fall by up to 9%
+  force of fixed-boundary stellarators converged to a very small `ftol`
   ([iteration](https://vmex.readthedocs.io/en/latest/explanation/iteration.html)).
 
 ## Tracing from the axis to the wall
@@ -485,7 +481,7 @@ compilation included.
 at `s = 0.5`, `α = 0`: a linear `k_y` scan, the fastest-growing eigenfunction and a nonlinear adiabatic-electron ITG
 run (`a/L_T = 3`, `a/L_n = 1`, float32) that stops when the heat flux saturates or at `t_max = 800`. It prints the
 settings that determine the answer and the saturated heat flux with its standard error, and writes NetCDF output, a
-summary figure, the geometry and the flux traces; the seed alone moves the flux by about 10%. Options and
+summary figure, the geometry and the flux traces; on tokamaks the seed alone moves the flux by about 10%. Options and
 `TurbulenceSettings`: [guide](docs/howto/turbulence.md).
 
 ![vmex --turbulence summary: heat flux, growth-rate and flux spectra, phi(x,y), eigenfunction, zonal energy](docs/_static/figures/readme_turbulence.webp)
@@ -493,7 +489,7 @@ summary figure, the geometry and the flux traces; the seed alone moves the flux 
 ## Shear-Alfvén eigenmodes
 
 `vmex --alfven` (needs `vmex[alfven]`) runs [ALFVEX](https://github.com/uwplasma/ALFVEX) on a solved equilibrium or a WOUT:
-the continuum of each mode family, its gaps (TAE, EAE, NAE, MAE, HAE, and BAE with pressure) and one gap eigenmode
+the continuum of each mode family, its gaps (TAE, EAE, MAE, HAE, and BAE with pressure) and one gap eigenmode
 clear of the continuum ([options](docs/reference/cli.rst)), in about 30 s after the solve.
 
 ![vmex --alfven: continuum of one mode family coloured by dominant m with the gaps over their radial range, the mode harmonics, and the mode in the poloidal plane](docs/_static/figures/readme_alfven.webp)
@@ -624,17 +620,17 @@ scores VMEX, VMEC2000 and DESC against them.
 - The exact solutions exposed two VMEX defects that resolution studies missed, both fixed: the
   field at the axis (#452) and refinement before derivatives (#453).
 - At mid-radius the continuous field gives the current 23–450 times more accurately than the
-  WOUT file; B is right to 1e-5.
+  WOUT file.
 - Without stellarator symmetry the full basis adds no error: `tau = 0` reproduces the symmetric
-  solution to every digit, and mirror pairs agree to 1e-9.
+  solution to every digit.
 - With `tau != 0` the `iota = 2` family is degenerate: VMEX converges to a neighbouring
   equilibrium that differs by 8e-4 at every resolution. See the
   [validation record](docs/explanation/validation.md#exact-equilibria).
 - [Sengupta et al. (2026)](https://arxiv.org/abs/2610.28466) provide exact nonsymmetric vacuum
   fields with nested surfaces. From their boundary and flux alone, the bundled
-  [checks](tests/test_exact_vacuum.py) recover the transform to 5.8e-5 (paraboloidal) and
-  5.4e-5 (ellipsoidal, without stellarator symmetry) for `ns = 65`, `mpol = 7`, `ntor = 14`
-  over `0.2 < s < 0.9`. The near-axis error remains 3e-4–1e-3.
+  [checks](tests/test_exact_vacuum.py) recover the transform within 2e-4 (paraboloidal, and
+  ellipsoidal without stellarator symmetry) for `ns = 65`, `mpol = 7`, `ntor = 14` over
+  `0.2 < s < 0.9`.
 - The sheared finite-pressure families remain a failed recovery benchmark for VMEX and VMEC2000;
   the exact-reference identities and the successful integer-family solves do not validate them.
 
@@ -683,7 +679,7 @@ python examples/take_fixed_boundary_gradients.py
 | Field lines outside a finite-beta plasma | `python examples/vmex_fieldline_tracing_finite_beta.py` | `vmex[coils,freeb]` |
 | Effective ripple | `python examples/epsilon_effective.py` | `vmex[neoclassical]` |
 | Independent-case ensembles | `python examples/parallel_ensemble_scan.py` | core |
-| Open mirrors | `mirror/mirror_fixed_boundary_nonaxisymmetric.py`, `mirror/mirror_free_boundary_beta_scan.py`, `mirror/mirror_exterior_field.py` | core; the beta scan needs `vmex[coils]`; the exterior field needs a `virtual-casing-jax` with `virtual_casing_jax.mirror` |
+| Open mirrors | `mirror/mirror_fixed_boundary_nonaxisymmetric.py`, `mirror/mirror_free_boundary_beta_scan.py`, `mirror/mirror_exterior_field.py` | core; the beta scan needs `vmex[coils]`; the exterior field needs `vmex[freeb]` |
 | Research force-balance polishing | `python examples/force_balance_polishing.py` | core |
 
 The optimization scripts set resolutions, weights and iteration budgets near the top; check them before a research run.
