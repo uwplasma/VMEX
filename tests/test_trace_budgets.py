@@ -535,9 +535,9 @@ def test_jax_lanes_reuse_host_executables_and_full_jit_reference_agrees():
     value-and-gradient lanes return the host pair exactly and compile no
     second copy of the Jacobian — and the full-jit reference the host lane
     is checked against: one program, no callback, no warm recompile, and
-    agreement to ``_FULL_JIT_HOST_AGREEMENT``.
+    agreement to ``_FULL_JIT_HOST_AGREEMENT``.  The budgets are the CPU's.
     """
-    env = dict(os.environ)
+    env = dict(os.environ, JAX_PLATFORMS="cpu")
     env["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(ROOT), env.get("PYTHONPATH", "")) if part
     )
