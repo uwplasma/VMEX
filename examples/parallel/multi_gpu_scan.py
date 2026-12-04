@@ -4,10 +4,10 @@
 ``solve_ensemble`` solves its members concurrently. With more than one GPU
 visible to this process and a member large enough for the GPU, it deals the
 members over the GPUs on its own and returns every result on the first GPU,
-so the member states stack into one array. ``devices=`` chooses the GPUs
-yourself (the results then stay where they were solved), and ``devices=[]``
-keeps every member on the default device. ``CUDA_VISIBLE_DEVICES`` limits the
-GPUs the process sees.
+so the member states stack into one array. ``devices=`` chooses the devices
+yourself (results also come back on the first), and ``device=`` keeps every
+member on one device. ``CUDA_VISIBLE_DEVICES`` limits the GPUs the process
+sees.
 
 Without a GPU, as in the test suite, the same script runs on the CPU.
 """
@@ -63,7 +63,6 @@ seconds = time.perf_counter() - started
 
 homes = {str(device) for r in results for device in r.state.R_cos.devices()}
 print(f"{SCAN_SIZE} members in {seconds:.1f} s, results on {sorted(homes)}")
-rmnc = jnp.stack([r.state.R_cos for r in results]) if len(homes) == 1 else None
-print("stacked R_cos:", None if rmnc is None else rmnc.shape)
+print("stacked R_cos:", jnp.stack([r.state.R_cos for r in results]).shape)
 for k, r in enumerate(results):
     print(f"  phiedge {members[k].phiedge:.5f}  wb {r.wb:.6e}  iterations {r.iterations}")

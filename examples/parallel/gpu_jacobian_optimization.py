@@ -67,7 +67,7 @@ qs = opt.QuasisymmetryRatioResidual(np.linspace(0.1, 1.0, 10), helicity_m=1, hel
 terms = [(qs, 0.0, 1.0), (opt.aspect_ratio, 6.0, 1.0),
          (opt.min_abs_iota, opt.at_least(0.42), 10.0)]
 exact = opt.VmecProblem.from_tuples(inp, terms, max_mode=MAX_MODE, device=JACOBIAN_DEVICE)
-finite = opt.VmecProblem.from_tuples(inp, terms, max_mode=MAX_MODE,
+finite = opt.VmecProblem.from_tuples(inp, terms, max_mode=MAX_MODE, device="cpu",
                                      derivative_method="finite_difference", workers=FD_WORKERS)
 x0 = np.asarray(exact.x0, dtype=float)
 x1 = x0 + 1e-3 * np.maximum(np.abs(x0), 1e-2)  # a second point: the problems cache the first
