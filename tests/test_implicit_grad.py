@@ -1228,7 +1228,8 @@ def test_plain_solve_hold_m1_keyword_holds_the_lasym_n0_entry(lasym):
     held = solver.solve(inp, cfg.resolution, hold_m1=True, **kwargs).state
     released = solver.solve(inp, cfg.resolution, **kwargs).state
     guess = np.asarray(solver._initial_state(rt.setup).Z_cos)[:, k]
-    np.testing.assert_array_equal(np.asarray(held.Z_cos)[:, k], guess)
+    # the guess is built where the parameters live: 1e-17 round-off on a GPU against an exact CPU 0
+    np.testing.assert_allclose(np.asarray(held.Z_cos)[:, k], guess, rtol=0.0, atol=1e-15)
     np.testing.assert_array_equal(np.asarray(held.Z_cos), np.asarray(x_held.Z_cos))
     assert np.max(np.abs(np.asarray(released.Z_cos)[:, k] - guess)) > 1e-6
     inner = im._holding_m1(solver.solve)(inp, cfg.resolution, hold_m1=False, **kwargs).state
