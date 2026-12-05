@@ -1,4 +1,4 @@
-# Run a quick gyrokinetic turbulence simulation
+# Run a gyrokinetic turbulence simulation
 
 `vmex --turbulence` solves an input (or reads a `wout_*.nc`), samples one flux tube and runs
 [GKX](https://github.com/uwplasma/GKX), uwplasma's JAX gyrokinetic code, on it. It needs the
@@ -10,12 +10,15 @@ vmex input.my_case --turbulence
 vmex wout_my_case.nc --turbulence --outdir turb
 ```
 
-Three GKX runs follow the equilibrium, each printed with its elapsed time and an estimate of the time left:
+Three GKX runs follow the equilibrium, each printed with its elapsed time:
 
 1. a linear `k_y` scan: the growth rate `γ(k_y)` and real frequency `ω(k_y)` of the dominant mode;
 2. one linear run at the fastest-growing `k_y`, for the eigenfunction `φ(θ)`;
 3. a nonlinear simulation. GKX stops it when the heat-flux window statistics converge
-   (`run_to = "saturation"`) or at `t_max`, whichever comes first.
+   (`run_to = "saturation"`) or at `t_max`, whichever comes first. It sets the cost and prints its progress with
+   an estimate of the time left: at the defaults it takes about 25 minutes on one A100 GPU and much longer on CPU
+   cores. `--turbulence-tmax` caps it; below `t = 300`, the earliest start of the saturation window, the mean is
+   indicative only.
 
 GKX chooses the solvers. Linear runs integrate in time and fall back to a Krylov eigensolve when the fit
 is not a clean growing mode. Nonlinear runs use the adaptive CFL-controlled RK4 step.

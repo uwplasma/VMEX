@@ -340,8 +340,9 @@ def build_parser() -> argparse.ArgumentParser:
             "tube of the solved equilibrium or a wout_*.nc: linear ky scan (gamma, omega, "
             "eigenfunction) plus a nonlinear ITG run to saturation (heat/particle flux, spectra, "
             "phi(x,y)). Defaults: s=0.5, alpha=0, a/LTi=3, a/Ln=1, adiabatic electrons, 96x96 grid, "
-            "three poloidal turns, float32. Writes *_turbulence.out.nc (GKX), *_turbulence*.png, "
-            "*_turbulence.json and the GKX decks; everything else is TurbulenceSettings in Python."
+            "three poloidal turns, float32. The nonlinear run sets the cost: up to t=800 it takes about 25 minutes "
+            "on one A100 GPU and much longer on CPU cores; --turbulence-tmax caps it. Writes *_turbulence.out.nc (GKX), "
+            "*_turbulence*.png, *_turbulence.json and the GKX decks; everything else is TurbulenceSettings in Python."
         ),
     )
     p.add_argument("--turbulence-s", type=float, default=0.5,
