@@ -138,6 +138,12 @@ def test_fingerprint_follows_the_cpu_not_the_host(monkeypatch, tmp_path):
     assert fingerprint("nid001", "avx2 fma") == fingerprint("nid002", "avx2 fma")
     assert fingerprint("nid001", "avx2 fma") != fingerprint("nid001", "avx2 fma avx512f")
     assert fingerprint("nid001", None) != fingerprint("nid002", None)
+    # every distinct per-core value counts (hybrid and big.LITTLE parts)
+    one = fingerprint("nid001", "avx2 fma")
+    cpuinfo.write_text(cpuinfo.read_text() * 2)
+    assert _compat._cache_machine_fingerprint() == one
+    cpuinfo.write_text(cpuinfo.read_text() + "flags\t\t: avx2\n")
+    assert _compat._cache_machine_fingerprint() != one
 
 
 class _PolicyConfig:

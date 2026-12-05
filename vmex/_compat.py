@@ -274,13 +274,13 @@ def _jaxlib_backend_identity() -> list[str]:
 def _cache_machine_fingerprint() -> str:
     """Return the per-machine subdirectory name of the compilation cache.
 
-    Persistent-cache entries are native executables, and JAX's own key does
-    not hold the host CPU: a loader that meets an XLA:CPU entry built for
-    other CPU features only logs "Target machine feature ... is not
-    supported on the host machine" and runs it anyway.  The directory is
-    therefore keyed on what the compiler targets: OS, architecture, CPU
-    model, family, stepping and feature flags (``/proc/cpuinfo``, or
-    ``sysctl`` on macOS), Python, and the jaxlib build
+    Persistent-cache entries are native executables.  JAX's key and the
+    serialized-executable key (:mod:`vmex.core.aot`) both hold the compile
+    target (CPU name and features), so an entry built for another CPU is a
+    miss; the directory keeps those apart on disk as well, keyed on OS,
+    architecture, every distinct per-core CPU model, family, stepping,
+    variant, revision and feature value (``/proc/cpuinfo``, or ``sysctl``
+    on macOS), Python, and the jaxlib build
     (:func:`_jaxlib_backend_identity`).  Identical nodes of a cluster and
     successive containers on one machine share a directory, so a job on a
     new node reuses what an earlier job compiled; any CPU or compiler
@@ -303,20 +303,19 @@ def _cache_machine_fingerprint() -> str:
     parts.extend(_jaxlib_backend_identity())
     cpu: list[str] = []
     try:
-        wanted = ("model name", "cpu family", "model", "stepping", "flags",
-                  "Features", "CPU implementer", "CPU part")
+        wanted = ("model name", "cpu family", "model", "stepping", "flags", "Features",
+                  "CPU implementer", "CPU variant", "CPU part", "CPU revision")
         with open(_CPUINFO_FILE, encoding="utf-8", errors="ignore") as fh:
-            for line in fh:
-                key, _, value = (part.strip() for part in line.partition(":"))
-                if key in wanted and not any(c.startswith(key + "=") for c in cpu):
-                    cpu.append(f"{key}={value}")
+            cpu = sorted({f"{key}={value}" for key, _, value in
+                          (map(str.strip, line.partition(":")) for line in fh)
+                          if key in wanted})
     except OSError:
         pass
     if platform.system() == "Darwin":
         try:
             import subprocess
-            for key in ("machdep.cpu.brand_string", "hw.optional.arm.FEAT_SME",
-                        "hw.cpufamily"):
+            for key in ("machdep.cpu.brand_string", "machdep.cpu.features",
+                        "hw.optional.arm.FEAT_SME", "hw.cpufamily"):
                 out = subprocess.run(["sysctl", "-n", key], capture_output=True,
                                      text=True, timeout=2)
                 if out.returncode == 0 and out.stdout.strip():

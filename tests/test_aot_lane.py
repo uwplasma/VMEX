@@ -97,6 +97,20 @@ def test_fallbacks_never_block_a_call(tmp_path, monkeypatch):
         changed.setattr(aot.jaxlib, "__version__", aot.jaxlib.__version__ + "-changed")
         np.testing.assert_array_equal(aot.AotLane(fn)(x, y), want)
     assert len(list((tmp_path / "aot").glob("*.aot"))) == entries + 1
+    real = aot.xla_client.get_topology_for_devices
+
+    class OtherCpu:                                   # same host, other CPU features
+        def __init__(self, devices):
+            self.real = real(devices)
+
+        def serialize(self):
+            return self.real.serialize() + b"+avx512f"
+    with monkeypatch.context() as other:
+        other.setattr(aot, "xla_client", type("Client", (), {"get_topology_for_devices": OtherCpu}))
+        np.testing.assert_array_equal(aot.AotLane(fn)(x, y), want)
+        assert len(list((tmp_path / "aot").glob("*.aot"))) == entries + 2
+        other.setattr(aot, "xla_client", None)
+        assert aot.AotLane(fn).executable(x, y) is None             # target unreadable
     with monkeypatch.context() as unknown:
         unknown.setattr(aot, "_SOURCE_HASH", None)
 

@@ -8,8 +8,8 @@ executable next to the persistent cache (``<cache>/aot``), and later
 processes deserialize it directly, with no trace, lower or key hash.
 
 Entries are keyed on the lane name, VMEX and solver dependency source hashes,
-JAX/JAXlib and target compiler versions, the backend, the device kind (one
-cache directory serves every node with the same CPU, whatever its GPUs) and
+JAX/JAXlib and target compiler versions, the backend, the device's compile
+target (CPU name and features, or GPU kind, as JAX's own key) and
 call structure (pytree definition, leaf shapes,
 dtypes, weak types, commitment, static arguments).  The lowering is the one
 the jitted lane would build, so results are bit-identical.  Any miss, load
@@ -33,6 +33,7 @@ import jax
 import jaxlib
 import numpy as np
 from jax.experimental import serialize_executable as _se
+from jax._src.lib import xla_client
 
 _LANES: list = []               #: every AotLane, for :func:`release`
 MAX_FILES = 64                  #: executables kept per cache directory
@@ -91,6 +92,20 @@ try:  # JAX 0.12.1 unpickles the singleton as a second object that its gradient
         copyreg.pickle(type(_auto_layout()), lambda _: (_auto_layout, ()))
 except ImportError:
     pass
+
+
+def _target(device: Any) -> str | None:
+    """Digest of the device's compile target, or None when it cannot be read.
+
+    The serialized topology is what JAX's own cache key hashes: on the CPU
+    the LLVM target triple, CPU name and feature list, on a GPU the device
+    kind.  A blob compiled for another target therefore never loads.
+    """
+    try:
+        topology = xla_client.get_topology_for_devices([device]).serialize()
+    except Exception:
+        return None
+    return hashlib.sha256(topology).hexdigest()
 
 
 def _directory() -> Path | None:
@@ -207,11 +222,12 @@ class AotLane:
         if hit is not None:
             return hit
         source_hash = _source_hash()
-        if source_hash is None:
+        target = _target(device)
+        if source_hash is None or target is None:
             return None
         digest = hashlib.sha256("\n".join(
             (self.name, self.identity, source_hash, jax.__version__, jaxlib.__version__,
-             str(getattr(device.client, "platform_version", "")), device.device_kind,
+             str(getattr(device.client, "platform_version", "")), target,
              jax.default_backend(), os.environ.get("XLA_FLAGS", ""),
              text)).encode()).hexdigest()[:32]
         path = directory / f"{self.name}-{digest}.aot"
