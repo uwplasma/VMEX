@@ -346,8 +346,8 @@ def zero_m1_z_force(force: SpectralForce, enabled: Array) -> SpectralForce:
 
     VMEC2000: ``residue.f90`` (``constrain_m1``: ``IF (fsqz < FThreshold .OR.
     iter2 < 2) gcz = 0``).  ``enabled`` is a traced scalar (bool or 0/1 float,
-    typically :func:`m1_zero_condition`), so no retracing occurs when the
-    condition flips.
+    typically :func:`m1_zero_condition`), or one value per ``n``, so no
+    retracing occurs when the condition flips.
     """
     updates: dict[str, Array] = {}
     for name in ("force_Z_cs", "force_Z_cc"):

@@ -1217,7 +1217,7 @@ def _prefetch_stage_lane_set(
         ns_i = int(resolution.ns)
         dtype = rt.setup.s_full.dtype
         zeros_edge = jnp.zeros((basis.ntheta3, basis.nzeta), dtype=dtype)
-        rt_fixed = replace(rt, lfreeb=False, bsqvac_edge=zeros_edge,
+        rt_fixed = replace(rt, lfreeb=False, release_m1_n0=True, bsqvac_edge=zeros_edge,
                            presf_ns_scale=jnp.asarray(0.0, dtype=dtype))
         rt_freeb = replace(
             rt, lfreeb=True, jmax=ns_i, bsqvac_edge=zeros_edge,
@@ -1713,7 +1713,7 @@ def _solve_free_boundary_stage(
                 "carried vacuum-pressure grid has shape "
                 f"{tuple(carried_edge.shape)}, expected {tuple(zeros_edge.shape)}"
             )
-    rt_fixed = replace(rt, lfreeb=False, bsqvac_edge=zeros_edge,
+    rt_fixed = replace(rt, lfreeb=False, release_m1_n0=True, bsqvac_edge=zeros_edge,
                        presf_ns_scale=jnp.asarray(0.0, dtype=dtype))
     rt_freeb = replace(
         rt, lfreeb=True, jmax=ns, bsqvac_edge=carried_edge,
@@ -1906,7 +1906,7 @@ def _solve_free_boundary_stage(
                     carried_edge = jnp.asarray(
                         vacuum_continuation.bsqvac, dtype=dtype)
             rt_fixed = replace(
-                rt, lfreeb=False, bsqvac_edge=zeros_edge,
+                rt, lfreeb=False, release_m1_n0=True, bsqvac_edge=zeros_edge,
                 presf_ns_scale=jnp.asarray(0.0, dtype=dtype),
             )
             rt_freeb = replace(

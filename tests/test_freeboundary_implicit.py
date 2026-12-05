@@ -125,23 +125,44 @@ def test_lasym_free_boundary_under_the_implicit_hold_keeps_the_vmec2000_root():
     The implicit lanes hold the m = 1 constrained family on the guess
     (``HOLD_M1``); at fixed boundary that is a gauge choice.  Held at free
     boundary, the edge stays on the input's ``RBS(0,1) - ZBC(0,1)`` and the
-    root moves: here by 1.3e-5 (edge m = 1 coefficients), and on the shipped
-    up-down asymmetric PF-coil tokamak (ns 16, mpol 8) the iteration stalls.
+    root moves by 1.3e-5 (edge m = 1 coefficients); on the shipped up-down
+    asymmetric PF-coil tokamak (ns 16, mpol 8) the iteration stalls.
     """
     from vmex.core.solver import HOLD_M1
 
     inp = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]))
-    field, roots = lasym_free_field(), []
+    field, results = lasym_free_field(), []
     for hold in (False, True):
         token = HOLD_M1.set(hold)
         try:
-            roots.append(solve_free_boundary(inp, external_field=field, ftol=1.0e-11,
-                                             max_iterations=4000).state)
+            results.append(solve_free_boundary(inp, external_field=field, ftol=1.0e-11, max_iterations=4000))
         finally:
             HOLD_M1.reset(token)
-    plain, held = (np.asarray(root.Z_cos) for root in roots)
+    plain, held = (np.asarray(r.state.Z_cos) for r in results)
     assert abs(plain[-1, 1]) > 1.0e-6  # the edge left the guess's R- = 1e-4 ...
     np.testing.assert_allclose(held, plain, rtol=0, atol=1.0e-12)  # ... in both lanes
+    # VMEC2000 on the same deck and generated mgrid, ns 8, ftol 1e-11: edge zmnc(m=0),
+    # rmns(m=1), zmnc(m=1), rmnc(m=0) and the axis zmnc(m=0).
+    r = results[1]
+    xm = np.asarray(r.xm)
+    k0, k1 = int(np.flatnonzero(xm == 0)[0]), int(np.flatnonzero(xm == 1)[0])
+    got = [np.asarray(r.zmnc)[-1, k0], np.asarray(r.rmns)[-1, k1], np.asarray(r.zmnc)[-1, k1],
+           np.asarray(r.rmnc)[-1, k0], np.asarray(r.zmnc)[0, k0]]
+    vmec2000 = [4.0508437644753e-3, -6.840914830186e-4, -6.953288829707e-4, 1.6040238847235, 3.39631030408e-3]
+    np.testing.assert_allclose(got, vmec2000, rtol=0, atol=1.0e-11)
+
+
+def test_fixed_boundary_implicit_solve_ignores_lfreeb():
+    """A fixed-boundary implicit solve of a deck with ``LFREEB = T`` keeps the held n = 0 entry."""
+    inp = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]))
+    states = []
+    for lfreeb in (True, False):
+        deck = dataclasses.replace(inp, lfreeb=lfreeb)
+        cfg = im.make_config(deck, ftol=1.0e-11, max_iterations=3000)
+        state = im.solve_implicit(im.params_from_input(deck), cfg)
+        states.append(np.concatenate([np.asarray(getattr(state, f)).ravel()
+                                      for f in ("R_cos", "R_sin", "Z_cos", "Z_sin")]))
+    np.testing.assert_array_equal(states[0], states[1])
 
 
 def test_free_boundary_config_rejects_fixed_boundary_input():
