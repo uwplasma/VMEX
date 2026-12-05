@@ -103,8 +103,9 @@ def test_fallbacks_never_block_a_call(tmp_path, monkeypatch):
         def __init__(self, devices):
             self.real = real(devices)
 
-        def fingerprint(self):
-            return self.real.fingerprint() + 1
+        def __getattr__(self, name):                 # fingerprint, or serialize before JAX 0.10
+            value = getattr(self.real, name)
+            return lambda: value() + (1 if name == "fingerprint" else b"+avx512f")
     with monkeypatch.context() as other:
         other.setattr(aot, "xla_client", type("Client", (), {"get_topology_for_devices": OtherCpu}))
         np.testing.assert_array_equal(aot.AotLane(fn)(x, y), want)
