@@ -642,29 +642,8 @@ def tomnsps(
     Returns a :class:`SpectralForce` with the symmetric blocks set (the
     ``ss/cs`` blocks are ``None`` for 2D runs, ``ntor = 0``).
     """
+    kernels = {k: v for k, v in locals().items() if k.startswith(("force_", "constraint_"))}
     _validate_tomnsp_inputs(force_R_even, trig, mpol, ntor)
-    kernels = {
-        "force_R_even": force_R_even,
-        "force_R_odd": force_R_odd,
-        "force_R_du_even": force_R_du_even,
-        "force_R_du_odd": force_R_du_odd,
-        "force_R_dv_even": force_R_dv_even,
-        "force_R_dv_odd": force_R_dv_odd,
-        "force_Z_even": force_Z_even,
-        "force_Z_odd": force_Z_odd,
-        "force_Z_du_even": force_Z_du_even,
-        "force_Z_du_odd": force_Z_du_odd,
-        "force_Z_dv_even": force_Z_dv_even,
-        "force_Z_dv_odd": force_Z_dv_odd,
-        "force_lambda_du_even": force_lambda_du_even,
-        "force_lambda_du_odd": force_lambda_du_odd,
-        "force_lambda_dv_even": force_lambda_dv_even,
-        "force_lambda_dv_odd": force_lambda_dv_odd,
-        "constraint_R_even": constraint_R_even,
-        "constraint_R_odd": constraint_R_odd,
-        "constraint_Z_even": constraint_Z_even,
-        "constraint_Z_odd": constraint_Z_odd,
-    }
     work = _tomnsp_theta_stage(kernels, mpol=mpol, trig=trig)
     # tomnsps wiring (tomnsp_mod.f):
     #   frcc = w1.cosnv + w2.sinnvn ; fzsc = w7.cosnv + w8.sinnvn ; flsc = w11/w12
@@ -737,29 +716,8 @@ def tomnspa(
     Returns a :class:`SpectralForce` with the antisymmetric blocks set (the
     ``cs/ss`` blocks are ``None`` for 2D runs, ``ntor = 0``).
     """
+    kernels = {k: v for k, v in locals().items() if k.startswith(("force_", "constraint_"))}
     _validate_tomnsp_inputs(force_R_even, trig, mpol, ntor)
-    kernels = {
-        "force_R_even": force_R_even,
-        "force_R_odd": force_R_odd,
-        "force_R_du_even": force_R_du_even,
-        "force_R_du_odd": force_R_du_odd,
-        "force_R_dv_even": force_R_dv_even,
-        "force_R_dv_odd": force_R_dv_odd,
-        "force_Z_even": force_Z_even,
-        "force_Z_odd": force_Z_odd,
-        "force_Z_du_even": force_Z_du_even,
-        "force_Z_du_odd": force_Z_du_odd,
-        "force_Z_dv_even": force_Z_dv_even,
-        "force_Z_dv_odd": force_Z_dv_odd,
-        "force_lambda_du_even": force_lambda_du_even,
-        "force_lambda_du_odd": force_lambda_du_odd,
-        "force_lambda_dv_even": force_lambda_dv_even,
-        "force_lambda_dv_odd": force_lambda_dv_odd,
-        "constraint_R_even": constraint_R_even,
-        "constraint_R_odd": constraint_R_odd,
-        "constraint_Z_even": constraint_Z_even,
-        "constraint_Z_odd": constraint_Z_odd,
-    }
     work = _tomnsp_theta_stage(kernels, mpol=mpol, trig=trig)
     # tomnspa wiring (tomnsp_mod.f):
     #   frsc = w3.cosnv + w4.sinnvn ; fzcc = w5.cosnv + w6.sinnvn ; flcc = w9/w10
