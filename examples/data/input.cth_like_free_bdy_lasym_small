@@ -1,8 +1,8 @@
 &INDATA
 
 ! Free-boundary CTH-like LASYM fixture for fixed-budget tests: it does not
-! converge. VMEX and VMEC2000 both end its 1000 iterations near fsq 0.1, and
-! with NITER = 20000 VMEC2000 stalls at fsq 8.5e-4 while DELT decays. It is
+! converge. VMEX ends its 1000 iterations at fsq about 7e-2 and VMEC2000 does not
+! converge either; with NITER = 20000 VMEC2000 stalls at fsq 8.5e-4 while DELT decays. It is
 ! cth_like_free_bdy with a small asymmetric perturbation on a reduced mgrid.
 ! To solve a free-boundary equilibrium, run input.cth_like_free_bdy.
   MGRID_FILE = 'mgrid_cth_like_lasym_small.nc',
