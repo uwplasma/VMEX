@@ -586,6 +586,9 @@ def test_jac75_retry_rebuilds_vacuum_and_converges(capsys):
     assert "VACUUM PRESSURE TURNED ON" in output
     assert result.converged
     assert max(result.fsqr, result.fsqz, result.fsql) <= 1.0e-10
+    # pressure balance across the edge, B_vac^2/2 = B^2/2 + p (DEL-BSQ):
+    # 3.8e-3 converged (half-grid extrapolation); a 3 % vacuum term gives 2.9e-2
+    assert result.vacuum.delbsq < 1.0e-2
 
 
 def test_vacuum_step_skip_reuses_cached_matrix(ab_inputs):
