@@ -1555,8 +1555,8 @@ def _solve_free_boundary_stage(
     :class:`~vmex.core.mgrid.MgridField`-compatible object with a
     ``b_cyl(r, phi, z)`` method — e.g. a direct-coil Biot-Savart field).
     Raises :class:`~vmex.core.errors.MgridNotFoundError` when the deck's
-    mgrid file is missing and no field is supplied (callers such as the CLI
-    implement VMEC2000's warn-and-fall-back-to-fixed-boundary policy).
+    mgrid file is missing and no field is supplied; the CLI stops with exit
+    code 5 (VMEC2000 instead warns and runs the deck as fixed boundary).
 
     ``error_on_no_convergence=False`` returns the final state instead of
     raising when NITER is exhausted (useful against unconverged goldens).

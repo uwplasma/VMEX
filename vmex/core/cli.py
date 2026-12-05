@@ -25,8 +25,8 @@ Free-boundary routing (``LFREEB = T``):
   console output (``In VACUUM`` block, ``VACUUM PRESSURE TURNED ON`` banner)
   and free-boundary wout metadata (``nextcur``/``extcur``/``curlabel``/
   ``mgrid_mode``);
-- a missing mgrid file is an input error (exit code 5), as in STELLOPT's VMEC:
-  a free-boundary deck never silently runs as a fixed-boundary one;
+- a missing mgrid file is an input error (exit code 5), so a free-boundary
+  deck never runs as a fixed-boundary one (VMEC2000 warns and does);
 - ``MGRID_FILE = 'DIRECT_COILS'`` (or the ``--coils`` flag) builds the external
   field from an ESSOS coils file (``essos.coils.Coils``): the Biot-Savart field
   is tabulated directly into an in-memory
