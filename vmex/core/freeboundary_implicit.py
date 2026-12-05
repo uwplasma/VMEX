@@ -380,7 +380,7 @@ def _projected_residual_lane(z, params, field_parameters, frozen, rcon0,
         presf_ns_scale=_presf_ns_scale_traceable(
             params, icfg.inp, int(icfg.resolution.ns)),
     )
-    state = im._held(state, rt)
+    state = im._held(state, rt, n0=False)
     if response is not None:
         bsqvac = _linearized_bsqvac(state, rt, response)
     elif fixed_bsqvac is None:
@@ -566,14 +566,14 @@ def _host_solve_and_mask_impl(
         )
         _FREE_MASK_CACHE[key] = mask
 
-    # Released gauge entries (ntor = 0) have no equation at the
+    # Released gauge entries (ntor = 0, lasym n = 0) have no equation at the
     # root; hold them at the one reference, as the adjoint does.  The m=1
     # family proper comes from p (im._held).
     project = im._dof_projector(icfg, jax.tree.map(jnp.asarray, mask))
 
     def held_directions(solved):
         ref = reference.result.state
-        return im._held(jax.tree.map(lambda a, b, c: a + b - c, project(solved), ref, project(ref)), rt)
+        return im._held(jax.tree.map(lambda a, b, c: a + b - c, project(solved), ref, project(ref)), rt, n0=False)
 
     state = held_directions(state)
 
@@ -855,7 +855,7 @@ def _solve_bwd_impl(cfg, saved, state_bar):
     )
     # The returned held family depends on p as well as entering the residual.
     _, held_pullback = jax.vjp(
-        lambda p: im._held(frozen, im.runtime_from_params(p, cfg.implicit)), params)
+        lambda p: im._held(frozen, im.runtime_from_params(p, cfg.implicit), n0=False), params)
     params_bar = jax.tree.map(jnp.add, params_bar, held_pullback(state_bar)[0])
     return params_bar, field_bar
 

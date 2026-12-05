@@ -362,13 +362,13 @@ def zero_m1_z_force(force: SpectralForce, enabled: Array) -> SpectralForce:
     return replace(force, **updates) if updates else force
 
 
-def hold_m1_family(state, source, modes: ModeTable, *, lasym: bool):
+def hold_m1_family(state, source, modes: ModeTable, *, lasym: bool, n0: bool = True):
     """``state`` with the m=1 constrained coordinate taken from ``source``.
 
     ``(Rss - Zcs)/2`` (lasym: ``(Rsc - Zcc)/2``, all n), whose force
     :func:`zero_m1_z_force` zeroes: the antisymmetric ``Z_sin`` part of each
-    ``(+n, -n)`` pair (lasym: the symmetric ``Z_cos`` part, and the
-    ``n = 0`` entry, which at finite mpol moves the surfaces too).
+    ``(+n, -n)`` pair (lasym: the symmetric ``Z_cos`` part, and, with ``n0``,
+    the ``n = 0`` entry, which at finite mpol moves the surfaces too).
     """
     m, n = np.asarray(modes.m, dtype=int), np.asarray(modes.n, dtype=int)
     index = {(a, b): k for k, (a, b) in enumerate(zip(m, n))}
@@ -382,7 +382,7 @@ def hold_m1_family(state, source, modes: ModeTable, *, lasym: bool):
     out = {"Z_sin": take(state.Z_sin, source.Z_sin, -1.0)} if pos.size else {}
     if lasym:
         z_cos = take(state.Z_cos, source.Z_cos, 1.0) if pos.size else jnp.asarray(state.Z_cos)
-        out["Z_cos"] = z_cos.at[:, index[(1, 0)]].set(jnp.asarray(source.Z_cos)[:, index[(1, 0)]])
+        out["Z_cos"] = z_cos.at[:, index[(1, 0)]].set(jnp.asarray((source if n0 else state).Z_cos)[:, index[(1, 0)]])
     return replace(state, **out) if out else state
 
 

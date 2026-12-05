@@ -119,6 +119,31 @@ def test_axisymmetric_cold_solve_converges_at_any_nzeta():
         fsql=result.fsql, vacuum_output=result.vacuum).xn_nyq)
 
 
+def test_lasym_free_boundary_under_the_implicit_hold_keeps_the_vmec2000_root():
+    """A free-boundary run releases the lasym m = 1, n = 0 entry as VMEC2000 ``residue.f90`` does.
+
+    The implicit lanes hold the m = 1 constrained family on the guess
+    (``HOLD_M1``); at fixed boundary that is a gauge choice.  Held at free
+    boundary, the edge stays on the input's ``RBS(0,1) - ZBC(0,1)`` and the
+    root moves: here by 1.3e-5 (edge m = 1 coefficients), and on the shipped
+    up-down asymmetric PF-coil tokamak (ns 16, mpol 8) the iteration stalls.
+    """
+    from vmex.core.solver import HOLD_M1
+
+    inp = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]))
+    field, roots = lasym_free_field(), []
+    for hold in (False, True):
+        token = HOLD_M1.set(hold)
+        try:
+            roots.append(solve_free_boundary(inp, external_field=field, ftol=1.0e-11,
+                                             max_iterations=4000).state)
+        finally:
+            HOLD_M1.reset(token)
+    plain, held = (np.asarray(root.Z_cos) for root in roots)
+    assert abs(plain[-1, 1]) > 1.0e-6  # the edge left the guess's R- = 1e-4 ...
+    np.testing.assert_allclose(held, plain, rtol=0, atol=1.0e-12)  # ... in both lanes
+
+
 def test_free_boundary_config_rejects_fixed_boundary_input():
     inp = dataclasses.replace(lasym_free_input(DATA), lfreeb=False)
     with pytest.raises(ValueError, match="LFREEB"):
