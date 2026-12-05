@@ -36,8 +36,8 @@ from __future__ import annotations
 
 import gc
 import functools
-import sys
 import threading
+import warnings
 from dataclasses import replace
 from typing import Any
 
@@ -217,19 +217,23 @@ _PREFETCH_ATTEMPTED: set = set()
 
 
 def _resolve_prefetch(prefetch_compile: bool | None) -> bool:
-    """``prefetch_compile=None``: on with at least four CPUs, stated once per process."""
+    """``prefetch_compile=None``: on with at least eight CPUs in the main thread, said once."""
     if prefetch_compile is not None:
         return bool(prefetch_compile)
+    if threading.current_thread() is not threading.main_thread():
+        return False     # threaded ensembles: one prefetch per worker would multiply memory
     from solvax import available_cpus
 
     cpus = available_cpus()
+    if cpus < 8:
+        return False
     if not _PREFETCH_ANNOUNCED:
         _PREFETCH_ANNOUNCED.append(cpus)
-        state = "compiles the next radial grid in a background thread" if cpus >= 4 \
-            else "compiles each radial grid when it starts"
-        print(f"VMEX: {state} ({cpus} CPUs; on from 4); prefetch_compile=True/False chooses",
-              file=sys.stderr)
-    return cpus >= 4
+        warnings.warn(
+            f"VMEX compiles the next radial grid in a background thread while the current one "
+            f"iterates ({cpus} CPUs; on from 8, about +5% peak memory); prefetch_compile=False "
+            "turns it off", RuntimeWarning, stacklevel=3)
+    return True
 
 
 _PREFETCH_ANNOUNCED: list = []
@@ -424,10 +428,11 @@ def solve_multigrid(
     the standalone CLI enables it.
 
     ``prefetch_compile=True`` overlaps compilation with iteration on cold
-    runs.  ``None`` (default) turns it on when the process may use at least
-    four CPUs and says so once: on two cores it raised the peak memory of a
-    QA solve by 45% for a 1.3 s gain, on sixteen by 7% for 1.5-2 s.  The
-    overlap works as follows: while rung k
+    runs.  ``None`` (default) turns it on, with a one-time notice, when the
+    process may use at least eight CPUs and the call runs on the main thread
+    (not inside a threaded ensemble): on four CPUs it raised the peak memory
+    of a QA solve by 44%, on sixteen by 5% for a 1.5-2 s gain.  The overlap
+    works as follows: while rung k
     iterates, a background thread AOT-compiles rung k+1's block-lane
     executable (the ladder is known up front).  Cache
     warming only — results are bit-identical, and any prefetch failure is
@@ -506,6 +511,7 @@ def solve_multigrid(
         if (
             prefetch_compile
             and mode == "cli"
+            and (verbose or (_placement_device(device, resolution) or jax.devices()[0]).platform == "cpu")
             and igrid + 1 < n_stages
             and not jax.config.jax_disable_jit
             and (
@@ -535,25 +541,27 @@ def solve_multigrid(
                     use_fft=use_fft_next, device=device,
                     lambda_m0_floor=lambda_m0_floor, hold_m1=hold_m1,
                 )
-        with device_context(device, resolution):
-            carry = _solve_stage(
-                rt, state, mode=mode, verbose=verbose, emit=emit,
-                time_step0=time_step0, nstep=nstep_cadence,
-                # initialize_radial.f resets ijacob at every NS stage, so
-                # both bad-Jacobian and LMOVE_AXIS first-force retries remain
-                # available after interpolation and on hot starts.
-                try_axis_reguess=True,
-                jacobian_retries=jacobian_retries,
-                residual_continuation=residual_continuation,
-                use_fft=stage_use_fft,
-                emit_legend=first_executed,
-            )
-        # Join the prefetch before any cache release below: a mid-compile
-        # jax.clear_caches() on another thread is the one interaction the
-        # overlap must never have.
-        if prefetch_thread is not None:
-            prefetch_thread.join()
-            prefetch_thread = None
+        try:
+            with device_context(device, resolution):
+                carry = _solve_stage(
+                    rt, state, mode=mode, verbose=verbose, emit=emit,
+                    time_step0=time_step0, nstep=nstep_cadence,
+                    # initialize_radial.f resets ijacob at every NS stage, so
+                    # both bad-Jacobian and LMOVE_AXIS first-force retries remain
+                    # available after interpolation and on hot starts.
+                    try_axis_reguess=True,
+                    jacobian_retries=jacobian_retries,
+                    residual_continuation=residual_continuation,
+                    use_fft=stage_use_fft,
+                    emit_legend=first_executed,
+                )
+        finally:
+            # Join the prefetch before any cache release (or exception) below: a
+            # mid-compile jax.clear_caches() on another thread is the one
+            # interaction the overlap must never have.
+            if prefetch_thread is not None:
+                prefetch_thread.join()
+                prefetch_thread = None
         first_executed = False
         ier = int(carry.ier)
         if (

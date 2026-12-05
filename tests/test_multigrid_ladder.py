@@ -672,11 +672,17 @@ def test_ladder_gives_up_with_more_iter_status_not_silently() -> None:
     assert VmecInput.from_indata_text("&INDATA\nLGIVEUP = T\nFGIVEUP = 3.0\n/\n").fgiveup == 3.0
 
 
-@pytest.mark.parametrize("cpus, on", [(2, False), (8, True)])
-def test_prefetch_default_follows_the_cpu_count_and_says_so(monkeypatch, capsys, cpus, on):
+@pytest.mark.parametrize("cpus, on", [(4, False), (8, True)])
+def test_prefetch_default_follows_the_cpu_count_and_says_so(monkeypatch, recwarn, cpus, on):
+    import threading
+
     monkeypatch.setattr("solvax.available_cpus", lambda: cpus)
     monkeypatch.setattr(multigrid, "_PREFETCH_ANNOUNCED", [])
     assert multigrid._resolve_prefetch(None) is on
     assert multigrid._resolve_prefetch(None) is on
-    assert capsys.readouterr().err.count("prefetch_compile=True/False chooses") == 1
+    assert sum("prefetch_compile=False" in str(w.message) for w in recwarn) == int(on)
     assert multigrid._resolve_prefetch(False) is False
+    seen = []
+    worker = threading.Thread(target=lambda: seen.append(multigrid._resolve_prefetch(None)))
+    worker.start(); worker.join()
+    assert seen == [False]          # threaded ensembles do not prefetch per worker
