@@ -270,3 +270,20 @@ def test_silent_gpu_solve_takes_while_lane_with_identical_iterates(monkeypatch) 
     assert calls
     assert int(loop.iterations) == int(block.iterations)
     np.testing.assert_allclose(float(loop.wb), float(block.wb), rtol=1e-12)
+
+
+def test_block_lane_carries_preconditioner_factors_across_refresh_intervals():
+    """Blocks of BLOCK_SIZE iterations restart inside the NS4 refresh interval with the
+    cached radial factors; the result equals one uninterrupted while lane bit for bit."""
+    import jax
+    import numpy as np
+
+    inp = VmecInput.from_file(str(DECK))
+    rt = solver.prepare_runtime(inp, solver.resolution_from_input(inp, ns=5), ftol=1e-30,
+                                max_iterations=3 * solver.NS4 + 3)
+    state = solver._initial_state(rt.setup)
+    runs = [solver._run_loop(state, rt, mode=mode, ijacob=0, verbose=False, emit=None,
+                             time_step0=0.9, nstep=200) for mode in ("cli", "jit")]
+    assert int(runs[0].iteration) == int(runs[1].iteration) > 2 * solver.NS4
+    for a, b in zip(jax.tree.leaves(runs[0].state), jax.tree.leaves(runs[1].state)):
+        np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
