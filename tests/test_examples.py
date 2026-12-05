@@ -277,7 +277,8 @@ def test_examples_follow_the_flat_template() -> None:
             if (isinstance(node, ast.Compare) and isinstance(node.left, ast.Name)
                     and node.left.id == "__name__"):
                 found.append("has a __main__ guard")
-            if isinstance(node, ast.Constant) and node.value == "_static":
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and (
+                    node.value == "_static" or ("_static/" in node.value and " " not in node.value)):
                 found.append("writes into docs/_static")
         if "optimization" in script.parts:
             assigned = {t.id for n in tree.body if isinstance(n, ast.Assign)
