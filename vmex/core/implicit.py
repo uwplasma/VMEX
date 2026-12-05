@@ -2133,10 +2133,10 @@ def _refined_state(cfg: ImplicitConfig, params: ImplicitParams,
         candidate_f = F(candidate, params)
         candidate_residual = float(_tree_norm(candidate_f))
         if np.isfinite(candidate_residual) and candidate_residual < base:
-            if candidate_residual <= tol:
-                correction = P(jax.tree.map(
-                    lambda a, b: a - b, candidate, z0))
-                return jax.tree.map(jnp.add, state, correction)
+            # Newton continues from the guess even when it already meets
+            # ``tol``: stopping there would leave the state wherever the
+            # previous trial's correction put it, so the same parameters
+            # would give values that depend on the call history.
             warm_z, warm = refine_from(candidate, candidate_f, candidate_residual)
             if warm <= tol:
                 correction = P(jax.tree.map(
