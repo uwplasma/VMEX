@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import gc
 import functools
+import sys
 import threading
 from dataclasses import replace
 from typing import Any
@@ -215,6 +216,25 @@ def _interpolate_state_lane(
 _PREFETCH_ATTEMPTED: set = set()
 
 
+def _resolve_prefetch(prefetch_compile: bool | None) -> bool:
+    """``prefetch_compile=None``: on with at least four CPUs, stated once per process."""
+    if prefetch_compile is not None:
+        return bool(prefetch_compile)
+    from solvax import available_cpus
+
+    cpus = available_cpus()
+    if not _PREFETCH_ANNOUNCED:
+        _PREFETCH_ANNOUNCED.append(cpus)
+        state = "compiles the next radial grid in a background thread" if cpus >= 4 \
+            else "compiles each radial grid when it starts"
+        print(f"VMEX: {state} ({cpus} CPUs; on from 4); prefetch_compile=True/False chooses",
+              file=sys.stderr)
+    return cpus >= 4
+
+
+_PREFETCH_ANNOUNCED: list = []
+
+
 def _launch_lane_prefetch(
     inp: VmecInput, *, ns_next: int, ftol_next: float, niter_next: int,
     lconm1: bool, time_step, tcon0, gamma, nstep, precon_type,
@@ -312,7 +332,7 @@ def solve_multigrid(
     raise_on_max_iterations: bool = True,
     use_fft: bool | None = None,
     release_stage_cache: bool = False,
-    prefetch_compile: bool = False,
+    prefetch_compile: bool | None = None,
     polish_force_balance: bool | str = False,
     polish_config: Any = None,
     lambda_m0_floor: float | None = None,
@@ -403,10 +423,11 @@ def solve_multigrid(
     It is false by default so repeated library solves retain warm executables;
     the standalone CLI enables it.
 
-    ``prefetch_compile=True`` (False by default: a library call must not
-    spawn background compile threads implicitly — concurrent prefetching
-    workers can exhaust CI-runner memory; the standalone CLI enables it)
-    overlaps compilation with iteration on cold runs: while rung k
+    ``prefetch_compile=True`` overlaps compilation with iteration on cold
+    runs.  ``None`` (default) turns it on when the process may use at least
+    four CPUs and says so once: on two cores it raised the peak memory of a
+    QA solve by 45% for a 1.3 s gain, on sixteen by 7% for 1.5-2 s.  The
+    overlap works as follows: while rung k
     iterates, a background thread AOT-compiles rung k+1's block-lane
     executable (the ladder is known up front).  Cache
     warming only — results are bit-identical, and any prefetch failure is
@@ -428,6 +449,7 @@ def solve_multigrid(
     polish = _resolve_force_balance_polish(
         inp, None, polish_force_balance
     )
+    prefetch_compile = _resolve_prefetch(prefetch_compile)
     ns_arr, ftol_arr, niter_arr, initial_state = _stage_ladder(
         inp, ns_array, ftol_array, niter_array, restart_from, initial_state)
     n_stages = int(ns_arr.size)
@@ -663,7 +685,7 @@ def solve_free_boundary_multigrid(
     coarse_grid_retry: bool = True,
     use_fft: bool | None = None,
     release_stage_cache: bool = False,
-    prefetch_compile: bool = False,
+    prefetch_compile: bool | None = None,
     position_control: Any = None,
 ) -> SolveResult:
     """Free-boundary solve over the VMEC2000 ``NS_ARRAY`` ladder.
@@ -716,10 +738,8 @@ def solve_free_boundary_multigrid(
     that holds the plasma at a target radius; the control state carries across
     rungs and the final correction is ``result.position_control``.
 
-    ``prefetch_compile=True`` (False by default, exactly like
-    :func:`solve_multigrid`: a library call must not spawn background
-    compile threads implicitly) overlaps compilation with iteration on cold
-    runs.  A free-boundary rung selects among several lanes (first force
+    ``prefetch_compile`` and its default are those of :func:`solve_multigrid`;
+    it overlaps compilation with iteration on cold runs.  A free-boundary rung selects among several lanes (first force
     pass, pre-activation loop, fused NESTOR update, turn-on pass, batched
     steady-state vacuum loop) and only the activation *iteration* is
     runtime-dependent — every lane *structure* is known once the rung's
@@ -737,6 +757,7 @@ def solve_free_boundary_multigrid(
     from .position_control import resolve_position_control
     position_control = resolve_position_control(position_control, inp)
 
+    prefetch_compile = _resolve_prefetch(prefetch_compile)
     ns_arr, ftol_arr, niter_arr, initial_state = _stage_ladder(
         inp, ns_array, ftol_array, niter_array, restart_from, initial_state)
     n_stages = int(ns_arr.size)

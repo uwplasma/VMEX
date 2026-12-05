@@ -670,3 +670,13 @@ def test_ladder_gives_up_with_more_iter_status_not_silently() -> None:
     soft = multigrid.solve_multigrid(inp, raise_on_max_iterations=False, **kw)
     assert not soft.converged and soft.iterations == 5
     assert VmecInput.from_indata_text("&INDATA\nLGIVEUP = T\nFGIVEUP = 3.0\n/\n").fgiveup == 3.0
+
+
+@pytest.mark.parametrize("cpus, on", [(2, False), (8, True)])
+def test_prefetch_default_follows_the_cpu_count_and_says_so(monkeypatch, capsys, cpus, on):
+    monkeypatch.setattr("solvax.available_cpus", lambda: cpus)
+    monkeypatch.setattr(multigrid, "_PREFETCH_ANNOUNCED", [])
+    assert multigrid._resolve_prefetch(None) is on
+    assert multigrid._resolve_prefetch(None) is on
+    assert capsys.readouterr().err.count("prefetch_compile=True/False chooses") == 1
+    assert multigrid._resolve_prefetch(False) is False
