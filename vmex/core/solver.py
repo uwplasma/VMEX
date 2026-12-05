@@ -2939,7 +2939,33 @@ def solve(
     and the deck's modes (WOUT export samples the native state on the denser
     :func:`~vmex.core.polish.polished_wout_ns` mesh).  ``polish``
     remains a backward-compatible alias.
+
+    An ``LFREEB = T`` input runs
+    :func:`vmex.core.freeboundary.solve_free_boundary` with its mgrid,
+    announced by a ``RuntimeWarning``, or raises ``VmecInputError`` when the
+    mgrid is missing (:func:`vmex.core.multigrid.free_boundary_route`).
     """
+    if isinstance(source, VmecInput) and source.lfreeb:
+        from .freeboundary import solve_free_boundary
+        from .multigrid import free_boundary_route
+        mgrid = free_boundary_route(source, "solve")
+        fixed_only = [k for k, v in dict(mode=mode != "cli", restart_from=restart_from is not None,
+                      lambda_m0_floor=lambda_m0_floor is not None, polish=polish is not None,
+                      polish_force_balance=polish_force_balance is not False,
+                      polish_config=polish_config is not None, hold_m1=hold_m1 is not None).items() if v]
+        if fixed_only:
+            from .errors import INPUT_ERROR_FLAG, WERROR_MESSAGES, VmecInputError
+            raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+                f"solve: LFREEB = T runs the free-boundary solver, which does not take "
+                f"{', '.join(fixed_only)}; drop them, or pass dataclasses.replace(inp, "
+                "lfreeb=False) to solve this boundary as fixed"))
+        return solve_free_boundary(
+            source, mgrid_path=mgrid, resolution=resolution, ftol=ftol,
+            max_iterations=max_iterations, verbose=verbose, emit=emit,
+            error_on_no_convergence=raise_on_max_iterations, initial_state=initial_state,
+            device=device, time_step=time_step, tcon0=tcon0, gamma=gamma, nstep=nstep,
+            lconm1=lconm1, precon_type=precon_type, prec2d_threshold=prec2d_threshold,
+            prec2d=prec2d, jacobian_retries=jacobian_retries, use_fft=use_fft)
     if resolution is None and isinstance(source, VmecInput):
         resolution = resolution_from_input(source)
     if resolution is None:

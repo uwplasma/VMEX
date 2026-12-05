@@ -672,12 +672,49 @@ def test_ladder_gives_up_with_more_iter_status_not_silently() -> None:
     assert VmecInput.from_indata_text("&INDATA\nLGIVEUP = T\nFGIVEUP = 3.0\n/\n").fgiveup == 3.0
 
 
-def test_free_boundary_deck_is_rejected_by_the_fixed_boundary_ladder():
-    """An LFREEB = T deck solves against the coils (VMEC2000 with NESTOR,
-    Hirshman, van Rij and Merkel, Comput. Phys. Commun. 43, 143 (1986)).
-    The fixed-boundary ladder would hold the initial boundary instead: on the
-    CTH-like deck that gives a 2.7 % larger volume than the free-boundary
-    answer, so it must refuse the deck rather than return it."""
-    inp = VmecInput.from_file(str(DATA_DIR / "input.cth_like_free_bdy"))
-    with pytest.raises(ValueError, match="LFREEB = T"):
-        multigrid.solve_multigrid(inp)
+def _lasym_small(niter: int):
+    from dataclasses import replace
+    inp = VmecInput.from_file(str(DATA_DIR / "input.cth_like_free_bdy_lasym_small"))
+    return replace(inp, niter_array=np.array([niter]))
+
+
+def test_free_boundary_deck_routes_to_the_free_boundary_solver_and_says_so(monkeypatch):
+    """LFREEB = T with a readable mgrid: VMEC2000 solves it as free boundary
+    (NESTOR; Hirshman, van Rij and Merkel, Comput. Phys. Commun. 43, 143
+    (1986)).  The fixed-boundary entry point runs the free-boundary solver,
+    warns which one and why, and returns exactly what the explicit call does."""
+    monkeypatch.chdir(DATA_DIR)
+    inp = _lasym_small(60)
+    with pytest.warns(RuntimeWarning, match=r"LFREEB = T with MGRID_FILE = .*free-boundary solver runs"):
+        routed = multigrid.solve_multigrid(inp, raise_on_max_iterations=False)
+    explicit = multigrid.solve_free_boundary_multigrid(
+        inp, mgrid_path=DATA_DIR / inp.mgrid_file, raise_on_max_iterations=False)
+    assert type(routed) is type(explicit) and routed.vacuum is not None
+    for a, b in zip(jax.tree.leaves(routed.state), jax.tree.leaves(explicit.state)):
+        np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
+        assert a.devices() == b.devices()
+    with pytest.warns(RuntimeWarning, match="free-boundary solver runs"):
+        single = solver.solve(inp, max_iterations=20, raise_on_max_iterations=False)
+    from vmex.core.freeboundary import solve_free_boundary
+    direct = solve_free_boundary(inp, mgrid_path=DATA_DIR / inp.mgrid_file, max_iterations=20,
+                                 error_on_no_convergence=False)
+    assert single.fsqr == direct.fsqr and single.iterations == direct.iterations
+
+
+def test_free_boundary_deck_without_its_mgrid_raises_with_both_remedies(tmp_path, monkeypatch):
+    """A missing mgrid is an input error (the CLI stops with exit 5), never a
+    silent fixed-boundary solve of the initial boundary."""
+    from vmex.core.errors import VmecInputError
+    from vmex.core import implicit, optimize
+    monkeypatch.chdir(tmp_path)
+    inp = _lasym_small(10)
+    for call in (multigrid.solve_multigrid, solver.solve):
+        with pytest.raises(VmecInputError) as err:
+            call(inp)
+        text = f"{err.value} {err.value.hint}"
+        assert str(tmp_path / inp.mgrid_file) in text
+        assert "solve_free_boundary_multigrid" in text and "lfreeb=False" in text
+    for call in (implicit.run, optimize.solve_equilibrium):
+        with pytest.raises(VmecInputError) as err:
+            call(inp)
+        assert "lfreeb=False" in err.value.hint
