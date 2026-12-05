@@ -84,12 +84,9 @@ _PLOT_AUTO = "__vmex_plot_auto__"
 
 
 def _package_version() -> str:
-    try:
-        from importlib.metadata import version
+    from .._compat import declared
 
-        return version("vmex")
-    except Exception:  # pragma: no cover - metadata unavailable in-place
-        return "unknown"
+    return declared()[0]
 
 
 # ---------------------------------------------------------------------------
@@ -1101,14 +1098,13 @@ def _run_neoclassical(wout_path: Path, args, outdir: Path, *, emit, quiet: bool)
     own split of the pressure, and VMEX's Redl ``<j.B>`` on the same profiles
     is drawn beside DKX's.
     """
-    from .._compat import OPTIONAL_MINIMUMS
+    from .._compat import install_hint
 
-    pin = f'"dkx>={OPTIONAL_MINIMUMS["dkx"]}"'
     try:
         from dkx.representative import run_representative
     except ImportError as exc:
         raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY",
-                             hint=f"--neoclassical needs {pin}; run: pip install {pin}") from exc
+                             hint=install_hint("dkx", "--neoclassical")) from exc
     extra: dict[str, object] = {} if args.nc_er is None else {"er": float(args.nc_er)}
     if args.nc_profiles:
         import json

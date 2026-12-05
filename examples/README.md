@@ -6,7 +6,7 @@ stellarator-symmetric first-order QA example; it does not constrain the
 converged equilibrium to the near-axis expansion or differentiate the generator.
 
 All runnable examples live under this single `examples/` tree. Running them needs Python 3.11 or newer (the optimization examples pass `callback=` to SciPy's `least_squares`, new in SciPy 1.16; `QA_optimization.py` and `pwO_optimization.py` call `vmex.optimize.scipy_least_squares`, which also passes it on SciPy 1.15); the package itself supports Python 3.10. The coil and
-exterior-field examples need ESSOS 0.17 or newer: `pip install "vmex[coils]"`,
+exterior-field examples need the `coils` extra: `pip install "vmex[coils]"`,
 or `pip install "vmex[all]"` for everything the examples use.
 
 `free_boundary_mgrid.py` and `free_boundary_beta_scan.py` also need
@@ -201,10 +201,10 @@ that research budget as one commented set of constants next to the default.
   and QH ratios and Boozer `|B|` before and after, to ask whether a
   low-current optimum drifts toward QI; at its default budget it leaves
   quasisymmetry (QA and QH ratios up fivefold) without becoming QI.
-  `QI_optimization_bootstrap_dkx.py` (`pip install "dkx>=2.12.0"`) is the QI
+  `QI_optimization_bootstrap_dkx.py` (`pip install "vmex[neoclassical]"`) is the QI
   bootstrap example with DKX's kinetic mismatch row in place of Redl's after a
   Redl Picard seed, and prints Redl and DKX `<j.B>` side by side.
-  `QI_optimization_bootstrap_er.py` (`pip install "dkx>=2.12.0"`) evaluates the
+  `QI_optimization_bootstrap_er.py` (`pip install "vmex[neoclassical]"`) evaluates the
   DKX row at each surface's ambipolar `E_r`, found inside the objective.
   `single_stage_optimization_finite_beta.py` *(preview)* adds virtual
   casing and coil derivatives. The free-boundary single-stage previews leave

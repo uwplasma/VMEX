@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -35,7 +36,7 @@ def test_alfven_flag_runs_after_a_solve_and_reports_missing_alfvex(tmp_path, mon
         cli._run_alfven(calls[0][0], args, tmp_path, emit=print, quiet=True)
     assert "alfvex>=" in str(err.value.hint)
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: "1.2.1")  # before the module was named alfvex
-    with pytest.raises(ImportError, match=r"alfvex>=2\.0\.0 \(found 1\.2\.1\)"):
+    with pytest.raises(ImportError, match=re.escape(f"alfvex>={_compat.floor('alfvex')} (found 1.2.1)")):
         _compat.require_optional("alfvex", "vmex --alfven")
 
 

@@ -2438,7 +2438,7 @@ def _forward_trace_context():
     """
     from jax._src import config as jax_config, mesh as jax_mesh
 
-    # jax >= 0.10 moved the state from ``config`` to ``mesh`` (and with it
+    # jax 0.10 moved the state from ``config`` to ``mesh`` (and with it
     # ``config_ext``, still in ``config`` on the jax 0.6 that Python 3.10 gets).
     state = getattr(jax_mesh, "abstract_mesh_context_manager", None) or \
         jax_config.abstract_mesh_context_manager

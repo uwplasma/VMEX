@@ -41,8 +41,7 @@ two layers:
    Traceability is validated in ``tests/test_turbulence.py``.
 
 The heavy dependency is optional: only the objective wrappers import
-``gkx`` (>= 2.6.0; ``pip install 'vmex[turbulence]'`` or
-``pip install 'gkx>=2.6.0'``; its ``solvax`` pin is satisfied API-wise by
+``gkx`` (``pip install 'vmex[turbulence]'``; its ``solvax`` pin is satisfied API-wise by
 the in-house solvax's ``gmres``/``tridiagonal_solve``/``chunked_jacfwd``).
 The geometry adapter works without it.
 
@@ -134,7 +133,7 @@ TURBULENCE_OBJECTIVE_NAMES = (
 def _gkx():
     """Import the optional GKX dependency with a helpful error.
 
-    Needs ``gkx`` >= 2.6.0: the objective wrappers import
+    Needs ``gkx``: the objective wrappers import
     ``gkx.objectives`` submodules directly.
     """
     from .._compat import require_optional
@@ -147,8 +146,7 @@ def _gkx():
     except ImportError as err:  # pragma: no cover - exercised via message test
         raise ImportError(
             "the turbulence objectives need the optional dependency "
-            "gkx >= 2.6.0 (github.com/uwplasma/GKX): pip install 'vmex[turbulence]' "
-            "or pip install 'gkx>=2.6.0'.  The geometry adapter "
+            "gkx (github.com/uwplasma/GKX): pip install 'vmex[turbulence]'.  The geometry adapter "
             "gk_fieldline_geometry works without it.") from err
 
 

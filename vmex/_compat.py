@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 import contextlib
+import functools
 import hashlib
 import re
 from importlib import metadata as importlib_metadata
@@ -763,23 +764,95 @@ def require_x64() -> None:
             "before solving.")
 
 
-# Floors of the optional extras, equal to pyproject.toml (a test pins them).
-# Checked where each is first used, so that an environment left behind by
-# `git pull` over an editable install fails with the fix, not a TypeError.
-OPTIONAL_MINIMUMS = {"essos": "0.22.0", "virtual-casing-jax": "0.0.18",
-                     "neo-jax": "1.3.0", "gkx": "2.6.0",
-                     "dkx": "2.14.0", "alfvex": "2.0.0"}
+@functools.cache
+def declared() -> tuple[str, dict[str, list[str]]]:
+    """VMEX's version and requirements by extra (``""``: core) from the ``pyproject.toml`` of a checkout
+    (editable or on ``PYTHONPATH``), else from the installed metadata, which a wheel builds from that file."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pyproject.toml")
+    if os.path.exists(path):  # a test checks this reading against tomllib, whose import costs 7 ms
+        with open(path, encoding="utf-8") as file:
+            tables = dict(re.findall(r"^\[([\w.-]+)\]\n(.*?)(?=^\[|\Z)", file.read(), re.M | re.S))
+        arrays = {table: dict((key, re.findall(r'^\s*"([^"]+)"', body, re.M)) for key, body in
+                              re.findall(r"^([\w-]+) = \[\n(.*?)^\]", tables.get(table, ""), re.M | re.S))
+                  for table in ("project", "project.optional-dependencies")}
+        if re.search(r'^name = "vmex"$', tables.get("project", ""), re.M):
+            version = re.search(r'^version = "(.+)"$', tables["project"], re.M)[1]
+            return version, {"": arrays["project"]["dependencies"], **arrays["project.optional-dependencies"]}
+    try:
+        meta = importlib_metadata.metadata("vmex")
+    except importlib_metadata.PackageNotFoundError:
+        return "0+unknown", {"": []}
+    return meta["Version"], {"": meta.get_all("Requires-Dist") or [],
+                             **dict.fromkeys(meta.get_all("Provides-Extra") or [], [])}
+
+
+_REQUIREMENT = re.compile(r"\s*([\w.-]+)\s*(?:\[[^\]]*\])?([^;]*)(?:;(.*))?")
+_CLAUSE = re.compile(r"""(\w+)\s*(<=|>=|==|!=|<|>)\s*['"]([^'"]*)['"]""")
+_OPERATOR = {"<": "__lt__", "<=": "__le__", "==": "__eq__", "!=": "__ne__", ">=": "__ge__", ">": "__gt__"}
+
+
+def _canonical(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def floors(*extras: str, python: str | None = None) -> dict[str, str]:
+    """Lowest version (``>=``) of each requirement of the core and ``extras`` on this (or ``python``'s) Python.
+
+    Markers must be ``and``-joined ``name op 'value'`` clauses on the names below; anything else raises
+    rather than being guessed.  A test checks this against ``packaging``, which costs 30 ms to import.
+    """
+    from packaging.version import Version
+
+    def holds(marker: str, extra: str) -> bool:
+        env = {"python_version": python or "%d.%d" % sys.version_info[:2], "sys_platform": sys.platform, "extra": extra}
+        clauses = _CLAUSE.findall(marker)
+        if re.sub(r"\band\b", "", _CLAUSE.sub("", marker)).strip() or any(key not in env for key, _, _ in clauses):
+            raise ValueError(f"unsupported marker in pyproject.toml: {marker}")
+        for key, op, value in clauses:
+            have, want = (Version(env[key]), Version(value)) if key == "python_version" else (env[key], value)
+            if not getattr(have, _OPERATOR[op])(want):
+                return False
+        return True
+
+    found: dict[str, str] = {}
+    for extra, lines in declared()[1].items():
+        for name, specifiers, marker in (_REQUIREMENT.fullmatch(line).groups() for line in lines if extra in ("", *extras)):
+            if any(holds(marker or "", e) for e in (extra, *extras)):
+                for low in re.findall(r">=\s*([\w.+!-]+)", specifiers):
+                    found[_canonical(name)] = max(found.get(_canonical(name), low), low, key=Version)
+    return found
+
+
+def floor(name: str) -> str | None:
+    """The lowest version of ``name`` that the core or any extra requires here; None when none applies."""
+    return floors(*declared()[1]).get(_canonical(name))
+
+
+def install_hint(name: str, feature: str) -> str:
+    """What to install for ``feature``: the floor, the Python a marker requires, or the extra."""
+    minimum = floor(name)
+    if minimum is not None:
+        return f'{feature} needs {name}>={minimum}; run: pip install "{name}>={minimum}"'
+    for extra, lines in declared()[1].items():
+        for found, _, marker in (_REQUIREMENT.fullmatch(line).groups() for line in lines):
+            if _canonical(found) == _canonical(name):
+                python = re.search(r"python_version\s*>=?\s*['\"]([\d.]+)", marker or "")
+                if python:
+                    return f"{feature} needs {name}, which requires Python {python[1]} or newer"
+                return f'{feature} needs {name}; run: pip install "vmex[{extra}]"' if extra else \
+                    f'{feature} needs {name}; run: pip install "{name}"'
+    return f'{feature} needs {name}; run: pip install "{name}"'
 
 
 def require_optional(name: str, feature: str) -> None:
-    """Raise ImportError naming the fix if ``name`` is missing or below its floor."""
+    """Raise ImportError naming the fix if ``name`` is missing or below its floor (a stale environment)."""
     from packaging.version import Version
 
-    minimum = OPTIONAL_MINIMUMS[name]
     try:
         found = importlib_metadata.version(name)
     except importlib_metadata.PackageNotFoundError:
-        raise ImportError(f'{feature} needs {name}>={minimum}; run: pip install "{name}>={minimum}"') from None
-    if Version(found) < Version(minimum):
+        raise ImportError(install_hint(name, feature)) from None
+    minimum = floor(name)
+    if minimum is not None and Version(found) < Version(minimum):
         raise ImportError(f'{feature} needs {name}>={minimum} (found {found}); '
                           f'run: pip install -U "{name}>={minimum}"')
