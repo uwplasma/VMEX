@@ -571,6 +571,7 @@ def test_coils_around_boundary_offsets_the_cross_section_outward(monkeypatch):
     modules["essos.coils"].Coils = lambda curves, currents: NS(curves=curves, currents=currents)
     for name, module in modules.items():
         monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr("vmex._compat.require_optional", lambda name, feature: None)  # the stand-in has no metadata
     # R = 3 + cos(theta), Z = sin(theta) with the usual R(m, n) = rbc[n + ntor, m] layout.
     rbc, zbs = np.zeros((3, 2)), np.zeros((3, 2))
     rbc[1, 0], rbc[1, 1], zbs[1, 1] = 3., 1., 1.
