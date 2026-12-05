@@ -194,7 +194,7 @@ def test_booz_and_plot_boozmn_smoke(solovev_cli, tmp_path):
 
 
 def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypatch):
-    """``--neoclassical`` hands the wout, profiles and Redl curve to DKX; missing DKX is named."""
+    """``--neoclassical`` hands the wout, profiles and Redl curve to DKX; an outdated DKX is named."""
     import sys
     import types
 
