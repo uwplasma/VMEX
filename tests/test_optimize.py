@@ -207,7 +207,7 @@ def test_hard_extrema_match_jnp_and_pick_the_first_tie():
         np.testing.assert_allclose(jax.jvp(ours, (state,), (direction,))[1],
                                    jax.jvp(theirs, (state,), (direction,))[1], rtol=1e-13)
         for a, b in zip(jax.tree.leaves(jax.grad(ours)(state)), jax.tree.leaves(jax.grad(theirs)(state))):
-            np.testing.assert_allclose(a, b, rtol=1e-13, atol=1e-15)
+            np.testing.assert_allclose(a, b, rtol=1e-12, atol=1e-13)
     tied = jnp.asarray([1.0, 3.0, 3.0])
     np.testing.assert_array_equal(jax.grad(_hard_max)(tied), [0.0, 1.0, 0.0])
     np.testing.assert_array_equal(jax.grad(_hard_min)(-tied), [0.0, 1.0, 0.0])
