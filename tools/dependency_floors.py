@@ -6,5 +6,8 @@ import runpy
 import sys
 from pathlib import Path
 
-floors = runpy.run_path(str(Path(__file__).resolve().parents[1] / "vmex" / "_compat.py"))["floors"]
+compat = runpy.run_path(str(Path(__file__).resolve().parents[1] / "vmex" / "_compat.py"))
+floors = compat["floors"]
+if unknown := set(sys.argv[1:]) - set(compat["declared"]()[1]):
+    sys.exit(f"no such extra in pyproject.toml: {sorted(unknown)}")
 print(" ".join(f"{name}=={floor}" for name, floor in floors(*sys.argv[1:]).items()))

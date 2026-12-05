@@ -95,7 +95,8 @@ def _reference_floors(*extras: str, python: str) -> dict[str, str]:
         for req in map(Requirement, lines if extra in ("", *extras) else ()):
             if req.marker is None or req.marker.evaluate({"python_version": python, "extra": extra}):
                 for spec in (spec for spec in req.specifier if spec.operator == ">="):
-                    found[req.name] = max(found.get(req.name, spec.version), spec.version, key=Version)
+                    name = re.sub(r"[-_.]+", "-", req.name).lower()
+                    found[name] = max(found.get(name, spec.version), spec.version, key=Version)
     return found
 
 
@@ -123,8 +124,10 @@ _STATED_FLOOR = re.compile(r"([A-Za-z][\w.-]*)['\"`]?\s*(?:>=|≥)\s*v?(\d+(?:\.
 def test_floors_are_written_once() -> None:
     """pyproject.toml is the only place a dependency floor is written; everything else reads it.
 
-    Public text may name a version above a floor (a feature that needs more),
-    never the floor itself or anything below it, which goes stale.
+    Forbidden in README, docs, examples, ``vmex/``, ``tools/`` and pyproject comments: ``name >= V``,
+    ``name ≥ V`` and ``name V or later/newer`` for a declared requirement with ``V`` at or below its floor,
+    the forms install instructions take.  A version above the floor (a feature that needs more) is allowed,
+    and other phrasings (``V+``, ``at least V``, history) are not checked.
     """
     from packaging.utils import canonicalize_name
 
@@ -150,6 +153,33 @@ def test_floors_are_written_once() -> None:
                              capture_output=True, text=True, check=True).stdout.split()
     py = "%d.%d" % sys.version_info[:2]
     assert printed == [f"{name}=={floor}" for name, floor in _reference_floors("coils", python=py).items()]
+
+
+def test_floor_gaps_name_the_python_or_the_extra(monkeypatch) -> None:
+    from vmex import _compat
+
+    monkeypatch.setattr(_compat, "declared", lambda: ("0", {"": ["booz_xform_jax>=0.5.2"], "coils": ["essos"],
+                                                          "neoclassical": ["dkx>=2.14.0; python_version >= '9.0'"]}))
+    assert _compat.floor("booz-xform-jax") == "0.5.2" and _compat.floor("dkx") is None
+    monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
+        _compat.importlib_metadata.PackageNotFoundError(name)))
+    for name, message in [("dkx", "f needs dkx, which requires Python 9.0 or newer"),
+                          ("essos", 'f needs essos; run: pip install "vmex[coils]"'),
+                          ("unknown-package", 'f needs unknown-package; run: pip install "unknown-package"')]:
+        with pytest.raises(ImportError, match=re.escape(message)):
+            _compat.require_optional(name, "f")
+    monkeypatch.setattr(_compat, "declared", lambda: ("0+unknown", {"": []}))  # no metadata and no pyproject
+    assert _compat.floors() == {} and _compat.floor("essos") is None
+
+
+@pytest.mark.parametrize("marker", ["python_version >= '3.11' or python_version < '3.10'", "'3.11' <= python_version",
+                                    "python_version ~= '3.11'", "platform_machine == 'x86_64'", "os_name in 'posix'"])
+def test_unsupported_markers_raise(monkeypatch, marker) -> None:
+    from vmex import _compat
+
+    monkeypatch.setattr(_compat, "declared", lambda: ("0", {"": [f"jax>=0.9.2; {marker}"]}))
+    with pytest.raises(ValueError, match="unsupported marker in pyproject.toml"):
+        _compat.floors()
 
 
 @pytest.mark.parametrize("found, message", [

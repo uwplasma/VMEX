@@ -65,12 +65,12 @@ or pick what you need:
 | `pip install "vmex[coils]"` | `essos` | ESSOS coil fields, `vmex --coils` free boundary, single-stage plasma and coil optimization, field-line and alpha-particle tracing |
 | `pip install "vmex[freeb]"` | `virtual-casing-jax` | the virtual-casing exterior field of the plasma (`VmecExtender`) |
 | `pip install "vmex[neoclassical]"` | `neo-jax`, `dkx` | the differentiable effective ripple `vmex.epsilon_effective_3_2_from_state` (NEO_JAX bounce integrals), the NEO_JAX transport screen (`vmex.core.neoclassical.screen_transport`) and `vmex --neoclassical` |
-| `pip install "vmex[turbulence]"` | `gkx` (and a newer `jax`) | gyrokinetic turbulence-proxy objectives (`vmex.core.turbulence`) and `vmex --turbulence` |
+| `pip install "vmex[turbulence]"` | `gkx` (and the JAX that GKX requires) | gyrokinetic turbulence-proxy objectives (`vmex.core.turbulence`) and `vmex --turbulence` |
 | `pip install "vmex[alfven]"` | `alfvex`, `matplotlib` | shear-Alfven continuum gaps and a gap eigenmode with `vmex --alfven` |
 | `pip install "vmex[optimizers]"` | `jaxopt`, `optax` | the JAXopt and Optax optimization drivers |
 | `pip install "vmex[all]"` | all of the above | every example and documented workflow |
 
-The minimum version of every package is declared once, in [`pyproject.toml`](pyproject.toml). A feature
+The minimum version of every package is declared once, in [`pyproject.toml`](https://github.com/uwplasma/VMEX/blob/main/pyproject.toml). A feature
 whose package is missing or too old raises an `ImportError` with the `pip install` command that fixes it.
 
 ### Existing environments

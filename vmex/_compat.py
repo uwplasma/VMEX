@@ -787,20 +787,28 @@ def declared() -> tuple[str, dict[str, list[str]]]:
 
 
 _REQUIREMENT = re.compile(r"\s*([\w.-]+)\s*(?:\[[^\]]*\])?([^;]*)(?:;(.*))?")
-_CLAUSE = re.compile(r"""(\w+)\s*([<>=!]=?)\s*['"]([^'"]*)['"]""")
+_CLAUSE = re.compile(r"""(\w+)\s*(<=|>=|==|!=|<|>)\s*['"]([^'"]*)['"]""")
 _OPERATOR = {"<": "__lt__", "<=": "__le__", "==": "__eq__", "!=": "__ne__", ">=": "__ge__", ">": "__gt__"}
+
+
+def _canonical(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
 
 
 def floors(*extras: str, python: str | None = None) -> dict[str, str]:
     """Lowest version (``>=``) of each requirement of the core and ``extras`` on this (or ``python``'s) Python.
 
-    Markers are ``and``-joined clauses; a test checks this against ``packaging``, which costs 30 ms to import.
+    Markers must be ``and``-joined ``name op 'value'`` clauses on the names below; anything else raises
+    rather than being guessed.  A test checks this against ``packaging``, which costs 30 ms to import.
     """
     from packaging.version import Version
 
     def holds(marker: str, extra: str) -> bool:
         env = {"python_version": python or "%d.%d" % sys.version_info[:2], "sys_platform": sys.platform, "extra": extra}
-        for key, op, value in _CLAUSE.findall(marker):
+        clauses = _CLAUSE.findall(marker)
+        if re.sub(r"\band\b", "", _CLAUSE.sub("", marker)).strip() or any(key not in env for key, _, _ in clauses):
+            raise ValueError(f"unsupported marker in pyproject.toml: {marker}")
+        for key, op, value in clauses:
             have, want = (Version(env[key]), Version(value)) if key == "python_version" else (env[key], value)
             if not getattr(have, _OPERATOR[op])(want):
                 return False
@@ -811,24 +819,40 @@ def floors(*extras: str, python: str | None = None) -> dict[str, str]:
         for name, specifiers, marker in (_REQUIREMENT.fullmatch(line).groups() for line in lines if extra in ("", *extras)):
             if any(holds(marker or "", e) for e in (extra, *extras)):
                 for low in re.findall(r">=\s*([\w.+!-]+)", specifiers):
-                    found[name] = max(found.get(name, low), low, key=Version)
+                    found[_canonical(name)] = max(found.get(_canonical(name), low), low, key=Version)
     return found
 
 
-def floor(name: str) -> str:
-    """The lowest version of ``name`` that the core or any extra requires."""
-    return floors(*declared()[1])[name]
+def floor(name: str) -> str | None:
+    """The lowest version of ``name`` that the core or any extra requires here; None when none applies."""
+    return floors(*declared()[1]).get(_canonical(name))
+
+
+def install_hint(name: str, feature: str) -> str:
+    """What to install for ``feature``: the floor, the Python a marker requires, or the extra."""
+    minimum = floor(name)
+    if minimum is not None:
+        return f'{feature} needs {name}>={minimum}; run: pip install "{name}>={minimum}"'
+    for extra, lines in declared()[1].items():
+        for found, _, marker in (_REQUIREMENT.fullmatch(line).groups() for line in lines):
+            if _canonical(found) == _canonical(name):
+                python = re.search(r"python_version\s*>=?\s*['\"]([\d.]+)", marker or "")
+                if python:
+                    return f"{feature} needs {name}, which requires Python {python[1]} or newer"
+                return f'{feature} needs {name}; run: pip install "vmex[{extra}]"' if extra else \
+                    f'{feature} needs {name}; run: pip install "{name}"'
+    return f'{feature} needs {name}; run: pip install "{name}"'
 
 
 def require_optional(name: str, feature: str) -> None:
     """Raise ImportError naming the fix if ``name`` is missing or below its floor (a stale environment)."""
     from packaging.version import Version
 
-    minimum = floor(name)
     try:
         found = importlib_metadata.version(name)
     except importlib_metadata.PackageNotFoundError:
-        raise ImportError(f'{feature} needs {name}>={minimum}; run: pip install "{name}>={minimum}"') from None
-    if Version(found) < Version(minimum):
+        raise ImportError(install_hint(name, feature)) from None
+    minimum = floor(name)
+    if minimum is not None and Version(found) < Version(minimum):
         raise ImportError(f'{feature} needs {name}>={minimum} (found {found}); '
                           f'run: pip install -U "{name}>={minimum}"')
