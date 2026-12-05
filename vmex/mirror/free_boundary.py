@@ -631,7 +631,8 @@ def solve_free_boundary(
 
     The solution is Newton-refined to the floor of the coupled residual, the
     root :func:`~vmex.mirror.implicit.free_boundary_adjoint` linearizes about;
-    ``refine_tol`` certifies it and ``inf`` skips the refinement.
+    ``refine_tol`` certifies it. Only a solve that met ``ftol`` is refined;
+    ``inf`` skips the refinement.
 
     ``device="auto"`` uses the measured mirror CPU policy; explicit devices
     and ``None`` follow the common VMEX placement contract. Numeric values
@@ -816,7 +817,7 @@ def solve_free_boundary(
                 max(1.0e-10, 0.1 * residual_max),
             ),
         )
-    if np.isfinite(refine_tol):
+    if np.isfinite(refine_tol) and np.max(np.abs(residual_host(solution))) <= config.ftol:
         from .implicit import _newton_anchor
 
         solution, anchored, steps, krylov = _newton_anchor(

@@ -1345,7 +1345,8 @@ def solve_fixed_boundary(
 
     The solved state is Newton-refined to the floor of the normalized energy
     gradient, the root the implicit derivatives linearize about; ``refine_tol``
-    is the ``max|F|`` that certifies it, and ``inf`` skips the refinement.
+    is the ``max|F|`` that certifies it. Only a solve that met ``ftol`` is refined;
+    ``inf`` skips the refinement.
 
     ``device="auto"`` uses the measured mirror CPU policy; an explicit JAX
     device/platform wins, while ``device=None`` follows ordinary JAX
@@ -1554,7 +1555,7 @@ def solve_fixed_boundary(
         linear_iterations = optimization.linear_iterations
         final_linear_residual = optimization.final_linear_residual
         message = optimization.message
-    if np.isfinite(refine_tol):
+    if np.isfinite(refine_tol) and np.max(np.abs(kernels.gradient(final_x))) <= config.ftol:
         from .implicit import _newton_anchor
 
         apply_preconditioner, scales, _ = _packed_spline_preconditioner(discretization, vectorizer)
