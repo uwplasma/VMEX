@@ -562,6 +562,21 @@ Fourier side of the comparison is the axis-representation accuracy above.
 Implicit gradients
 ------------------
 
+Both mirror solvers end with a Newton anchor: once ``ftol`` is met, at most
+three preconditioned Newton steps on the normalized residual (energy Hessian
+products for the spline lane, the coupled Jacobian action for the free
+boundary) bring it to its round-off floor, near ``1e-15``. That root is where
+the implicit derivatives linearize, and their error is proportional to the
+residual left there; a state that only meets ``ftol`` can sit off the root
+along the stiff stream-function directions. On a nonaxisymmetric spline
+mirror, re-solves stopped at ``ftol = 1e-12`` put ``d(radius)/d(flux)``
+``1.5e-5`` from the adjoint, anchored ones ``2e-8``, and the anchored
+gradient does not change with ``ftol`` (``tests/mirror/test_implicit.py``).
+``refine_tol`` (default ``1e-10``, as in the toroidal lane) is the residual
+that certifies the anchor: the adjoint and tangent raise
+``VmecConvergenceError`` for a state above it, and ``refine_tol=inf`` skips
+the refinement and the check.
+
 Fixed boundary
 ~~~~~~~~~~~~~~
 
