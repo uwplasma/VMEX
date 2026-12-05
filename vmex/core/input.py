@@ -1212,7 +1212,7 @@ class VmecInput:
                           "vmex --booz (with --mbooz, --nbooz, --booz-surfaces) on the input or its wout",
                           RuntimeWarning, stacklevel=_caller_level())
         mgrid = str(scalars.get("MGRID_FILE", ["NONE"])[0]).strip().strip("'\"").upper()
-        if bool(scalars.get("LFREEB", [False])[0]) and mgrid in ("", "NONE"):
+        if bool(scalars.get("LFREEB", [False])[0]) and mgrid == "NONE":
             warnings.warn("LFREEB = T with MGRID_FILE = 'NONE' solves with a fixed boundary, as VMEC2000 does; "
                           "for a free boundary set MGRID_FILE, or MGRID_FILE = 'DIRECT_COILS' with vmex --coils",
                           RuntimeWarning, stacklevel=_caller_level())

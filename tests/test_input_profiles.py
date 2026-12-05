@@ -411,6 +411,10 @@ def test_unknown_or_unsupported_indata_fails_with_the_alternative(text, message)
     with pytest.warns(RuntimeWarning, match="fixed boundary, as VMEC2000 does") as caught:
         assert not VmecInput.from_indata_text("&INDATA\nLFREEB = T\nMGRID_FILE = 'NONE'\n/\n").lfreeb
     assert caught[0].filename == __file__  # points at the caller, not at vmex
+    with warnings.catch_warnings(record=True) as caught:  # VMEC2000 tests only 'NONE'; an empty name is not it
+        warnings.simplefilter("always")
+        VmecInput.from_indata_text("&INDATA\nLFREEB = T\nMGRID_FILE = ''\n/\n")
+    assert not [w for w in caught if "fixed boundary" in str(w.message)]
     with pytest.warns(RuntimeWarning, match="LBOOZ = T .* vmex --booz"):
         VmecInput.from_indata_text("&INDATA\n/\n&BOOZ_XFORM_JAX\n  LBOOZ = T\n/\n")
     with warnings.catch_warnings():
