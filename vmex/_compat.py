@@ -723,6 +723,10 @@ def _one_cache_domain() -> list[int] | None:
     return best[:_MAX_THREADS] if len(domains) > 1 and len(best) > 1 else None
 
 
+#: The NPROC value VMEX itself exported (a user's own value is left alone).
+_OWN_NPROC: str | None = None
+
+
 def _pin_cache_domain() -> int | None:
     """Start JAX's CPU threads on one L3 cache domain; return its core count.
 
@@ -739,7 +743,8 @@ def _pin_cache_domain() -> int | None:
     import warnings
 
     if (threading.current_thread() is not threading.main_thread()
-            or any(os.environ.get(name) for name in ("NPROC", "PJRT_NPROC", "OMP_NUM_THREADS"))
+            or os.environ.get("NPROC", _OWN_NPROC) != _OWN_NPROC
+            or any(os.environ.get(name) for name in ("PJRT_NPROC", "OMP_NUM_THREADS"))
             or getattr(sys.modules.get("jax._src.xla_bridge"), "_backends", None)):
         return None
     cores = _one_cache_domain()
@@ -748,7 +753,7 @@ def _pin_cache_domain() -> int | None:
     full = os.sched_getaffinity(0)
     try:
         os.sched_setaffinity(0, cores)
-        os.environ["NPROC"] = str(len(cores))
+        os.environ["NPROC"] = str(len(cores))      # the pool's size, read at backend start
         import jax
 
         jax.devices("cpu")                      # the pool starts with this placement
@@ -795,6 +800,7 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
       (``VMEX_JAX_LOGGING_LEVEL`` or ``JAX_LOGGING_LEVEL`` overrides;
       ``INHERIT`` leaves it).
     """
+    global _OWN_NPROC
     from solvax import available_cpus
 
     # Neither pool sees a quota or a scheduler allocation, and idle pools spin.
@@ -803,9 +809,10 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
     cpus = available_cpus()
     if cpu_cache_domain is None:
         cpu_cache_domain = _env("CPU_CACHE_DOMAIN").lower() in ("1", "true", "yes", "on")
+    if "NPROC" not in os.environ:
+        os.environ["NPROC"] = _OWN_NPROC = str(min(cpus, _MAX_THREADS))
     if cpu_cache_domain:
-        cpus = _pin_cache_domain() or cpus
-    os.environ.setdefault("NPROC", str(min(cpus, _MAX_THREADS)))
+        _pin_cache_domain()
     os.environ.setdefault("OPENBLAS_NUM_THREADS", str(min(cpus, _MAX_THREADS)))
     os.environ.setdefault("ESSOS_CPU_DEVICES", str(cpus))
     import jax
