@@ -291,39 +291,50 @@ def _stage_ladder(inp, ns_array, ftol_array, niter_array, restart_from, initial_
     return ns_arr, ftol_arr, niter_arr, initial_state
 
 
-def free_boundary_route(inp: VmecInput, caller: str) -> Path:
+def _drop(names) -> str:
+    """'mode; drop it' or 'mode, hold_m1; drop them'."""
+    names = list(names)
+    return f"{', '.join(names)}; drop {'it' if len(names) == 1 else 'them'}"
+
+
+def free_boundary_route(inp: VmecInput, caller: str, solver: str) -> Path:
     """mgrid file for an ``LFREEB = T`` input handed to a fixed-boundary entry point.
 
     Decision table (``VmecInput`` already applies ``readin.f``: ``LFREEB = T``
-    with ``MGRID_FILE = 'NONE'`` or empty becomes ``LFREEB = F``):
+    with ``MGRID_FILE = 'NONE'`` becomes ``LFREEB = F``; an empty name stays
+    ``LFREEB = T``, as in VMEC2000, and is an error here):
 
     - ``LFREEB = F``: fixed-boundary solve, this function is not called;
-    - ``LFREEB = T``, readable ``MGRID_FILE`` (relative names resolve against
-      the current directory; :func:`solve_file` resolves them next to the
-      deck): returns the path, and a ``RuntimeWarning`` names the
-      free-boundary solver that runs and how to choose otherwise;
-    - ``LFREEB = T``, file not found, or ``MGRID_FILE = 'DIRECT_COILS'``:
-      :class:`VmecInputError` naming the path tried and both remedies.
+    - ``LFREEB = T``, readable ``MGRID_FILE``: returns the path, and a
+      ``RuntimeWarning`` names ``solver`` and the file.  A relative name is
+      looked up in the current directory first (VMEC2000), then next to the
+      input file (``inp.source_dir``, set by :meth:`VmecInput.from_file`);
+    - ``LFREEB = T`` with an empty name, a file found in neither place, or
+      ``MGRID_FILE = 'DIRECT_COILS'``: :class:`VmecInputError` naming what
+      was tried and both remedies.
     """
     name = str(inp.mgrid_file or "").strip().strip("'\"")
-    remedy = ("call the free-boundary solver with the field, solve_free_boundary_multigrid(inp, "
-              "mgrid_path=...) or (inp, external_field=...), or pass dataclasses.replace(inp, "
-              "lfreeb=False) to solve this boundary as fixed")
+    remedy = (f"call {solver}(inp, mgrid_path=...) or {solver}(inp, external_field=...), or "
+              "pass dataclasses.replace(inp, lfreeb=False) to solve this boundary as fixed")
+
+    def fail(what: str):
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=f"{caller}: LFREEB = T but {what}; {remedy}")
+
+    if not name:
+        fail("MGRID_FILE is empty")
     if name.upper() == "DIRECT_COILS":
-        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
-            f"{caller}: LFREEB = T with MGRID_FILE = 'DIRECT_COILS' needs a coil field; {remedy}"))
+        fail("MGRID_FILE = 'DIRECT_COILS' needs a coil field")
     path = Path(name).expanduser()
-    path = path if path.is_absolute() else Path.cwd() / path
-    if not path.is_file():
-        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
-            f"{caller}: LFREEB = T but the mgrid file {path} was not found (MGRID_FILE = "
-            f"'{name}', resolved against the current directory); {remedy}"))
+    tried = [path] if path.is_absolute() else [Path.cwd() / path] + (
+        [Path(inp.source_dir) / path] if inp.source_dir is not None else [])
+    found = next((p for p in tried if p.is_file()), None)
+    if found is None:
+        fail(f"MGRID_FILE = '{name}' was not found (tried {', '.join(map(str, tried))})")
     warnings.warn(
-        f"{caller}: LFREEB = T with MGRID_FILE = {path}, so the free-boundary solver runs "
-        f"({'solve_free_boundary_multigrid' if caller == 'solve_multigrid' else 'solve_free_boundary'}). "
-        "Call it directly to make this explicit, or pass dataclasses.replace(inp, lfreeb=False) "
-        "to solve this boundary as fixed.", RuntimeWarning, stacklevel=3)
-    return path
+        f"{caller}: LFREEB = T, so {solver} runs with the mgrid {found}. Call {solver} "
+        "directly to make this explicit, or pass dataclasses.replace(inp, lfreeb=False) to "
+        "solve this boundary as fixed.", RuntimeWarning, stacklevel=3)
+    return found
 
 
 def solve_multigrid(
@@ -467,14 +478,14 @@ def solve_multigrid(
     in :func:`free_boundary_route`.
     """
     if bool(inp.lfreeb):
-        mgrid = free_boundary_route(inp, "solve_multigrid")
+        mgrid = free_boundary_route(inp, "solve_multigrid", "solve_free_boundary_multigrid")
         fixed_only = dict(mode=mode != "cli", polish_force_balance=polish_force_balance is not False,
                           polish_config=polish_config is not None,
                           lambda_m0_floor=lambda_m0_floor is not None, hold_m1=hold_m1 is not None)
         if any(fixed_only.values()):
             raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
-                "solve_multigrid: LFREEB = T runs the free-boundary solver, which does not take "
-                f"{', '.join(k for k, v in fixed_only.items() if v)}; drop them, or pass "
+                "solve_multigrid: LFREEB = T runs solve_free_boundary_multigrid, which does not take "
+                f"{_drop(k for k, v in fixed_only.items() if v)}, or pass "
                 "dataclasses.replace(inp, lfreeb=False) to solve this boundary as fixed"))
         return solve_free_boundary_multigrid(
             inp, ns_array, ftol_array, niter_array, mgrid_path=mgrid, verbose=verbose, emit=emit,

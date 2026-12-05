@@ -499,7 +499,7 @@ def _structural_token(cfg: ImplicitConfig) -> Any:
     fields = tuple(
         (f.name, ("shape", np.shape(getattr(inp, f.name)))
          if f.name in _PARAM_FIELDS else _content_token(getattr(inp, f.name)))
-        for f in dataclasses.fields(inp))
+        for f in dataclasses.fields(inp) if f.compare)
     rbc, zbs = np.asarray(inp.rbc, dtype=float), np.asarray(inp.zbs, dtype=float)
     rotation = (bool(inp.lasym) and int(inp.mpol) >= 2
                 and abs(rbc[int(inp.ntor), 1]) + abs(zbs[int(inp.ntor), 1]) == 0.0)

@@ -685,7 +685,7 @@ def test_free_boundary_deck_routes_to_the_free_boundary_solver_and_says_so(monke
     warns which one and why, and returns exactly what the explicit call does."""
     monkeypatch.chdir(DATA_DIR)
     inp = _lasym_small(60)
-    with pytest.warns(RuntimeWarning, match=r"LFREEB = T with MGRID_FILE = .*free-boundary solver runs"):
+    with pytest.warns(RuntimeWarning, match=r"LFREEB = T, so solve_free_boundary_multigrid runs with the mgrid"):
         routed = multigrid.solve_multigrid(inp, raise_on_max_iterations=False)
     explicit = multigrid.solve_free_boundary_multigrid(
         inp, mgrid_path=DATA_DIR / inp.mgrid_file, raise_on_max_iterations=False)
@@ -693,7 +693,7 @@ def test_free_boundary_deck_routes_to_the_free_boundary_solver_and_says_so(monke
     for a, b in zip(jax.tree.leaves(routed.state), jax.tree.leaves(explicit.state)):
         np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
         assert a.devices() == b.devices()
-    with pytest.warns(RuntimeWarning, match="free-boundary solver runs"):
+    with pytest.warns(RuntimeWarning, match="so solve_free_boundary runs"):
         single = solver.solve(inp, max_iterations=20, raise_on_max_iterations=False)
     from vmex.core.freeboundary import solve_free_boundary
     direct = solve_free_boundary(inp, mgrid_path=DATA_DIR / inp.mgrid_file, max_iterations=20,
@@ -707,14 +707,51 @@ def test_free_boundary_deck_without_its_mgrid_raises_with_both_remedies(tmp_path
     from vmex.core.errors import VmecInputError
     from vmex.core import implicit, optimize
     monkeypatch.chdir(tmp_path)
-    inp = _lasym_small(10)
+    from dataclasses import replace
+    inp = replace(_lasym_small(10), source_dir=None)   # no deck directory to fall back to
     for call in (multigrid.solve_multigrid, solver.solve):
         with pytest.raises(VmecInputError) as err:
             call(inp)
         text = f"{err.value} {err.value.hint}"
-        assert str(tmp_path / inp.mgrid_file) in text
-        assert "solve_free_boundary_multigrid" in text and "lfreeb=False" in text
+        assert str(tmp_path / inp.mgrid_file) in text and str(DATA_DIR / inp.mgrid_file) not in text
+        assert "solve_free_boundary" in text and "lfreeb=False" in text
     for call in (implicit.run, optimize.solve_equilibrium):
         with pytest.raises(VmecInputError) as err:
             call(inp)
         assert "lfreeb=False" in err.value.hint
+
+
+def test_relative_mgrid_is_found_next_to_the_deck_and_the_notice_names_it(tmp_path, monkeypatch):
+    """VMEC2000 opens MGRID_FILE relative to the run directory; a deck read
+    from elsewhere also finds the mgrid beside it, and the notice says which
+    file was used.  ``source_dir`` takes no part in equality or the JSON form."""
+    import pickle
+    from dataclasses import replace
+    monkeypatch.chdir(tmp_path)
+    inp = _lasym_small(10)
+    assert inp.source_dir == DATA_DIR
+    assert replace(inp, source_dir=None) == inp
+    assert "source_dir" not in inp.to_json(tmp_path / "input.json").read_text()
+    assert pickle.loads(pickle.dumps(inp)).source_dir == DATA_DIR
+    with pytest.warns(RuntimeWarning, match=str(DATA_DIR / inp.mgrid_file)):
+        multigrid.free_boundary_route(inp, "solve_multigrid", "solve_free_boundary_multigrid")
+
+
+@pytest.mark.parametrize("change, call, needle", [
+    (dict(mgrid_file=""), multigrid.solve_multigrid, "MGRID_FILE is empty"),
+    (dict(mgrid_file="DIRECT_COILS"), multigrid.solve_multigrid, "'DIRECT_COILS' needs a coil field"),
+    (dict(), lambda inp: multigrid.solve_multigrid(inp, mode="jit"), "does not take mode; drop it,"),
+    (dict(), lambda inp: solver.solve(inp, mode="jit", hold_m1=True), "mode, hold_m1; drop them,"),
+])
+def test_free_boundary_route_refusals_say_what_is_wrong(change, call, needle, monkeypatch):
+    """Every refusal names its cause and the lfreeb=False remedy, before any solve."""
+    import warnings
+    from dataclasses import replace
+    from vmex.core.errors import VmecInputError
+    monkeypatch.chdir(DATA_DIR)
+    inp = replace(_lasym_small(10), **change)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        with pytest.raises(VmecInputError) as err:
+            call(inp)
+    assert needle in err.value.hint and "lfreeb=False" in err.value.hint

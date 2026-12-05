@@ -2947,8 +2947,8 @@ def solve(
     """
     if isinstance(source, VmecInput) and source.lfreeb:
         from .freeboundary import solve_free_boundary
-        from .multigrid import free_boundary_route
-        mgrid = free_boundary_route(source, "solve")
+        from .multigrid import _drop, free_boundary_route
+        mgrid = free_boundary_route(source, "solve", "solve_free_boundary")
         fixed_only = [k for k, v in dict(mode=mode != "cli", restart_from=restart_from is not None,
                       lambda_m0_floor=lambda_m0_floor is not None, polish=polish is not None,
                       polish_force_balance=polish_force_balance is not False,
@@ -2956,8 +2956,8 @@ def solve(
         if fixed_only:
             from .errors import INPUT_ERROR_FLAG, WERROR_MESSAGES, VmecInputError
             raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
-                f"solve: LFREEB = T runs the free-boundary solver, which does not take "
-                f"{', '.join(fixed_only)}; drop them, or pass dataclasses.replace(inp, "
+                f"solve: LFREEB = T runs solve_free_boundary, which does not take "
+                f"{_drop(fixed_only)}, or pass dataclasses.replace(inp, "
                 "lfreeb=False) to solve this boundary as fixed"))
         return solve_free_boundary(
             source, mgrid_path=mgrid, resolution=resolution, ftol=ftol,
