@@ -204,6 +204,39 @@ def test_typed_error_of_an_asynchronous_host_solve(monkeypatch):
     assert excinfo.value is failure and not im._HOST_ERROR
 
 
+def test_cotangent_on_another_device_than_the_parameters(monkeypatch):
+    """Both adjoint paths give the gradient of a cotangent placed elsewhere.
+
+    A second host device stands in for a GPU: the Krylov fallback mixed the
+    placements silently before (a 3.7e14 error on a GPU host).
+    """
+    cpus = jax.devices("cpu")
+    if len(cpus) < 2:
+        pytest.skip("needs two host devices (--xla_force_host_platform_device_count=2)")
+    inp = VmecInput.from_file(str(DATA_DIR / "input.solovev"))
+    cfg = im.make_config(inp, **CASES["solovev"])
+    p0 = jax.device_put(im.params_from_input(inp), cpus[0])
+    state = im.solve_implicit(p0, cfg)
+
+    def gradient(device):
+        cotangent = jax.device_put(jax.tree.map(jnp.ones_like, state), device)
+        return jax.vjp(lambda p: im.solve_implicit(p, cfg), p0)[1](cotangent)[0]
+
+    exact = gradient(cpus[0])
+    real_block = im._adjoint_block_core
+
+    def failed(*args):
+        mu, stats = real_block(*args)
+        return mu, stats._replace(converged=jnp.asarray(False))
+
+    for patch in (False, True):
+        if patch:
+            monkeypatch.setattr(im, "_adjoint_block_core", failed)
+        moved = gradient(cpus[1])
+        for a, b in zip(jax.tree.leaves(moved), jax.tree.leaves(exact)):
+            np.testing.assert_allclose(np.asarray(a), np.asarray(b), rtol=1e-7, atol=1e-9)
+
+
 # ---------------------------------------------------------------------------
 # 9. multigrid implicit gradient vs frozen-path FD
 # ---------------------------------------------------------------------------

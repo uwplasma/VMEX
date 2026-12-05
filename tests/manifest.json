@@ -161,6 +161,8 @@
       "tests/test_device.py::test_put_numeric_leaves_does_not_inspect_tracer_devices",
       "tests/test_device.py::test_wout_builder_uses_state_device_context",
       "tests/test_freeboundary_implicit.py::test_auto_gpu_gradient_returns_input_cotangents_on_the_config_device",
+      "tests/test_freeboundary_implicit.py::test_host_solve_runs_on_the_config_device",
+      "tests/test_implicit_grad_fd.py::test_cotangent_on_another_device_than_the_parameters",
       "tests/test_freeboundary_multigrid.py::test_stage_transfer_carries_vacuum_and_interpolates_final_xc",
       "tests/test_gpu_ci.py::test_device_scope_second_host_device_gradient_equality",
       "tests/test_gpu_ci.py::test_second_host_device_unconverged_adjoint_raises_typed_error"

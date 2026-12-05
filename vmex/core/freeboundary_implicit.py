@@ -486,6 +486,20 @@ def _continuation(stage) -> dict:
     return dict(initial_state=stage.continuation_state)
 
 
+def _in_device_context(fn):
+    """Run ``fn(cfg, ...)`` in ``cfg.implicit``'s device context.
+
+    The arrays are pinned there; without the context the forward solve makes
+    its own ``auto`` choice (the GPU) for the state that meets them.
+    """
+    @functools.wraps(fn)
+    def run(cfg, *args, **kwargs):
+        with im._device_context(cfg.implicit):
+            return fn(cfg, *args, **kwargs)
+    return run
+
+
+@_in_device_context
 @im._holding_m1
 def _host_solve_and_mask_impl(
     cfg, params_np, field_parameters_np, *, error_on_no_convergence=True,

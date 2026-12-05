@@ -72,43 +72,40 @@ def solve_free_boundary_newton(
     free = dataclasses.replace(inp, lfreeb=True)
     cfg = fbi.make_free_boundary_config(free, field, refine_tol=refine_tol)
     icfg = cfg.implicit
-    # Everything on the configuration's device: on a GPU host the forward solve
-    # would otherwise follow its own "auto" choice, away from the pinned field.
-    with im._device_context(icfg):
-        ns = int(icfg.resolution.ns)
-        params = im.params_from_input(free)
-        base_rt = dataclasses.replace(
-            im.runtime_from_params(params, icfg), lfreeb=True, jmax=ns,
-            presf_ns_scale=jnp.asarray(fbi._presf_ns_scale(free, ns)))
+    ns = int(icfg.resolution.ns)
+    params = im.params_from_input(free)
+    base_rt = dataclasses.replace(
+        im.runtime_from_params(params, icfg), lfreeb=True, jmax=ns,
+        presf_ns_scale=jnp.asarray(fbi._presf_ns_scale(free, ns)))
 
-        def runtime(state, rcon0, zcon0):
-            rt = dataclasses.replace(base_rt, rcon0=rcon0, zcon0=zcon0)
-            return dataclasses.replace(rt, bsqvac_edge=jax.lax.stop_gradient(
-                cfg.vacuum_program.bsq(state, rt, field)))
+    def runtime(state, rcon0, zcon0):
+        rt = dataclasses.replace(base_rt, rcon0=rcon0, zcon0=zcon0)
+        return dataclasses.replace(rt, bsqvac_edge=jax.lax.stop_gradient(
+            cfg.vacuum_program.bsq(state, rt, field)))
 
-        if start is None:
-            state, mask, rcon0, zcon0 = jax.tree.map(jnp.asarray, fbi._host_solve_and_mask_impl(
-                cfg, jax.tree.map(np.asarray, params), jax.tree.map(np.asarray, field),
-                error_on_no_convergence=False))
-            report = fbi._FREE_LAST_ANCHOR.get(cfg)
+    if start is None:
+        state, mask, rcon0, zcon0 = im._device_pin(icfg, jax.tree.map(jnp.asarray, fbi._host_solve_and_mask_impl(
+            cfg, jax.tree.map(np.asarray, params), jax.tree.map(np.asarray, field),
+            error_on_no_convergence=False)))
+        report = fbi._FREE_LAST_ANCHOR.get(cfg)
+    else:
+        if isinstance(start, (WoutData, str)) or hasattr(start, "__fspath__"):
+            state0 = state_from_wout(start, inp=free, ns=ns)
         else:
-            if isinstance(start, (WoutData, str)) or hasattr(start, "__fspath__"):
-                state0 = state_from_wout(start, inp=free, ns=ns)
-            else:
-                state0 = im._device_pin(icfg, start)
-            rcon0 = zcon0 = jnp.zeros_like(base_rt.rcon0)
-            rt0 = runtime(state0, rcon0, zcon0)
-            mask = jax.tree.map(lambda a: jnp.asarray(np.asarray(a)), im._dof_mask(
-                state0, rt0, icfg, evaluator=lambda x: im.evaluate_forces(x, rt0)[0],
-                fixed_edge=False))
-            state, report = fbi._anchor_root(cfg, params, field, state0, mask, rcon0, zcon0)
+            state0 = im._device_pin(icfg, start)
+        rcon0 = zcon0 = jnp.zeros_like(base_rt.rcon0)
+        rt0 = runtime(state0, rcon0, zcon0)
+        mask = jax.tree.map(lambda a: jnp.asarray(np.asarray(a)), im._dof_mask(
+            state0, rt0, icfg, evaluator=lambda x: im.evaluate_forces(x, rt0)[0],
+            fixed_edge=False))
+        state, report = fbi._anchor_root(cfg, params, field, state0, mask, rcon0, zcon0)
 
-        converged = report is not None and bool(report.certified)
-        project = im._dof_projector(icfg, mask)
-        residual = float(fbi._anchor_norm(project(state), params, field, state, rcon0, zcon0,
-                                          mask, cfg=cfg))
-        _, norms, _ = evaluate_forces(state, runtime(state, rcon0, zcon0))
-        wout = wout_from_state(inp=free, state=state, fsqr=float(norms.fsqr),
-                               fsqz=float(norms.fsqz), fsql=float(norms.fsql), converged=converged)
-        return NewtonResult(wout=wout, state=state, residual=residual, converged=converged,
-                            newton_steps=0 if report is None else int(report.steps))
+    converged = report is not None and bool(report.certified)
+    project = im._dof_projector(icfg, mask)
+    residual = float(fbi._anchor_norm(project(state), params, field, state, rcon0, zcon0,
+                                      mask, cfg=cfg))
+    _, norms, _ = evaluate_forces(state, runtime(state, rcon0, zcon0))
+    wout = wout_from_state(inp=free, state=state, fsqr=float(norms.fsqr),
+                           fsqz=float(norms.fsqz), fsql=float(norms.fsql), converged=converged)
+    return NewtonResult(wout=wout, state=state, residual=residual, converged=converged,
+                        newton_steps=0 if report is None else int(report.steps))

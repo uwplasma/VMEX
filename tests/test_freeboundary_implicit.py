@@ -2025,3 +2025,27 @@ def test_auto_gpu_gradient_returns_input_cotangents_on_the_config_device():
         lambda u: jnp.sum(jax.jit(jnp.multiply)(placed(u, None, cfg), runtime) + u))(jnp.ones(3))
     assert value == 9.0 and list(grad.devices()) == [home]
     np.testing.assert_array_equal(grad, 3.0)
+
+
+def test_host_solve_runs_on_the_config_device():
+    """The forward solve meets the pinned field on ``cfg.implicit.device``.
+
+    On a GPU host the forward solve's own ``auto`` choice is the GPU while the
+    field is pinned to the configuration's CPU; an outer context on a second
+    host device stands in for that choice.
+    """
+    cpus = jax.devices("cpu")
+    if len(cpus) < 2:
+        pytest.skip("needs two host devices (--xla_force_host_platform_device_count=2)")
+    inp = dataclasses.replace(
+        lasym_free_input(DATA).change_resolution(mpol=3, ntor=0, ntheta=10, nzeta=1),
+        ns_array=np.array([5]), ftol_array=np.array([1.0e-6]), niter_array=np.array([400]))
+    field = lasym_free_field()
+    cfg = make_free_boundary_config(
+        inp, field, ns=5, ftol=1.0e-6, max_iterations=400, refine_tol=np.inf,
+        field_from_parameters=lambda current: dataclasses.replace(field, extcur=current),
+        device=cpus[0])
+    with jax.default_device(cpus[1]):
+        state, *_ = fbi._host_solve_and_mask_impl(
+            cfg, jax.tree.map(np.asarray, im.params_from_input(inp)), np.asarray(field.extcur))
+    assert np.all(np.isfinite(state.R_cos))
