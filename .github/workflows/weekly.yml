@@ -243,8 +243,10 @@ jobs:
     needs: [install, campaign, full-lanes]
     if: >-
       always() && github.event_name == 'schedule' &&
+      github.repository == 'uwplasma/VMEX' &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       issues: write
     steps:
