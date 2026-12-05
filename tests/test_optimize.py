@@ -532,7 +532,7 @@ QI_KW = dict(nphi=61, nalpha=13, n_bounce=21, include_bounce_endpoints=True,
 
 
 def test_qi_residual_golden_pin():
-    """QI residual on the golden nfp4_QH wout (surfaces 0.5, 1.0, mboz = nboz = 10): total 0.1075230265."""
+    """Regression pin: QI residual on the golden nfp4_QH wout (surfaces 0.5, 1.0, mboz = nboz = 10)."""
     pytest.importorskip("booz_xform_jax")
     w = _golden_wout("nfp4_QH_warm_start")
     booz = opt.boozer_modes_from_wout(w, surfaces=[0.5, 1.0], mboz=10, nboz=10)

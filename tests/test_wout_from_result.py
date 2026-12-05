@@ -55,7 +55,7 @@ def test_matches_the_six_argument_form_on_a_fixed_boundary_solve():
         fsqr=float(result.fsqr), fsqz=float(result.fsqz), fsql=float(result.fsql),
         niter=int(result.iterations), converged=bool(result.converged))
     _assert_same_wout(wout_from_result(inp, result), expected)
-    # eqfor.f: betatotal = <p>/<B^2/2> = wp/wb (VMEC2000 wout files: to round-off)
+    # internal consistency, eqfor.f: betatotal = <p>/<B^2/2> = wp/wb (VMEC2000 wout files: to round-off)
     np.testing.assert_allclose(expected.betatotal, expected.wp / expected.wb, rtol=1e-10)
 
 

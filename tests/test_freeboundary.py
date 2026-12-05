@@ -554,7 +554,7 @@ def test_jac75_retry_rebuilds_vacuum_and_converges(capsys):
     supplies the vacuum.  ``DELT = 1e4`` is the same forcing the CTH case
     used and reproduces the same ceiling here (a decade lower, ``1e3``,
     never trips it).  Measured: 75 resets, recovery at ``DELT = 0.5``,
-    vacuum on at 51, converged in 958 iterations at ``fsq = 9.9e-11``.
+    vacuum on at 51, converged (fsq <= 1e-10) in 1130 iterations.
     """
     inp = dataclasses.replace(
         lasym_free_input(REPO / "examples" / "data"),
@@ -586,8 +586,8 @@ def test_jac75_retry_rebuilds_vacuum_and_converges(capsys):
     assert "VACUUM PRESSURE TURNED ON" in output
     assert result.converged
     assert max(result.fsqr, result.fsqz, result.fsql) <= 1.0e-10
-    # pressure balance across the edge, B_vac^2/2 = B^2/2 + p (DEL-BSQ):
-    # 3.8e-3 converged (half-grid extrapolation); a 3 % vacuum term gives 2.9e-2
+    # pressure balance across the edge, B_vac^2/2 = B^2/2 + p (DEL-BSQ): 3.754e-3
+    # at this converged state (half-grid extrapolation); a 3 % vacuum term gives 2.88e-2
     assert result.vacuum.delbsq < 1.0e-2
 
 

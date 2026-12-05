@@ -134,15 +134,18 @@ _ELLIPSE = np.array([
     [3, 0, 0.000677839, 0.000670578, 1.27915e-05, 1.33665e-05]])
 
 
-def test_rotating_ellipse_ripple_matches_xneo_and_desc(ripple_backend):
-    """Fortran xneo (128 x 128 spline, acc_req 1e-3) gives 1.6702e-2, DESC 1.6863e-2 (NEO_JAX validation)."""
+def test_rotating_ellipse_ripple_matches_fortran_neo(ripple_backend):
+    """Fortran NEO (xneo, 128 x 128 spline, acc_req 1e-3) gives 1.6702e-2.
+
+    Reference from NEO_JAX ``tests/unit/test_ripple.py``, middle surface of its ``boozer_ellipse_nfp2``
+    fixture; the 14-mode truncation changes the value by 0.02 %.  DESC's own fit of the equilibrium gives
+    1.6863e-2 (0.96 % above xneo; not computed from this spectrum)."""
     t = _ELLIPSE
     booz = {"nfp_b": 2, "ns_b": 1, "ixm_b": t[:, 0], "ixn_b": t[:, 1], "iota_b": np.array([-0.43531341]),
             "buco_b": np.zeros(1), "bvco_b": np.array([0.38123924]), "s_b": np.array([0.51666667]),
             **{k: t[:, i, None] for i, k in enumerate(("rmnc_b", "zmns_b", "pmns_b", "bmnc_b"), 2)}}
     value = float(neoclassical.epsilon_effective_3_2_from_boozer(booz, mode_first=True)[1][0])
-    np.testing.assert_allclose(value, 1.6702e-2, rtol=0.015)
-    np.testing.assert_allclose(value, 1.6863e-2, rtol=0.02)
+    np.testing.assert_allclose(value, 1.6702e-2, rtol=1e-2)
 
 
 @pytest.fixture(scope="module")
