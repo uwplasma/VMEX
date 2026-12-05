@@ -42,9 +42,10 @@ fixed (`examples/finite_beta_scan.py`).
   AI = 0.9  -0.65                ! iota(s) = AI(0) + AI(1)*s + ...
 ```
 
-Both accept the `cubic_spline` form with `AC_AUX_S/AC_AUX_F` and
-`AI_AUX_S/AI_AUX_F`. At `NCURR=1` the transform is an output — read `iotaf`
-from the wout.
+Splines use `AI_AUX_S/AI_AUX_F` with `PIOTA_TYPE = 'cubic_spline'`, and
+`AC_AUX_S/AC_AUX_F` with `PCURR_TYPE = 'cubic_spline_ip'` (`I'`) or
+`'cubic_spline_i'` (`I`). At `NCURR=1` the transform is an output: read
+`iotaf` from the wout.
 
 ## Same equilibrium, both representations
 
@@ -57,12 +58,11 @@ spline profiles and shows they agree:
 
 ## Pitfalls
 
-- **`SPRES_PED`** — pressure pedestal location: pressure is held constant
-  for `s > SPRES_PED`. The default 1.0 disables it; a stale value from a
-  copied deck silently flattens your edge pressure.
-- **`BLOAT`** — expands the pressure and current profile domain (`x = min(|s BLOAT|, 1)`; iota is not affected, as in VMEC2000); nonzero values
-  change where profiles are evaluated. Leave at 1.0 unless you are matching
-  a VMEC2000 run that used it.
+- **`SPRES_PED`** — pressure is held constant for `s > SPRES_PED`. The
+  default 1.0 disables it; a stale value silently flattens the edge pressure.
+- **`BLOAT`** — rescales where the pressure and current profiles are
+  evaluated (`x = min(|s BLOAT|, 1)`; iota is not affected, as in VMEC2000).
+  Leave it at 1.0 unless you are matching a VMEC2000 run that used it.
 - **Ascending coefficients.** `AM/AC/AI` are ascending powers of `s`
   (`AM(0)` the axis value), matching VMEC2000 and simsopt
   `ProfilePolynomial`.

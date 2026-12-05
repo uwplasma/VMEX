@@ -295,7 +295,7 @@ def test_capability_contract_is_rendered_and_evidenced() -> None:
         assert all((ROOT / path).is_file() for path in row["evidence"])
     free = [row for row in data["rows"] if row["topology"] == "toroidal" and row["boundary"] == "free"]
     assert free and all(row["coupled_ad"] and row["jvp"] == "not-available" and row["vjp"] == "limited"
-                        and "experimental CPU" in row["scope"] for row in free)
+                        and "experimental reverse-mode" in row["scope"] for row in free)
     mirror = next(row for row in data["rows"] if row["id"] == "mirror-open-free-axisymmetric-supported")
     assert mirror["beta_max"] == _record(
         "benchmarks/mirror_free_boundary_axisymmetric.json")["case"]["supported_beta_max"]
