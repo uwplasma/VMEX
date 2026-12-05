@@ -277,9 +277,10 @@ def test_ladder_forwards_explicit_2d_preconditioner(monkeypatch):
     monkeypatch.setattr(multigrid, "prepare_runtime", stop_after_prepare)
     with pytest.raises(RuntimeError, match="stop"):
         multigrid.solve_multigrid(
-            _load_input("cth_like_fixed_bdy"), ns_array=[5],
+            _load_input("cth_like_fixed_bdy"), ns_array=[5, 9],
             precon_type="NONE", prec2d_threshold=3e-7, prec2d=marker,
         )
+    assert seen[0]["finest"] is False  # evolve.f: 2-D blocks only at ns_maxval
     assert seen[0]["precon_type"] == "NONE"
     assert seen[0]["prec2d_threshold"] == 3e-7
     assert seen[0]["prec2d"] is marker
