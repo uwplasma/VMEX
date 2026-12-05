@@ -962,3 +962,41 @@ def test_configure_sizes_thread_pools_and_keeps_user_values(monkeypatch, cpus, p
     assert os.environ["NPROC"] == pool
     assert os.environ["ESSOS_CPU_DEVICES"] == str(cpus)
     assert os.environ["OPENBLAS_NUM_THREADS"] == "7"
+
+
+def test_unreadable_cache_entry_is_replaced(tmp_path):
+    """A truncated entry (a job killed mid-write) is deleted when it fails to
+    load, so the recompile writes it again and the next process hits."""
+    import warnings
+
+    import jax
+    import jax.numpy as jnp
+    from jax._src import compilation_cache
+
+    saved = {k: getattr(jax.config, k) for k in (
+        "jax_compilation_cache_dir", "jax_enable_compilation_cache",
+        "jax_persistent_cache_min_compile_time_secs",
+        "jax_persistent_cache_min_entry_size_bytes")}
+    try:
+        _compat._configure_compilation_cache(jax, str(tmp_path))
+        compilation_cache.reset_cache()
+
+        def run():
+            jax.clear_caches()
+            return jax.jit(lambda x: jnp.sin(x) * 3.0 + 1.0)(jnp.arange(5.0))
+
+        want = run()
+        for entry in tmp_path.glob("*-cache"):
+            entry.write_bytes(entry.read_bytes()[: entry.stat().st_size // 2])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            assert (run() == want).all()
+        assert any("compilation cache" in str(w.message) for w in caught)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            assert (run() == want).all()          # rewritten: a clean hit
+        assert not any("compilation cache" in str(w.message) for w in caught)
+    finally:
+        for k, v in saved.items():
+            jax.config.update(k, v)
+        compilation_cache.reset_cache()

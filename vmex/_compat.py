@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 import contextlib
+import functools
 import hashlib
 import re
 from importlib import metadata as importlib_metadata
@@ -271,6 +272,23 @@ def _jaxlib_backend_identity() -> list[str]:
     return parts
 
 
+@functools.lru_cache(maxsize=None)
+def _sysctl_cpu() -> tuple[str, ...]:
+    """macOS CPU description, read once per process (four ``sysctl`` calls)."""
+    out: list[str] = []
+    try:
+        import subprocess
+        for key in ("machdep.cpu.brand_string", "machdep.cpu.features",
+                    "hw.optional.arm.FEAT_SME", "hw.cpufamily"):
+            run = subprocess.run(["sysctl", "-n", key], capture_output=True,
+                                 text=True, timeout=2)
+            if run.returncode == 0 and run.stdout.strip():
+                out.append(f"{key}={run.stdout.strip()}")
+    except Exception:
+        pass
+    return tuple(out)
+
+
 def _cache_machine_fingerprint() -> str:
     """Return the per-machine subdirectory name of the compilation cache.
 
@@ -312,16 +330,7 @@ def _cache_machine_fingerprint() -> str:
     except OSError:
         pass
     if platform.system() == "Darwin":
-        try:
-            import subprocess
-            for key in ("machdep.cpu.brand_string", "machdep.cpu.features",
-                        "hw.optional.arm.FEAT_SME", "hw.cpufamily"):
-                out = subprocess.run(["sysctl", "-n", key], capture_output=True,
-                                     text=True, timeout=2)
-                if out.returncode == 0 and out.stdout.strip():
-                    cpu.append(f"{key}={out.stdout.strip()}")
-        except Exception:
-            pass
+        cpu.extend(_sysctl_cpu())
     parts.extend(cpu or [f"host={platform.node()}"])
     digest = hashlib.sha256("|".join(parts).encode("utf-8", errors="ignore")).hexdigest()[:16]
     system = platform.system().lower() or "unknown"
@@ -432,10 +441,41 @@ def _reset_jax_cache() -> None:
         compilation_cache.reset_cache()
 
 
+def _drop_unreadable_entries() -> None:
+    """Delete a cache entry that fails to load, so the next compile rewrites it.
+
+    JAX warns and recompiles on an unreadable entry (truncated by a job killed
+    mid-write, say) but never replaces it, because its writer skips keys whose
+    file exists: every later run on every node sharing the directory would
+    miss again.  Wraps JAX's reader once per process.
+    """
+    from jax._src import compilation_cache
+
+    read = getattr(compilation_cache, "get_executable_and_time", None)
+    if read is None or getattr(read, "_vmex_drops_unreadable", False):
+        return
+
+    @functools.wraps(read)
+    def get_executable_and_time(cache_key, *args, **kwargs):
+        try:
+            return read(cache_key, *args, **kwargs)
+        except Exception:
+            import jax
+            directory = jax.config.jax_compilation_cache_dir
+            if directory:
+                with contextlib.suppress(OSError):
+                    os.remove(os.path.join(directory, cache_key + _CACHE_ENTRY_SUFFIX))
+            raise
+
+    get_executable_and_time._vmex_drops_unreadable = True
+    compilation_cache.get_executable_and_time = get_executable_and_time
+
+
 def _configure_compilation_cache(jax_module: Any, cache_dir: str | None) -> None:
     """Apply vmex's persistent-cache defaults to an imported JAX module."""
     if cache_dir is None:
         return
+    _drop_unreadable_entries()
     try:
         # Keep the directory small before anything writes to it: every write
         # re-scans it (see _prune_cache_entries).  0 disables the bound.
