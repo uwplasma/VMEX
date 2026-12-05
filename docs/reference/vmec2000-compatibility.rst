@@ -434,6 +434,21 @@ Profiles
      - implemented
      - Iota coefficients / spline knots and values.
 
+``akima_spline`` and its ``_i``/``_ip`` current forms follow Akima, *J. ACM* 17
+(1970) 589: two ghost knots beyond each end on the parabola through the three
+end knots, which continues the secants linearly, as in
+:class:`scipy.interpolate.Akima1DInterpolator` (agreement to 1e-15).  LIBSTELL's
+``spline_akima.f`` builds the left ghosts this way, but its right-end parabola
+coefficients (``cr``, ``br``) are not those of the parabola through the last
+three knots (the curvature has the opposite sign).  The two codes therefore agree
+to 2e-16 on every knot interval except the last, where VMEC2000's curve differs
+by up to 2e-2 of the profile scale (4.7e-3 in iota on the decks tested).  On the
+last interval VMEX reproduces a quadratic exactly and the spline of mirrored data
+is the mirror image; VMEC2000's does neither (errors of 2e-3 to 1e-2 of the scale
+on ``1 - s**2``, ``exp(-3 s)``, ``(1 - s)**2`` and ``sin(4 s)`` with 8 knots).
+Where both Akima weights vanish, both codes take the mean of the two secants
+next to the knot.
+
 Axis and boundary
 ~~~~~~~~~~~~~~~~~
 
