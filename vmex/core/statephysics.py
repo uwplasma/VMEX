@@ -406,11 +406,14 @@ def max_elongation(
 
     See :func:`elongation_profile`.  A hard maximum is deliberate: it matches
     the usual engineering constraint and is differentiable except when two
-    sampled cross-sections tie exactly.
+    sampled cross-sections tie exactly.  The derivative is taken at the
+    cross-section the maximum selects: differentiating ``jnp.max`` instead
+    compares a recomputed profile with its maximum, and on a GPU the
+    recomputation can round differently, so no sample matches and one
+    differentiation mode returns zero.
     """
-    return jnp.max(
-        elongation_profile(state, rt, ntheta=ntheta, nphi=nphi)
-    )
+    profile = elongation_profile(state, rt, ntheta=ntheta, nphi=nphi)
+    return profile[jnp.argmax(jax.lax.stop_gradient(profile))]
 
 
 def min_boundary_curvature_radius(state: SpectralState, rt: SolverRuntime) -> Array:
