@@ -57,6 +57,7 @@ from .restart import restart_state, skip_ladder_rungs
 from .solver import (
     SolveResult, SpectralState, _finalize, _loop_driver_config,
     _prefetch_block_lane,
+    _prefetch_failed,
     _polish_solve_result, _release_used_lane_executables, _result_from_carry,
     _resolve_force_balance_polish, _solve_stage, _resolve_use_fft,
     HOLD_M1, hot_restart_state, prepare_runtime, resolution_from_input,
@@ -247,8 +248,8 @@ def _launch_lane_prefetch(
                 _prefetch_block_lane(
                     rt, use_fft=use_fft, time_step0=time_step0
                 )
-        except Exception:      # silent fallback: on-demand compilation
-            pass
+        except Exception as err:
+            _prefetch_failed(f"the ns = {ns_next} rung", err)
 
     thread = threading.Thread(
         target=worker, name="vmex-lane-prefetch", daemon=True)
@@ -408,8 +409,8 @@ def solve_multigrid(
     overlaps compilation with iteration on cold runs: while rung k
     iterates, a background thread AOT-compiles rung k+1's block-lane
     executable (the ladder is known up front).  Cache
-    warming only — results are bit-identical, and any prefetch failure falls
-    back silently to on-demand compilation.  The prefetch thread is joined
+    warming only — results are bit-identical, and any prefetch failure is
+    reported with a warning and falls back to on-demand compilation.  The prefetch thread is joined
     *before* the ``release_stage_cache`` point, and the prefetched
     executable is held as a standalone object, so releasing rung k's caches
     cannot evict rung k+1's just-built executable.  Only the ``mode="cli"``
@@ -727,7 +728,7 @@ def solve_free_boundary_multigrid(
     post-entry lanes compile in the background while the entry lanes
     compile/iterate on the main thread; across rungs, the next rung's whole
     lane set compiles while the current rung iterates.  Cache warming only —
-    results are bit-identical, any prefetch failure falls back silently to
+    results are bit-identical, any prefetch failure warns and falls back to
     on-demand compilation, and background threads are joined before the
     ``release_stage_cache`` point exactly like the fixed-boundary ladder.
     """

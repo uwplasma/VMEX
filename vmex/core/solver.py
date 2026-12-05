@@ -2357,6 +2357,14 @@ def _lane_signature(lane_name: str, carry: _LoopCarry, rt: SolverRuntime):
     return (lane_name, treedef, tuple(_leaf_signature(leaf) for leaf in leaves))
 
 
+def _prefetch_failed(what: str, err: Exception) -> None:
+    """Say that a background compile prefetch failed; the solve goes on."""
+    warnings.warn(
+        f"VMEX compile prefetch of {what} failed ({type(err).__name__}: {err}); "
+        "it compiles on demand instead (prefetch_compile=False skips the prefetch)",
+        RuntimeWarning, stacklevel=2)
+
+
 def _prefetch_block_lane(
     rt: SolverRuntime, *, use_fft: bool, time_step0: float
 ) -> bool:

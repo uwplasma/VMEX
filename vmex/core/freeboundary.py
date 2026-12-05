@@ -86,7 +86,7 @@ from .printing import (
 )
 from .solver import (
     SolveResult, SolverRuntime, SpectralState, VacuumOutput,
-    _LANE_EXECUTABLES, _USED_LANE_KEYS,
+    _LANE_EXECUTABLES, _USED_LANE_KEYS, _prefetch_failed,
     _due_rows_pending,
     _finalize, _geometry, _initial_carry, _physical_coefficients, _select, _initial_state, _leaf_signature,
     _loop_driver_config, _make_body,
@@ -1099,7 +1099,7 @@ def _presf_ns_scale_traceable(params, inp: VmecInput, ns: int):
 # leaf-avals)`` where the tag carries the lane name plus — for the
 # per-basis NESTOR closures — the owning ``_VACUUM_EXECUTABLE_CACHE`` key,
 # so same-shaped programs with different baked constants can never be
-# confused.  Consumption (:func:`_call_lane`) falls back silently to the
+# confused.  Consumption (:func:`_call_lane`) warns and falls back to the
 # ordinary jitted lane on any mismatch.  This is cache warming only: a
 # prefetched executable is XLA output for the IDENTICAL lowering, so every
 # iteration is bit-for-bit the on-demand result.  Standalone executables
@@ -1170,8 +1170,8 @@ def _call_lane(tag: Any, lane: Any, args: tuple,
     if executable is not None:
         try:
             return executable(*args)
-        except Exception:
-            pass
+        except Exception as err:
+            _prefetch_failed("a free-boundary lane", err)
     return lane(*args, **kwargs)
 
 
@@ -1336,8 +1336,8 @@ def _launch_free_lane_prefetch(
                 lmove_axis=lmove_axis, vacuum_on=vacuum_on,
                 entry_lanes=entry_lanes, cancel=cancel,
             )
-        except Exception:      # silent fallback: on-demand compilation
-            pass
+        except Exception as err:
+            _prefetch_failed(f"the ns = {ns} free-boundary lanes", err)
 
     thread = threading.Thread(
         target=worker, name="vmex-fb-lane-prefetch", daemon=True)
