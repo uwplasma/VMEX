@@ -408,6 +408,8 @@ def test_unknown_or_unsupported_indata_fails_with_the_alternative(text, message)
     """A misspelled or unsupported control fails before setup and names what to write instead."""
     with pytest.raises(ValueError, match=message):
         VmecInput.from_indata_text(text)
+    with pytest.warns(RuntimeWarning, match="fixed boundary, as VMEC2000 does"):
+        assert not VmecInput.from_indata_text("&INDATA\nLFREEB = T\nMGRID_FILE = 'NONE'\n/\n").lfreeb
 
 
 def test_indexed_indata_vectors_overlay_vmec_defaults() -> None:

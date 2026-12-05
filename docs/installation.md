@@ -73,6 +73,19 @@ require `jax>=0.10.1`, so pip either upgrades JAX past their cap (and warns)
 or cannot resolve. The core `pip install vmex` still accepts JAX 0.9.2 and can
 share an environment with DESC.
 
+## Messages that stop a command
+
+`vmex` stops before any work with one message and a `HINT :` line, and the
+Python API raises the same text as an exception:
+
+| message | cause | fix |
+|---|---|---|
+| `MISSING OR OUTDATED OPTIONAL DEPENDENCY` | the optional package is absent or below its floor (the hint gives the version found) | run the `pip install` command in the hint, or install the extra from the table above |
+| `ERROR READING INPUT FILE OR NAMELIST` | an unknown INDATA or JSON name (the hint suggests the closest one), an unimplemented control or profile type, or a missing input, mgrid or coils file | correct the name or value the hint gives |
+| `CANNOT READ OR WRITE A FILE` | a file that is not netCDF, such as a truncated `wout_*.nc` | regenerate the file, or pass the intended one |
+| `NO GPU DEVICE` | `--device gpu` with a JAX build that sees no GPU | install JAX for the accelerator (below), or use `--device auto` |
+| `vmex: error: ...` | a misspelled flag (the message suggests the closest one), an option without its flag, such as `--nc-er` without `--neoclassical`, or a non-positive count or tolerance | correct the command line |
+
 ## From conda-forge
 
 ```console

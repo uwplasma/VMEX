@@ -1200,6 +1200,11 @@ class VmecInput:
             raise UnsupportedInputModeError(
                 "D00J_OUTPUT_MODE_UNSUPPORTED", "LBOOZ",
                 "INDATA-driven Boozer output is not implemented; use the --booz CLI option")
+        mgrid = str(scalars.get("MGRID_FILE", ["NONE"])[0]).strip().strip("'\"").upper()
+        if bool(scalars.get("LFREEB", [False])[0]) and mgrid in ("", "NONE"):
+            warnings.warn("LFREEB = T with MGRID_FILE = 'NONE' solves with a fixed boundary, as VMEC2000 does; "
+                          "for a free boundary set MGRID_FILE, or MGRID_FILE = 'DIRECT_COILS' with vmex --coils",
+                          RuntimeWarning, stacklevel=2)
 
         def get(name: str, default=None):
             values = scalars.get(name)
