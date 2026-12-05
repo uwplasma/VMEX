@@ -478,9 +478,7 @@ def test_configure_compilation_cache_wiring(monkeypatch):
 
 def test_compilation_cache_defaults_are_bounded_and_selective(monkeypatch, tmp_path):
     monkeypatch.delenv("VMEX_CACHE_MIN_COMPILE_TIME_SECS", raising=False)
-    monkeypatch.delenv("VMEC_JAX_CACHE_MIN_COMPILE_TIME_SECS", raising=False)
     monkeypatch.delenv("VMEX_COMPILATION_CACHE_MAX_SIZE", raising=False)
-    monkeypatch.delenv("VMEC_JAX_COMPILATION_CACHE_MAX_SIZE", raising=False)
     fake = types.SimpleNamespace(config=_FakeConfig())
     _compat._configure_compilation_cache(fake, str(tmp_path))
     # Floor 0: storing the polish path's many sub-second programs halves the
@@ -726,7 +724,6 @@ def test_prune_cache_entries_enforces_the_byte_bound(tmp_path):
 
 def test_configure_compilation_cache_bounds_resident_entries(tmp_path, monkeypatch):
     monkeypatch.delenv("VMEX_CACHE_MAX_ENTRIES", raising=False)
-    monkeypatch.delenv("VMEC_JAX_CACHE_MAX_ENTRIES", raising=False)
     _seed_cache(tmp_path, _compat._CACHE_MAX_ENTRIES + 7)
     fake = types.SimpleNamespace(config=_FakeConfig())
     _compat._configure_compilation_cache(fake, str(tmp_path))
