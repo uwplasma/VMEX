@@ -264,7 +264,7 @@ def _spline_implicit_problem(
     *,
     gamma: float,
     solve_lambda: bool,
-    refine_tol: float,
+    refine_tol: float = 1.0e-10,
 ):
     """Build the converged spline residual and its packed linear model."""
 

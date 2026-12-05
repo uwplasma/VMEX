@@ -35,6 +35,7 @@ from vmex.mirror.splines import (  # noqa: E402
     solve_fixed_boundary as solve_spline_fixed_boundary,
 )
 from vmex.mirror.geometry import evaluate_closed_spline_axis  # noqa: E402
+from vmex.core.errors import VmecConvergenceError  # noqa: E402
 
 
 def test_spline_adjoint_matches_reconverged_central_difference() -> None:
@@ -210,6 +211,76 @@ def test_nonaxisymmetric_spline_adjoint_includes_stream_function() -> None:
             jnp.linalg.norm(expected), jnp.finfo(expected.dtype).tiny
         )
         assert float(relative_error) < 2.0e-4
+
+
+def _anchored_nonaxisymmetric_mirror(ftol: float, refine_tol: float = 1.0e-10):
+    """Nonaxisymmetric spline mirror whose stream function makes the Hessian stiff."""
+
+    config = MirrorConfig(resolution=MirrorResolution(ns=5, mpol=1, nxi=9), ftol=ftol, max_iterations=2000)
+    grid = config.build_grid()
+    s, theta, xi = jnp.asarray(grid.s), jnp.asarray(grid.theta)[:, None], jnp.asarray(grid.xi)[None, :]
+    boundary = MirrorBoundary.from_radius(0.3 * (1.1 - 0.1 * xi**2 + 0.02 * jnp.cos(theta) * (1.0 - xi**2)), grid)
+    discretization = SplineMirrorDiscretization.build(config, elements=3)
+    spline_boundary = discretization.fit_boundary(boundary, grid)
+    parameters = spline_fixed_boundary_parameters(
+        spline_boundary, axial_flux_derivative=0.1, mass_profile=2.0e3 * (1.0 - s), current_derivative=1.0e-2 * s
+    )
+
+    def solve(flux, initial=None):
+        return solve_spline_fixed_boundary(
+            discretization.fit_state(MirrorState.from_boundary(boundary, grid), grid) if initial is None else initial,
+            spline_boundary,
+            discretization,
+            config,
+            axial_flux_derivative=flux,
+            mass_profile=parameters.mass_profile,
+            current_derivative=parameters.current_derivative,
+            solve_lambda=True,
+            gradient_tolerance=min(ftol, 1.0e-12),
+            require_convergence=True,
+            refine_tol=refine_tol,
+        )
+
+    def radius(state, _energy):
+        return state.radius_scale[2, 0, discretization.grid.nxi // 2]
+
+    result = solve(0.1)
+    adjoint = spline_fixed_boundary_adjoint(
+        result, parameters, discretization, radius, solve_lambda=True, rtol=1.0e-11, refine_tol=refine_tol
+    )
+    return result, parameters, discretization, radius, solve, adjoint
+
+
+def test_anchored_spline_adjoint_matches_reconverged_flux_derivative() -> None:
+    # Re-solves that stop at ftol = 1e-12 leave this d(radius)/d(flux) 1.5e-5
+    # from the adjoint; anchored on the residual floor both agree to 2e-8.
+    result, _, _, radius, solve, adjoint = _anchored_nonaxisymmetric_mirror(1.0e-12)
+    step = 3.0e-6
+    values = [
+        float(radius(solve(0.1 + sign * step, result.coefficient_state).evaluated.state, None))
+        for sign in (1.0, -1.0)
+    ]
+    finite_difference = (values[0] - values[1]) / (2.0 * step)
+
+    assert float(result.evaluated.variational.maximum) < 1.0e-14
+    assert "Newton anchor" in result.evaluated.message
+    np.testing.assert_allclose(float(adjoint.gradient.axial_flux_derivative), finite_difference, rtol=2.0e-7)
+
+
+def test_anchored_spline_adjoint_is_independent_of_ftol() -> None:
+    # ftol = 1e-5 stops at |F| = 3e-9; unanchored, the gradient moves by 2e-4.
+    loose, parameters, discretization, radius, _, loose_adjoint = _anchored_nonaxisymmetric_mirror(1.0e-5)
+    _, _, _, _, _, tight_adjoint = _anchored_nonaxisymmetric_mirror(1.0e-12)
+
+    for loose_leaf, tight_leaf in zip(
+        jax.tree.leaves(loose_adjoint.gradient), jax.tree.leaves(tight_adjoint.gradient), strict=True
+    ):
+        np.testing.assert_allclose(loose_leaf, tight_leaf, rtol=1.0e-9, atol=1.0e-14)
+    with pytest.raises(VmecConvergenceError, match="refine_tol"):
+        spline_fixed_boundary_adjoint(
+            loose, replace(parameters, axial_flux_derivative=jnp.asarray(0.101)), discretization, radius,
+            solve_lambda=True,
+        )
 
 
 def test_closed_spline_adjoint_differentiates_axis_and_boundary() -> None:
