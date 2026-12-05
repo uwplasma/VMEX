@@ -376,11 +376,11 @@ def test_independent_oracle_agrees_with_desc_pointwise_current_and_force():
     # analytically in this case and are cancellations of nested coordinate
     # derivatives. Bound their cross-device roundoff against the corresponding
     # nonzero physical scale rather than with CPU-specific absolute thresholds
-    # (Linux x64 reaches about 2.2e-8 here).
+    # (Linux x64 reaches about 2.2e-8 here, 2.6e-13 of the scale; an A100 5.9e-8, 7.0e-13).
     oracle_J = np.asarray(oracle["J"])
-    current_roundoff = float(5.0e-13 * np.max(np.abs(oracle_J)))
+    current_roundoff = float(1.0e-12 * np.max(np.abs(oracle_J)))
     oracle_force = np.asarray(oracle["F"])
-    force_roundoff = float(5.0e-13 * np.max(np.abs(oracle_force)))
+    force_roundoff = float(1.0e-12 * np.max(np.abs(oracle_force)))
     np.testing.assert_allclose(cylindrical(result.J), oracle_J, rtol=3e-10, atol=current_roundoff)
     np.testing.assert_allclose(cylindrical(result.force), oracle_force, rtol=3e-10, atol=force_roundoff)
     np.testing.assert_allclose(result.force_rho, oracle["F_rho"], rtol=3e-10, atol=force_roundoff)

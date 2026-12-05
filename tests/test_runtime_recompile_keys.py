@@ -26,6 +26,18 @@ from vmex.core.input import VmecInput
 DECK = Path(__file__).resolve().parents[1] / "examples" / "data" / "input.solovev"
 
 
+@pytest.fixture
+def _cpu_lane():
+    """Pin the CPU: the block lane under test is the one CPU solves take.
+
+    On a GPU a silent CLI solve takes the single-sync while lane instead.
+    """
+    import jax
+
+    with jax.default_device(jax.local_devices(backend="cpu")[0]):
+        yield
+
+
 def _small_runtime(ftol: float = 1e-10) -> solver.SolverRuntime:
     inp = VmecInput.from_file(str(DECK))
     resolution = solver.resolution_from_input(inp, ns=5)
@@ -85,6 +97,7 @@ def test_ftol_variants_share_one_structural_key_and_lowering() -> None:
     assert not np.array_equal(float(rt_a.ftol), float(rt_b.ftol))
 
 
+@pytest.mark.usefixtures("_cpu_lane")
 def test_mixed_commitment_reuses_lane_without_donating_inputs():
     """Predictor/axis-retry placement must not create another executable."""
     import jax
@@ -123,15 +136,20 @@ def test_mixed_commitment_reuses_lane_without_donating_inputs():
             np.testing.assert_array_equal(actual, expected)
 
 
+@pytest.mark.gpu  # also in the GPU smoke: the while lane there
 def test_default_device_context_reuses_lane():
-    """A committed solve inside and outside a default-device context shares one lane executable."""
+    """A committed solve inside and outside a default-device context shares one lane executable.
+
+    The lane is the one the solve takes: the block lane on a CPU, the while lane on a GPU.
+    """
     import jax
 
     with jax.disable_jit(False):
         rt = _small_runtime(1.0)
         state = solver._initial_state(rt.setup)
         device = next(iter(state.R_cos.devices()))
-        solver._block_lane.clear_cache()
+        lane = solver._while_lane if solver._on_gpu(state) else solver._block_lane
+        lane.clear_cache()
         results, sizes = [], []
         for inside in (False, True):
             def run():
@@ -146,12 +164,13 @@ def test_default_device_context_reuses_lane():
                 result = run()
             jax.block_until_ready(result)
             results.append(result)
-            sizes.append(solver._block_lane._cache_size())
+            sizes.append(lane._cache_size())
         assert sizes == [1, 1]
         for x, y in zip(jax.tree.leaves(results[0]), jax.tree.leaves(results[1])):
             np.testing.assert_array_equal(x, y)
 
 
+@pytest.mark.usefixtures("_cpu_lane")
 def test_failed_prefetched_executable_falls_back_to_the_lane(monkeypatch):
     """A prefetched executable that rejects its arguments hands the rung to the jitted lane."""
     import jax
@@ -190,6 +209,7 @@ def test_failed_prefetched_executable_falls_back_to_the_lane(monkeypatch):
         np.testing.assert_array_equal(x, y)
 
 
+@pytest.mark.usefixtures("_cpu_lane")
 def test_mixed_named_sharding_is_not_normalized(monkeypatch):
     """A single-device state must not overwrite another leaf's named layout."""
     import jax
@@ -230,6 +250,7 @@ def test_mixed_named_sharding_is_not_normalized(monkeypatch):
         assert lookups == ([1] if cached else [])
 
 
+@pytest.mark.usefixtures("_cpu_lane")
 def test_lane_lowering_out_of_memory_is_raised(monkeypatch) -> None:
     """Out of memory while lowering the lane is raised, not retried on demand."""
     def lane(carry, runtime):
