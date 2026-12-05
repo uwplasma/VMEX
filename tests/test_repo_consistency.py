@@ -490,10 +490,12 @@ def test_tests_keep_solves_in_the_result_cache(tmp_path, monkeypatch):
     from tests.conftest import result_cache
 
     fixed = [p.name for p in (ROOT / "tests").rglob("test_*.py")
-             if re.search(r"""Path\(\s*["']/tmp|gettempdir\(\)\)""", p.read_text())]
+             if re.search(r"""(Path|open|os\.path\.join)\(\s*["']/tmp|gettempdir\(\)\)""", p.read_text())]
     assert not fixed, fixed
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
     path = result_cache("probe")
     assert path.is_dir() and path.parent.parent == tmp_path
     import jax
-    assert path.name.startswith("probe-") and path.name.endswith(jax.default_backend())
+    assert path.name.startswith("probe-") and path.name.endswith(
+        f"{jax.default_backend()}-x64{int(jax.config.jax_enable_x64)}")
+    assert path.parent.stat().st_mode & 0o077 == 0

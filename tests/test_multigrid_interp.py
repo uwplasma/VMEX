@@ -40,7 +40,7 @@ NS_COARSE = 15
 
 @pytest.fixture(scope="module")
 def coarse():
-    """Converged ns=15 cth state (new core solver), cached between runs."""
+    """Converged ns=15 cth state, cached between runs."""
     inp = VmecInput.from_file(str(INPUT_FILE))
     cache = result_cache("multigrid_interp") / "cth_ns15_state.pkl"
     if cache.exists():

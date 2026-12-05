@@ -51,15 +51,13 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
 _held_solve = im._holding_m1(solver.solve)
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _cpu():
-    """The CPU, where the implicit path's ``auto`` runs on a GPU host too.
+def _beside_params(state):
+    """The host solve's state on the default device, where the parameters are.
 
-    The fixtures call its internals directly, outside that placement, and
-    would otherwise mix CPU solves with GPU parameters.
+    A small deck solves on the CPU under ``auto``; on a GPU host the fixtures'
+    parameters are on the GPU.
     """
-    with jax.default_device(jax.local_devices(backend="cpu")[0]):
-        yield
+    return jax.device_put(state, jax.local_devices()[0])
 
 
 @pytest.fixture(autouse=True)
@@ -191,8 +189,9 @@ def case(request):
     result = _held_solve(inp, cfg.resolution, ftol=cfg.ftol,
                           max_iterations=cfg.max_iterations, mode="cli")
     rt = im.runtime_from_params(p0, cfg)
-    mask = im._dof_mask(result.state, rt, cfg)
-    return name, inp, cfg, p0, result.state, rt, mask
+    state = _beside_params(result.state)
+    mask = im._dof_mask(state, rt, cfg)
+    return name, inp, cfg, p0, state, rt, mask
 
 
 @pytest.fixture(scope="module")
@@ -204,8 +203,9 @@ def solovev(request):
     result = _held_solve(inp, cfg.resolution, ftol=cfg.ftol,
                           max_iterations=cfg.max_iterations, mode="cli")
     rt = im.runtime_from_params(p0, cfg)
-    mask = im._dof_mask(result.state, rt, cfg)
-    return name, inp, cfg, p0, result.state, rt, mask
+    state = _beside_params(result.state)
+    mask = im._dof_mask(state, rt, cfg)
+    return name, inp, cfg, p0, state, rt, mask
 
 
 # ---------------------------------------------------------------------------
@@ -916,8 +916,9 @@ def lasym():
                           max_iterations=cfg.max_iterations, mode="cli")
     assert result.converged
     rt = im.runtime_from_params(p0, cfg)
-    mask = im._dof_mask(result.state, rt, cfg)
-    return "up_down_asymmetric_tokamak", inp, cfg, p0, result.state, rt, mask
+    state = _beside_params(result.state)
+    mask = im._dof_mask(state, rt, cfg)
+    return "up_down_asymmetric_tokamak", inp, cfg, p0, state, rt, mask
 
 
 def test_lasym_fixed_boundary_mask_matches_vjp_oracle(lasym):
@@ -1348,8 +1349,9 @@ def lasym_3d():
                           max_iterations=cfg.max_iterations, mode="cli")
     assert result.converged
     rt = im.runtime_from_params(p0, cfg)
-    mask = im._dof_mask(result.state, rt, cfg)
-    return "basic_non_stellsym_simsopt", inp, cfg, p0, result.state, rt, mask
+    state = _beside_params(result.state)
+    mask = im._dof_mask(state, rt, cfg)
+    return "basic_non_stellsym_simsopt", inp, cfg, p0, state, rt, mask
 
 
 @pytest.mark.full

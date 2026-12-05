@@ -105,8 +105,6 @@ _logger.setLevel(logging.WARNING)
 from vmex.core import multigrid, solver
 from vmex.core.input import VmecInput
 
-from tests.conftest import result_cache
-
 def measure(fn):
     c0, l0, t0 = _compiles[0], _lane_compiles[0], time.perf_counter()
     out = fn()
