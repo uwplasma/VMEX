@@ -52,7 +52,6 @@ import contextlib
 import dataclasses
 import io
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -385,36 +384,20 @@ def test_row1_goldens_with_unnormalized_aphi(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _find_xvmec2000(pytestconfig) -> Path:
-    configured = str(pytestconfig.getoption("--vmec2000-executable")).strip()
-    candidates = [Path(configured)] if configured else []
-    discovered = shutil.which("xvmec2000")
-    if discovered:
-        candidates.append(Path(discovered))
-    executable = next((c for c in candidates if c.is_file()), None)
-    if executable is None:
-        pytest.fail(
-            "--run-vmec2000 requested but xvmec2000 was not found; pass "
-            "--vmec2000-executable PATH"
-        )
-    return executable
-
-
 @pytest.mark.vmec2000_live
 @pytest.mark.parametrize(
     "aphi_line",
     ["APHI = 8.578,", "APHI = 2.0, -1.5, 1.0,"],
     ids=["scale", "multi"],
 )
-def test_row1_parity_live_vmec2000(pytestconfig, tmp_path: Path, aphi_line) -> None:
+def test_row1_parity_live_vmec2000(vmec2000_executable, tmp_path: Path, aphi_line) -> None:
     """Both codes print the identical row 1 for unnormalized-APHI decks."""
-    executable = _find_xvmec2000(pytestconfig)
 
     ref_dir = tmp_path / "vmec2000"
     ref_dir.mkdir()
     deck = _deck_with_aphi(ref_dir, aphi_line, 60)
     completed = subprocess.run(
-        [str(executable), deck.name],
+        [str(vmec2000_executable), deck.name],
         cwd=ref_dir,
         text=True,
         capture_output=True,
@@ -437,7 +420,7 @@ def test_row1_parity_live_vmec2000(pytestconfig, tmp_path: Path, aphi_line) -> N
 
 @pytest.mark.vmec2000_live
 def test_sign_reversal_write_through_live_vmec2000(
-    pytestconfig, tmp_path: Path
+    vmec2000_executable, tmp_path: Path
 ) -> None:
     """Same minimal deck, divergent policies: their write-through, our error.
 
@@ -452,12 +435,11 @@ def test_sign_reversal_write_through_live_vmec2000(
     netCDF4 = pytest.importorskip("netCDF4")
     from vmex.core.multigrid import solve_multigrid
 
-    executable = _find_xvmec2000(pytestconfig)
     ref_dir = tmp_path / "vmec2000"
     ref_dir.mkdir()
     deck = _deck_with_aphi(ref_dir, "APHI = 5.0, -16.0, 12.0,", 120)
     completed = subprocess.run(
-        [str(executable), deck.name],
+        [str(vmec2000_executable), deck.name],
         cwd=ref_dir,
         text=True,
         capture_output=True,

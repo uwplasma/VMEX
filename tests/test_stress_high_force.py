@@ -36,7 +36,6 @@ from __future__ import annotations
 import math
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -265,22 +264,10 @@ def _banded(a: float, b: float, band: float) -> bool:
     return a > 0 and b > 0 and abs(math.log10(a) - math.log10(b)) <= band
 
 
-def _executable(pytestconfig) -> Path:
-    configured = str(pytestconfig.getoption("--vmec2000-executable")).strip()
-    candidates = [Path(configured) if configured else None]
-    discovered = shutil.which("xvmec2000")
-    if discovered:
-        candidates.append(Path(discovered))
-    for candidate in candidates:
-        if candidate is not None and candidate.is_file():
-            return candidate.resolve()
-    pytest.fail("--run-vmec2000 requested but xvmec2000 was not found")
-
-
 @pytest.mark.full
 @pytest.mark.vmec2000_live
 def test_fixed_termination_class_and_first_25_rows_match_vmec2000(
-    pytestconfig, tmp_path: Path,
+    vmec2000_executable, tmp_path: Path,
 ) -> None:
     """Acceptance on the bounded first-rung deck: both codes exhaust the
     budget without tolerance (neither converges nor aborts), VMEX writes a
@@ -297,7 +284,7 @@ def test_fixed_termination_class_and_first_25_rows_match_vmec2000(
     (vmex_dir / "input.hf_stress_ns21").write_text(deck_text)
 
     ref = subprocess.run(
-        [str(_executable(pytestconfig)), "input.hf_stress_ns21"],
+        [str(vmec2000_executable), "input.hf_stress_ns21"],
         cwd=v2k_dir, capture_output=True, text=True, timeout=1800,
     )
     ref_text = ref.stdout + "\n" + ref.stderr
@@ -341,7 +328,7 @@ def test_fixed_termination_class_and_first_25_rows_match_vmec2000(
 
 @pytest.mark.full
 @pytest.mark.vmec2000_live
-def test_full_ladder_termination_classes(pytestconfig, tmp_path: Path) -> None:
+def test_full_ladder_termination_classes(vmec2000_executable, tmp_path: Path) -> None:
     """Sign-reversing-APHI ladder: OUR lawful typed error vs THEIR NaN
     write-through, deliberately pinned.
 
@@ -357,7 +344,7 @@ def test_full_ladder_termination_classes(pytestconfig, tmp_path: Path) -> None:
     v2k_dir.mkdir()
     (v2k_dir / "input.hf_stress").write_text(deck_text)
     ref = subprocess.run(
-        [str(_executable(pytestconfig)), "input.hf_stress"],
+        [str(vmec2000_executable), "input.hf_stress"],
         cwd=v2k_dir, capture_output=True, text=True, timeout=3600,
     )
     ref_text = ref.stdout + "\n" + ref.stderr

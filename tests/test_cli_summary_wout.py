@@ -15,8 +15,6 @@ budget (~215 to converge) and nfp2_QA runs at a reduced budget
 
 from __future__ import annotations
 
-import contextlib
-import io
 from pathlib import Path
 
 import pytest
@@ -26,7 +24,8 @@ jax = pytest.importorskip("jax")
 
 jax.config.update("jax_enable_x64", True)
 
-from vmex.core import cli
+
+from tests.conftest import run_cli
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
 
 #: deck name -> extra CLI args (reduced budgets keep the ordinary lane cheap).
@@ -55,14 +54,6 @@ SUMMARY_CHECKS = [
 ]
 
 
-def _run_cli(argv: list[str]) -> tuple[int, str]:
-    """Run ``cli.main`` in-process, capturing stdout."""
-    buffer = io.StringIO()
-    with contextlib.redirect_stdout(buffer):
-        rc = cli.main(argv)
-    return int(rc), buffer.getvalue()
-
-
 def _printed_field(stdout: str, label: str) -> str:
     """The value text of one summary line (units bracket stripped)."""
     lines = [ln for ln in stdout.splitlines() if ln.startswith(f" {label} ")]
@@ -75,7 +66,7 @@ def deck_run(request, tmp_path_factory) -> tuple[str, str, Path]:
     """One CLI solve per deck: (case, stdout, wout_path); rc must be 0."""
     case = request.param
     outdir = tmp_path_factory.mktemp(f"summary_{case}")
-    rc, stdout = _run_cli(
+    rc, stdout = run_cli(
         [str(DATA_DIR / f"input.{case}"), "--outdir", str(outdir)] + DECKS[case]
     )
     assert rc == 0, f"CLI solve of input.{case} failed (rc={rc}):\n{stdout}"

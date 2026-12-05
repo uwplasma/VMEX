@@ -10,7 +10,6 @@ from __future__ import annotations
 import importlib.util
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -444,28 +443,12 @@ def test_privacy_broken_executable_hides_paths(tmp_path, capsys, monkeypatch):
 # live smoke (needs xvmec2000; --run-vmec2000 convention)
 # ---------------------------------------------------------------------------
 
-def _executable(pytestconfig) -> Path:
-    configured = str(pytestconfig.getoption("--vmec2000-executable")).strip()
-    candidates = [Path(configured) if configured else None]
-    discovered = shutil.which("xvmec2000")
-    if discovered:
-        candidates.append(Path(discovered))
-    for candidate in candidates:
-        if candidate is not None and candidate.is_file():
-            return candidate.resolve()
-    pytest.fail(
-        "--run-vmec2000 requested but xvmec2000 was not found; pass "
-        "--vmec2000-executable PATH"
-    )
-
-
 @pytest.mark.vmec2000_live
-def test_live_smoke_solovev_reports_all_stages(pytestconfig, tmp_path):
+def test_live_smoke_solovev_reports_all_stages(vmec2000_executable, tmp_path):
     """The comparator runs both codes on the public solovev deck end-to-end."""
-    exe = _executable(pytestconfig)
     proc = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "first_divergence.py"),
-         str(DATA / "input.solovev"), "--xvmec2000", str(exe),
+         str(DATA / "input.solovev"), "--xvmec2000", str(vmec2000_executable),
          "--niter", "40"],
         capture_output=True, text=True, timeout=900, cwd=tmp_path,
         env={**os.environ, "JAX_ENABLE_X64": "1"})

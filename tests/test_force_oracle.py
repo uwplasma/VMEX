@@ -15,7 +15,6 @@ from __future__ import annotations
 import copy
 import json
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -157,21 +156,17 @@ def test_values_free_output_fails_at_first_differing_stage(
 
 
 @pytest.mark.vmec2000_live
-def test_cross_code_row_stages_match_vmec2000(pytestconfig, tmp_path) -> None:
+def test_cross_code_row_stages_match_vmec2000(vmec2000_executable, tmp_path) -> None:
     """Cross-code stages R01..R05 pass against a local xvmec2000.
 
     Only the printed iteration rows are cross-code (the binary exposes
     nothing else); the interior stages remain VMEX-regression-only.
     """
-    configured = str(pytestconfig.getoption("--vmec2000-executable")).strip()
-    executable = configured or shutil.which("xvmec2000")
-    if not executable or not Path(executable).is_file():
-        pytest.fail("--run-vmec2000 requested but xvmec2000 was not found")
     completed = subprocess.run(
         [
             sys.executable, str(ROOT / "tools" / "force_oracle.py"), "cross",
             str(DATA / "input.solovev"), "--ns", str(NS),
-            "--niter", str(NITER), "--xvmec2000", str(executable),
+            "--niter", str(NITER), "--xvmec2000", str(vmec2000_executable),
         ],
         cwd=ROOT, capture_output=True, text=True, timeout=1800,
     )
