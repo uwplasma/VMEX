@@ -867,6 +867,35 @@ def test_block_response_cpu_gpu_parity():
 
 
 @_requires_gpu
+def test_free_boundary_edge_response_cpu_gpu_parity():
+    """NESTOR's dense edge response agrees across devices on one state.
+
+    On JAX 0.11 GPU builds a ``jax.linearize`` of the vacuum program returned
+    a value 1 % and a Jacobian 9 % off on this deck, which slowed the Newton
+    anchor's GMRES from 2 to 8 iterations.
+    """
+    from vmex.core import freeboundary_implicit as fbi
+
+    inp = dataclasses.replace(
+        lasym_free_input(DATA_DIR).change_resolution(mpol=3, ntor=0, ntheta=10, nzeta=1),
+        ns_array=np.array([5]), ftol_array=np.array([1.0e-6]), niter_array=np.array([400]))
+    field = lasym_free_field()
+    params = im.params_from_input(inp)
+    current = jnp.asarray(field.extcur)
+    configs = [fbi.make_free_boundary_config(
+        inp, field, ns=5, ftol=1.0e-6, max_iterations=400, device=device,
+        field_from_parameters=lambda c: dataclasses.replace(field, extcur=c))
+        for device in (jax.devices("cpu")[0], _gpu())]
+    state, _, rcon0, zcon0, *_ = fbi._host_solve_and_mask_status(configs[0], params, current)
+    args = (params, current, state, rcon0, zcon0)
+    responses = [fbi._edge_response(cfg, *jax.device_put(
+        jax.tree.map(jnp.asarray, args), cfg.implicit.device)) for cfg in configs]
+    for cpu, gpu in zip(*responses, strict=True):
+        cpu, gpu = np.asarray(cpu), np.asarray(gpu)
+        np.testing.assert_allclose(gpu, cpu, rtol=0.0, atol=1.0e-10 * np.abs(cpu).max())
+
+
+@_requires_gpu
 def test_implicit_grad_on_explicit_gpu_does_not_deadlock():
     """A GPU compile inside a GPU-dispatched callback hangs; the gradient must match CPU."""
     faulthandler.dump_traceback_later(1800, exit=True)
