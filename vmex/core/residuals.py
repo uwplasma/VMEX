@@ -581,18 +581,21 @@ def apply_radial_preconditioner(
 def apply_radial_preconditioner(
     force: SpectralForce,
     *,
-    matrices_R: TridiagonalMatrices,
-    matrices_Z: TridiagonalMatrices,
+    matrices_R: TridiagonalMatrices | None = None,
+    matrices_Z: TridiagonalMatrices | None = None,
     jmax: int,
     return_safe: bool = False,
+    factors=None,
 ) -> SpectralForce | tuple[SpectralForce, Array]:
     """Solve the R and Z radial tridiagonal systems against all force blocks.
 
     VMEC2000: ``scalfor.f`` applied to ``gcr`` (with the ``arm/ard/brm/brd/
     crd`` matrices) and ``gcz`` (``azm/azd/bzm/bzd``); both families and all
     parity channels are solved in one batched
-    :func:`vmex.core.preconditioner.scalfor` call.  Lambda blocks pass
-    through (see :func:`apply_lambda_preconditioner`).
+    :func:`vmex.core.preconditioner.scalfor` call (``factors`` from
+    :func:`~vmex.core.preconditioner.scalfor_factors` of the stacked R/Z
+    matrices skip the elimination).  Lambda blocks pass through (see
+    :func:`apply_lambda_preconditioner`).
     """
     pairs = [p for p in zip(_R_BLOCKS, _Z_BLOCKS) if getattr(force, p[0]) is not None]
     updates: dict[str, Array] = {}
@@ -600,8 +603,9 @@ def apply_radial_preconditioner(
     if pairs:
         stacked = jnp.stack([jnp.stack([jnp.asarray(getattr(force, name)) for name in pair], axis=-1)
                              for pair in pairs], axis=-1)
-        matrices = TridiagonalMatrices(*(jnp.stack(rz, axis=-1) for rz in zip(matrices_R, matrices_Z)))
-        solved, safe = scalfor(stacked, matrices, jmax=jmax, return_safe=True)
+        matrices = None if factors is not None else TridiagonalMatrices(
+            *(jnp.stack(rz, axis=-1) for rz in zip(matrices_R, matrices_Z)))
+        solved, safe = scalfor(stacked, matrices, jmax=jmax, return_safe=True, factors=factors)
         updates = {name: solved[..., k, i] for i, pair in enumerate(pairs) for k, name in enumerate(pair)}
     result = replace(force, **updates)
     return (result, safe) if return_safe else result

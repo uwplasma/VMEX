@@ -252,6 +252,11 @@ def test_scalfor_checked_solve_reports_well_conditioned_system(ns) -> None:
     stacked = newp.TridiagonalMatrices(*(jnp.stack(pair, axis=-1) for pair in zip(*families)))
     both, safe = newp.scalfor(jnp.stack(forces, axis=-1), stacked, jmax=ns, return_safe=True)
     assert bool(safe)
+    factors = newp.scalfor_factors(stacked, jmax=ns)
+    reused, safe = newp.scalfor(jnp.stack(forces, axis=-1), None, jmax=ns, return_safe=True,
+                                factors=factors)
+    assert bool(safe)
+    np.testing.assert_array_equal(np.asarray(reused), np.asarray(both))
     np.testing.assert_array_equal(np.asarray(both), np.stack(references, axis=-1))
 
 

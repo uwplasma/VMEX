@@ -83,10 +83,13 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+import jax
 import jax.numpy as jnp
 
 from solvax import (
+    tridiagonal_factor as _sx_tridiagonal_factor,
     tridiagonal_solve_checked as _sx_tridiagonal_solve_checked,
+    tridiagonal_solve_factored_checked as _sx_tridiagonal_solve_factored_checked,
 )
 
 __all__ = [
@@ -659,6 +662,28 @@ def scalfor_matrices(
     return TridiagonalMatrices(ax=ax, bx=bx, dx=dx)
 
 
+def _radial_bands(matrices: TridiagonalMatrices, jmax: int):
+    """``(lower, diag, upper)`` of the one batched radial system of :func:`scalfor`.
+
+    Row 1's sub-diagonal moves to the ignored slot of row 0 of the
+    ``m >= 1`` columns, so a non-finite entry there stays as unused as in a
+    solve from row 1.
+    """
+    ax, bx, dx = (jnp.asarray(x) for x in matrices)
+    m = slice(None) if jmax > 1 else slice(0, 1)
+    lower, diag, upper = bx[:jmax, m], dx[:jmax, m], ax[:jmax, m]
+    if jmax > 1:
+        lower = lower.at[0, 1:].set(lower[1, 1:]).at[1, 1:].set(0.0)
+        upper = upper.at[0, 1:].set(0.0)
+        diag = diag.at[0, 1:].set(diag[1, 1:])
+    return lower, diag, upper
+
+
+def scalfor_factors(matrices: TridiagonalMatrices, *, jmax: int):
+    """Thomas factors of :func:`scalfor`'s system, for reuse until the matrices change."""
+    return _sx_tridiagonal_factor(*_radial_bands(matrices, int(jmax)))
+
+
 def scalfor(
     force: Array,
     matrices: TridiagonalMatrices,
@@ -666,6 +691,7 @@ def scalfor(
     jmax: int,
     tridiagonal_method: str = "auto",
     return_safe: bool = False,
+    factors=None,
 ) -> Array | tuple[Array, Array]:
     """Apply the assembled preconditioner to a spectral force (``scalfor.f``).
 
@@ -698,6 +724,10 @@ def scalfor(
         platform selection. Short, batched VMEC systems spend most CUDA
         time launching cuSPARSE kernels; the checked Thomas sweep avoids
         those launches while retaining the same acceptance checks.
+    factors:
+        :func:`scalfor_factors` of ``matrices`` (then ``matrices`` may be
+        ``None``): on CPU the Thomas solve reuses them instead of eliminating
+        again, with bitwise the same result.
     return_safe:
         Also return a scalar status.  Production calls use SOLVAX's
         unregularized pivot and backward-residual checks.  A rejected column
@@ -705,9 +735,8 @@ def scalfor(
         status false, preventing a singular preconditioner from injecting a
         NaN/Inf update while retaining a diagnosable failure signal.
     """
-    ax, bx, dx = (jnp.asarray(x) for x in matrices)
     f = jnp.asarray(force)
-    stacked = f.ndim > dx.ndim
+    stacked = f.ndim > jnp.ndim(matrices.dx if factors is None else factors.diagonal)
     if not stacked:
         f = f[..., None]
     jmax = int(jmax)
@@ -718,17 +747,20 @@ def scalfor(
     safe = jnp.asarray(True)
     if jmax > 0:
         m = slice(None) if jmax > 1 else slice(0, 1)
-        lower, diag, upper, rhs = bx[:jmax, m], dx[:jmax, m], ax[:jmax, m], f[:jmax, m]
-        if jmax > 1:
-            # Row 1's sub-diagonal moves to the ignored slot of row 0, so a
-            # non-finite entry there stays as unused as in a solve from row 1.
-            lower = lower.at[0, 1:].set(lower[1, 1:]).at[1, 1:].set(0.0)
-            upper, rhs = (x.at[0, 1:].set(0.0) for x in (upper, rhs))
-            diag = diag.at[0, 1:].set(diag[1, 1:])
-        result = _sx_tridiagonal_solve_checked(
-            lower, diag, upper, rhs, method=tridiagonal_method,
-            pivot_rtol=1.0e-8, residual_rtol=1.0e-8, fallback="identity",
-        )
+        rhs = f[:jmax, m].at[0, 1:].set(0.0) if jmax > 1 else f[:jmax, m]
+        checks = dict(pivot_rtol=1.0e-8, residual_rtol=1.0e-8, fallback="identity")
+        bands = factors[:3] if factors is not None else _radial_bands(matrices, jmax)
+
+        def direct(rhs):
+            return _sx_tridiagonal_solve_checked(*bands, rhs, method=tridiagonal_method, **checks)
+
+        if factors is not None and tridiagonal_method == "thomas":
+            # The same Thomas arithmetic, bit for bit, without the elimination sweep.
+            result = jax.lax.platform_dependent(
+                rhs, cpu=lambda r: _sx_tridiagonal_solve_factored_checked(factors, r, **checks),
+                default=direct)
+        else:
+            result = direct(rhs)
         safe = jnp.all(~result.diagnostics.fallback_used)
         out = out.at[:jmax, m].set(result.solution)
         if jmax > 1:

@@ -113,6 +113,8 @@ _harden_compilation_cache()
 import jax.numpy as jnp
 from jax import lax
 
+from solvax import TridiagonalFactors
+
 from .aot import aot_lane, compile_lane, release as aot_release
 from .device import (
     AUTO,
@@ -144,6 +146,7 @@ from .input import VmecInput
 from .preconditioner import (
     RadialPreconditionerCoefficients, TridiagonalMatrices,
     angular_integration_weights, lamcal, lamcal_m0_radial, precondn,
+    scalfor_factors,
     scalfor_matrices,
 )
 from .preconditioner_2d import Prec2DConfig, block_hessian_factors, newton_direction
@@ -225,7 +228,8 @@ class PreconditionerCache:
 
     ``tcon`` (constraint scaling), the residual norms ``fnorm/fnormL/fnorm1``,
     the :func:`precondn` coefficients and assembled :func:`scalfor_matrices`
-    for the R and Z force families, the ``LFORBAL`` ``rzu_fac/rru_fac``
+    for the R and Z force families (kept as the Thomas factors of their one
+    batched system), the ``LFORBAL`` ``rzu_fac/rru_fac``
     factors, the ``lamcal`` diagonal ``faclam`` and the ``m = 0`` lambda
     radial block :func:`lamcal_m0_radial` (zeros when disabled).
     """
@@ -238,8 +242,7 @@ class PreconditionerCache:
     coefficients_Z: RadialPreconditionerCoefficients
     force_balance_R: Array
     force_balance_Z: Array
-    matrices_R: TridiagonalMatrices
-    matrices_Z: TridiagonalMatrices
+    radial_factors: Any            # scalfor_factors of the stacked R/Z matrices
     faclam: Array
     lambda_m0: TridiagonalMatrices
 
@@ -1048,13 +1051,12 @@ def _zero_cache(rt: SolverRuntime) -> PreconditionerCache:
         axm=z((ns - 1, 2)), axd=z((ns, 2)), bxm=z((ns - 1, 2)), bxd=z((ns, 2)),
         cx=z((ns,)),
     )
-    mats = TridiagonalMatrices(ax=z((rt.jmax, mpol, nr)), bx=z((rt.jmax, mpol, nr)),
-                               dx=z((rt.jmax, mpol, nr)))
     return PreconditionerCache(
         tcon=z((ns,)), fnorm=z(()), fnormL=z(()), fnorm1=z(()),
         coefficients_R=coeffs, coefficients_Z=coeffs,
         force_balance_R=z((ns,)), force_balance_Z=z((ns,)),
-        matrices_R=mats, matrices_Z=mats, faclam=z((ns, mpol, nr)),
+        radial_factors=TridiagonalFactors(*[z((rt.jmax, mpol if rt.jmax > 1 else 1, nr, 2))] * 6),
+        faclam=z((ns, mpol, nr)),
         lambda_m0=TridiagonalMatrices(ax=z((ns, nr)), bx=z((ns, nr)), dx=z((ns, nr))),
     )
 
@@ -1179,8 +1181,7 @@ def _force_pipeline(
     rhs_finite = _all_finite(rhs) if collect_health else passing
     solved, radial_safe = apply_radial_preconditioner(
         rhs,
-        matrices_R=cache.matrices_R,
-        matrices_Z=cache.matrices_Z,
+        factors=cache.radial_factors,
         jmax=rt.jmax,
         return_safe=True,
     )
@@ -1459,13 +1460,18 @@ def _evaluate(
             R_sin=state_b.R_sin if setup.lasym else None,
             Z_cos=state_b.Z_cos if setup.lasym else None,
         )
+        stacked = TridiagonalMatrices(*(
+            jnp.stack(jnp.broadcast_arrays(r, z), axis=-1) for r, z in zip(
+                (jnp.broadcast_to(x, matrices_R.dx.shape) for x in matrices_R),
+                (jnp.broadcast_to(x, matrices_Z.dx.shape) for x in matrices_Z))))
         fresh = PreconditionerCache(
             tcon=tcon_new, fnorm=energies_b.fnorm, fnormL=energies_b.fnormL,
             fnorm1=fnorm1_new, coefficients_R=coefficients_R,
             coefficients_Z=coefficients_Z,
             force_balance_R=force_balance_R,
-            force_balance_Z=force_balance_Z, matrices_R=matrices_R,
-            matrices_Z=matrices_Z, faclam=faclam_new, lambda_m0=lambda_m0_new,
+            force_balance_Z=force_balance_Z,
+            radial_factors=scalfor_factors(stacked, jmax=rt.jmax),
+            faclam=faclam_new, lambda_m0=lambda_m0_new,
         )
         # scalfor_matrices returns the n-independent ax/bx with a length-1
         # trailing axis; the old compute-then-where build broadcast them into
