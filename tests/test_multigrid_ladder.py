@@ -670,3 +670,14 @@ def test_ladder_gives_up_with_more_iter_status_not_silently() -> None:
     soft = multigrid.solve_multigrid(inp, raise_on_max_iterations=False, **kw)
     assert not soft.converged and soft.iterations == 5
     assert VmecInput.from_indata_text("&INDATA\nLGIVEUP = T\nFGIVEUP = 3.0\n/\n").fgiveup == 3.0
+
+
+def test_free_boundary_deck_is_rejected_by_the_fixed_boundary_ladder():
+    """An LFREEB = T deck solves against the coils (VMEC2000 with NESTOR,
+    Hirshman, van Rij and Merkel, Comput. Phys. Commun. 43, 143 (1986)).
+    The fixed-boundary ladder would hold the initial boundary instead: on the
+    CTH-like deck that gives a 2.7 % larger volume than the free-boundary
+    answer, so it must refuse the deck rather than return it."""
+    inp = VmecInput.from_file(str(DATA_DIR / "input.cth_like_free_bdy"))
+    with pytest.raises(ValueError, match="LFREEB = T"):
+        multigrid.solve_multigrid(inp)
