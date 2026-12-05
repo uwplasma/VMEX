@@ -33,16 +33,38 @@ def _res(ns: int, mpol: int, ntor: int, nfp: int = 1) -> Resolution:
                       lasym=False, ns=ns)
 
 
-def test_iteration_work_and_recommendation_threshold():
-    small = _res(ns=11, mpol=6, ntor=0)          # tiny tokamak-like
-    big = _res(ns=101, mpol=12, ntor=12, nfp=4)  # reactor-scale 3D
-    high_mode = _res(ns=101, mpol=18, ntor=24, nfp=4)
-    assert dev.iteration_work(small) < dev.GPU_MIN_ITERATION_WORK
-    assert dev.iteration_work(big) >= dev.GPU_MIN_ITERATION_WORK
-    assert high_mode.mnmax > dev.GPU_MAX_SPECTRAL_MODES
-    assert dev.recommended_device(small) == "cpu"
-    assert dev.recommended_device(big) == "gpu"
-    assert dev.recommended_device(high_mode) == "cpu"
+def test_recommendation_follows_the_measured_crossover():
+    """Cases the A100 measurements decide clearly (warm, against 16 host threads).
+
+    CPU: a 3-D stage on 16 surfaces with 128 modes (1.3x faster there) and an
+    axisymmetric stage at ns = 501 (2.5x).  GPU: 3-D at ns = 51 with 50 modes
+    (1.4x), at ns = 16 with 800 modes (3.5x), and at ns = 201 with 1152 modes (17x).
+    """
+    assert dev.recommended_device(_res(ns=16, mpol=8, ntor=8)) == "cpu"
+    assert dev.recommended_device(_res(ns=501, mpol=24, ntor=0)) == "cpu"
+    assert dev.recommended_device(_res(ns=11, mpol=6, ntor=6)) == "cpu"
+    for ns, mpol in ((51, 5), (16, 20), (201, 24)):
+        assert dev.recommended_device(_res(ns=ns, mpol=mpol, ntor=mpol, nfp=2)) == "gpu"
+
+
+def test_auto_reruns_on_the_cpu_when_the_gpu_is_full(monkeypatch):
+    """A GPU held by another process fails at allocation; ``auto`` then solves on the CPU, once."""
+    calls = []
+
+    def solve(inp, device="auto"):
+        calls.append(device)
+        if device == "auto":
+            raise RuntimeError("INTERNAL: Failed to create cuFFT batched plan with scratch allocator")
+        return device
+
+    monkeypatch.setattr(dev.jax, "default_backend", lambda: "gpu")
+    monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
+    with pytest.warns(RuntimeWarning, match="solving on the CPU"):
+        assert dev.cpu_if_gpu_full(solve)("deck") == "cpu"
+    assert calls == ["auto", "cpu"]
+    for device, error in (("gpu", "cuFFT"), ("auto", "bad input")):
+        with pytest.raises(RuntimeError):
+            dev.cpu_if_gpu_full(lambda inp, device: (_ for _ in ()).throw(RuntimeError(error)))("d", device=device)
 
 
 @pytest.mark.parametrize("key", ["jax_platforms", "jax_platform_name"])
@@ -145,7 +167,9 @@ def test_named_devices_are_this_process_devices(monkeypatch):
     cpu = jax.local_devices(backend="cpu")[0]
     assert dev.resolve_device("cpu") == cpu
     assert dev.resolve_mirror_device("cpu") == cpu
-    assert dev._placement_device(dev.AUTO, _res(ns=11, mpol=6, ntor=0)) == jax.local_devices()[0]
+    # A small stage on a GPU host resolves to the host CPU; elsewhere to the first local device.
+    small = _res(ns=11, mpol=6, ntor=0)
+    assert dev._placement_device(dev.AUTO, small) == (dev.resolve_device(dev.AUTO, small) or jax.local_devices()[0])
 
 
 def test_explicit_jax_device_is_returned_unchanged():
@@ -174,7 +198,9 @@ def test_multigrid_moves_residual_continuation_with_the_state():
     an AUTO ladder that crossed the CPU/GPU work threshold built a carry with
     the state on one device and its residual scalars on another; the jitted
     while lane rejects that.  Forcing consecutive rungs onto two devices
-    reproduces it without needing a GPU.
+    reproduces it without needing a GPU.  Each rung's device context follows
+    its placement, as ``device="auto"`` does, so the lane is lowered for the
+    device its arguments live on.
     """
     devices = []
     for platform in ("gpu", "cpu"):
@@ -194,20 +220,27 @@ def test_multigrid_moves_residual_continuation_with_the_state():
     )
     placements = []
 
-    def alternating(_device, _resolution):
-        target = devices[min(len(placements), 1)]
-        placements.append(target)
-        return target
+    def rung_device(resolution):
+        return devices[0] if int(resolution.ns) == 3 else devices[1]
 
-    original = multigrid._placement_device
-    multigrid._placement_device = alternating
+    def alternating(_device, resolution):
+        placements.append(rung_device(resolution))
+        return placements[-1]
+
+    def rung_context(_device, resolution=None):
+        if resolution is None:
+            return contextlib.nullcontext()
+        return jax.default_device(rung_device(resolution))
+
+    original = multigrid._placement_device, multigrid.device_context
+    multigrid._placement_device, multigrid.device_context = alternating, rung_context
     try:
         result = multigrid.solve_multigrid(
             inp, mode="jit", device="auto", verbose=False,
             prefetch_compile=False,
         )
     finally:
-        multigrid._placement_device = original
+        multigrid._placement_device, multigrid.device_context = original
 
     assert placements[:2] == [devices[0], devices[1]]
     assert np.all(np.isfinite(np.asarray(result.rmnc)))

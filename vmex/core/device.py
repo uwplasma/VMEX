@@ -1,28 +1,22 @@
 """Backend (CPU/GPU) selection policy for the core solve lanes.
 
-Measured basis: ``benchmarks/gpu_baseline.json`` (see its ``meta.notes`` for
-the per-deck timings).  Per-iteration throughput favours the GPU (up to 3x
-wall on NuhrenbergZille-class decks), but the GPU pays fixed per-solve
-overheads (~0.2-0.4 s dispatch/transfer floor plus compile/cache-load on
-cold processes), so small decks that converge in well under a second of CPU
-work finish faster on the CPU.
+``device="auto"`` places each solve stage by its per-iteration work
+``ns * mnmax * nznt`` (radial surfaces x spectral modes x angular grid points).
+A GPU pays a fixed cost per kernel launch and per solve that the CPU does not,
+and its radial sweeps are sequential, so it gains only when each surface
+carries enough angular and spectral work and the solve is long enough:
 
-The rule uses the per-iteration work proxy ``ns * mnmax * nznt`` (radial
-surfaces x spectral modes x angular grid — the cost driver of the
-``totzsps/tomnsps`` batched matmuls that dominate one ``funct3d`` pass).
-The measured decks split into two clusters: work proxies up to ~24e3 where
-the CPU wins and any misclassification costs < 0.5 s either way, and
-proxies >= ~490e3 where the GPU wins by 2-3x.
-:data:`GPU_MIN_ITERATION_WORK` = ``100_000`` sits between them (their
-geometric mean is ~109e3).
+- an axisymmetric stage (one toroidal plane) stays on the CPU: its surfaces
+  carry a few hundred points and modes, and the A100 lost up to 2.5x there;
+- a 3-D stage goes to the GPU from :data:`GPU_MIN_ITERATION_WORK` when it has
+  at least :data:`GPU_MIN_SURFACES` surfaces, and from ten times that work
+  otherwise (short radial grids converge in a fraction of a second, which the
+  GPU's per-solve cost does not repay).
 
-Mode count is an independent guard: the measured GPU winners have at most
-162 active Fourier modes, while a high-resolution HSX deck (``mnmax=858``)
-ran ~3.4x *slower* on the GPU even warm, despite a large work proxy.
-:data:`GPU_MAX_SPECTRAL_MODES` = 512 sits between the largest measured GPU
-winner (288 modes) and that high-mode CPU winner; the intermediate range is
-not calibrated, and the cutoff is not claimed as a hardware-independent
-crossover — explicit placement remains available to measure newer hardware.
+On an A100 against 16 host threads the worst measured loss is 1.39x (an
+axisymmetric deck at ``ns = 256``) and the GPU wins up to 17x at 1152 modes
+(``docs/howto/run-on-gpu.md``).  :func:`cpu_if_gpu_full` reruns a stage on
+the CPU when the GPU runs out of memory.
 
 The policy is a *default* only: an explicit ``device=`` argument to
 ``solve``/``solve_multigrid`` always wins, while ``device=None`` follows
@@ -33,6 +27,8 @@ JAX default device or platform themselves.
 from __future__ import annotations
 
 import contextlib
+import functools
+import warnings
 from typing import Any
 
 import jax
@@ -41,7 +37,8 @@ import numpy as np
 __all__ = [
     "AUTO",
     "GPU_MIN_ITERATION_WORK",
-    "GPU_MAX_SPECTRAL_MODES",
+    "GPU_MIN_SURFACES",
+    "FFT_SYNTHESIS_MODES",
     "iteration_work",
     "recommended_device",
     "resolve_device",
@@ -56,13 +53,14 @@ __all__ = [
 #: usual JAX meaning: do not add a placement context.
 AUTO = "auto"
 
-#: Minimum ``ns * mnmax * nznt`` per-iteration work for the GPU to be the
-#: recommended default (see the measured table in the module docstring).
+#: Minimum ``ns * mnmax * nznt`` for a 3-D stage on the GPU (module docstring).
 GPU_MIN_ITERATION_WORK = 100_000
+#: Below this many surfaces a 3-D stage needs ten times the work for the GPU.
+GPU_MIN_SURFACES = 32
 
-#: Above this many active Fourier modes, the measured high-mode HSX solve is
-#: faster on the host CPU even though its aggregate work proxy is large.
-GPU_MAX_SPECTRAL_MODES = 512
+#: Above this many active Fourier modes the solver synthesizes with separable
+#: FFTs on accelerators and ARM CPUs (``solve(use_fft=None)``).
+FFT_SYNTHESIS_MODES = 512
 
 
 def iteration_work(resolution: Any) -> int:
@@ -71,18 +69,32 @@ def iteration_work(resolution: Any) -> int:
 
 
 def recommended_device(resolution: Any) -> str:
-    """``"cpu"`` or ``"gpu"``: the measured-rule recommendation for one stage.
+    """``"cpu"`` or ``"gpu"`` for one stage (see the module docstring).
 
-    Purely resolution-based (the benchmark thresholds in the module
-    docstring); does **not** check what hardware is present — use
-    :func:`resolve_device` for the availability- and pin-aware decision.
+    Does not check user pins or whether a GPU exists; :func:`resolve_device` does.
     """
-    if (
-        iteration_work(resolution) < GPU_MIN_ITERATION_WORK
-        or int(resolution.mnmax) > GPU_MAX_SPECTRAL_MODES
-    ):
-        return "cpu"
-    return "gpu"
+    work = iteration_work(resolution)
+    floor = GPU_MIN_ITERATION_WORK * (1 if int(resolution.ns) >= GPU_MIN_SURFACES else 10)
+    return "cpu" if int(resolution.nzeta) == 1 or work < floor else "gpu"
+
+
+def cpu_if_gpu_full(solve):
+    """Rerun ``device="auto"`` solves on the CPU when the GPU runs out of memory.
+
+    JAX sees only its own process's memory, so a GPU shared with another
+    process can fail at allocation or FFT-plan creation.
+    """
+    @functools.wraps(solve)
+    def placed(*args, device: Any = AUTO, **kwargs):
+        try:
+            return solve(*args, device=device, **kwargs)
+        except Exception as error:
+            full = any(word in str(error) for word in ("RESOURCE_EXHAUSTED", "cuFFT", "out of memory"))
+            if not full or device != AUTO or _user_selected_placement() or jax.default_backend() == "cpu":
+                raise
+        warnings.warn("device='auto': the GPU ran out of memory; solving on the CPU", RuntimeWarning, stacklevel=2)
+        return solve(*args, device="cpu", **kwargs)
+    return placed
 
 
 def _user_selected_placement() -> bool:

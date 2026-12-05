@@ -72,8 +72,9 @@ iteration traces part ways. Both are described in `tools/README.md`.
 
 ## Performance surprises
 
-A GPU run slower than CPU is usually the policy being right: small decks and
-high mode counts are measured CPU winners ({doc}`run-on-gpu`).
+A GPU run slower than CPU is usually a small deck, where the GPU's launch cost
+per iteration dominates and `auto` picks the CPU, or a first run that is still
+compiling ({doc}`run-on-gpu`).
 
 ## GPU runs that differ in the last digits
 

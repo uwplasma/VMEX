@@ -145,16 +145,14 @@ Device placement
 always wins; ``device=None`` follows JAX placement; the default
 ``device="auto"`` stands down for an active ``jax.default_device`` context or
 a user-pinned JAX platform, and otherwise applies a per-stage rule
-(:func:`~vmex.core.device.recommended_device`): CPU below
-:data:`~vmex.core.device.GPU_MIN_ITERATION_WORK` (``100_000``) of the work
-proxy :math:`w = \mathrm{ns} \times \mathrm{mnmax} \times \mathrm{nznt}`
-(:func:`~vmex.core.device.iteration_work`), CPU above
-:data:`~vmex.core.device.GPU_MAX_SPECTRAL_MODES` (``512``) modes, and GPU in
-between. That rule was calibrated on the July 2026 record
-``benchmarks/gpu_baseline.json``. The later re-measurement on two RTX A4000
-GPUs (VMEX 0.9.1, 2026-09-16) found no deck or
-problem size where the GPU was faster, so the thresholds do not transfer
-between machines; measure on your own hardware (:doc:`/howto/run-on-gpu`).
+(:func:`~vmex.core.device.recommended_device`) on the work proxy
+:math:`w = \mathrm{ns} \times \mathrm{mnmax} \times \mathrm{nznt}`
+(:func:`~vmex.core.device.iteration_work`): an axisymmetric stage stays on the
+CPU; a 3-D stage goes to the GPU from
+:data:`~vmex.core.device.GPU_MIN_ITERATION_WORK` (``100_000``) with at least
+:data:`~vmex.core.device.GPU_MIN_SURFACES` (32) surfaces and from ten times that
+work otherwise; a stage reruns on the CPU if the GPU runs out of memory
+(:doc:`/howto/run-on-gpu`).
 
 Three paths differ from the rule. Free-boundary accelerator runs keep the
 plasma iteration on the selected device but run the dense NESTOR block on the

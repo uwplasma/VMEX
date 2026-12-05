@@ -479,7 +479,7 @@ def test_free_boundary_537_modes_fft_auto_smoke(tmp_path, monkeypatch):
     """Bounded free-boundary smoke that AUTO-selects the FFT kernel.
 
     ``MPOL=19/NTOR=14`` gives ``mnmax = 15 + 18*29 = 537`` — above
-    ``GPU_MAX_SPECTRAL_MODES = 512``, the automatic-selection threshold.
+    ``FFT_SYNTHESIS_MODES = 512``, above which synthesis uses FFTs.
     ``use_fft`` is omitted on purpose: a resolver spy proves the automatic
     rule was consulted with ``None`` and resolved to FFT, and a
     ``_make_body`` spy proves the resolved value reached every traced lane.

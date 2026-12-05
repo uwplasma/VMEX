@@ -52,8 +52,14 @@ cores.
   while it dispatches, so a threaded `value_and_grad` ensemble overlaps its
   forward solves much better than its reverse passes. Values and gradients
   stay bit-identical.
-- **GPUs.** The ensemble helper is a CPU thread pool; place members on
-  explicit devices yourself.
+- **GPUs.** With two or more GPUs visible and GPU-sized members,
+  `solve_ensemble` deals the members over them, one worker per GPU, and returns
+  every result on the first GPU so the states stack. `devices=[...]` picks the
+  devices (results also come back on the first); `device=` keeps every member on
+  one device. Tasks of a Slurm step that share the GPUs without
+  `jax.distributed` do not spread.
+  Sixteen QA members (`ns = 101`, `mpol = 8`) took 51-55 s on one A100 and
+  16.8-19.3 s spread over four; gathering their results took 0.01 s.
 
 The mechanism, and why `pmap` and `vmap` were rejected, is in
 {doc}`/explanation/architecture`.
@@ -63,16 +69,9 @@ The mechanism, and why `pmap` and `vmap` were rejected, is in
 VMEX sizes itself to the allocation the first time {mod}`vmex.core` is used.
 No setting is needed for a CPU or GPU job. The CPU count is the smallest of the
 affinity mask, the cgroup quota, the Slurm, PBS, SGE or LSF allocation, and the
-host size.
-
-| Resource | Default | Set your own with |
-| --- | --- | --- |
-| XLA threads in one solve | CPUs, at most 16 | `NPROC` |
-| Probe threads in one optimization factorization | CPUs, at most 8 | `probe_workers=` of `VmecProblem.from_tuples` and `least_squares` |
-| BLAS threads in one solve | CPUs, at most 16 | `OPENBLAS_NUM_THREADS` |
-| ESSOS CPU devices | CPUs | `ESSOS_CPU_DEVICES` |
-| Ensemble workers | CPUs, at most one per item | `workers=` |
-| GPU | every GPU JAX sees, placed by `device="auto"` | `CUDA_VISIBLE_DEVICES`, `device=` |
+host size. Every automatic choice, and the setting that changes it, is in one
+table: {ref}`what VMEX does automatically <gpu-auto-defaults>`.
+ESSOS CPU devices follow the same count (`ESSOS_CPU_DEVICES`).
 
 A value you set always wins. Set environment variables before starting Python;
 they have no effect once the JAX backend or SciPy's BLAS has loaded.

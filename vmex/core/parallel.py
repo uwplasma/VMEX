@@ -217,6 +217,7 @@ def solve_ensemble(
     workers: int | None = None,
     multigrid: bool = True,
     return_exceptions: bool = False,
+    devices: Sequence[Any] | None = None,
     **solve_kwargs: Any,
 ) -> list[Any]:
     """Solve ``N`` independent :class:`~vmex.core.input.VmecInput` concurrently.
@@ -238,6 +239,14 @@ def solve_ensemble(
     ``converged=False`` rather than ending the scan; pass
     ``raise_on_max_iterations=True`` to raise instead.
 
+    ``devices`` deals member ``k`` to ``devices[k % len(devices)]`` with one
+    worker per device unless ``workers`` is given, and returns every result
+    on ``devices[0]``, so member states stack.  It replaces ``device``, which
+    keeps every member on one device.  With neither given, the members are
+    dealt over this process's GPUs when it has more than one, the GPU is
+    recommended for the first member, the user chose no JAX placement, and no
+    other task of a Slurm step without ``jax.distributed`` sees the same GPUs.
+
     Best speedup comes from a *balanced* ensemble — a parameter scan at fixed
     resolution, where the members share a compiled executable and take a
     similar iteration count.  A heterogeneous ensemble is limited by its
@@ -250,10 +259,56 @@ def solve_ensemble(
 
     runner = solve_multigrid if multigrid else solve
     solve_kwargs.setdefault("raise_on_max_iterations", False)
+    if devices is None and "device" not in solve_kwargs and inputs:
+        devices = _spread_devices(inputs[0], multigrid)
+    elif devices is not None and "device" in solve_kwargs:
+        raise ValueError("devices replaces device")
+    devices = list(devices or [])
+    workers = workers or len(devices) or None
 
-    def _one(inp: Any) -> Any:
-        return runner(inp, **solve_kwargs)
+    def _one(item: tuple[int, Any]) -> Any:
+        k, inp = item
+        if not devices:
+            return runner(inp, **solve_kwargs)
+        return _moved(runner(inp, device=devices[k % len(devices)], **solve_kwargs), devices[0])
 
     return map_ensemble(
-        _one, inputs, workers=workers, return_exceptions=return_exceptions
+        _one, list(enumerate(inputs)), workers=workers,
+        return_exceptions=return_exceptions,
     )
+
+
+def _spread_devices(inp: Any, multigrid: bool) -> list[Any] | None:
+    """This process's GPUs, when ``solve_ensemble`` should spread over them."""
+    import re
+
+    import jax
+
+    from .device import _user_selected_placement, recommended_device
+    from .solver import resolution_from_input
+
+    try:
+        gpus = jax.local_devices(backend="gpu")
+    except RuntimeError:
+        return None
+    ns = int(inp.ns_array[-1]) if multigrid and len(inp.ns_array) else None
+    tasks = os.environ.get("SLURM_NTASKS_PER_NODE") or os.environ.get("SLURM_NTASKS") or "1"
+    shared = int(re.match(r"\d*", tasks).group() or 1) > 1 and jax.process_count() == 1
+    if len(gpus) < 2 or shared or _user_selected_placement() or recommended_device(
+            resolution_from_input(inp, ns=ns)) != "gpu":
+        return None
+    return gpus
+
+
+def _moved(result: Any, device: Any) -> Any:
+    """``result`` with its JAX arrays on ``device``; other fields unchanged."""
+    import dataclasses
+
+    import jax
+
+    def put(value: Any) -> Any:
+        return jax.tree.map(
+            lambda leaf: jax.device_put(leaf, device) if isinstance(leaf, jax.Array) else leaf, value)
+
+    return dataclasses.replace(result, **{
+        f.name: put(getattr(result, f.name)) for f in dataclasses.fields(result) if f.init})

@@ -344,7 +344,8 @@ def test_multigrid_auto_moves_state_across_policy_threshold(monkeypatch):
         ftol_array=np.asarray([1e-9, 1e-12]),
         niter_array=np.asarray([1000, 1000]),
     )
-    monkeypatch.setattr(device_policy, "GPU_MIN_ITERATION_WORK", 500)
+    monkeypatch.setattr(device_policy, "recommended_device",
+                        lambda res: "gpu" if device_policy.iteration_work(res) >= 500 else "cpu")
     seen = []
     solve_stage = multigrid._solve_stage
 
@@ -576,7 +577,8 @@ def test_free_boundary_multigrid_auto_relocates_every_carry(monkeypatch):
     inp = VmecInput.from_file(DATA_DIR / "input.cth_like_free_bdy_lasym_small")
     resolutions = [solver.resolution_from_input(inp, ns=ns) for ns in (7, 15)]
     work = [device_policy.iteration_work(resolution) for resolution in resolutions]
-    monkeypatch.setattr(device_policy, "GPU_MIN_ITERATION_WORK", sum(work) // 2)
+    monkeypatch.setattr(device_policy, "recommended_device",
+                        lambda res: "gpu" if device_policy.iteration_work(res) >= sum(work) // 2 else "cpu")
     # kp equal to the deck's toroidal grid: the mgrid angular-compatibility
     # rule (kp divisible by NZETA) must hold for the ladder to reach the
     # (mocked) stages at all.
@@ -964,7 +966,10 @@ def test_second_gpu_runtime_profiles_preserve_values():
     for device in gpus[:2]:
         with jax.default_device(device):
             runtime = solver.prepare_runtime(inp, resolution)
-        assert {leaf.device for leaf in jax.tree.leaves(runtime)} == {device}
+        leaves = jax.tree.leaves(runtime)
+        # Loop-control counters such as max_iterations are host integers.
+        assert all(isinstance(leaf, (jax.Array, int)) for leaf in leaves)
+        assert {leaf.device for leaf in leaves if isinstance(leaf, jax.Array)} == {device}
         runtimes.append(runtime)
     assert np.any(np.asarray(runtimes[0].setup.icurv) != 0.0)
     for left, right in zip(
