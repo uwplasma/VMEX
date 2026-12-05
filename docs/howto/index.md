@@ -31,6 +31,7 @@ scale-a-configuration
 :maxdepth: 1
 
 optimize-a-boundary
+optimize-coils
 parallel-ensembles
 ```
 

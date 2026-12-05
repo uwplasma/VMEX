@@ -23,6 +23,25 @@
       "note": "PHIEDGE root solve on the ESSOS Landreman-Paul QA coils; the example writes this 32-color lossless WebP straight into docs/_static/figures unless VMEX_EXAMPLES_CI=1. Needs the ESSOS optional dependency. Two back-to-back runs reproduced the bytes."
     },
     {
+      "path": "docs/_static/figures/optimize_coils.webp",
+      "sha256": "b705276adf94498995b7e49d375135332b5be6c690590523bd40ca8b7dcb95f8",
+      "bytes": 61838,
+      "generator": "docs/_static/figures/sources/make_coils_figure.py",
+      "command": "python docs/_static/figures/sources/make_coils_figure.py",
+      "inputs": [
+        "examples/data/input.LandremanPaul2021_QA_lowres"
+      ],
+      "record": null,
+      "generated": "2026-12-05",
+      "hardware": "x86_64 Linux workstation (36 cores, 8 used), CPU",
+      "reproducible": "command",
+      "bytes_verified": false,
+      "used_in": [
+        "docs/howto/optimize-coils.md"
+      ],
+      "note": "The four-panel *_coils.png of vmex --coils for the bundled Landreman-Paul QA deck on a 9 and 17 surface ladder, default coils (4 per half period, order 5, 500 evaluations), downsized to 1100 px WebP. Needs ESSOS with optimize_coils_for_wout. Two runs reproduced the mean |B.n|/|B| of 6.5e-4 exactly but not the bytes, because the title carries the wall time."
+    },
+    {
       "path": "docs/_static/figures/readme_interior_field.webp",
       "sha256": "10bf2bd2408ec3c8bcfe52bee6c72dbf405fd4445f57ec24d829557883b7442a",
       "bytes": 35606,

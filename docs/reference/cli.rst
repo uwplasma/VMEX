@@ -18,6 +18,7 @@ Usage
    vmex --booz wout_*.nc       — run booz_xform_jax, write boozmn_*.nc
    vmex --plot boozmn_*.nc     — Boozer contour/spectrum plots
    vmex --trace wout_*.nc      — trace alpha particles (ESSOS), plot losses
+   vmex --coils wout_*.nc      — optimize coils for the equilibrium (ESSOS)
    vmex --scale PATH [B R]     — dimensionally scale an input or WOUT
    vmex --doctor               — installation and JAX backend diagnostics
    vmex --test                 — run and plot the bundled quick-start case
@@ -74,6 +75,27 @@ Options
        orbits, ``v_par/v``, energy error). Works on a ``wout_*.nc`` input
        or after solving an input file (requires ESSOS, ``pip install
        essos``). See :doc:`/howto/use-essos-fields-and-coils`.
+   * - ``--coils``
+     - Without a path, optimize filamentary coils for the boundary of a
+       ``wout_*.nc`` input (or of an input file after solving it) with ESSOS:
+       print the mean and maximum ``|B.n|/|B|``, the coil lengths and
+       curvature, the minimum coil-coil and coil-boundary distances and the
+       linking number, and write ``*_coils.json`` (an ESSOS coils file),
+       ``*_coils_summary.json``, ``*_coils.png`` and ``*_coils_3d.png``.
+       With ``--scale`` the equilibrium is first scaled (to ARIES-CS size
+       unless ``B R`` factors are given). Requires ESSOS. See
+       :doc:`/howto/optimize-coils`.
+   * - ``--coils-count N`` / ``--coils-order K`` / ``--coils-max-evaluations N``
+     - With ``--coils``: coils per half field period (default 4), Fourier
+       order of each coil coordinate (default 5) and L-BFGS-B evaluations of the
+       objective and its gradient (default 500, about 450 iterations).
+   * - ``--coils-max-length L`` / ``--coils-max-curvature K``
+     - With ``--coils``: coil length [m] and curvature [1/m] above which the
+       fit is penalized (defaults ``3 pi R / 2`` and ``5 / R``, with ``R`` the
+       major radius of the boundary).
+   * - ``--coils-min-distance D`` / ``--coils-min-surface-distance D``
+     - With ``--coils``: coil-coil and coil-boundary distances [m] below which
+       the fit is penalized (defaults ``R / 10`` and ``0.3 R``).
    * - ``--neoclassical``
      - Neoclassical transport with DKX on a ``wout_*.nc`` input or after
        solving an input file: monoenergetic ``D11/D31/D33``, ambipolar
@@ -176,7 +198,7 @@ Options
        75-Jacobian-reset condition, using a reduced ``DELT`` (default 2).
        Use 0 to preserve VMEC2000's immediate fatal-stop behavior.
    * - ``--coils PATH``
-     - ESSOS-style coils file (``.json`` or ``.npz`` with ``dofs_curves``,
+     - With a path (and an ``LFREEB = T`` deck): ESSOS-style coils file (``.json`` or ``.npz`` with ``dofs_curves``,
        ``dofs_currents``, ``n_segments``, ``nfp``, ``stellsym``) supplying
        the external field of an ``LFREEB = T`` deck directly via Biot-Savart
        (pairs with ``MGRID_FILE = 'DIRECT_COILS'``).
