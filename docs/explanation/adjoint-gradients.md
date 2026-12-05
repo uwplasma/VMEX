@@ -203,9 +203,8 @@ on the same projected coupled residual. A converged free-boundary solve at
 `ftol = 1e-12` can sit about 1e-2 from that root in coefficient norm, so
 differences of warm-started re-solves do not measure the adjoint. Against
 anchored roots the free-boundary adjoint agreed to 1e-9–6e-7 on the 0.5 %
-beta single-stage objective. The values the optimizer receives are those
-unanchored states, so the gradient and the value can refer to slightly
-different points (see the [research plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md), lane A).
+beta single-stage objective. The forward pass returns the anchored state,
+so the value the optimizer receives and its gradient refer to the same root.
 
 Mirror ratio, iota and Boozer/QI diagnostics can amplify root, sampling or
 branch-selection differences. On `li383_low_res`,
@@ -217,6 +216,49 @@ independently refined diagnostics. If no agreement window is resolved, report
 that observable's derivative as unqualified; frozen-path agreement alone does
 not close the gap. See the [validation record](validation.md) and current
 [research plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md) for the measured scope.
+
+## Measured accuracy
+
+Measured in float64 on the host cores and one A100 of an HPC node, on a
+shaped tokamak, a quasi-axisymmetric finite-beta stellarator, a W7-X-like
+stellarator and a non-stellarator-symmetric 3-D equilibrium (ns 11 to 13), a
+free-boundary equilibrium in a coil field, and the mirror spline lane:
+
+- Gradients are derivatives of the discrete equilibrium equations at the
+  Newton-refined root (`refine_tol = 1e-10`). Reverse mode (`jax.grad`) and
+  forward mode (`implicit_state_tangent_multi_rhs`) agree with each other to
+  1e-9 or better and satisfy the adjoint identity
+  $\langle J v, w\rangle = \langle v, J^{\top} w\rangle$ to 1e-8 or better.
+- Against Richardson-extrapolated central differences of re-solved
+  equilibria they agree within the finite-difference uncertainty (1e-13 to
+  1e-6 relative) for geometric, energy, iota, well, mirror-ratio,
+  quasisymmetry, Mercier, Glasser, ballooning, Boozer, bootstrap and
+  gyrokinetic-growth objectives, and for free-boundary equilibria with
+  respect to coil shapes, coil currents, pressure and flux.
+- Without the Newton anchor the error grows in proportion to the force
+  residual (Christianson 1994; Griewank and Walther 2008, ch. 15): at
+  $|F| = 3\times 10^{-7}$ it reaches 5e-3 on the quasisymmetry ratio, so
+  `refine_tol = numpy.inf` is for comparison only.
+- With the anchor the gradient does not depend on `ftol`: gradients at
+  `ftol` 1e-9 and 1e-12 agree to 1e-11.
+- Least-squares Jacobian columns are back-solved through one block
+  factorization; they equal the tightly certified tangents to round-off in
+  every case measured, although their certificate tolerance
+  (`jacobian_adjoint_tol`) is 1e-4.
+- CPU and GPU gradients agree to 1e-10 relative to the gradient norm, except
+  for objectives whose value already differs between devices (the fast-ion
+  $\Gamma_c$, 4e-9). Hard maxima and minima (elongation, curvature radius,
+  iota extrema, edge Jacobian ratio, mirror ratio, $L_{\nabla B}$) are
+  differentiated at the element they select; at an exact tie, for instance
+  between mirror points of a stellarator-symmetric boundary, the derivative is
+  one valid subgradient and differs from central differences along
+  symmetry-breaking directions.
+- Quasi-isodynamic, fast-ion and effective-ripple objectives are rough on the
+  scale of a 1e-5 relative boundary change: their derivatives are exact for
+  the discretized objective, but central differences of re-solved equilibria
+  do not verify them.
+- Second derivatives are not available: the forward solve is a host callback,
+  and forward-over-reverse differentiation raises.
 
 ## Forward mode for least-squares Jacobians
 
