@@ -122,11 +122,15 @@ def test_declared_floors_match_every_copy() -> None:
         assert Version(pins[name]) == Version(floor), (name, floor)
 
 
-@pytest.mark.parametrize("found, message", [
-    (None, 'essos>=0.22.0; run: pip install "essos>=0.22.0"'),
-    ("0.19.2", 'essos>=0.22.0 (found 0.19.2); run: pip install -U "essos>=0.22.0"'),
+@pytest.mark.parametrize("found, source, message", [
+    (None, None, 'essos>=0.22.0; run: pip install "essos>=0.22.0"'),
+    ("0.19.2", None, 'essos>=0.22.0 (found 0.19.2); run: pip install -U "essos>=0.22.0"'),
+    (None, "0.19.2", 'essos>=0.22.0 (found 0.19.2); run: pip install -U "essos>=0.22.0"'),  # a source checkout
+    (None, "0.23.0", None),
+    (None, "", "has no version to check"),
 ])
-def test_require_optional_names_the_fix(monkeypatch, found, message) -> None:
+def test_require_optional_names_the_fix(monkeypatch, found, source, message) -> None:
+    """Metadata decides; without it an importable checkout is judged by ``__version__``."""
     from vmex import _compat
 
     def version(name):
@@ -135,8 +139,37 @@ def test_require_optional_names_the_fix(monkeypatch, found, message) -> None:
         return found
 
     monkeypatch.setattr(_compat.importlib_metadata, "version", version)
-    with pytest.raises(ImportError, match=re.escape("alpha-particle tracing needs " + message)):
+    monkeypatch.setattr(_compat, "_module_version", lambda name: source)
+    if source == "":
+        with pytest.warns(RuntimeWarning, match=message):
+            _compat.require_optional("essos", "alpha-particle tracing")
+    elif message is None:
         _compat.require_optional("essos", "alpha-particle tracing")
+    else:
+        with pytest.raises(_compat.OptionalDependencyError, match=re.escape("alpha-particle tracing needs " + message)):
+            _compat.require_optional("essos", "alpha-particle tracing")
+
+
+@pytest.mark.parametrize("call, package", [
+    ("vmex.core.neoclassical:epsilon_effective_3_2_from_boozer", "neo-jax"),
+    ("vmex.core.fastion:fast_ion_from_state", "neo-jax"),
+    ("vmex.core.single_stage:coils_around_boundary", "essos"),
+    ("vmex.core.turbulence:flux_tube_geometry", "gkx"),
+    ("vmex.core.virtual_casing:plasma_field_on_boundary", "virtual-casing-jax"),
+])
+def test_optional_api_entry_points_name_the_install_command(monkeypatch, call, package) -> None:
+    """Each public entry into an optional package checks it first, so a missing one names the fix."""
+    import importlib
+
+    from vmex import _compat
+
+    module, name = call.split(":")
+    function = getattr(importlib.import_module(module), name)
+    monkeypatch.setattr(_compat, "_module_version", lambda dist: None)
+    monkeypatch.setattr(_compat.importlib_metadata, "version", lambda dist: (_ for _ in ()).throw(
+        _compat.importlib_metadata.PackageNotFoundError(dist)))
+    with pytest.raises(ImportError, match=re.escape(f'pip install "{package}>=')):
+        function(*[None] * (function.__code__.co_argcount - len(function.__defaults__ or ())))
 
 
 def test_import_guard_names_the_fix_and_skips_unknown_metadata(monkeypatch) -> None:

@@ -15,25 +15,26 @@ from vmex.core.cli import main
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
 
 
-def test_alfven_flag_runs_after_a_solve_and_reports_missing_alfvex(tmp_path, monkeypatch):
+def test_alfven_flag_runs_after_a_solve_and_reports_missing_alfvex(tmp_path, monkeypatch, capsys):
     """The solve path hands its WOUT and the options to the driver; an ImportError becomes the dependency message."""
     from vmex import _compat
-    from vmex.core import cli
-    from vmex.core.errors import VmecInputError
 
     calls = []
+    monkeypatch.setattr(_compat, "require_optional", lambda name, feature: None)
     monkeypatch.setattr(alfven_run, "run_alfven", lambda wout, outdir, **kw: calls.append((wout, kw)))
     assert main(["--test", "--alfven", "--alfven-density", "5e19", "--alfven-ion-mass", "1", "--outdir", str(tmp_path),
                  "--quiet"]) == 0
     assert calls[0][0].name.startswith("wout_") and calls[0][1]["density"] == 5e19 and calls[0][1]["ion_mass"] == 1.0
 
+    monkeypatch.setattr(alfven_run, "run_alfven", lambda *a, **k: (_ for _ in ()).throw(ValueError("ntheta=32 aliases")))
+    assert main([str(calls[0][0]), "--alfven", "--quiet"]) == 5
+    assert "ntheta=32 aliases; set it in the [run] table of an --alfven-config" in capsys.readouterr().out
     monkeypatch.undo()
+    monkeypatch.setattr(_compat, "_module_version", lambda name: None)
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
         _compat.importlib_metadata.PackageNotFoundError(name)))
-    args = cli.build_parser().parse_args([str(calls[0][0]), "--alfven"])
-    with pytest.raises(VmecInputError, match="OPTIONAL DEPENDENCY") as err:
-        cli._run_alfven(calls[0][0], args, tmp_path, emit=print, quiet=True)
-    assert "alfvex>=" in str(err.value.hint)
+    assert main([str(calls[0][0]), "--alfven", "--quiet"]) == 5
+    assert 'OPTIONAL DEPENDENCY\n\n HINT : vmex --alfven needs alfvex>=' in capsys.readouterr().out
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: "1.2.1")  # before the module was named alfvex
     with pytest.raises(ImportError, match=r"alfvex>=2\.0\.0 \(found 1\.2\.1\)"):
         _compat.require_optional("alfvex", "vmex --alfven")
