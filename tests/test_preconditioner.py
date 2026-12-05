@@ -232,6 +232,8 @@ def test_scalfor_checked_solve_reports_well_conditioned_system(ns) -> None:
         bx=jnp.asarray(rng.uniform(-0.5, -0.1, (ns, mpol, nrange))),
         dx=jnp.asarray(rng.uniform(1.5, 2.5, (ns, mpol, nrange))),
     ) for _ in range(2)]
+    # bx[1] of an m > 0 column is outside that system (rows 1..): an Inf there stays unused.
+    families[0] = families[0]._replace(bx=families[0].bx.at[1, 1, 0].set(jnp.inf))
     forces = [jnp.asarray(rng.standard_normal((ns, mpol, nrange))) for _ in range(2)]
     references = []
     for matrices, force in zip(families, forces):

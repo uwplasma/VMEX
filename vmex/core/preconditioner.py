@@ -720,7 +720,10 @@ def scalfor(
         m = slice(None) if jmax > 1 else slice(0, 1)
         lower, diag, upper, rhs = bx[:jmax, m], dx[:jmax, m], ax[:jmax, m], f[:jmax, m]
         if jmax > 1:
-            lower, upper, rhs = (x.at[0, 1:].set(0.0) for x in (lower, upper, rhs))
+            # Row 1's sub-diagonal moves to the ignored slot of row 0, so a
+            # non-finite entry there stays as unused as in a solve from row 1.
+            lower = lower.at[0, 1:].set(lower[1, 1:]).at[1, 1:].set(0.0)
+            upper, rhs = (x.at[0, 1:].set(0.0) for x in (upper, rhs))
             diag = diag.at[0, 1:].set(diag[1, 1:])
         result = _sx_tridiagonal_solve_checked(
             lower, diag, upper, rhs, method=tridiagonal_method,
