@@ -651,8 +651,9 @@ Three choices are worth making deliberately:
 - **Scan** ``zeta0``.  ``λ`` peaks at a configuration-dependent ballooning
   parameter (Gaur *et al.* 2023, footnote 2), and the single-point default
   ``zeta0s=(0.0,)`` under-reports it on three-dimensional states.
-- **Resolve the line.**  Keep at least about 64 points per poloidal turn
-  (the default 321 over five turns); fewer read ``λ`` low.  Raise it for
+- **Resolve the line.**  The default 321 points over five turns is 64 per
+  poloidal turn; on the QA seed 64 per turn reads ``λ`` about 3 % low and
+  128 per turn (``npoints=641``) is within 0.4 %.  Raise it further for
   configurations with many field periods or toroidal modes.
 - **Name surfaces by** ``s``.  ``surfaces=`` evaluates the same flux surface
   on every radial grid; ``s_indices=`` picks grid nodes, which move when

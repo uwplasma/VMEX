@@ -426,7 +426,8 @@ accepts cosine and sine harmonics, and so does the equilibrium objective:
 alongside ``bmnc_b`` (all-zero in the symmetric case),
 which every QI residual above passes through. On a 3-D non-stellarator-symmetric
 deck the traceable cosine and sine spectra match the host booz_xform_jax
-transform to ``1.1e-4`` and ``1.1e-3`` relative L2, and the QI state
+transform within ``1.1e-4`` and ``1.1e-3`` relative L2 (measured ``1.1e-5``
+and ``1.0e-4``), and the QI state
 derivative is checked against a finite difference of the same objective.
 
 Maximum-J

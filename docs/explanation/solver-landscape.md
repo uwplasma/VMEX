@@ -138,7 +138,7 @@ the edge rows of $M$ do not contain.
 
 ## Pallas kernels on GPU
 
-Measured once on one RTX A4000 (no committed record):
+Measured once on one RTX A4000:
 
 - **Batched radial tridiagonal solve.** A Pallas Thomas kernel, one program
   per block of columns sweeping rows in registers, beats cuSPARSE and the

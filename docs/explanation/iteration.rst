@@ -234,7 +234,7 @@ and ``prepare_runtime``), so the default keeps VMEC2000 iteration parity.
 preconditioned force Jacobian on these columns is the identity to 1%, against
 eigenvalues from 0.003 to 2 for the diagonal.
 
-Measured iterations (no committed record):
+Measured iterations:
 
 .. list-table::
    :header-rows: 1

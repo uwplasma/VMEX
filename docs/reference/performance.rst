@@ -211,7 +211,7 @@ on two NVIDIA RTX A4000s with JAX 0.11.1 at VMEX 0.9.1 (record
 The GPU won no cell: warm gain ran 0.17x to 0.83x across every shipped deck
 and every point of the synthetic ``ns x mnmax`` scan, including
 ``NuhrenbergZille_1988_QHS`` at 111 s of warm CPU work.  The throughput
-crossover in ``benchmarks/gpu_baseline.json`` (same GPUs, 2026-07-09,
+crossover in ``benchmarks/gpu_baseline.json`` (same GPU model, 2026-07-09,
 JAX 0.6.2) does not reproduce on that stack.  The placement policy and how to
 measure on your own hardware are in :doc:`/howto/run-on-gpu` and
 :doc:`/explanation/architecture`.

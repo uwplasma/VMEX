@@ -75,8 +75,9 @@ The table is the same; only the kernel changes. On the Landreman-Paul QA
 coils tabulated on a 181 x 201 x 64 grid, the error inside the plasma against
 direct Biot-Savart is rms 1.8e-5 (max 1.1e-4) trilinear and about 8e-8
 tricubic; on a 1 cm tokamak table the trilinear kink gave two converged
-boundaries 7 mm apart ({class}`~vmex.core.mgrid.MgridField`). Tricubic
-evaluations cost more.
+boundaries 7 mm apart ({class}`~vmex.core.mgrid.MgridField`). On the
+CTH-like deck a tricubic free-boundary solve converges in the same iterations
+and takes about 12 % longer.
 
 The CLI and `solve_file` use `order=1`. For the tricubic kernel, build the
 field and pass it as `external_field`:

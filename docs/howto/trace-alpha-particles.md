@@ -114,8 +114,9 @@ Next to the input (or in `--outdir`):
 process may run on). On Apple silicon it uses only the performance cores
 unless there are at least as many efficiency cores. A device count in
 `XLA_FLAGS` or `JAX_NUM_CPU_DEVICES` wins. The Boozer transform is one jitted
-pass over all surfaces. For large ensembles a GPU is faster than the CPU
-(uwplasma/ESSOS#98).
+pass over all surfaces. For large ensembles a GPU is faster than the CPU:
+1,024 alphas over 2 ms take 2.4 s warm on an RTX A4000 against 18 s on eight
+CPU devices (ESSOS 0.19.3, uwplasma/ESSOS#98).
 
 ## Convergence of the defaults
 

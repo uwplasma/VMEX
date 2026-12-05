@@ -430,7 +430,7 @@ The equations, the exterior-field options, the interpolation error and the outpu
 ## Alpha-particle losses
 
 `--trace` (needs `vmex[coils]`) scales the same way in memory and traces 500 fusion alphas for
-10 ms in Boozer coordinates (46 s on 10 cores of an AMD EPYC 7763, 53 s on an A100). It writes the loss fraction and a figure set:
+10 ms in Boozer coordinates (about 50 s on 10 cores of an AMD EPYC 7763 or on one A100, one run each). It writes the loss fraction and a figure set:
 loss against time, loss maps on the boundary, and pitch and loss-time distributions. Production runs set
 `--trace-particles N` and `--trace-tmax T`; cost grows as `N x T`. `--trace-birth volume` samples the D-T
 birth profile, and `--collisional` adds slowing down and pitch-angle scattering
@@ -470,8 +470,8 @@ vmex wout_LandremanPaul2021_QA_beta2p5_bootstrap.nc --neoclassical \
 ```
 
 It writes `*_neoclassical.png` and `*_neoclassical.h5`. The figure below is drawn from that `.h5`
-([script](docs/_static/figures/sources/make_neoclassical_figure.py)). It took 3 min on 4 cores of an
-AMD EPYC 7763, compilation included.
+([script](docs/_static/figures/sources/make_neoclassical_figure.py)). It takes about 3 min on 4 cores of an
+AMD EPYC 7763, compilation included (one run).
 
 ![vmex --neoclassical: monoenergetic D11, D31, D33, |B|, ambipolar Er, bootstrap current from DKX, Redl and the equilibrium, particle and heat fluxes](docs/_static/figures/readme_neoclassical_output.webp)
 
@@ -531,7 +531,7 @@ from a deck, add one comment line at the top of the INDATA file (VMEC2000 ignore
 ```
 
 **Tokamak** (certified; `NCURR = 0`, `GAMMA = 0`, `LASYM = F`). `python examples/force_balance_polishing.py`
-took 6.5 min on an HPC node with an A100, 4.5 min of it in the polish.
+takes a few minutes, most of it in the polish.
 
 ![Force error of a shaped finite-pressure tokamak before and after polishing](docs/_static/figures/readme_polish_before_after.webp)
 
@@ -542,8 +542,8 @@ took 6.5 min on an HPC node with an A100, 4.5 min of it in the polish.
   metrics with it.
 
 **Stellarator** (finite-beta QA, prescribed toroidal current, no certificate yet).
-`python examples/prescribed_current_polishing.py` took 88 s on an HPC node with an A100 (14 s for
-the solve, 24 s for the polish).
+`python examples/prescribed_current_polishing.py` takes about 90 s on an HPC node with an A100 (one
+run; 14 s for the solve, 24 s for the polish).
 
 <img src="docs/_static/figures/readme_polish_stellarator.webp" alt="Force over pressure gradient of the finite-beta QA stellarator before and after polishing">
 
@@ -593,8 +593,8 @@ pip install "git+https://github.com/ToBlick/mrx@dd1942e9efae05c57d62c02dc3207f87
 - **Derivatives.** CI compares adjoint gradients with central finite differences: four Solov'ev
   gradients to `1e-6` relative and a 3-D `li383` boundary gradient to `2e-4`. A warm
   residual-plus-Jacobian evaluation of a 48-parameter QA problem (6723 rows) takes 0.2 s on one
-  A100 and 0.4 s on 32 host cores of the same HPC node (VMEX 0.16.0, median of three); the first
-  evaluation compiles, 24 s on the CPU and 51 s on the GPU with an empty compilation cache.
+  A100 and 0.4 s on 16 host cores of the same HPC node (VMEX 0.16.0, median of three, warm points
+  1e-5 apart); the first evaluation compiles, 24 s on the CPU and 51 s on the GPU with an empty compilation cache.
 - **Validation record.** The [validation record](docs/explanation/validation.md) lists every
   gate, tolerance and benchmark record, with the measured accuracy of each lane.
 
