@@ -592,6 +592,17 @@ def _initial_state(setup: RunSetup) -> SpectralState:
     )
 
 
+def _runtime_physical(state: SpectralState, rt: SolverRuntime):
+    setup = rt.setup
+    return _physical_coefficients(state, modes=rt.modes, lthreed=setup.lthreed,
+                                  lasym=setup.lasym, lconm1=setup.lconm1)
+
+
+# One program for the host-side result assembly: eager, it compiled a dozen
+# single-op programs in every fresh process.
+_runtime_physical_lane = jax.jit(_runtime_physical)
+
+
 def _physical_coefficients(state: SpectralState, *, modes, lthreed, lasym, lconm1):
     """Undo the m=1 constraint; return the geometry-synthesis coefficients."""
     R_cos, Z_sin, R_sin, Z_cos = m1_constrained_to_physical(
@@ -606,10 +617,7 @@ def _geometry(
 ):
     """Constrained state -> physical coefficients + real-space geometry."""
     setup = rt.setup
-    R_cos, R_sin, Z_cos, Z_sin = _physical_coefficients(
-        state, modes=rt.modes, lthreed=setup.lthreed, lasym=setup.lasym,
-        lconm1=setup.lconm1,
-    )
+    R_cos, R_sin, Z_cos, Z_sin = _runtime_physical(state, rt)
     lambda_sin = apply_lambda_axis_closure(state.L_sin, modes=rt.modes, ntor=rt.resolution.ntor)
     geometry = real_space_geometry(
         R_cos=R_cos, R_sin=R_sin, Z_cos=Z_cos, Z_sin=Z_sin,
@@ -2177,10 +2185,7 @@ def _result_from_carry(carry: _LoopCarry, rt: SolverRuntime) -> SolveResult:
     """Host-side result assembly (wout-convention outputs)."""
     setup = rt.setup
     state = carry.state
-    R_cos, R_sin, Z_cos, Z_sin = _physical_coefficients(
-        carry.state, modes=rt.modes, lthreed=setup.lthreed, lasym=setup.lasym,
-        lconm1=setup.lconm1,
-    )
+    R_cos, R_sin, Z_cos, Z_sin = _runtime_physical_lane(carry.state, rt)
     scale = 1.0 / physical_to_internal_scale(rt.modes, rt.trig)
     rmnc = np.asarray(R_cos) * scale[None, :]
     zmns = np.asarray(Z_sin) * scale[None, :]
