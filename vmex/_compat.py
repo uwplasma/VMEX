@@ -779,6 +779,9 @@ def require_optional(name: str, feature: str) -> None:
     try:
         found = importlib_metadata.version(name)
     except importlib_metadata.PackageNotFoundError:
+        if name == "dkx" and sys.version_info < (3, 11):
+            raise ImportError(f"{feature} needs DKX, which needs Python 3.11 or newer; "
+                              f"this is Python {platform.python_version()}") from None
         raise ImportError(f'{feature} needs {name}>={minimum}; run: pip install "{name}>={minimum}"') from None
     if Version(found) < Version(minimum):
         raise ImportError(f'{feature} needs {name}>={minimum} (found {found}); '

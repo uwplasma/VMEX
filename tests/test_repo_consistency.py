@@ -100,6 +100,13 @@ def _floors(*extras: str, python: str = "3.11") -> dict[str, str]:
     return floors
 
 
+def test_extras_resolve_on_python_310() -> None:
+    """DKX releases need Python 3.11; GKX 2.8 and newer, and every other extra, run on JAX 0.6.2."""
+    on_310 = _floors(*EXTRAS, python="3.10")
+    assert "dkx" not in on_310 and on_310["jax"] == "0.6.2"
+    assert {"neo-jax", "essos", "alfvex", "gkx", "virtual-casing-jax"} <= set(on_310)
+
+
 def test_declared_floors_match_every_copy() -> None:
     from vmex._compat import OPTIONAL_MINIMUMS
 

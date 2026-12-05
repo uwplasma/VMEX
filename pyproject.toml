@@ -79,7 +79,8 @@ optimizers = [
 # 1.3.0 sizes the fast-ion well slots to the field (neo_jax.size_budget).
 neoclassical = [
   "neo-jax>=1.3.0",
-  "dkx>=2.14.0",
+  # DKX releases need Python 3.11, so on 3.10 this extra leaves DKX out.
+  "dkx>=2.14.0; python_version >= '3.11'",
 ]
 # Virtual-casing fields and adjoints with traced geometry isolated from host caches.
 freeb = [
@@ -97,9 +98,9 @@ freeb = [
 # 2.5.0 is the release `vmex --turbulence` is built and timed against.
 turbulence = [
   "gkx>=2.6.0",
-  # gkx's own jax floor.
-  "jax>=0.10.1",
-  "jaxlib>=0.10.1",
+  # gkx's own jax floor; on Python 3.10, GKX 2.8 and newer run on JAX 0.6.2.
+  "jax>=0.10.1; python_version >= '3.11'",
+  "jaxlib>=0.10.1; python_version >= '3.11'",
 ]
 # Shear-Alfven continuum and global modes (``vmex --alfven``) via ALFVEX (PyPI
 # ``alfvex``).
