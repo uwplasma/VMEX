@@ -48,7 +48,7 @@ import jax.numpy as jnp
 
 from .device import AUTO, _placement_device, _put_numeric_leaves, device_context
 from .errors import (
-    BAD_JACOBIAN_FLAG, MORE_ITER_FLAG, SUCCESSFUL_TERM_FLAG, VmecJacobianError, notice_compile_fallback,
+    BAD_JACOBIAN_FLAG, MORE_ITER_FLAG, SUCCESSFUL_TERM_FLAG, VmecJacobianError, caller_level, notice_compile_fallback,
 )
 from .fourier import ModeTable, mode_table
 from .input import VmecInput, _vmec_ns_prefix
@@ -283,9 +283,9 @@ def _stage_ladder(inp, ns_array, ftol_array, niter_array, restart_from, initial_
     untoleranced = [str(int(n)) for n, f in zip(ns_arr, ftol_arr) if not f > 0]
     if untoleranced and n_stages > 1:
         warnings.warn(
-            f"FTOL_ARRAY gives no tolerance (0) to the stage(s) ns = {', '.join(untoleranced)}: they run to "
-            "NITER_ARRAY and end MORE ITERATIONS REQUIRED, as in VMEC2000, where a scalar FTOL sets only the "
-            "first stage; give FTOL_ARRAY one value per NS_ARRAY entry", RuntimeWarning, stacklevel=3)
+            f"the stage(s) ns = {', '.join(untoleranced)} have no tolerance (FTOL_ARRAY entry 0; a scalar FTOL sets "
+            "only the first stage), so they run to NITER_ARRAY; give FTOL_ARRAY one value per NS_ARRAY entry",
+            RuntimeWarning, stacklevel=caller_level())
     if restart_from is not None:
         if initial_state is not None:
             raise ValueError("pass either restart_from or initial_state, not both")

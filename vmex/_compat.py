@@ -427,7 +427,15 @@ def _apply_compilation_cache_policy(jax_module: Any) -> str | None:
     if cache_dir is not None and (current != cache_dir or not enabled):
         try:
             os.makedirs(cache_dir, exist_ok=True)
-        except OSError:  # unwritable: no cache rather than JAX's raw path
+            if not os.access(cache_dir, os.W_OK):
+                raise PermissionError(f"{cache_dir} is not writable")
+        except OSError as error:  # unwritable: no cache rather than JAX's raw path
+            from .core.errors import notice_once
+
+            notice_once("cache-dir", (
+                f"VMEX could not create its compile cache in {cache_dir} ({type(error).__name__}: {error}); "
+                "solves still run but compile again in each new process. Set VMEX_COMPILATION_CACHE_DIR to a "
+                "writable directory, or VMEX_COMPILATION_CACHE=0 to turn the cache off"))
             cache_dir = None
         else:
             _configure_compilation_cache(jax_module, cache_dir)

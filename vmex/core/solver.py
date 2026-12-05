@@ -127,7 +127,7 @@ from .errors import (
     AXIS_REGUESS_FLAG, BAD_JACOBIAN_FLAG, JAC75_FLAG, MISC_ERROR_FLAG, MORE_ITER_FLAG,
     NONFINITE_FLAG, NORM_TERM_FLAG, SUCCESSFUL_TERM_FLAG,
     VmecConvergenceError, VmecJacobianError, VmecNumericalError,
-    WERROR_MESSAGES, notice_compile_fallback,
+    WERROR_MESSAGES, caller_level, notice_compile_fallback,
 )
 from .fields import (
     constraint_scaling, energies_and_force_norms,
@@ -592,7 +592,8 @@ def warn_first_stage_only(inp: VmecInput, entry: str, ladder: str) -> None:
         warnings.warn(
             f"{entry}() solves the first NS_ARRAY stage only (ns = {ns[0]}, FTOL = {float(inp.ftol_array[0]):g}, "
             f"NITER = {int(inp.niter_array[0])}); the stage(s) ns = {', '.join(map(str, ns[1:]))} are not run. "
-            f"{ladder}() runs the whole ladder; pass resolution= to choose one grid", RuntimeWarning, stacklevel=3)
+            f"{ladder}() runs the whole ladder; pass resolution= to choose one grid", RuntimeWarning,
+            stacklevel=caller_level())
 
 
 def _initial_state(setup: RunSetup) -> SpectralState:

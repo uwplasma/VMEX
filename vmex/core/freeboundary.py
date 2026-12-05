@@ -2390,6 +2390,8 @@ def solve_phiedge(
         No PHIEDGE met the target within ``max_iter`` solves, for example
         because the target is out of reach or no equilibrium exists there.
     """
+    if solve_kwargs.get("resolution") is None:  # said once for this call, not for each trial solve
+        warn_first_stage_only(inp, "solve_phiedge", "solve_free_boundary_multigrid")
     evaluate = _phiedge_metric(metric)
     x = float(inp.phiedge if phiedge0 is None else phiedge0)
     if x == 0.0:
@@ -2406,8 +2408,10 @@ def solve_phiedge(
             kwargs["max_iterations"] = min(2 * int(good[0][2].iterations), int(
                 solve_kwargs.get("max_iterations") or inp.niter_array[0]))
         try:
-            result = solve_free_boundary(trial, external_field=external_field,
-                                         initial_state=warm, **kwargs)
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", r"solve_free_boundary\(\) solves the first", RuntimeWarning)
+                result = solve_free_boundary(trial, external_field=external_field,
+                                             initial_state=warm, **kwargs)
         except VmecError as exc:
             if not good:
                 raise

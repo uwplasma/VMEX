@@ -689,7 +689,10 @@ def test_single_grid_entry_and_untoleranced_stages_are_named(monkeypatch):
     monkeypatch.setattr(freeboundary, "_external_field_from_input", lambda *a: (_ for _ in ()).throw(StopIteration))
     with pytest.warns(RuntimeWarning, match="solve_free_boundary_multigrid"), pytest.raises(StopIteration):
         freeboundary.solve_free_boundary(inp)
+    monkeypatch.setattr(freeboundary, "solve_free_boundary", lambda *a, **k: (_ for _ in ()).throw(StopIteration))
+    with pytest.warns(RuntimeWarning, match=r"solve_phiedge\(\) solves the first"), pytest.raises(StopIteration):
+        freeboundary.solve_phiedge(inp, phiedge0=1.0)
     scalar = VmecInput.from_indata_text("&INDATA\n NS_ARRAY = 9 17 33\n FTOL = 1e-12\n/\n")
-    with pytest.warns(RuntimeWarning, match=r"no tolerance \(0\) to the stage\(s\) ns = 17, 33: .*FTOL_ARRAY one value"):
+    with pytest.warns(RuntimeWarning, match=r"the stage\(s\) ns = 17, 33 have no tolerance .*FTOL_ARRAY one value"):
         _, ftol, _, _ = multigrid._stage_ladder(scalar, None, None, None, None, None)
     assert ftol.tolist() == [1e-12, 0.0, 0.0]
