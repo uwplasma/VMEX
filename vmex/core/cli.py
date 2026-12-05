@@ -1667,6 +1667,52 @@ def _split_host_devices() -> None:
         pass
 
 
+#: Largest ``mnmax * ns`` for which the command runs a CPU solve on one L3
+#: cache domain (see :func:`_cpu_cache_domain_pays`).  On 32 cores of an AMD
+#: EPYC 7763 node (four L3 domains) one domain was 22-47% faster per iteration
+#: up to 512 modes at ns = 99 (51k), and 19% slower at 1152 modes, ns = 201 (232k).
+_CACHE_DOMAIN_MAX_SIZE = 100_000
+
+
+def _cpu_cache_domain_pays(args) -> bool:
+    """Whether this command run should compute on one L3 cache domain.
+
+    The command owns its process and reads the deck before JAX starts, so it
+    can choose what a library call must not: for a CPU solve up to
+    :data:`_CACHE_DOMAIN_MAX_SIZE` (``mnmax * ns``), XLA's threads start on
+    one L3 domain (:func:`vmex._compat._pin_cache_domain`, which also leaves
+    any user choice of threads alone).  Never for GPU solves, MPI launches,
+    tracing, or a CPU mask the user narrowed outside a batch scheduler.
+    """
+    import importlib.util
+    import pkgutil
+
+    from .input import VmecInput
+
+    if (args.trace or args.doctor or args.test or args.plot is not None or args.input is None
+            or os.environ.get("VMEX_CPU_CACHE_DOMAIN", "").strip().lower() in ("0", "false", "no", "off")
+            or args.device not in ("auto", "cpu", "none")
+            or any(os.environ.get(k) for k in ("OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "PMIX_RANK"))
+            or int(os.environ.get("SLURM_NTASKS", "1") or 1) > 1
+            or not hasattr(os, "sched_getaffinity")):
+        return False
+    plugins = importlib.util.find_spec("jax_plugins")
+    paths = [*sys.path, *((plugins.submodule_search_locations or []) if plugins else [])]
+    if (args.device != "cpu" and os.environ.get("JAX_PLATFORMS", "").strip().lower() != "cpu"
+            and (os.path.exists("/dev/nvidiactl") or os.path.exists("/dev/kfd")
+                 or any(m.name.startswith(("jax_cuda", "jax_rocm"))
+                        for m in pkgutil.iter_modules(paths)))):
+        return False            # a GPU may take the solve
+    if "SLURM_JOB_ID" not in os.environ and len(os.sched_getaffinity(0)) < (os.cpu_count() or 1):
+        return False
+    try:
+        inp = VmecInput.from_file(str(Path(args.input).expanduser()))
+        mnmax = int(inp.ntor) + 1 + (int(inp.mpol) - 1) * (2 * int(inp.ntor) + 1)
+        return mnmax * max(int(n) for n in inp.ns_array) <= _CACHE_DOMAIN_MAX_SIZE
+    except Exception:       # not a VMEC deck (wout, mout, ...): nothing to size
+        return False
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the ``vmec`` command-line entry point (zero-crash).
 
@@ -1690,6 +1736,8 @@ def main(argv: list[str] | None = None) -> int:
             or args.trace_angle_grid is not None
             or any(v is not None for v in (args.trace_energy_eV, args.trace_mass_kg, args.trace_charge_coulomb))) and not args.trace:
         parser.error("these tracing options require --trace")
+    if _cpu_cache_domain_pays(args):
+        configure(cpu_cache_domain=True)
     if bool(args.trace):
         _split_host_devices()
     # Flushing sink: with stdout redirected to a file (cluster batch logs),

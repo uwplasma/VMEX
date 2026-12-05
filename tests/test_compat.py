@@ -965,3 +965,23 @@ def test_one_cache_domain_picks_physical_cores_of_the_largest_l3(monkeypatch, tm
     assert _compat._one_cache_domain() == [0, 1, 2, 3]
     monkeypatch.setattr(os, "sched_getaffinity", lambda _: {0, 1, 8, 9}, raising=False)
     assert _compat._one_cache_domain() is None          # already inside one domain
+
+
+def test_cli_pins_only_small_cpu_solves(monkeypatch, tmp_path):
+    from vmex.core import cli
+
+    if not hasattr(os, "sched_getaffinity"):
+        pytest.skip("no CPU affinity interface on this platform")
+    deck = tmp_path / "input.small"
+    deck.write_text("&INDATA\n MPOL = 5\n NTOR = 5\n NS_ARRAY = 7 16\n RBC(0,0) = 1.0\n"
+                    " RBC(0,1) = 0.1\n ZBS(0,1) = 0.1\n/\n")
+    monkeypatch.setenv("JAX_PLATFORMS", "cpu")
+    monkeypatch.setenv("SLURM_JOB_ID", "1")
+    args = cli.build_parser().parse_args([str(deck)])
+    assert cli._cpu_cache_domain_pays(args)
+    monkeypatch.setattr(cli, "_CACHE_DOMAIN_MAX_SIZE", 100)
+    assert not cli._cpu_cache_domain_pays(args)                    # too large to pay
+    monkeypatch.setattr(cli, "_CACHE_DOMAIN_MAX_SIZE", 100_000)
+    assert not cli._cpu_cache_domain_pays(cli.build_parser().parse_args([str(deck), "--device", "gpu"]))
+    monkeypatch.setenv("SLURM_NTASKS", "4")
+    assert not cli._cpu_cache_domain_pays(args)                    # MPI-style launch

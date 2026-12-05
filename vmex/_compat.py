@@ -704,10 +704,8 @@ def _one_cache_domain() -> list[int] | None:
     """Physical cores of the largest L3 cache domain this thread may use.
 
     ``None`` unless the allowed CPUs span several L3 domains (Linux only).
-    Iteration threads that hand work across L3 domains pay for every hand-off:
-    on a 16-core allocation spanning two L3 domains of an AMD EPYC 7763 node,
-    the eight cores of one domain iterated a medium solve 34% faster, a small
-    one 20% and a 1152-mode, ns = 201 solve 4% faster than all sixteen.
+    Iteration threads that hand work across L3 domains pay for every hand-off;
+    see :func:`_pin_cache_domain` for when that is worth confining them.
     """
     allowed = getattr(os, "sched_getaffinity", lambda _: set())(0)
     domains: dict[str, list[int]] = {}
@@ -725,9 +723,53 @@ def _one_cache_domain() -> list[int] | None:
     return best[:_MAX_THREADS] if len(domains) > 1 and len(best) > 1 else None
 
 
+def _pin_cache_domain() -> int | None:
+    """Start JAX's CPU threads on one L3 cache domain; return its core count.
+
+    Iteration threads that hand work across L3 domains pay for every hand-off.
+    The calling (main) thread is confined to the physical cores of the largest
+    domain while the CPU backend starts its thread pool, which keeps that
+    placement, and is then given its full mask back, so other libraries,
+    child processes and :func:`solvax.available_cpus` see the whole
+    allocation.  Does nothing when the user chose threads (``NPROC``,
+    ``PJRT_NPROC``, ``OMP_NUM_THREADS``), off the main thread, after the JAX
+    backend started, or when the CPUs already share one domain.
+    """
+    import threading
+    import warnings
+
+    if (threading.current_thread() is not threading.main_thread()
+            or any(os.environ.get(name) for name in ("NPROC", "PJRT_NPROC", "OMP_NUM_THREADS"))
+            or getattr(sys.modules.get("jax._src.xla_bridge"), "_backends", None)):
+        return None
+    cores = _one_cache_domain()
+    if not cores:
+        return None
+    full = os.sched_getaffinity(0)
+    try:
+        os.sched_setaffinity(0, cores)
+        os.environ["NPROC"] = str(len(cores))
+        import jax
+
+        jax.devices("cpu")                      # the pool starts with this placement
+    except (OSError, RuntimeError) as err:
+        warnings.warn(f"VMEX could not place its threads on one L3 cache domain ({err}); "
+                      "computing unpinned", RuntimeWarning, stacklevel=3)
+        return None
+    finally:
+        os.sched_setaffinity(0, full)
+    warnings.warn(
+        f"VMEX computes on the {len(cores)} cores of one L3 cache domain (CPUs "
+        f"{cores[0]}..{cores[-1]}): hand-offs between cache domains cost more than the "
+        "extra cores gain for this size; VMEX_CPU_CACHE_DOMAIN=0 or NPROC overrides",
+        RuntimeWarning, stacklevel=3)
+    return len(cores)
+
+
 def configure(*, x64: bool = True, compilation_cache: bool = True,
               cpu_async_dispatch: bool | None = None,
-              logging_level: str | None = None) -> None:
+              logging_level: str | None = None,
+              cpu_cache_domain: bool | None = None) -> None:
     """Apply VMEX's JAX settings to this process, explicitly.
 
     ``import vmex`` leaves ``jax.config`` alone.  The settings below are
@@ -744,6 +786,11 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
       (``JAX_CPU_ENABLE_ASYNC_DISPATCH`` overrides), so memory is reclaimed
       at the host callbacks of exact-Jacobian optimizations.  It takes effect
       only before JAX first runs a computation.
+    - ``cpu_cache_domain``: on Linux, run JAX's CPU threads on the physical
+      cores of one L3 cache domain (see :func:`_pin_cache_domain`).  Off by
+      default (``VMEX_CPU_CACHE_DOMAIN=1`` turns it on); the ``vmex`` command
+      chooses it for small and medium CPU solves.  Takes effect only before
+      JAX first runs a computation.
     - ``logging_level``: ``jax_logging_level``, default ``ERROR``
       (``VMEX_JAX_LOGGING_LEVEL`` or ``JAX_LOGGING_LEVEL`` overrides;
       ``INHERIT`` leaves it).
@@ -754,19 +801,10 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
     # NPROC is read when the JAX backend starts, OPENBLAS_NUM_THREADS when SciPy
     # loads BLAS: values already set, or set too late to apply, stay the user's.
     cpus = available_cpus()
-    backend = getattr(sys.modules.get("jax._src.xla_bridge"), "_backends", None)
-    if (not any(os.environ.get(name) for name in ("NPROC", "PJRT_NPROC", "OMP_NUM_THREADS"))
-            and _env("CPU_CACHE_DOMAIN", "1").lower() not in ("0", "false", "no", "off")
-            and not backend):
-        cores = _one_cache_domain()
-        if cores:
-            # This thread and the XLA threads it starts; other threads keep theirs.
-            os.sched_setaffinity(0, cores)
-            cpus = len(cores)
-            print(f"VMEX: computing on the {cpus} cores of one L3 cache domain "
-                  f"(CPUs {cores[0]}..{cores[-1]}): hand-offs between cache domains cost "
-                  "more than extra cores gain; VMEX_CPU_CACHE_DOMAIN=0 or NPROC overrides",
-                  file=sys.stderr)
+    if cpu_cache_domain is None:
+        cpu_cache_domain = _env("CPU_CACHE_DOMAIN").lower() in ("1", "true", "yes", "on")
+    if cpu_cache_domain:
+        cpus = _pin_cache_domain() or cpus
     os.environ.setdefault("NPROC", str(min(cpus, _MAX_THREADS)))
     os.environ.setdefault("OPENBLAS_NUM_THREADS", str(min(cpus, _MAX_THREADS)))
     os.environ.setdefault("ESSOS_CPU_DEVICES", str(cpus))
