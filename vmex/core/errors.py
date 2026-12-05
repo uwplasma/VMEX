@@ -14,6 +14,7 @@ VMEC2000 counterpart: the ``ier_flag`` error codes defined in
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 
 # VMEC2000 ier_flag values (Sources/General/vmec_params.f).
@@ -296,3 +297,21 @@ class MgridNotFoundError(VmecError):
 
     ier_flag: int = INPUT_ERROR_FLAG
     path: str = ""
+
+
+_NOTICED: set[str] = set()
+
+_COMPILE_FALLBACK = ("VMEX could not use a cached or ahead-of-time compiled solver lane ({}); "
+                     "the solve continues by compiling it, with identical results")
+
+
+def notice_once(key: str, message: str, stacklevel: int = 3) -> None:
+    """Warn ``message`` as a RuntimeWarning the first time ``key`` is seen in this process."""
+    if key not in _NOTICED:
+        _NOTICED.add(key)
+        warnings.warn(message, RuntimeWarning, stacklevel=stacklevel)
+
+
+def notice_compile_fallback(error: BaseException) -> None:
+    """Say once per process that a compiled lane was replaced by compiling on demand, and why."""
+    notice_once("compile-fallback", _COMPILE_FALLBACK.format(f"{type(error).__name__}: {error}"), stacklevel=4)

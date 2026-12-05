@@ -127,7 +127,7 @@ from .errors import (
     AXIS_REGUESS_FLAG, BAD_JACOBIAN_FLAG, JAC75_FLAG, MISC_ERROR_FLAG, MORE_ITER_FLAG,
     NONFINITE_FLAG, NORM_TERM_FLAG, SUCCESSFUL_TERM_FLAG,
     VmecConvergenceError, VmecJacobianError, VmecNumericalError,
-    WERROR_MESSAGES,
+    WERROR_MESSAGES, notice_compile_fallback,
 )
 from .fields import (
     constraint_scaling, energies_and_force_norms,
@@ -583,6 +583,16 @@ def resolution_from_input(inp: VmecInput, *, ns: int | None = None) -> Resolutio
         mpol=int(inp.mpol), ntor=int(inp.ntor), ntheta=ntheta, nzeta=nzeta,
         nfp=int(inp.nfp), lasym=bool(inp.lasym), ns=int(inp.ns_array[0]) if ns is None else int(ns),
     )
+
+
+def warn_first_stage_only(inp: VmecInput, entry: str, ladder: str) -> None:
+    """Say that a single-grid entry point solves only the first ``NS_ARRAY`` stage of a ladder deck."""
+    ns = [int(n) for n in inp.ns_array]
+    if len(ns) > 1:
+        warnings.warn(
+            f"{entry}() solves the first NS_ARRAY stage only (ns = {ns[0]}, FTOL = {float(inp.ftol_array[0]):g}, "
+            f"NITER = {int(inp.niter_array[0])}); the stage(s) ns = {', '.join(map(str, ns[1:]))} are not run. "
+            f"{ladder}() runs the whole ladder; pass resolution= to choose one grid", RuntimeWarning, stacklevel=3)
 
 
 def _initial_state(setup: RunSetup) -> SpectralState:
@@ -2524,6 +2534,7 @@ def _run_loop(state0: SpectralState, rt: SolverRuntime, *, mode: str,
             except Exception as error:
                 if "RESOURCE_EXHAUSTED" in str(error):
                     raise  # out of memory: the on-demand lane would only fail the same way
+                notice_compile_fallback(error)
                 # Any other lowering failure: the on-demand jitted lane below recompiles.
     # Committed arguments already fix placement, so keep the caller's
     # default-device context out of the lane's jit key: a construction solve
@@ -2536,10 +2547,11 @@ def _run_loop(state0: SpectralState, rt: SolverRuntime, *, mode: str,
         if executable is not None:
             try:
                 carry = step(executable, carry)
-            except Exception:
+            except Exception as error:
                 if any(getattr(leaf, "is_deleted", bool)()
                        for leaf in jax.tree.leaves(carry)):
                     raise
+                notice_compile_fallback(error)
                 # Structural/placement drift (argument validation precedes
                 # execution and donation, so the carry is intact): fall back
                 # to the on-demand jitted lane for the rest of the rung.
@@ -2941,6 +2953,8 @@ def solve(
     remains a backward-compatible alias.
     """
     if resolution is None and isinstance(source, VmecInput):
+        if initial_state is None and restart_from is None:
+            warn_first_stage_only(source, "solve", "solve_multigrid")
         resolution = resolution_from_input(source)
     if resolution is None:
         raise ValueError("solve(RunSetup) requires a Resolution")

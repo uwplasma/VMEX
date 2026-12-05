@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import warnings
 from importlib.util import spec_from_file_location
 
 import jax
@@ -171,3 +172,22 @@ def test_results_of_a_loaded_executable_are_differentiable(tmp_path, monkeypatch
     aot.AotLane(fn)(x)  # builds and stores the blob
     loaded = aot.AotLane(fn)(x)  # a fresh lane loads it from disk
     np.testing.assert_array_equal(jax.grad(lambda z: jnp.sum(jnp.sin(z)))(loaded), jnp.cos(loaded))
+
+
+def test_cache_and_compiled_lane_failures_are_noticed_once(tmp_path, monkeypatch):
+    """A cache that cannot be written, or a compiled lane that cannot run, is said once; the result is unchanged."""
+    from vmex.core import errors
+
+    monkeypatch.setattr(errors, "_NOTICED", set())
+    blocked = tmp_path / "file"
+    blocked.write_text("")
+    with pytest.warns(RuntimeWarning, match=r"could not write its compile cache in .*file \(.*VMEX_COMPILATION_CACHE_DIR"):
+        aot.AotLane._store(blocked, blocked / "x.aot", object())
+    lane = aot.AotLane(lambda x: 2.0 * x)
+    monkeypatch.setattr(lane, "executable", lambda *a, **k: (lambda *b: (_ for _ in ()).throw(TypeError("drift"))))
+    with pytest.warns(RuntimeWarning, match=r"compiled solver lane \(TypeError: drift\); the solve continues by compiling"):
+        assert float(lane(jnp.float64(3.0))) == 6.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # once per process
+        assert float(lane(jnp.float64(4.0))) == 8.0
+        aot.AotLane._store(blocked, blocked / "x.aot", object())
