@@ -806,7 +806,8 @@ def prepare_runtime(
             dtype=setup.s_full.dtype,
         ),
         max_iterations=effective_iterations,
-        trajectory_rows=max(effective_iterations, int(defaults["niter"])),
+        # Power-of-two rows: decks differing only in NITER share executables.
+        trajectory_rows=1 << (max(effective_iterations, int(defaults["niter"]), 1) - 1).bit_length(),
         jmax=int(resolution.ns) - 1,
         lforbal=bool(defaults["lforbal"] if lforbal is None else lforbal),
         lmove_axis=bool(defaults["lmove_axis"]),
