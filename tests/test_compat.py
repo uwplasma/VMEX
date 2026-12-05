@@ -938,6 +938,7 @@ def test_explicit_float32_choice_is_respected_and_refused_by_the_solver():
 @pytest.mark.parametrize("cpus, pool", [(3, "3"), (500, str(_compat._MAX_THREADS))])
 def test_configure_sizes_thread_pools_and_keeps_user_values(monkeypatch, cpus, pool):
     monkeypatch.setattr("solvax.available_cpus", lambda: cpus)
+    monkeypatch.setattr(_compat, "_one_cache_domain", lambda: None)
     monkeypatch.setitem(_compat._CONFIGURED, "x64", True)
     for name in ("NPROC", "ESSOS_CPU_DEVICES"):
         monkeypatch.setenv(name, "1")
@@ -947,3 +948,20 @@ def test_configure_sizes_thread_pools_and_keeps_user_values(monkeypatch, cpus, p
     assert os.environ["NPROC"] == pool
     assert os.environ["ESSOS_CPU_DEVICES"] == str(cpus)
     assert os.environ["OPENBLAS_NUM_THREADS"] == "7"
+
+
+def test_one_cache_domain_picks_physical_cores_of_the_largest_l3(monkeypatch, tmp_path):
+    """Two L3 domains of four cores with SMT siblings 8..15; this thread may use 0-5 and 8-13."""
+    for cpu in range(16):
+        base = tmp_path / f"cpu{cpu}"
+        (base / "topology").mkdir(parents=True)
+        (base / "cache" / "index3").mkdir(parents=True)
+        core = cpu % 8
+        (base / "topology" / "thread_siblings_list").write_text(f"{core},{core + 8}\n")
+        (base / "cache" / "index3" / "shared_cpu_list").write_text(
+            "0-3,8-11\n" if core < 4 else "4-7,12-15\n")
+    monkeypatch.setattr(_compat, "_SYS_CPU", str(tmp_path))
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {*range(6), *range(8, 14)}, raising=False)
+    assert _compat._one_cache_domain() == [0, 1, 2, 3]
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {0, 1, 8, 9}, raising=False)
+    assert _compat._one_cache_domain() is None          # already inside one domain
