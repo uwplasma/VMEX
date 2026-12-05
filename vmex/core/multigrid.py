@@ -423,7 +423,14 @@ def solve_multigrid(
     are handled by :func:`solve_file`, not by this physics-only API.
 
     Returns the final stage's :class:`~vmex.core.solver.SolveResult`.
+    An ``LFREEB = T`` input raises: this solver would hold the initial
+    boundary fixed and ignore the coils.
     """
+    if bool(inp.lfreeb):
+        raise ValueError(
+            "solve_multigrid is fixed-boundary but the input has LFREEB = T; use "
+            "vmex.solve_free_boundary(inp, mgrid_path=...) or vmex.solve_file(path), "
+            "or replace(inp, lfreeb=False) to solve the initial boundary as fixed")
     polish = _resolve_force_balance_polish(
         inp, None, polish_force_balance
     )
