@@ -3185,13 +3185,21 @@ def _least_squares_implicit(
                 np.asarray(x, dtype=float), x0):
             holder["seed_certified"] = certified_trial(x)
             if not holder["seed_certified"]:
+                refined = imp._LAST_REFINED.get(cfg)
+                anchor = imp._SOLVE_STATS.get(cfg, {}).get("anchor_residual")
+                missed = refined is not None and refined[2] and anchor is not None
                 raise VmecConvergenceError(
                     "the optimizer's starting point has no certified "
-                    "equilibrium; it would be scored as the failed-solve "
-                    "penalty (cost ~5e11, zero gradient) and the stage would "
-                    "stop there",
-                    hint="re-seed the stage from a converged boundary, or "
-                         "raise forward_max_iterations / lower the resolution")
+                    "equilibrium"
+                    + (f": the solve converged, but its fixed-point anchor "
+                       f"ends at |F| = {anchor:.1e}, above refine_tol = "
+                       f"{cfg.refine_tol:.1e}" if missed else "")
+                    + "; it would be scored as the failed-solve penalty (cost "
+                    "~5e11, zero gradient) and the stage would stop there",
+                    hint=("pass refine_tol above that residual (numpy.inf "
+                          "differentiates the solved state unrefined)" if missed
+                          else "re-seed the stage from a converged boundary, or "
+                          "raise forward_max_iterations / lower the resolution"))
         holder["nres"] = residual.size
         return residual
 
