@@ -2479,8 +2479,12 @@ def _callback_solve(params: ImplicitParams, cfg: ImplicitConfig):
     instead — see the module docstring.
     """
     try:
-        return _host_call(cfg, _host_callable(_host_solve_and_mask, cfg),
-                          (_state_struct(cfg), _state_struct(cfg)), params)
+        out = _host_call(cfg, _host_callable(_host_solve_and_mask, cfg),
+                         (_state_struct(cfg), _state_struct(cfg)), params)
+        if not any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves(out)):
+            # A GPU dispatches asynchronously: the host solve fails here, not on first use.
+            jax.block_until_ready(out)
+        return out
     except Exception:
         if _HOST_ERROR:
             raise _HOST_ERROR.pop() from None
@@ -3652,9 +3656,28 @@ def _solve_implicit_bwd(cfg, res, gbar):
     with _device_context(cfg), _timed(cfg, "adjoint"):
         res = _device_pin(cfg, res)
         gbar = _device_pin(cfg, gbar)
+        if cfg.device is None:  # no carried device: one placement, the parameters'
+            res, gbar = _on_params_device(res, gbar)
         tol = res[3] if len(res) > 3 else jnp.asarray(cfg.adjoint_tol)
         return _device_pin(cfg, _solve_implicit_bwd_impl(
             cfg, res[:3], gbar, tol=tol)) + (jnp.zeros_like(tol),)
+
+
+def _on_params_device(res, gbar):
+    """``(res, gbar)`` on the parameters' device when their concrete leaves span several.
+
+    The adjoint's Krylov fallback otherwise mixes them silently: a cotangent on
+    another device than the parameters gave a gradient error of 3.7e14 against
+    a norm of 16.5 on a GPU host, while the block path stayed right.
+    """
+    leaves = [a for a in jax.tree.leaves((res, gbar))
+              if isinstance(a, jax.Array) and not isinstance(a, jax.core.Tracer)]
+    devices = {d for a in leaves for d in a.devices()}
+    home = [a for a in jax.tree.leaves(res[0])
+            if isinstance(a, jax.Array) and not isinstance(a, jax.core.Tracer)]
+    if len(devices) < 2 or not home:
+        return res, gbar
+    return jax.device_put((res, gbar), next(iter(home[0].devices())))
 
 
 def _solve_implicit_bwd_impl(cfg, res, gbar, tol=None):
