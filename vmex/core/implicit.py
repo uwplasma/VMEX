@@ -556,14 +556,18 @@ def _device_pin(cfg: ImplicitConfig, tree):
     staging, so pinning the pytrees at each transformation boundary
     (custom-VJP forward/backward entries, multi-RHS pullback, cached
     template) forces the staged computation onto the carried device
-    regardless of any caller context.  A cheap no-op for leaves already home
-    or when no device is carried.
+    regardless of any caller context.  A no-op when no device is carried, and
+    for concrete arrays already home: under a trace ``device_put`` would turn
+    p-independent constants (the radial grids) into tracers, which consumers
+    that read them on the host (DKX's bootstrap rows) cannot take.
     """
     if cfg.device is None:
         return tree
+    home = lambda a: isinstance(a, jax.Array) and not isinstance(a, jax.core.Tracer) \
+        and a.devices() == {cfg.device}  # noqa: E731
     return jax.tree.map(
         lambda a: jax.device_put(a, cfg.device)
-        if isinstance(a, (jax.Array, np.ndarray)) else a,
+        if isinstance(a, (jax.Array, np.ndarray)) and not home(a) else a,
         tree,
     )
 
