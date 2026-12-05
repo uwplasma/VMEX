@@ -652,8 +652,12 @@ def _resolve_prec2d(
     VMEC2000's ``CG``, ``GMRESR`` and ``TFQMR`` solve the same preconditioned
     step and run on that GMRES path with a warning.  The Newton step holds the
     vacuum field fixed, so a free-boundary input warns and keeps the 1-D path;
-    an explicit ``prec2d`` with a free-boundary input raises.
+    an explicit ``prec2d`` with a free-boundary input raises.  A multigrid
+    stage below the ladder's largest ``ns`` keeps the 1-D path (``evolve.f``
+    ``lfinal_mesh``: ``ns == ns_maxval``).
     """
+    if not finest:
+        return None
     if prec2d is None:
         if isinstance(source, VmecInput):
             pt = source.precon_type if precon_type is None else precon_type
@@ -683,7 +687,7 @@ def _resolve_prec2d(
                 stacklevel=2,
             )
             return None
-        prec2d = Prec2DConfig(threshold=float(thr), finest=bool(finest))
+        prec2d = Prec2DConfig(threshold=float(thr))
     elif isinstance(source, VmecInput) and source.lfreeb:
         raise ValueError("Prec2DConfig: the 2-D Newton preconditioner is fixed-boundary only")
     return prec2d
@@ -729,6 +733,7 @@ def prepare_runtime(
     use_fft: bool = False,
     lambda_m0_floor: float | None = None,
     hold_m1: bool | None = None,
+    finest: bool = True,
 ) -> SolverRuntime:
     """Build the static solver context from an input file or a RunSetup.
 
@@ -814,7 +819,7 @@ def prepare_runtime(
         hold_m1=bool((HOLD_M1.get() if hold_m1 is None else hold_m1) and setup.lconm1
                      and (resolution.ntor > 0 or resolution.lasym)),
         rcon0=jnp.zeros(()), zcon0=jnp.zeros(()),  # placeholder, replaced below
-        prec2d=_resolve_prec2d(source, prec2d, precon_type, prec2d_threshold),
+        prec2d=_resolve_prec2d(source, prec2d, precon_type, prec2d_threshold, finest=finest),
         lambda_m0_floor=lambda_m0_floor,
     )
     rcon0, zcon0 = _constraint_baselines(
@@ -1265,9 +1270,6 @@ def _newton_step(
     over the non-trivial spectral channels (symmetric: R_cos/Z_sin/L_sin).
     """
     cfg = rt.prec2d
-    if not cfg.finest:  # non-finest multigrid stage: never activate (static)
-        return gc_signed, jnp.zeros((), dtype=bool), stored
-
     active = gate & (fsq_raw < cfg.threshold) & (iteration >= cfg.start_iteration)
     channels = _newton_channels(rt)
     force, x0, lam = _newton_force(rt, state, cache, iteration, fsqz_previous)
@@ -1312,7 +1314,7 @@ def _newton_force(rt, state, cache, iteration, fsqz_previous):
 
 def _newton_storage(rt: SolverRuntime, state: SpectralState) -> Any:
     """Zero ``(built, factors)`` slot of the loop carry (``None`` without 2D)."""
-    if rt.prec2d is None or not rt.prec2d.finest:
+    if rt.prec2d is None:
         return None
     shape = (state.R_cos.shape[0], state.R_cos.shape[1] * len(_newton_channels(rt)))
     lam = np.zeros(shape[1])
