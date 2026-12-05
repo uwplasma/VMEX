@@ -25,6 +25,9 @@ def test_alfven_flag_runs_after_a_solve_and_reports_missing_alfvex(tmp_path, mon
                  "--quiet"]) == 0
     assert calls[0][0].name.startswith("wout_") and calls[0][1]["density"] == 5e19 and calls[0][1]["ion_mass"] == 1.0
 
+    monkeypatch.setattr(alfven_run, "run_alfven", lambda *a, **k: (_ for _ in ()).throw(ValueError("ntheta=32 aliases")))
+    assert main([str(calls[0][0]), "--alfven", "--quiet"]) == 5
+    assert "ntheta=32 aliases; set it in the [run] table of an --alfven-config" in capsys.readouterr().out
     monkeypatch.undo()
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
         _compat.importlib_metadata.PackageNotFoundError(name)))

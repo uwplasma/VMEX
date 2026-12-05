@@ -1298,8 +1298,10 @@ def _run_alfven(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> No
     try:
         run_alfven(wout_path, outdir, config=args.alfven_config, density=args.alfven_density,
                    ion_mass=args.alfven_ion_mass, emit=(lambda *a, **k: None) if quiet else emit)
-    except ValueError as exc:  # a case file with unknown keys
-        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=f"--alfven-config: {exc}") from exc
+    except ValueError as exc:  # a case file with unknown keys, or a grid ALFVEX rejects
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+            f"--alfven-config: {exc}" if args.alfven_config else
+            f"{exc}; set it in the [run] table of an --alfven-config case file")) from exc
 
 
 # ---------------------------------------------------------------------------
