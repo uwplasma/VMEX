@@ -63,6 +63,26 @@ Array = Any
 # ---------------------------------------------------------------------------
 
 
+def _hard_max(values: Array, axis: int | None = None) -> Array:
+    """``jnp.max`` differentiated at the element it selects.
+
+    The element is the stop-gradient ``argmax``, so no equality test between
+    recomputed values locates it; at an exact tie it is the first tied
+    element, and the derivative is that element's, one valid subgradient.
+    Values equal ``jnp.max``'s bit for bit.
+    """
+    values = jnp.asarray(values)
+    if axis is None:
+        values, axis = values.ravel(), 0
+    index = jnp.expand_dims(jnp.argmax(jax.lax.stop_gradient(values), axis=axis), axis)
+    return jnp.squeeze(jnp.take_along_axis(values, index, axis=axis), axis)
+
+
+def _hard_min(values: Array, axis: int | None = None) -> Array:
+    """``jnp.min`` as ``-_hard_max(-values)``; see :func:`_hard_max`."""
+    return -_hard_max(-jnp.asarray(values), axis)
+
+
 def _as_1d(values, dtype=np.float64) -> jnp.ndarray:
     if hasattr(values, "shape") or np.isscalar(values):
         return jnp.atleast_1d(jnp.asarray(values, dtype=dtype))
@@ -406,14 +426,10 @@ def max_elongation(
 
     See :func:`elongation_profile`.  A hard maximum is deliberate: it matches
     the usual engineering constraint and is differentiable except when two
-    sampled cross-sections tie exactly.  The derivative is taken at the
-    cross-section the maximum selects: differentiating ``jnp.max`` instead
-    compares a recomputed profile with its maximum, and on a GPU the
-    recomputation can round differently, so no sample matches and one
-    differentiation mode returns zero.
+    sampled cross-sections tie exactly, where the derivative is one valid
+    subgradient (:func:`_hard_max`).
     """
-    profile = elongation_profile(state, rt, ntheta=ntheta, nphi=nphi)
-    return profile[jnp.argmax(jax.lax.stop_gradient(profile))]
+    return _hard_max(elongation_profile(state, rt, ntheta=ntheta, nphi=nphi))
 
 
 def min_boundary_curvature_radius(state: SpectralState, rt: SolverRuntime) -> Array:
@@ -422,12 +438,13 @@ def min_boundary_curvature_radius(state: SpectralState, rt: SolverRuntime) -> Ar
     Coils at a finite distance cannot hold a boundary tip much sharper than
     their distance; a floor on this radius keeps such tips out of a design.
     Sampled on at least 96 poloidal and 24 toroidal points per field period.
+    At an exact tie the derivative is one valid subgradient (:func:`_hard_max`).
     """
     _, _, _, dR, dZ, d2R, d2Z = _boundary_sections(
         state, rt, max(16 * int(rt.resolution.mpol), 96), max(4 * int(rt.resolution.ntor) + 1, 24))
     cross = jnp.abs(dR * d2Z - dZ * d2R)
     flat = cross == 0.0  # an inflection or straight segment: infinite radius, zero gradient
-    return jnp.min(jnp.where(flat, jnp.inf, (dR**2 + dZ**2) ** 1.5 / jnp.where(flat, 1.0, cross)))
+    return _hard_min(jnp.where(flat, jnp.inf, (dR**2 + dZ**2) ** 1.5 / jnp.where(flat, 1.0, cross)))
 
 
 def mean_iota(state: SpectralState, rt: SolverRuntime) -> Array:
@@ -446,19 +463,21 @@ def min_abs_iota(state: SpectralState, rt: SolverRuntime) -> Array:
     minimum, not its average: a mean target is satisfiable while a shear
     reversal or a current-carried profile leaves an interior surface near
     zero transform.  The absolute value keeps the metric sign-free, since
-    only the magnitude of the transform is physical here.
+    only the magnitude of the transform is physical here.  At an exact tie
+    the derivative is one valid subgradient (:func:`_hard_max`).
     """
     iotas = _iotas_half(state, rt)
-    return jnp.min(jnp.abs(iotas[1:]))
+    return _hard_min(jnp.abs(iotas[1:]))
 
 
 def max_abs_iota(state: SpectralState, rt: SolverRuntime) -> Array:
     """Largest ``|iota|`` over the half-mesh surfaces (axis excluded).
 
     A ceiling on it keeps the profile below a low-order rational, ``iota = 1``
-    for pwO fields at three periods, whose resonance leaks fast ions.
+    for pwO fields at three periods, whose resonance leaks fast ions.  At an
+    exact tie the derivative is one valid subgradient (:func:`_hard_max`).
     """
-    return jnp.max(jnp.abs(_iotas_half(state, rt)[1:]))
+    return _hard_max(jnp.abs(_iotas_half(state, rt)[1:]))
 
 
 def soft_min_abs_iota(
@@ -486,9 +505,14 @@ def edge_jacobian_ratio(state: SpectralState, rt: SolverRuntime, *, cells: int =
     A ratio near zero marks a cell pinched flat at one point. It passes on the
     optimizer's grid but changes sign when the boundary is re-solved on a finer
     one, so a floor of about 0.25 keeps the final solve well posed.
+
+    On a stellarator-symmetric boundary the row extrema can tie between
+    mirror points; the derivative is then one valid subgradient
+    (:func:`_hard_max`), which differs from central differences along
+    symmetry-breaking directions and agrees along symmetry-preserving ones.
     """
     tau = (_field_chain(state, rt)[1].tau * rt.setup.signgs)[-cells:].reshape(cells, -1)
-    return jnp.min(tau, axis=1) / jnp.max(tau, axis=1)
+    return _hard_min(tau, axis=1) / _hard_max(tau, axis=1)
 
 
 def axis_excursion(state: SpectralState, rt: SolverRuntime) -> Array:

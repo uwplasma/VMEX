@@ -181,6 +181,41 @@ def test_boundary_elongation_is_traceable_and_grid_converged(solovev_eq):
 
 
 
+def test_hard_extrema_match_jnp_and_pick_the_first_tie():
+    """The gathered extrema equal ``jnp.max``/``jnp.min`` where the extremum is distinct.
+
+    On a 3-D boundary the elongation profile has a distinct maximum: value
+    (bitwise), JVP and VJP agree with ``jnp.max``. At an exact tie the
+    derivative is the first tied element's, where ``jnp.max`` averages.
+    """
+    from vmex.core import solver
+    from vmex.core.statephysics import _hard_max, _hard_min
+
+    inp = VmecInput.from_file(str(DATA_DIR / "input.nfp2_QA_finite_beta"))
+    runtime = solver.prepare_runtime(inp)
+    state = solver._initial_state(runtime.setup)
+    rng = np.random.default_rng(1)
+    direction = jax.tree.map(lambda a: jnp.asarray(1e-3 * rng.standard_normal(a.shape)), state)
+    for gathered, reference in ((_hard_max, jnp.max), (_hard_min, jnp.min)):
+        def ours(x):
+            return gathered(opt.elongation_profile(x, runtime))
+
+        def theirs(x):
+            return reference(opt.elongation_profile(x, runtime))
+
+        assert float(ours(state)) == float(theirs(state))
+        np.testing.assert_allclose(jax.jvp(ours, (state,), (direction,))[1],
+                                   jax.jvp(theirs, (state,), (direction,))[1], rtol=1e-13)
+        for a, b in zip(jax.tree.leaves(jax.grad(ours)(state)), jax.tree.leaves(jax.grad(theirs)(state))):
+            np.testing.assert_allclose(a, b, rtol=1e-13, atol=1e-15)
+    tied = jnp.asarray([1.0, 3.0, 3.0])
+    np.testing.assert_array_equal(jax.grad(_hard_max)(tied), [0.0, 1.0, 0.0])
+    np.testing.assert_array_equal(jax.grad(_hard_min)(-tied), [0.0, 1.0, 0.0])
+    rows = jnp.asarray([[2.0, 1.0], [0.0, 5.0]])
+    np.testing.assert_array_equal(_hard_max(rows, axis=1), jnp.max(rows, axis=1))
+    np.testing.assert_array_equal(_hard_min(rows, axis=1), jnp.min(rows, axis=1))
+
+
 def test_min_boundary_curvature_radius_matches_dense_geometry(solovev_eq):
     """The smallest boundary curvature radius agrees with a dense independent curve."""
     eq = solovev_eq

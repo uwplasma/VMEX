@@ -199,10 +199,8 @@ def test_trapped_fraction_value_and_gradient_cpu_gpu_parity():
 def test_max_elongation_forward_and_reverse_agree_on_gpu():
     """<grad f, v> equals the JVP of f along v for the hard maximum elongation.
 
-    Differentiating ``jnp.max`` compares a recomputed profile with its
-    maximum; on a GPU the compiled JVP rounded the two differently on this
-    boundary, matched no sample, and returned zero (the reverse derivative
-    and the CPU kept 1.34e-2).
+    With ``jnp.max`` the compiled JVP on a GPU returned exactly zero on this
+    boundary while the reverse derivative and the CPU gave 1.34e-2.
     """
     inp = VmecInput.from_file(DATA_DIR / "input.nfp2_QA_finite_beta")
     with device_policy.device_scope(_gpu()):
