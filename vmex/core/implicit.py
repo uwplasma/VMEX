@@ -2479,8 +2479,12 @@ def _callback_solve(params: ImplicitParams, cfg: ImplicitConfig):
     instead — see the module docstring.
     """
     try:
-        return _host_call(cfg, _host_callable(_host_solve_and_mask, cfg),
-                          (_state_struct(cfg), _state_struct(cfg)), params)
+        out = _host_call(cfg, _host_callable(_host_solve_and_mask, cfg),
+                         (_state_struct(cfg), _state_struct(cfg)), params)
+        if not any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves(out)):
+            # A GPU dispatches asynchronously: the host solve fails here, not on first use.
+            jax.block_until_ready(out)
+        return out
     except Exception:
         if _HOST_ERROR:
             raise _HOST_ERROR.pop() from None

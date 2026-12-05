@@ -184,6 +184,26 @@ def test_typed_error_through_pure_callback():
         jax.grad(lambda p: im.run(inp, p, ftol=1e-14, max_iterations=3).wb)(p0)
 
 
+def test_typed_error_of_an_asynchronous_host_solve(monkeypatch):
+    """An accelerator runs the host callback after the call returns; the solve
+    blocks, so the typed error still surfaces at the call, not on first use."""
+    from vmex.core.errors import VmecError
+
+    failure = VmecError("host solve failed")
+
+    class Pending:
+        def block_until_ready(self):
+            im._HOST_ERROR.append(failure)
+            raise RuntimeError("INTERNAL: CpuCallback error")
+
+    monkeypatch.setattr(im, "_state_struct", lambda _cfg: None)
+    monkeypatch.setattr(im, "_host_callable", lambda *_args: None)
+    monkeypatch.setattr(im, "_host_call", lambda *_args: (Pending(), Pending()))
+    with pytest.raises(VmecError) as excinfo:
+        im._callback_solve(None, None)
+    assert excinfo.value is failure and not im._HOST_ERROR
+
+
 # ---------------------------------------------------------------------------
 # 9. multigrid implicit gradient vs frozen-path FD
 # ---------------------------------------------------------------------------
