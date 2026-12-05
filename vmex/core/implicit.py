@@ -1048,13 +1048,17 @@ def _holding_m1(fn: Callable) -> Callable:
     return run
 
 
-def _held(x: SpectralState, rt_p: SolverRuntime) -> SpectralState:
+def _held(x: SpectralState, rt_p: SolverRuntime, n0: bool = True) -> SpectralState:
     """``x`` with the m=1 constrained family on ``p``'s interior guess, where
-    the held host solve leaves it, so the derivative follows the guess."""
+    the held host solve leaves it, so the derivative follows the guess.
+
+    ``n0=False`` (free boundary) leaves the lasym ``n = 0`` entry to the
+    solve, which releases it as VMEC2000 does.
+    """
     res = rt_p.resolution
     if not bool(rt_p.setup.lconm1):
         return x
-    return hold_m1_family(x, _initial_state(rt_p.setup), rt_p.modes, lasym=bool(res.lasym))
+    return hold_m1_family(x, _initial_state(rt_p.setup), rt_p.modes, lasym=bool(res.lasym), n0=n0)
 
 
 def _assemble(z: SpectralState, rt_p: SolverRuntime, frozen: SpectralState,
