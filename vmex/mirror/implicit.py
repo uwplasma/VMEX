@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass
-import functools
 from typing import Any, Callable
 
 import jax
@@ -273,6 +272,7 @@ def _spline_implicit_problem(
     from .splines import (
         SplineMirrorBoundary,
         _SplineStateVectorizer,
+        _fixed_boundary_kernels,
         _packed_spline_preconditioner,
     )
 
@@ -333,9 +333,18 @@ def _spline_implicit_problem(
         return jax.grad(lambda vector: energy_at(vector, controls).total / energy_scale)(x)
 
     apply_preconditioner, scales, _ = _packed_spline_preconditioner(discretization, vectorizer)
-    hessian_vector = jax.jit(lambda x, v: jax.jvp(lambda y: residual(y, parameters), (x,), (v,))[1])
+    # The solver's compiled kernels are the same normalized gradient, cached per grid.
+    axis = None if not discretization.closed else evaluate_closed_spline_axis(
+        parameters.axis_coefficients, discretization.spline, discretization.grid.z,
+        initial_normal=jnp.asarray([0.0, 1.0, 0.0]),
+    )
+    kernels = _fixed_boundary_kernels(discretization, vectorizer, axis, gamma)
+    data = {"state": vectorizer.dynamic(), "flux": jnp.asarray(parameters.axial_flux_derivative, dtype=float),
+            "mass": jnp.asarray(parameters.mass_profile, dtype=float),
+            "current": jnp.asarray(parameters.current_derivative, dtype=float), "scale": jnp.asarray(energy_scale)}
     x_star = jnp.asarray(_newton_anchor(
-        x_star, jax.jit(lambda x: residual(x, parameters)), lambda x: functools.partial(hessian_vector, jnp.asarray(x)),
+        x_star, lambda x: kernels.value_and_grad(jnp.asarray(x), data)[1],
+        lambda x: lambda v: kernels.hessian_vector(jnp.asarray(x), jnp.asarray(v), data),
         apply_preconditioner, scales, vectorizer.block_slices, refine_tol, "spline",
     ))
     return (
