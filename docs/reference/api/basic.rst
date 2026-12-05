@@ -79,3 +79,9 @@ Optional alpha-particle tracing
 
 .. automodule:: vmex.core.tracing
    :members:
+
+Optional coil optimization
+--------------------------
+
+.. automodule:: vmex.core.coils
+   :members:

@@ -10,8 +10,8 @@ The solve path is the clean-room core end to end:
 :func:`vmex.core.multigrid.solve_multigrid` (fixed boundary) or
 :func:`vmex.core.multigrid.solve_free_boundary_multigrid` (free boundary) ->
 :func:`vmex.core.wout.wout_from_state` -> :func:`vmex.core.wout.write_wout`,
-plus the core plotting (``--plot``), Boozer (``--booz``) and alpha-particle
-tracing (``--trace``, ESSOS) drivers.
+plus the core plotting (``--plot``), Boozer (``--booz``), alpha-particle
+tracing (``--trace``, ESSOS) and coil optimization (``--coils``, ESSOS) drivers.
 
 Zero-crash policy: every failure maps to a typed
 :class:`vmex.core.errors.VmecError`; the CLI prints the VMEC2000
@@ -27,7 +27,7 @@ Free-boundary routing (``LFREEB = T``):
   ``mgrid_mode``);
 - a missing mgrid file is an input error (exit code 5), as in STELLOPT's VMEC:
   a free-boundary deck never silently runs as a fixed-boundary one;
-- ``MGRID_FILE = 'DIRECT_COILS'`` (or the ``--coils`` flag) builds the external
+- ``MGRID_FILE = 'DIRECT_COILS'`` (or the ``--coils PATH`` flag) builds the external
   field from an ESSOS coils file (``essos.coils.Coils``): the Biot-Savart field
   is tabulated directly into an in-memory
   :class:`vmex.core.mgrid.MgridField` via ``MgridField.from_coils``
@@ -81,6 +81,7 @@ from .errors import (
 _TEST_INPUT_NAME = "input.nfp4_QH_warm_start"
 _TEST_FTOL = 1.0e-12
 _PLOT_AUTO = "__vmex_plot_auto__"
+_OPTIMIZE_COILS = "__vmex_optimize_coils__"
 
 
 def _package_version() -> str:
@@ -445,15 +446,36 @@ def build_parser() -> argparse.ArgumentParser:
         "--coils",
         metavar="PATH",
         type=str,
+        nargs="?",
+        const=_OPTIMIZE_COILS,
         default=None,
         help=(
-            "ESSOS coils file (.json or .npz with dofs_curves, dofs_currents, "
+            "Without a path: optimize coils for the equilibrium (ESSOS; wout_*.nc, or an "
+            "input file after solving it), scaled with the boundary's major radius R: print the "
+            "|B.n|/|B| and distance checks and write *_coils.json, *_coils_summary.json, "
+            "*_coils.png and *_coils_3d.png. With --scale the equilibrium is scaled to ARIES-CS size "
+            "first. With a path: an ESSOS coils file (.json or .npz with dofs_curves, dofs_currents, "
             "n_segments, nfp, stellsym) supplying the external field of an "
             "LFREEB = T deck: tabulated via ESSOS into an in-memory mgrid "
             "instead of a standalone mgrid file (pairs with MGRID_FILE = "
             "'DIRECT_COILS'; requires ESSOS)."
         ),
     )
+    p.add_argument("--coils-count", type=int, default=None,
+                   help="With --coils: coils per half field period (default: 4).")
+    p.add_argument("--coils-order", type=int, default=None,
+                   help="With --coils: Fourier order of each coil coordinate (default: 5).")
+    p.add_argument("--coils-max-evaluations", type=int, default=None, metavar="N",
+                   help="With --coils: L-BFGS-B evaluations of the objective and its gradient (default: 500, "
+                        "about 450 iterations; cost is linear in it).")
+    p.add_argument("--coils-max-length", type=float, default=None, metavar="L",
+                   help="With --coils: coil length [m] above which it is penalized (default: 3 pi R / 2).")
+    p.add_argument("--coils-max-curvature", type=float, default=None, metavar="K",
+                   help="With --coils: curvature [1/m] above which it is penalized (default: 5 / R).")
+    p.add_argument("--coils-min-distance", type=float, default=None, metavar="D",
+                   help="With --coils: coil-coil distance [m] below which it is penalized (default: R / 10).")
+    p.add_argument("--coils-min-surface-distance", type=float, default=None, metavar="D",
+                   help="With --coils: coil-boundary distance [m] below which it is penalized (default: 0.3 R).")
     p.add_argument(
         "--neoclassical",
         action="store_true",
@@ -1014,6 +1036,8 @@ def _solve_input_file(args, input_path: Path, outdir: Path | None, *, emit) -> i
         )
     if bool(args.trace):
         _run_trace(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
+    if args.optimize_coils:
+        _run_coils(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
     if bool(args.turbulence):
         _run_turbulence(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
     if bool(args.neoclassical):
@@ -1272,6 +1296,68 @@ def _run_trace(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> Non
     outdir.mkdir(parents=True, exist_ok=True)
     written = dict(zip(("json", "npz"), result.save(outdir / label)))
     written.update(plot_tracing(result, outdir, name=label))
+    for key, path in written.items():
+        if not quiet:
+            emit(f"   Saved {key}: {path}")
+
+
+def _run_coils(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> None:
+    """Coil optimization driver for ``--coils`` (requires ESSOS)."""
+    from .coils import COILS_PER_HALF_PERIOD, MAXEVAL, ORDER, optimize_coils
+    from .plotting import plot_coils
+
+    count = COILS_PER_HALF_PERIOD if args.coils_count is None else args.coils_count
+    order = ORDER if args.coils_order is None else args.coils_order
+    max_evaluations = MAXEVAL if args.coils_max_evaluations is None else args.coils_max_evaluations
+    if not quiet:
+        emit(
+            f" Optimizing {count} coils per half period of order {order} for {wout_path.name} "
+            f"(L-BFGS-B, up to {max_evaluations} evaluations; thresholds scale with the boundary's major radius R)"
+        )
+        emit(
+            "   Change with --coils-count N, --coils-order K, --coils-max-evaluations N, --coils-max-length L, "
+            "--coils-max-curvature K, --coils-min-distance D, --coils-min-surface-distance D"
+        )
+    try:
+        result = optimize_coils(
+            wout_path, coils_per_half_period=count, order=order, max_evaluations=max_evaluations,
+            max_length=args.coils_max_length, max_curvature=args.coils_max_curvature,
+            min_coil_distance=args.coils_min_distance, min_surface_distance=args.coils_min_surface_distance,
+        )
+    except ImportError as exc:
+        raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
+    except ValueError as exc:  # lasym equilibria, nonpositive options
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=str(exc)) from exc
+    except RuntimeError as exc:  # a non-finite objective
+        raise VmecInputError("COIL OPTIMIZATION FAILED", hint=str(exc)) from exc
+    s = result.summary
+    if not quiet:
+        lengths, curvatures = s["lengths_m"], s["max_curvatures_per_m"]
+        emit(
+            f" Optimization took {s['total_wall_time_s']:.2f} s (fit {s['fit_time_s']:.2f} s, JAX compile "
+            f"{s['compile_time_s']:.2f} s included): {s['iterations']} iterations, {s['evaluations']} evaluations, "
+            f"{s['platform']}; objective {s['loss_initial']:.3g} -> {s['loss_final']:.3g}"
+        )
+        emit(f" Boundary major radius R = {s['settings']['major_radius_m']:.4g} m")
+        emit(f" |B.n|/|B| on the boundary: mean {s['mean_abs_B_dot_n_over_B']:.3g}, max {s['max_abs_B_dot_n_over_B']:.3g}")
+        emit(
+            f" Coil length: {min(lengths):.4g} to {max(lengths):.4g} m (limit {s['settings']['max_length_m']:.4g}); "
+            f"max curvature {max(curvatures):.4g} 1/m (limit {s['settings']['max_curvature_per_m']:.4g})"
+        )
+        emit(
+            f" Min coil-coil distance: {s['min_coil_coil_distance_m']:.4g} m (limit {s['settings']['min_coil_distance_m']:.4g}); "
+            f"min coil-boundary distance: {s['min_coil_boundary_distance_m']:.4g} m "
+            f"(limit {s['settings']['min_surface_distance_m']:.4g}); linking number {s['linking_number']}"
+        )
+        emit(
+            f" On-axis |B|: {s['coil_on_axis_B_T']:.5g} T from the coils against {s['on_axis_B_T']:.5g} T in the wout "
+            f"(direction cosine {s['on_axis_B_direction_cosine']:.4f}), from currents of up to "
+            f"{max(abs(c) for c in s['currents_A']):.4g} A"
+        )
+    label = wout_path.stem.removeprefix("wout_")
+    outdir.mkdir(parents=True, exist_ok=True)
+    written = dict(zip(("coils", "summary"), result.save(outdir / label)))
+    written.update(plot_coils(result, outdir, name=label))
     for key, path in written.items():
         if not quiet:
             emit(f"   Saved {key}: {path}")
@@ -1552,7 +1638,7 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
 
     if args.to_input:
         if (not _is_wout_path(input_path) or plot_requested or args.booz or args.trace
-                or args.neoclassical or args.scale):
+                or args.neoclassical or args.scale or args.optimize_coils):
             parser.error("--to-input requires a WOUT path and no other operation")
         from .input import VmecInput
 
@@ -1575,10 +1661,16 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
         if plot_requested or args.booz or args.trace or args.neoclassical or args.test:
             parser.error("--scale cannot be combined with --plot, --booz, --trace, "
                          "--neoclassical, or --test")
-        return _scale_file(args, input_path, outdir, emit=emit)
+        if args.optimize_coils and not _is_wout_path(input_path):
+            parser.error("--scale with --coils needs a wout_*.nc input")
+        rc = _scale_file(args, input_path, outdir, emit=emit)
+        if not args.optimize_coils:
+            return rc
+        input_path = _scaled_path(input_path, outdir)  # optimize the coils of the scaled equilibrium
 
-    if (_is_boozmn_path(input_path) or _is_mout_path(input_path)) and (args.trace or args.neoclassical):
-        parser.error("--trace and --neoclassical require toroidal wout_*.nc inputs")
+    if (_is_boozmn_path(input_path) or _is_mout_path(input_path)) and (
+            args.trace or args.neoclassical or args.optimize_coils):
+        parser.error("--trace, --coils and --neoclassical require toroidal wout_*.nc inputs")
     if _is_boozmn_path(input_path):
         if not plot_requested:
             parser.error("boozmn_*.nc inputs are plot-only; use --plot boozmn_*.nc")
@@ -1594,9 +1686,9 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
         return 0
 
     if _is_wout_path(input_path):
-        if not (plot_requested or args.booz or args.trace or args.turbulence or args.neoclassical
-                or args.alfven):
-            parser.error("wout_*.nc inputs require --plot, --booz, --trace, --turbulence, "
+        if not (plot_requested or args.booz or args.trace or args.optimize_coils or args.turbulence
+                or args.neoclassical or args.alfven):
+            parser.error("wout_*.nc inputs require --plot, --booz, --trace, --coils, --turbulence, "
                          "--neoclassical, and/or --alfven")
         if plot_requested:
             _plot_wout_file(input_path, plot_outdir, emit=emit, quiet=quiet)
@@ -1604,6 +1696,8 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
             _run_booz(input_path, args, plot_outdir, plot=plot_requested, emit=emit, quiet=quiet)
         if bool(args.trace):
             _run_trace(input_path, args, plot_outdir, emit=emit, quiet=quiet)
+        if args.optimize_coils:
+            _run_coils(input_path, args, plot_outdir, emit=emit, quiet=quiet)
         if bool(args.turbulence):
             _run_turbulence(input_path, args, plot_outdir, emit=emit, quiet=quiet)
         if bool(args.neoclassical):
@@ -1615,8 +1709,8 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
     from vmex.mirror.free_boundary import is_mirror_input
 
     if is_mirror_input(input_path):
-        if args.booz or args.trace or args.neoclassical:
-            parser.error("--booz, --trace and --neoclassical require toroidal inputs, not &MIRROR decks")
+        if args.booz or args.trace or args.neoclassical or args.optimize_coils:
+            parser.error("--booz, --trace, --coils and --neoclassical require toroidal inputs, not &MIRROR decks")
         return _solve_mirror_file(input_path, outdir, plot=plot_requested, emit=emit, quiet=quiet)
 
     from .desc import is_desc_file, write_desc_input
@@ -1626,6 +1720,26 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
         if not quiet:
             emit(f" Wrote DESC-derived VMEC input: {input_path}")
     return _solve_input_file(args, input_path, outdir, emit=emit)
+
+
+_COIL_OPTIONS = ("coils_count", "coils_order", "coils_max_evaluations", "coils_max_length", "coils_max_curvature",
+                 "coils_min_distance", "coils_min_surface_distance")
+
+
+def _normalize_coils(args, parser: argparse.ArgumentParser) -> None:
+    """Tell ``--coils`` without a path (optimize coils) from ``--coils PATH`` (a free-boundary field).
+
+    Sets ``args.optimize_coils``; ``vmex --coils wout_*.nc`` takes the wout as the input, as ``--plot`` does.
+    """
+    args.optimize_coils = args.coils == _OPTIMIZE_COILS
+    if args.optimize_coils:
+        args.coils = None
+    elif args.coils is not None and args.input is None and _is_wout_path(Path(args.coils)):
+        args.input, args.coils, args.optimize_coils = args.coils, None, True
+    elif args.coils is not None and args.input is not None and _is_wout_path(Path(args.input)):
+        parser.error("--coils takes no path with a wout_*.nc input: it optimizes new coils (--outdir sets where they go)")
+    if not args.optimize_coils and any(getattr(args, name) is not None for name in _COIL_OPTIONS):
+        parser.error("these coil options require --coils")
 
 
 def _trace_cpu_devices() -> int:
@@ -1690,6 +1804,7 @@ def main(argv: list[str] | None = None) -> int:
             or args.trace_angle_grid is not None
             or any(v is not None for v in (args.trace_energy_eV, args.trace_mass_kg, args.trace_charge_coulomb))) and not args.trace:
         parser.error("these tracing options require --trace")
+    _normalize_coils(args, parser)
     if bool(args.trace):
         _split_host_devices()
     # Flushing sink: with stdout redirected to a file (cluster batch logs),
