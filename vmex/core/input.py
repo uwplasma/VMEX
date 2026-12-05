@@ -36,7 +36,7 @@ import json
 import re
 import sys
 import warnings
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field as dataclass_field, fields, replace
 from itertools import product
 from pathlib import Path
 from typing import Any, Dict, List, Tuple, Union
@@ -860,7 +860,7 @@ class VmecInput:
     lambda_m0_floor: float | None = None  #: radial m=0 lambda preconditioner floor (None: diagonal)
     position_nmax: int = 0           #: highest helical harmonic controlled (0 = uniform B_Z only)
     #: directory of the file this input was read from (relative MGRID_FILE lookup); not compared or written
-    source_dir: Any = field(default=None, compare=False, repr=False)
+    source_dir: Any = dataclass_field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         set_ = object.__setattr__
