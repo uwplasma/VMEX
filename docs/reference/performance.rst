@@ -289,8 +289,8 @@ With jaxlib < 0.10 the cache defaults to off, because those releases crash
 deserializing large cached CPU executables; ``VMEX_COMPILATION_CACHE=1``
 forces it on.
 
-The solver step and block lanes and the free-boundary vacuum loop and full
-vacuum update are also stored as serialized executables under ``aot/`` in the
+The solver step, block and while lanes and the free-boundary vacuum loop and
+full vacuum update are also stored as serialized executables under ``aot/`` in the
 cache directory, so a new process runs them without tracing or lowering.
 Each loads onto the one device its arguments use.  A warm ``cth_like``
 free-boundary solve (36-core x86 host, pinned to 4 loaded cores, JAX 0.12.0.1,
@@ -303,6 +303,9 @@ user's field function as a static argument, which no file can be keyed on.
 The defaults need no change.  Point ``VMEX_COMPILATION_CACHE_DIR`` at
 node-local disk when the home filesystem is slow or shared by many concurrent
 jobs, and set ``VMEX_COMPILATION_CACHE=0`` only when disk is scarce.
+A silent GPU solve runs the while lane; loaded from ``aot/`` it brings a
+new process of the Landreman–Paul QA deck (``ns`` 12 and 50) on one A100
+from 6.9–7.3 s to 5.3–5.5 s (3 alternated runs, warm 3.4 s).
 
 High-mode FFT synthesis (commit ``ecfbe31d``, 2026-07-28)
 ---------------------------------------------------------
