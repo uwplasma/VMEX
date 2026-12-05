@@ -532,9 +532,7 @@ QI_KW = dict(nphi=61, nalpha=13, n_bounce=21, include_bounce_endpoints=True,
 
 
 def test_qi_residual_golden_pin():
-    """QI residual on the golden nfp4_QH wout: finite pin (recorded
-    2026-07-09, when the port was A/B-verified at rtol 1e-8 against the
-    legacy Goodman-style residual)."""
+    """Regression pin: QI residual on the golden nfp4_QH wout (surfaces 0.5, 1.0, mboz = nboz = 10)."""
     pytest.importorskip("booz_xform_jax")
     w = _golden_wout("nfp4_QH_warm_start")
     booz = opt.boozer_modes_from_wout(w, surfaces=[0.5, 1.0], mboz=10, nboz=10)
@@ -543,7 +541,7 @@ def test_qi_residual_golden_pin():
         iota_b=booz["iota_b"], nfp=booz["nfp"], **QI_KW)
     res = np.asarray(ours["residuals1d"])
     assert np.all(np.isfinite(res))
-    assert float(ours["total"]) > 0.0
+    np.testing.assert_allclose(float(ours["total"]), 0.1075230265, rtol=1e-6)
 
 
 def test_qi_regression_pin_and_jit():
