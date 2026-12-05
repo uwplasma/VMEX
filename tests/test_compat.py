@@ -848,6 +848,7 @@ def test_import_points_jax_at_the_single_scoped_default(tmp_path):
         key: value
         for key, value in os.environ.items()
         if "COMPILATION_CACHE" not in key and not key.startswith("VMEX_")
+        and key != "XDG_CACHE_HOME"
     }
     env["HOME"] = str(tmp_path)
     env["VMEX_COMPILATION_CACHE"] = "1"  # jaxlib < 0.10 keeps the cache off unless asked
