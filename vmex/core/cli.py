@@ -84,12 +84,9 @@ _PLOT_AUTO = "__vmex_plot_auto__"
 
 
 def _package_version() -> str:
-    try:
-        from importlib.metadata import version
+    from .._compat import declared
 
-        return version("vmex")
-    except Exception:  # pragma: no cover - metadata unavailable in-place
-        return "unknown"
+    return declared()[0]
 
 
 # ---------------------------------------------------------------------------
