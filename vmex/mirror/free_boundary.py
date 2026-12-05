@@ -257,6 +257,14 @@ class _FreeEquilibriumProblem:
     def size(self) -> int:
         return self.vectorizer.size
 
+    @property
+    def block_slices(self) -> tuple[slice, ...]:
+        """Boundary, interior and, when calibrated, pressure-scale blocks."""
+
+        nb, ns = self.vectorizer.boundary_size, self.vectorizer.state_size
+        tail = (slice(nb + ns, None),) if self.vectorizer.calibrate_pressure else ()
+        return (slice(0, nb), slice(nb, nb + ns)) + tail
+
     def residual(self, vector: Array) -> Array:
         return self.residual_function(vector)
 
@@ -617,8 +625,13 @@ def solve_free_boundary(
     exterior_spectral_side_density: bool = False,
     require_convergence: bool = False,
     device: Any = AUTO,
+    refine_tol: float = 1.0e-10,
 ) -> FreeBoundaryMirrorResult:
     """Solve an open free-boundary mirror in longitudinal B-spline coefficients.
+
+    The solution is Newton-refined to the floor of the coupled residual, the
+    root :func:`~vmex.mirror.implicit.free_boundary_adjoint` linearizes about;
+    ``refine_tol`` certifies it and ``inf`` skips the refinement.
 
     ``device="auto"`` uses the measured mirror CPU policy; explicit devices
     and ``None`` follow the common VMEX placement contract. Numeric values
@@ -656,6 +669,7 @@ def solve_free_boundary(
                 exterior_spectral_side_density=exterior_spectral_side_density,
                 require_convergence=require_convergence,
                 device=None,
+                refine_tol=refine_tol,
             )
 
     grid = discretization.grid
@@ -802,6 +816,15 @@ def solve_free_boundary(
                 max(1.0e-10, 0.1 * residual_max),
             ),
         )
+    if np.isfinite(refine_tol):
+        from .implicit import _newton_anchor
+
+        solution, anchored, steps, krylov = _newton_anchor(
+            solution, residual_host, problem.linear_action, problem.preconditioner(),
+            np.ones(len(problem.block_slices)), problem.block_slices, (lower, upper),
+        )
+        polish_steps, linear_iterations = polish_steps + steps, linear_iterations + krylov
+        polish_message += f"; Newton anchor |F|={anchored:.1e}" + ("" if anchored <= refine_tol else " above refine_tol")
 
     (
         coefficient_boundary,

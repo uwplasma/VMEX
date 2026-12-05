@@ -12,6 +12,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from vmex.core.errors import VmecConvergenceError
+
 from .forces import MirrorEnergy, mirror_energy
 from .free_boundary import (
     FreeBoundaryParameters,
@@ -160,6 +162,48 @@ def _solve_implicit_system(
     return solution, iterations, relative_residual, converged
 
 
+def _newton_anchor(x, residual, linear_action, apply_preconditioner, scales, block_slices, bounds, *, max_steps=3):
+    """Newton-refine a solved state onto the residual floor of ``residual``.
+
+    Implicit derivatives hold at the root, and their error scales with the
+    residual left at the linearization point; ``ftol`` alone leaves it where
+    the optimizer stopped. Steps continue while each gains a decade and a step
+    that does not reduce ``max|F|`` is discarded. Returns the state, ``max|F|``
+    and the Newton and Krylov iteration counts.
+    """
+
+    x = np.asarray(x, dtype=float)
+    r = np.asarray(residual(x), dtype=float)
+    norm, steps, krylov = float(np.max(np.abs(r))), 0, 0
+    for _ in range(max_steps):
+        step, iterations, _, _ = _solve_implicit_system(
+            linear_action(x), -r, apply_preconditioner, scales, block_slices, rtol=1.0e-10, max_restarts=20
+        )
+        krylov += iterations
+        trial = np.clip(x + step, *bounds)
+        trial_r = np.asarray(residual(trial), dtype=float)
+        trial_norm = float(np.max(np.abs(trial_r)))
+        if not trial_norm < norm:
+            break
+        x, r, norm, steps, gained = trial, trial_r, trial_norm, steps + 1, trial_norm < 0.1 * norm
+        if not gained:
+            break
+    return x, norm, steps, krylov
+
+
+def _require_anchor(residual: Array, refine_tol: float, lane: str) -> None:
+    """Refuse to linearize about a state the solve did not anchor on the root."""
+
+    anchored = float(np.max(np.abs(np.asarray(residual, dtype=float))))
+    if not anchored <= refine_tol:
+        raise VmecConvergenceError(
+            f"the {lane} mirror state is not anchored on the root for these controls: "
+            f"|F| {anchored:.3e} > refine_tol {refine_tol:.1e}",
+            hint="solve with the same controls and a finite refine_tol, or pass refine_tol=inf "
+            "to differentiate at the unrefined state",
+        )
+
+
 def _implicit_adjoint(
     x_star: Array,
     parameters: Any,
@@ -220,6 +264,7 @@ def _spline_implicit_problem(
     *,
     gamma: float,
     solve_lambda: bool,
+    refine_tol: float,
 ):
     """Build the converged spline residual and its packed linear model."""
 
@@ -285,10 +330,7 @@ def _spline_implicit_problem(
     def residual(x: Array, controls: SplineFixedBoundaryParameters) -> Array:
         return jax.grad(lambda vector: energy_at(vector, controls).total / energy_scale)(x)
 
-    reconstructed = np.asarray(residual(x_star, parameters), dtype=float)
-    tolerance = max(10.0 * float(evaluated.variational.maximum), 1.0e-12)
-    if np.max(np.abs(reconstructed)) > tolerance:
-        raise ValueError("fixed-boundary controls do not reconstruct the converged result")
+    _require_anchor(residual(x_star, parameters), refine_tol, "spline")
     apply_preconditioner, scales, _ = _packed_spline_preconditioner(discretization, vectorizer)
     return (
         x_star,
@@ -311,6 +353,7 @@ def spline_fixed_boundary_adjoint(
     solve_lambda: bool = False,
     rtol: float = 1.0e-10,
     max_restarts: int = 20,
+    refine_tol: float = 1.0e-10,
 ) -> MirrorAdjointResult:
     """Differentiate a scalar through a converged spline equilibrium."""
 
@@ -330,6 +373,7 @@ def spline_fixed_boundary_adjoint(
         discretization,
         gamma=gamma,
         solve_lambda=solve_lambda,
+        refine_tol=refine_tol,
     )
 
     def evaluate_quantity(x: Array, controls: SplineFixedBoundaryParameters) -> Array:
@@ -362,6 +406,7 @@ def spline_fixed_boundary_tangent(
     solve_lambda: bool = False,
     rtol: float = 1.0e-10,
     max_restarts: int = 20,
+    refine_tol: float = 1.0e-10,
 ) -> MirrorTangentResult:
     """Differentiate a converged spline state in one control direction."""
 
@@ -381,6 +426,7 @@ def spline_fixed_boundary_tangent(
         discretization,
         gamma=gamma,
         solve_lambda=solve_lambda,
+        refine_tol=refine_tol,
     )
     parameter_tangent = jax.tree.map(jnp.asarray, parameter_tangent)
     residual_tangent = jax.jvp(
@@ -434,6 +480,7 @@ class FreeBoundaryAdjointConfig:
     gamma: float = 5.0 / 3.0
     rtol: float = 1.0e-9
     max_restarts: int = 30
+    refine_tol: float = 1.0e-10
 
 
 @dataclass(frozen=True)
@@ -509,24 +556,15 @@ def free_boundary_adjoint(
             raise ValueError("free-boundary adjoint quantity must return a scalar")
         return value
 
-    equilibrium_residual = np.asarray(residual(x_star, parameters), dtype=float)
-    if np.max(np.abs(equilibrium_residual)) > 10.0 * max(float(result.variational_max), 1.0e-12):
-        raise ValueError("reconstructed free-boundary residual does not match result")
-    boundary_size = problem.vectorizer.boundary_size
-    state_size = problem.vectorizer.state_size
-    scales = np.ones(3 if problem.vectorizer.calibrate_pressure else 2)
-
-    block_slices = [slice(0, boundary_size), slice(boundary_size, boundary_size + state_size)]
-    if problem.vectorizer.calibrate_pressure:
-        block_slices.append(slice(boundary_size + state_size, None))
+    _require_anchor(residual(x_star, parameters), config.refine_tol, "free-boundary")
     adjoint = _implicit_adjoint(
         x_star,
         parameters,
         residual,
         evaluate_quantity,
         problem.preconditioner(),
-        scales,
-        tuple(block_slices),
+        np.ones(len(problem.block_slices)),
+        problem.block_slices,
         rtol=config.rtol,
         max_restarts=config.max_restarts,
     )

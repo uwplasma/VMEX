@@ -1339,8 +1339,13 @@ def solve_fixed_boundary(
     gradient_tolerance: float = 1.0e-11,
     require_convergence: bool = False,
     device: Any = AUTO,
+    refine_tol: float = 1.0e-10,
 ) -> SplineMirrorSolveResult:
     """Solve an open or periodic closed scalar-pressure equilibrium.
+
+    The solved state is Newton-refined to the floor of the normalized energy
+    gradient, the root the implicit derivatives linearize about; ``refine_tol``
+    is the ``max|F|`` that certifies it, and ``inf`` skips the refinement.
 
     ``device="auto"`` uses the measured mirror CPU policy; an explicit JAX
     device/platform wins, while ``device=None`` follows ordinary JAX
@@ -1370,6 +1375,7 @@ def solve_fixed_boundary(
                 gradient_tolerance=gradient_tolerance,
                 require_convergence=require_convergence,
                 device=None,
+                refine_tol=refine_tol,
             )
 
     from .forces import (
@@ -1548,6 +1554,16 @@ def solve_fixed_boundary(
         linear_iterations = optimization.linear_iterations
         final_linear_residual = optimization.final_linear_residual
         message = optimization.message
+    if np.isfinite(refine_tol):
+        from .implicit import _newton_anchor
+
+        apply_preconditioner, scales, _ = _packed_spline_preconditioner(discretization, vectorizer)
+        final_x, anchored, steps, krylov = _newton_anchor(
+            final_x, kernels.gradient, lambda x: functools.partial(kernels.hessian_vector, x),
+            apply_preconditioner, scales, vectorizer.block_slices, (lower_bounds, upper_bounds),
+        )
+        iterations, linear_iterations = iterations + steps, linear_iterations + krylov
+        message += f"; Newton anchor |F|={anchored:.1e}" + ("" if anchored <= refine_tol else " above refine_tol")
 
     coefficient_state = discretization.project_fixed_boundary(
         unpack_coefficients(jnp.asarray(final_x)),
