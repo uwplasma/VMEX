@@ -140,13 +140,16 @@ def test_turbulence_smoke(tmp_path, capsys):
 
 def test_turbulence_flag_runs_after_a_solve_and_reports_missing_gkx(tmp_path, monkeypatch, capsys):
     """The solve path hands its WOUT to the driver; an ImportError becomes the dependency message."""
+    from vmex import _compat
+
     calls = []
+    monkeypatch.setattr(_compat, "require_optional", lambda name, feature: None)
     monkeypatch.setattr(gk_run, "run_turbulence", lambda wout, outdir, cfg, emit: calls.append((wout, cfg)))
     assert main(["--test", "--turbulence", "--turbulence-s", "0.3", "--outdir", str(tmp_path), "--quiet"]) == 0
     assert calls and calls[0][0].name.startswith("wout_") and calls[0][1].s == 0.3
 
     def missing(*args, **kwargs):
-        raise ImportError("vmex --turbulence needs gkx>=2.6.0")
+        raise _compat.OptionalDependencyError("vmex --turbulence needs gkx>=2.6.0")
 
     monkeypatch.setattr(gk_run, "run_turbulence", missing)
     assert main([str(calls[0][0]), "--turbulence", "--quiet"]) == 5

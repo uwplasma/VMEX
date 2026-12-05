@@ -574,6 +574,14 @@ def _indata_values(
     return list(scalars.get(name, ())) + list(indexed.get(name, {}).values())
 
 
+def _caller_level() -> int:
+    """``stacklevel`` that points a warning, raised by the calling function, at the first frame outside vmex."""
+    frame, level = sys._getframe(1), 1
+    while frame.f_back is not None and frame.f_globals.get("__name__", "").startswith("vmex."):
+        frame, level = frame.f_back, level + 1
+    return level
+
+
 def _unknown_names(unknown, known) -> str:
     """``unknown`` names, each with the closest known spelling when there is one."""
     import difflib
@@ -768,6 +776,8 @@ def _validate_json_modes(data: Dict[str, Any]) -> None:
     known = (field_names | {"adiabatic_index", "free_boundary_method"}
              | set(_JSON_DEFAULT_ONLY) | set(_JSON_ANY_VALUE)
              | {"mpol_geometry", "ntor_geometry", "lambda_precondition_checkerboard_terms"})
+    if "dofs_curves" in data:
+        raise ValueError("this is an ESSOS coils file, not a VMEC input; pass it as --coils with an LFREEB = T deck")
     unknown = sorted(set(data) - known)
     if unknown:
         raise ValueError(
@@ -1196,15 +1206,16 @@ class VmecInput:
         """Build from ``&INDATA`` namelist text (VMEC2000 read_indata_namelist)."""
         scalars, indexed = _read_indata_text(text)
         _validate_indata_modes(scalars, indexed)
-        if re.search(r"^[ \t]*&\s*BOOZ_XFORM_JAX\b[^/]*?\bLBOOZ\s*=\s*\.?T", text, re.I | re.M):
-            raise UnsupportedInputModeError(
-                "D00J_OUTPUT_MODE_UNSUPPORTED", "LBOOZ",
-                "INDATA-driven Boozer output is not implemented; use the --booz CLI option")
+        booz = re.search(r"^[ \t]*&\s*BOOZ_XFORM_JAX\b(.*?)^[ \t]*/", text, re.I | re.M | re.S)
+        if booz and re.search(r"\bLBOOZ\s*=\s*\.?T", re.sub(r"!.*", "", booz.group(1)), re.I):
+            warnings.warn("LBOOZ = T in &BOOZ_XFORM_JAX is not read: the solve writes no Boozer file; run "
+                          "vmex --booz (with --mbooz, --nbooz, --booz-surfaces) on the input or its wout",
+                          RuntimeWarning, stacklevel=_caller_level())
         mgrid = str(scalars.get("MGRID_FILE", ["NONE"])[0]).strip().strip("'\"").upper()
         if bool(scalars.get("LFREEB", [False])[0]) and mgrid in ("", "NONE"):
             warnings.warn("LFREEB = T with MGRID_FILE = 'NONE' solves with a fixed boundary, as VMEC2000 does; "
                           "for a free boundary set MGRID_FILE, or MGRID_FILE = 'DIRECT_COILS' with vmex --coils",
-                          RuntimeWarning, stacklevel=2)
+                          RuntimeWarning, stacklevel=_caller_level())
 
         def get(name: str, default=None):
             values = scalars.get(name)

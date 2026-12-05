@@ -75,16 +75,21 @@ share an environment with DESC.
 
 ## Messages that stop a command
 
-`vmex` stops before any work with one message and a `HINT :` line, and the
-Python API raises the same text as an exception:
+`vmex` checks the packages its flags need before any solve and then stops at
+the first problem with one message and a `HINT :` line. The Python API raises
+the dependency and input messages as `OptionalDependencyError` (an
+`ImportError`) and `ValueError`; file errors reach it as the underlying
+`OSError`.
 
 | message | cause | fix |
 |---|---|---|
-| `MISSING OR OUTDATED OPTIONAL DEPENDENCY` | the optional package is absent or below its floor (the hint gives the version found) | run the `pip install` command in the hint, or install the extra from the table above |
+| `MISSING OR OUTDATED OPTIONAL DEPENDENCY` | the optional package for a flag or function is absent or below its floor (the hint gives the version found) | run the `pip install` command in the hint, or install the extra from the table above |
 | `ERROR READING INPUT FILE OR NAMELIST` | an unknown INDATA or JSON name (the hint suggests the closest one), an unimplemented control or profile type, or a missing input, mgrid or coils file | correct the name or value the hint gives |
-| `CANNOT READ OR WRITE A FILE` | a file that is not netCDF, such as a truncated `wout_*.nc` | regenerate the file, or pass the intended one |
-| `NO GPU DEVICE` | `--device gpu` with a JAX build that sees no GPU | install JAX for the accelerator (below), or use `--device auto` |
-| `vmex: error: ...` | a misspelled flag (the message suggests the closest one), an option without its flag, such as `--nc-er` without `--neoclassical`, or a non-positive count or tolerance | correct the command line |
+| `CANNOT READ OR WRITE A FILE` | a file that is not netCDF, a file without read or write permission, or a full disk; the hint names the error type | regenerate or pass the intended file, or free space |
+| `NO GPU DEVICE` (or `CUDA`, `ROCM`, `TPU`) | `--device` names an accelerator the installed JAX does not see | install JAX for the accelerator (below), or use `--device auto` |
+| `vmex: error: ...` | a misspelled flag (the message suggests the closest one), an option without its flag, such as `--nc-er` without `--neoclassical`, or a negative tolerance or non-positive count | correct the command line |
+
+The exit codes are listed in {doc}`/reference/cli`.
 
 ## From conda-forge
 

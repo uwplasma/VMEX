@@ -20,6 +20,7 @@ def test_alfven_flag_runs_after_a_solve_and_reports_missing_alfvex(tmp_path, mon
     from vmex import _compat
 
     calls = []
+    monkeypatch.setattr(_compat, "require_optional", lambda name, feature: None)
     monkeypatch.setattr(alfven_run, "run_alfven", lambda wout, outdir, **kw: calls.append((wout, kw)))
     assert main(["--test", "--alfven", "--alfven-density", "5e19", "--alfven-ion-mass", "1", "--outdir", str(tmp_path),
                  "--quiet"]) == 0
@@ -29,6 +30,7 @@ def test_alfven_flag_runs_after_a_solve_and_reports_missing_alfvex(tmp_path, mon
     assert main([str(calls[0][0]), "--alfven", "--quiet"]) == 5
     assert "ntheta=32 aliases; set it in the [run] table of an --alfven-config" in capsys.readouterr().out
     monkeypatch.undo()
+    monkeypatch.setattr(_compat, "_module_version", lambda name: None)
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
         _compat.importlib_metadata.PackageNotFoundError(name)))
     assert main([str(calls[0][0]), "--alfven", "--quiet"]) == 5

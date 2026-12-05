@@ -25,7 +25,7 @@ __all__ = [
 def _neo_imports():
     from .._compat import require_optional
 
-    require_optional("neo-jax", "this NEO_JAX calculation")
+    require_optional("neo-jax", "effective ripple and the fast-ion proxies")
     from neo_jax import NeoConfig, run_neo
 
     return NeoConfig, run_neo

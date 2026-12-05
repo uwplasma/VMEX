@@ -151,20 +151,28 @@ def _restart_source(args, inp, input_path: Path) -> Path | None:
 # ---------------------------------------------------------------------------
 
 
-def _positive(kind):
-    """argparse type: a ``kind`` (int or float) greater than zero."""
+def _positive(kind, *, zero: bool = False):
+    """argparse type: a ``kind`` (int or float) greater than zero, or at least zero with ``zero``."""
     def parse(text: str):
         value = kind(text)
-        if not value > 0:
-            raise argparse.ArgumentTypeError(f"must be greater than zero, got {text}")
+        if not (value >= 0 if zero else value > 0):
+            raise argparse.ArgumentTypeError(f"must be {'at least' if zero else 'greater than'} zero, got {text}")
         return value
 
     return parse
 
 
+class _Parser(argparse.ArgumentParser):
+    """Command-line mistakes exit 5 like every other input error; 2 stays "more iterations required"."""
+
+    def error(self, message: str):
+        self.print_usage(sys.stderr)
+        self.exit(INPUT_ERROR_FLAG, f"{self.prog}: error: {message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the command-line parser for the ``vmex`` executable (``vmec`` alias)."""
-    p = argparse.ArgumentParser(
+    p = _Parser(
         prog="vmex",
         description=(
             "vmex equilibrium solver (fixed- and free-boundary core).\n\n"
@@ -419,7 +427,7 @@ def build_parser() -> argparse.ArgumentParser:
             "state (fallback), or return it with a warning (warn)."
         ),
     )
-    p.add_argument("--ftol", type=_positive(float), default=None, help="Override the final-stage FTOL_ARRAY tolerance.")
+    p.add_argument("--ftol", type=_positive(float, zero=True), default=None, help="Override the final-stage FTOL_ARRAY tolerance.")
     p.add_argument("--max-iter", type=_positive(int), default=None, help="Override the final-stage NITER_ARRAY iteration cap.")
     p.add_argument(
         "--restart",
@@ -1299,9 +1307,10 @@ def _run_alfven(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> No
         run_alfven(wout_path, outdir, config=args.alfven_config, density=args.alfven_density,
                    ion_mass=args.alfven_ion_mass, emit=(lambda *a, **k: None) if quiet else emit)
     except ValueError as exc:  # a case file with unknown keys, or a grid ALFVEX rejects
+        grid = re.search(r"\b(ntheta|nzeta)\b", str(exc)) and not args.alfven_config
         raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
-            f"--alfven-config: {exc}" if args.alfven_config else
-            f"{exc}; set it in the [run] table of an --alfven-config case file")) from exc
+            f"{exc}; set it in the [run] table of an --alfven-config case file" if grid
+            else f"--alfven-config: {exc}" if args.alfven_config else str(exc))) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -1665,6 +1674,11 @@ def _split_host_devices() -> None:
         pass
 
 
+#: Optional package each post-solve flag needs, checked before the solve (--coils is checked at setup).
+_FLAG_PACKAGES = {"trace": ("essos", "alpha-particle tracing"),
+                  "turbulence": ("gkx", "vmex --turbulence"), "neoclassical": ("dkx", "vmex --neoclassical"),
+                  "alfven": ("alfvex", "vmex --alfven")}
+
 #: Options that act only with the flag they belong to (dest prefixes).
 _OPTION_GROUPS = {"trace": ("trace_", "collisional"), "turbulence": ("turbulence_",),
                   "neoclassical": ("nc_",), "alfven": ("alfven_",), "booz": ("booz_",)}
@@ -1722,13 +1736,21 @@ def main(argv: list[str] | None = None) -> int:
     # compile notices; every CLI line must reach the file immediately.
     from .printing import emit_flushed as emit
 
+    from .._compat import OptionalDependencyError, require_optional
+
     try:
         _check_device(args.device)
+        for flag, (package, feature) in _FLAG_PACKAGES.items():  # before any solve
+            if getattr(args, flag):
+                require_optional(package, feature)
         return _dispatch(args, parser, emit=emit)
-    except ImportError as exc:  # require_optional names the package and the install command
+    except OptionalDependencyError as exc:
         err = VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc))
-    except OSError as exc:  # unreadable, missing or non-netCDF file
-        err = VmecInputError("CANNOT READ OR WRITE A FILE", hint=str(exc))
+    except BrokenPipeError:  # the reader closed early (vmex ... | head): stop quietly
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 141
+    except OSError as exc:  # unreadable, missing or non-netCDF file, permissions, full disk
+        err = VmecInputError("CANNOT READ OR WRITE A FILE", hint=f"{type(exc).__name__}: {exc}")
     except VmecError as exc:
         err = exc
     emit(f"\n {err.message}\n")
