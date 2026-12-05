@@ -806,7 +806,8 @@ def prepare_runtime(
             dtype=setup.s_full.dtype,
         ),
         max_iterations=effective_iterations,
-        trajectory_rows=max(effective_iterations, int(defaults["niter"])),
+        # Power-of-two rows: decks differing only in NITER share executables.
+        trajectory_rows=1 << (max(effective_iterations, int(defaults["niter"]), 1) - 1).bit_length(),
         jmax=int(resolution.ns) - 1,
         lforbal=bool(defaults["lforbal"] if lforbal is None else lforbal),
         lmove_axis=bool(defaults["lmove_axis"]),
@@ -1619,47 +1620,19 @@ def evaluate_forces(
     return result.gc, result.residuals, diagnostics
 
 
-def _evaluation_is_finite(result: _EvalResult) -> Array:
-    """Whether every iteration-driving output of one ``funct3d`` pass is finite.
-
-    Full-tree classification sweep (~45 leaves).  The iteration body detects
-    failures with the ten-scalar summary in :func:`_evaluation_nonfinite` and
-    enters this sweep only on its failure branch; the public
-    :func:`evaluate_forces` health path keeps its own strict per-stage audit
-    (``collect_health``).
-    """
-    leaves = jax.tree.leaves((
-        result.gc, result.residuals, result.pre, result.wb, result.wp,
-        result.r00, result.z00, result.cache,
-    ))
-    finite = jnp.asarray(True)
-    for leaf in leaves:
-        finite = finite & jnp.all(jnp.isfinite(jnp.asarray(leaf)))
-    return finite
-
-
 def _evaluation_nonfinite(result: _EvalResult) -> Array:
     """Whether one ``funct3d`` pass produced a non-finite iteration driver.
 
-    Detection uses only the ten summary scalars
-    (``fsqr/fsqz/fsql``, ``fsqr1/fsqz1/fsql1``, ``wb/wp``, ``r00/z00``),
-    a per-iteration guard on ``isfinite`` of ``fsqr/fsqz/fsql``.  They witness almost everything: a NaN/Inf
-    anywhere in ``gc`` propagates into the preconditioned sums
-    ``fsqr1/fsqz1/fsql1`` (``residuals.py``), one in the scaled force into
-    ``fsqr/fsqz/fsql``, and energy/geometry failures land in ``wb/wp`` and
-    ``r00/z00``.
-
-    Deliberate semantics caveat: a non-finite value confined to the
-    preconditioner CACHE can be masked by the checked-tridiagonal identity
-    fallback and is then detected one iteration LATE, when it poisons a
-    force.  This is the cost of a scalar-only guard; the fallback status
-    (``radial_preconditioner_safe``) independently flags rejected
-    preconditioner columns.
-
-    When the scalar summary trips, the full :func:`_evaluation_is_finite`
-    sweep runs inside the failure branch of a ``lax.cond``, keeping the
-    classification exactly as strict as the old per-iteration sweep at zero
-    cost on healthy iterations.
+    Detection uses the ten summary scalars (``fsqr/fsqz/fsql``,
+    ``fsqr1/fsqz1/fsql1``, ``wb/wp``, ``r00/z00``).  They witness almost
+    everything: a NaN/Inf anywhere in ``gc`` propagates into the
+    preconditioned sums ``fsqr1/fsqz1/fsql1`` (``residuals.py``), one in the
+    scaled force into ``fsqr/fsqz/fsql``, and energy/geometry failures land
+    in ``wb/wp`` and ``r00/z00``.  A non-finite value confined to the
+    preconditioner cache can be masked by the checked-tridiagonal identity
+    fallback and is then detected one iteration late, when it poisons a
+    force; the fallback status (``radial_preconditioner_safe``)
+    independently flags rejected preconditioner columns.
     """
     scalars = jnp.stack([
         jnp.asarray(result.residuals.fsqr), jnp.asarray(result.residuals.fsqz),
@@ -1669,12 +1642,7 @@ def _evaluation_nonfinite(result: _EvalResult) -> Array:
         jnp.asarray(result.wb), jnp.asarray(result.wp),
         jnp.asarray(result.r00), jnp.asarray(result.z00),
     ])
-    summary_bad = jnp.logical_not(jnp.all(jnp.isfinite(scalars)))
-    return lax.cond(
-        summary_bad,
-        lambda: jnp.logical_not(_evaluation_is_finite(result)),
-        lambda: jnp.asarray(False),
-    )
+    return jnp.logical_not(jnp.all(jnp.isfinite(scalars)))
 
 
 def reguess_initial_axis(
