@@ -223,33 +223,34 @@ def test_edge_pedestal_and_zc00_values():
 
 @pytest.mark.parametrize("ns", [6, 16, 257])
 def test_scalfor_checked_solve_reports_well_conditioned_system(ns) -> None:
-    """The production solve accepts a stable radial system without fallback."""
-    mpol, nrange = 2, 4
-    matrices = newp.TridiagonalMatrices(
-        ax=jnp.full((ns, mpol, nrange), -0.25),
-        bx=jnp.full((ns, mpol, nrange), -0.25),
-        dx=jnp.full((ns, mpol, nrange), 2.0),
-    )
-    force = jnp.arange(ns * mpol * nrange, dtype=float).reshape(
-        ns, mpol, nrange
-    )
-    solved, safe = newp.scalfor(force, matrices, jmax=ns, return_safe=True)
-    reference = np.asarray(force).copy()
-    reference[:, 0] = np.asarray(solvax.tridiagonal_solve(
-        matrices.bx[:, 0],
-        matrices.dx[:, 0],
-        matrices.ax[:, 0],
-        force[:, 0],
-    ))
-    reference[1:, 1] = np.asarray(solvax.tridiagonal_solve(
-        matrices.bx[1:, 1],
-        matrices.dx[1:, 1],
-        matrices.ax[1:, 1],
-        force[1:, 1],
-    ))
-    reference[0, 1] = 0.0
+    """One batched solve equals separate m=0 (rows 0..) and m>0 (rows 1..) solves bit for bit,
+    also with two matrix families stacked on a trailing column axis (the R/Z batch)."""
+    mpol, nrange = 3, 4
+    rng = np.random.default_rng(ns)
+    families = [newp.TridiagonalMatrices(
+        ax=jnp.asarray(rng.uniform(-0.5, -0.1, (ns, mpol, nrange))),
+        bx=jnp.asarray(rng.uniform(-0.5, -0.1, (ns, mpol, nrange))),
+        dx=jnp.asarray(rng.uniform(1.5, 2.5, (ns, mpol, nrange))),
+    ) for _ in range(2)]
+    forces = [jnp.asarray(rng.standard_normal((ns, mpol, nrange))) for _ in range(2)]
+    references = []
+    for matrices, force in zip(families, forces):
+        solved, safe = newp.scalfor(force, matrices, jmax=ns, return_safe=True)
+        reference = np.asarray(force).copy()
+        reference[:, 0] = np.asarray(solvax.tridiagonal_solve(
+            matrices.bx[:, 0], matrices.dx[:, 0], matrices.ax[:, 0], force[:, 0],
+        ))
+        reference[1:, 1:] = np.asarray(solvax.tridiagonal_solve(
+            matrices.bx[1:, 1:], matrices.dx[1:, 1:], matrices.ax[1:, 1:], force[1:, 1:],
+        ))
+        reference[0, 1:] = 0.0
+        assert bool(safe)
+        np.testing.assert_array_equal(np.asarray(solved), reference)
+        references.append(reference)
+    stacked = newp.TridiagonalMatrices(*(jnp.stack(pair, axis=-1) for pair in zip(*families)))
+    both, safe = newp.scalfor(jnp.stack(forces, axis=-1), stacked, jmax=ns, return_safe=True)
     assert bool(safe)
-    np.testing.assert_allclose(np.asarray(solved), reference)
+    np.testing.assert_array_equal(np.asarray(both), np.stack(references, axis=-1))
 
 
 def test_scalfor_checked_solve_falls_back_without_nonfinite_update() -> None:
