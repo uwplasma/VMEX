@@ -7,7 +7,7 @@ half-mesh rows around each requested surface (the quartic radial fit of ``|B|``,
 is inside the kernel), and the least-squares terms.  Surfaces snap to the nearest half-mesh row, and
 to the third row from either end when closer to the axis or the boundary; ``s`` in the result is the row used.
 The Boozer tables come from the helpers of :mod:`vmex.core.neoclassical`.
-Needs ``neo-jax >= 1.3.0`` (``pip install "vmex[neoclassical]"``).
+Needs ``neo-jax >= 1.3.1`` (``pip install "vmex[neoclassical]"``).
 """
 
 from __future__ import annotations

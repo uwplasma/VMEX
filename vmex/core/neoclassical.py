@@ -4,7 +4,7 @@ The physics lives in :func:`neo_jax.effective_ripple_3_2` (Nemov et al., Phys. P
 (1999), as bounce integrals along Boozer field lines; differentiable in forward and reverse mode).
 This module is the adapter: solver state or wout to Boozer tables, linear interpolation in ``s``
 between the two half-mesh rows that bracket each surface, and the NEO transport screen.
-Needs ``neo-jax >= 1.3.0`` (``pip install "vmex[neoclassical]"``).
+Needs ``neo-jax >= 1.3.1`` (``pip install "vmex[neoclassical]"``).
 """
 
 from __future__ import annotations
