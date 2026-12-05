@@ -16,8 +16,8 @@ Three GKX runs follow the equilibrium, each printed with its elapsed time:
 2. one linear run at the fastest-growing `k_y`, for the eigenfunction `φ(θ)`;
 3. a nonlinear simulation. GKX stops it when the heat-flux window statistics converge
    (`run_to = "saturation"`) or at `t_max`, whichever comes first. It sets the cost and prints its progress with
-   an estimate of the time left: at the defaults it takes about 25 minutes on one A100 GPU and much longer on CPU
-   cores. `--turbulence-tmax` caps it; below `t = 300`, the earliest start of the saturation window, the mean is
+   an estimate of the time left: at the defaults it took about 25 minutes on one A100 GPU (one Landreman-Paul QA
+   run), and on 32 CPU cores its first chunk (`t = 15`) took over 6 minutes. `--turbulence-tmax` caps it; below `t = 300`, the earliest start of the saturation window, the mean is
    indicative only.
 
 GKX chooses the solvers. Linear runs integrate in time and fall back to a Krylov eigensolve when the fit
