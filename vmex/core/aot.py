@@ -95,17 +95,20 @@ except ImportError:
 
 
 def _target(device: Any) -> str | None:
-    """Digest of the device's compile target, or None when it cannot be read.
+    """Fingerprint of the device's compile target, or None when it cannot be read.
 
-    The serialized topology is what JAX's own cache key hashes: on the CPU
-    the LLVM target triple, CPU name and feature list, on a GPU the device
-    kind.  A blob compiled for another target therefore never loads.
+    The topology is what JAX's own cache key hashes (its ``fingerprint``,
+    or before JAX 0.10 its serialized form): on the CPU it covers the LLVM
+    target triple, CPU name and feature list, on a GPU the device kind.  A
+    blob compiled for another target therefore never loads.
     """
     try:
-        topology = xla_client.get_topology_for_devices([device]).serialize()
+        topology = xla_client.get_topology_for_devices([device])
+        if hasattr(topology, "fingerprint"):
+            return str(topology.fingerprint())
+        return hashlib.sha256(topology.serialize()).hexdigest()
     except Exception:
         return None
-    return hashlib.sha256(topology).hexdigest()
 
 
 def _directory() -> Path | None:
