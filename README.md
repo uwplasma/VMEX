@@ -640,23 +640,22 @@ scores VMEX, VMEC2000 and DESC against them.
 
 ## Performance and parallel execution
 
-JAX compiles each solve once per array structure and reuses the executable for matching shapes, so
-measure first-call, cache-reload and warm costs separately, including refinement and gradients for
-optimization. CPU and GPU performance depend on resolution and workload; the dated measurements are
-in the [performance reference](https://vmex.readthedocs.io/en/latest/reference/performance.html)
-and the [benchmark records](benchmarks/).
+VMEX uses the hardware it finds. `device="auto"` runs a 3-D solve stage on the GPU when it is
+large enough to gain (100 000 units of `ns * mnmax * nznt` with 32 or more surfaces), and
+axisymmetric or smaller stages on the CPU, which uses the cores of the process's allocation (at
+most 16 XLA threads). `solve_ensemble` spreads a scan over every local GPU, and finite-difference
+probes use every available CPU. Each choice has one switch: `device=`, `devices=`, `workers=`,
+`NPROC` or `JAX_PLATFORMS=cpu`, all listed in
+[what VMEX does automatically](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html#gpu-auto-defaults).
+`vmex --doctor` prints what VMEX sees, in a form meant to be pasted into an issue.
 
-Optimizations need no worker settings. Finite-difference probes already use every
-available CPU, and an exact-Jacobian run measures no faster on 36 cores than on 1, so
-it stays one process. Independent starts on every core are an
-[advanced option](https://vmex.readthedocs.io/en/latest/howto/parallel-ensembles.html#optimizations-on-a-full-node).
+![A 16-member scan on one GPU and on four, one solve against resolution on a GPU and its host CPU, and an exact Jacobian against finite differences](docs/_static/figures/readme_parallel_scaling.webp)
 
-`vj.parallel.solve_ensemble(inputs, workers=None)` solves independent cases concurrently and returns
-results in input order, each identical to solving that input alone; `workers=1` is the serial
-baseline. Set worker and device budgets with the
-[ensemble guide](https://vmex.readthedocs.io/en/latest/howto/parallel-ensembles.html).
-
-Defaults for CPU, GPU and whole nodes, and when to change them: [running on CPU, GPU and whole nodes](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html#running-on-cpu-gpu-and-whole-nodes).
+Measured on an HPC node with A100 GPUs, float64
+(`python docs/_static/figures/sources/make_parallel_scaling_figure.py`). Scripts for each pattern are
+in [`examples/parallel`](examples/parallel): CPU threads, a scan over the GPUs of a node, a Slurm task
+farm over nodes, and an optimization with the exact Jacobian on the GPU; Slurm settings are in
+[running on an HPC system](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html#running-on-an-hpc-system).
 
 ## Running the examples
 
@@ -682,7 +681,7 @@ python examples/take_fixed_boundary_gradients.py
 | Free boundary from an MGRID table | `python examples/free_boundary_mgrid.py` | core; first `python tools/fetch_assets.py --bundle reference-nc` |
 | Field lines outside a finite-beta plasma | `python examples/vmex_fieldline_tracing_finite_beta.py` | `vmex[coils,freeb]` |
 | Effective ripple | `python examples/epsilon_effective.py` | `vmex[neoclassical]` |
-| Independent-case ensembles | `python examples/parallel_ensemble_scan.py` | core |
+| Independent-case ensembles | `python examples/parallel/threaded_cpu_solve.py` | core |
 | Open mirrors | `mirror/mirror_fixed_boundary_nonaxisymmetric.py`, `mirror/mirror_free_boundary_beta_scan.py`, `mirror/mirror_exterior_field.py` | core; the beta scan needs `vmex[coils]`; the exterior field needs a `virtual-casing-jax` with `virtual_casing_jax.mirror` |
 | Research force-balance polishing | `python examples/force_balance_polishing.py` | core |
 
