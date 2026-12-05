@@ -1339,14 +1339,14 @@ def solve_fixed_boundary(
     gradient_tolerance: float = 1.0e-11,
     require_convergence: bool = False,
     device: Any = AUTO,
-    refine_tol: float = 1.0e-10,
+    refine_tol: float = np.inf,
 ) -> SplineMirrorSolveResult:
     """Solve an open or periodic closed scalar-pressure equilibrium.
 
-    The solved state is Newton-refined to the floor of the normalized energy
-    gradient, the root the implicit derivatives linearize about; ``refine_tol``
-    is the ``max|F|`` that certifies it. Only a solve that met ``ftol`` is refined;
-    ``inf`` skips the refinement.
+    A finite ``refine_tol`` Newton-refines a solve that met ``ftol`` until
+    ``max|grad E| / |E|`` is below it (warning if it stays above), the root
+    the implicit derivatives linearize about; finite-difference checks of
+    those derivatives need it, or a very tight ``ftol``.
 
     ``device="auto"`` uses the measured mirror CPU policy; an explicit JAX
     device/platform wins, while ``device=None`` follows ordinary JAX
@@ -1555,16 +1555,17 @@ def solve_fixed_boundary(
         linear_iterations = optimization.linear_iterations
         final_linear_residual = optimization.final_linear_residual
         message = optimization.message
-    if np.isfinite(refine_tol) and np.max(np.abs(kernels.gradient(final_x))) <= config.ftol:
+    if refine_tol != np.inf and np.max(np.abs(kernels.gradient(final_x))) <= config.ftol:
         from .implicit import _newton_anchor
 
+        # Certify on the final energy, as the implicit derivatives do.
+        scale = 1.0 / abs(evaluate(np.asarray(final_x, dtype=float))[0])
         apply_preconditioner, scales, _ = _packed_spline_preconditioner(discretization, vectorizer)
-        final_x, anchored, steps, krylov = _newton_anchor(
-            final_x, kernels.gradient, lambda x: functools.partial(kernels.hessian_vector, x),
-            apply_preconditioner, scales, vectorizer.block_slices, (lower_bounds, upper_bounds),
+        final_x = _newton_anchor(
+            final_x, lambda x: scale * kernels.gradient(x),
+            lambda x: lambda v: scale * kernels.hessian_vector(x, v), apply_preconditioner, scales,
+            vectorizer.block_slices, refine_tol, "spline", bounds=(lower_bounds, upper_bounds), warn=True,
         )
-        iterations, linear_iterations = iterations + steps, linear_iterations + krylov
-        message += f"; Newton anchor |F|={anchored:.1e}" + ("" if anchored <= refine_tol else " above refine_tol")
 
     coefficient_state = discretization.project_fixed_boundary(
         unpack_coefficients(jnp.asarray(final_x)),

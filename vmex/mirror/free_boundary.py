@@ -625,14 +625,13 @@ def solve_free_boundary(
     exterior_spectral_side_density: bool = False,
     require_convergence: bool = False,
     device: Any = AUTO,
-    refine_tol: float = 1.0e-10,
+    refine_tol: float = np.inf,
 ) -> FreeBoundaryMirrorResult:
     """Solve an open free-boundary mirror in longitudinal B-spline coefficients.
 
-    The solution is Newton-refined to the floor of the coupled residual, the
-    root :func:`~vmex.mirror.implicit.free_boundary_adjoint` linearizes about;
-    ``refine_tol`` certifies it. Only a solve that met ``ftol`` is refined;
-    ``inf`` skips the refinement.
+    A finite ``refine_tol`` Newton-refines a solve that met ``ftol`` until the
+    coupled residual is below it (warning if it stays above), the root
+    :func:`~vmex.mirror.implicit.free_boundary_adjoint` linearizes about.
 
     ``device="auto"`` uses the measured mirror CPU policy; explicit devices
     and ``None`` follow the common VMEX placement contract. Numeric values
@@ -817,15 +816,14 @@ def solve_free_boundary(
                 max(1.0e-10, 0.1 * residual_max),
             ),
         )
-    if np.isfinite(refine_tol) and np.max(np.abs(residual_host(solution))) <= config.ftol:
+    if refine_tol != np.inf and np.max(np.abs(residual_host(solution))) <= config.ftol:
         from .implicit import _newton_anchor
 
-        solution, anchored, steps, krylov = _newton_anchor(
+        solution = _newton_anchor(
             solution, residual_host, problem.linear_action, problem.preconditioner(),
-            np.ones(len(problem.block_slices)), problem.block_slices, (lower, upper),
+            np.ones(len(problem.block_slices)), problem.block_slices, refine_tol, "free-boundary",
+            bounds=(lower, upper), warn=True,
         )
-        polish_steps, linear_iterations = polish_steps + steps, linear_iterations + krylov
-        polish_message += f"; Newton anchor |F|={anchored:.1e}" + ("" if anchored <= refine_tol else " above refine_tol")
 
     (
         coefficient_boundary,

@@ -5,7 +5,9 @@ Derivatives use converged equilibrium equations, not host iteration histories.
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
+import functools
 from typing import Any, Callable
 
 import jax
@@ -162,46 +164,46 @@ def _solve_implicit_system(
     return solution, iterations, relative_residual, converged
 
 
-def _newton_anchor(x, residual, linear_action, apply_preconditioner, scales, block_slices, bounds, *, max_steps=3):
-    """Newton-refine a solved state onto the residual floor of ``residual``.
+def _newton_anchor(x, residual, linear_action, apply_preconditioner, scales, block_slices, refine_tol, lane, *,
+                   bounds=(-np.inf, np.inf), warn=False, max_steps=3):
+    """Newton-refine a converged state onto the root of ``residual``.
 
     Implicit derivatives hold at the root, and their error scales with the
     residual left at the linearization point; ``ftol`` alone leaves it where
-    the optimizer stopped. Steps continue while each gains a decade and a step
-    that does not reduce ``max|F|`` is discarded. Returns the state, ``max|F|``
-    and the Newton and Krylov iteration counts.
+    the optimizer stopped. Steps continue while each gains a decade, and a step
+    that does not reduce ``max|F|`` is discarded. A state left above
+    ``refine_tol`` raises :class:`VmecConvergenceError`, or warns with
+    ``warn=True``; ``refine_tol=inf`` returns ``x`` unchanged.
     """
 
+    if not refine_tol > 0.0:
+        raise ValueError("refine_tol must be positive or inf")
     x = np.asarray(x, dtype=float)
+    if not np.isfinite(refine_tol):
+        return x
     r = np.asarray(residual(x), dtype=float)
-    norm, steps, krylov = float(np.max(np.abs(r))), 0, 0
+    norm, krylov_converged = float(np.max(np.abs(r))), True
     for _ in range(max_steps):
-        step, iterations, _, _ = _solve_implicit_system(
+        step, _, _, krylov_converged = _solve_implicit_system(
             linear_action(x), -r, apply_preconditioner, scales, block_slices, rtol=1.0e-10, max_restarts=20
         )
-        krylov += iterations
         trial = np.clip(x + step, *bounds)
         trial_r = np.asarray(residual(trial), dtype=float)
         trial_norm = float(np.max(np.abs(trial_r)))
         if not trial_norm < norm:
             break
-        x, r, norm, steps, gained = trial, trial_r, trial_norm, steps + 1, trial_norm < 0.1 * norm
+        x, r, norm, gained = trial, trial_r, trial_norm, trial_norm < 0.1 * norm
         if not gained:
             break
-    return x, norm, steps, krylov
-
-
-def _require_anchor(residual: Array, refine_tol: float, lane: str) -> None:
-    """Refuse to linearize about a state the solve did not anchor on the root."""
-
-    anchored = float(np.max(np.abs(np.asarray(residual, dtype=float))))
-    if not anchored <= refine_tol:
-        raise VmecConvergenceError(
-            f"the {lane} mirror state is not anchored on the root for these controls: "
-            f"|F| {anchored:.3e} > refine_tol {refine_tol:.1e}",
-            hint="solve with the same controls and a finite refine_tol, or pass refine_tol=inf "
-            "to differentiate at the unrefined state",
-        )
+    if norm <= refine_tol:
+        return x
+    message = (f"the {lane} mirror state is not anchored on the root: |F| {norm:.3e} > refine_tol {refine_tol:.1e}"
+               + ("" if krylov_converged else "; the Newton Krylov solve did not converge"))
+    hint = "tighten ftol or raise max_iterations, or pass refine_tol=inf to skip the anchor"
+    if warn:
+        warnings.warn(f"{message}; {hint}", RuntimeWarning, stacklevel=3)
+        return x
+    raise VmecConvergenceError(message, hint=hint)
 
 
 def _implicit_adjoint(
@@ -330,8 +332,12 @@ def _spline_implicit_problem(
     def residual(x: Array, controls: SplineFixedBoundaryParameters) -> Array:
         return jax.grad(lambda vector: energy_at(vector, controls).total / energy_scale)(x)
 
-    _require_anchor(residual(x_star, parameters), refine_tol, "spline")
     apply_preconditioner, scales, _ = _packed_spline_preconditioner(discretization, vectorizer)
+    hessian_vector = jax.jit(lambda x, v: jax.jvp(lambda y: residual(y, parameters), (x,), (v,))[1])
+    x_star = jnp.asarray(_newton_anchor(
+        x_star, jax.jit(lambda x: residual(x, parameters)), lambda x: functools.partial(hessian_vector, jnp.asarray(x)),
+        apply_preconditioner, scales, vectorizer.block_slices, refine_tol, "spline",
+    ))
     return (
         x_star,
         state_at,
@@ -556,7 +562,10 @@ def free_boundary_adjoint(
             raise ValueError("free-boundary adjoint quantity must return a scalar")
         return value
 
-    _require_anchor(residual(x_star, parameters), config.refine_tol, "free-boundary")
+    x_star = jnp.asarray(_newton_anchor(
+        x_star, problem.residual, problem.linear_action, problem.preconditioner(),
+        np.ones(len(problem.block_slices)), problem.block_slices, config.refine_tol, "free-boundary",
+    ))
     adjoint = _implicit_adjoint(
         x_star,
         parameters,

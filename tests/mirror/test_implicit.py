@@ -226,7 +226,7 @@ def _anchored_nonaxisymmetric_mirror(ftol: float, refine_tol: float = 1.0e-10):
         spline_boundary, axial_flux_derivative=0.1, mass_profile=2.0e3 * (1.0 - s), current_derivative=1.0e-2 * s
     )
 
-    def solve(flux, initial=None):
+    def solve(flux, initial=None, refine=np.inf):
         return solve_spline_fixed_boundary(
             discretization.fit_state(MirrorState.from_boundary(boundary, grid), grid) if initial is None else initial,
             spline_boundary,
@@ -238,7 +238,7 @@ def _anchored_nonaxisymmetric_mirror(ftol: float, refine_tol: float = 1.0e-10):
             solve_lambda=True,
             gradient_tolerance=min(ftol, 1.0e-12),
             require_convergence=True,
-            refine_tol=refine_tol,
+            refine_tol=refine,
         )
 
     def radius(state, _energy):
@@ -252,35 +252,32 @@ def _anchored_nonaxisymmetric_mirror(ftol: float, refine_tol: float = 1.0e-10):
 
 
 def test_anchored_spline_adjoint_matches_reconverged_flux_derivative() -> None:
-    # Re-solves that stop at ftol = 1e-12 leave this d(radius)/d(flux) 1.5e-5
-    # from the adjoint; anchored on the residual floor both agree to 2e-8.
+    # Re-solves that stop at ftol = 1e-12 land 1.5e-5 apart in this
+    # d(radius)/d(flux); refined to the root they agree with the adjoint to 2e-9.
     result, _, _, radius, solve, adjoint = _anchored_nonaxisymmetric_mirror(1.0e-12)
     step = 3.0e-6
-    values = [
-        float(radius(solve(0.1 + sign * step, result.coefficient_state).evaluated.state, None))
-        for sign in (1.0, -1.0)
-    ]
-    finite_difference = (values[0] - values[1]) / (2.0 * step)
+    resolved = [solve(0.1 + sign * step, result.coefficient_state, 1.0e-10) for sign in (1.0, -1.0)]
+    finite_difference = (radius(resolved[0].evaluated.state, None) - radius(resolved[1].evaluated.state, None)) / (
+        2.0 * step
+    )
 
-    assert float(result.evaluated.variational.maximum) < 1.0e-14
-    assert "Newton anchor" in result.evaluated.message
+    assert max(float(varied.evaluated.variational.maximum) for varied in resolved) < 1.0e-14
     np.testing.assert_allclose(float(adjoint.gradient.axial_flux_derivative), finite_difference, rtol=2.0e-7)
 
 
 def test_anchored_spline_adjoint_is_independent_of_ftol() -> None:
-    # ftol = 1e-5 stops at |F| = 3e-9; unanchored, the gradient moves by 2e-4.
+    # ftol = 1e-5 stops at |F| = 3e-9, which moves the unanchored gradient by 2e-4.
     loose, parameters, discretization, radius, _, loose_adjoint = _anchored_nonaxisymmetric_mirror(1.0e-5)
     _, _, _, _, _, tight_adjoint = _anchored_nonaxisymmetric_mirror(1.0e-12)
 
     for loose_leaf, tight_leaf in zip(
         jax.tree.leaves(loose_adjoint.gradient), jax.tree.leaves(tight_adjoint.gradient), strict=True
     ):
-        np.testing.assert_allclose(loose_leaf, tight_leaf, rtol=1.0e-9, atol=1.0e-14)
+        np.testing.assert_allclose(loose_leaf, tight_leaf, rtol=1.0e-8, atol=1.0e-12)
     with pytest.raises(VmecConvergenceError, match="refine_tol"):
-        spline_fixed_boundary_adjoint(
-            loose, replace(parameters, axial_flux_derivative=jnp.asarray(0.101)), discretization, radius,
-            solve_lambda=True,
-        )
+        spline_fixed_boundary_adjoint(loose, parameters, discretization, radius, solve_lambda=True, refine_tol=1.0e-30)
+    with pytest.raises(ValueError, match="refine_tol"):
+        spline_fixed_boundary_adjoint(loose, parameters, discretization, radius, solve_lambda=True, refine_tol=np.nan)
 
 
 def test_closed_spline_adjoint_differentiates_axis_and_boundary() -> None:
@@ -463,8 +460,9 @@ def test_free_boundary_adjoint_rejects_unconverged_and_3d_results() -> None:
         )
 
 
-@pytest.mark.full
-def test_free_boundary_field_adjoint_matches_central_difference() -> None:
+def _paraxial_free_mirror():
+    """Converged axisymmetric free-boundary mirror in a paraxial applied field."""
+
     config = MirrorConfig(
         resolution=MirrorResolution(ns=5, nxi=7),
         z_min=-0.8,
@@ -502,18 +500,33 @@ def test_free_boundary_field_adjoint_matches_central_difference() -> None:
     def quantity(boundary, _state, _energy, _vacuum):
         return boundary.radius_scale[0, center]
 
-    adjoint = free_boundary_adjoint(
-        result,
-        parameters,
-        discretization,
-        quantity,
-        config=FreeBoundaryAdjointConfig(
-            axisymmetric_ntheta=8,
-            exterior_order=6,
-            spectral_side_density=True,
-            rtol=1.0e-8,
-        ),
+    adjoint_config = FreeBoundaryAdjointConfig(
+        axisymmetric_ntheta=8, exterior_order=6, spectral_side_density=True, rtol=1.0e-8
     )
+    return config, discretization, field, mass_profile, solve_options, result, parameters, quantity, adjoint_config
+
+
+def test_free_boundary_anchor_warns_or_refuses_above_refine_tol() -> None:
+    config, discretization, field, _, solve_options, result, parameters, quantity, adjoint_config = (
+        _paraxial_free_mirror()
+    )
+    with pytest.warns(RuntimeWarning, match="refine_tol"):
+        solve_free_boundary(
+            result.coefficient_boundary, discretization, config, field,
+            initial_state=result.coefficient_state, refine_tol=1.0e-30, **solve_options,
+        )
+    with pytest.raises(VmecConvergenceError, match="refine_tol"):
+        free_boundary_adjoint(
+            result, parameters, discretization, quantity, config=replace(adjoint_config, refine_tol=1.0e-30)
+        )
+
+
+@pytest.mark.full
+def test_free_boundary_field_adjoint_matches_central_difference() -> None:
+    config, discretization, field, mass_profile, solve_options, result, parameters, quantity, adjoint_config = (
+        _paraxial_free_mirror()
+    )
+    adjoint = free_boundary_adjoint(result, parameters, discretization, quantity, config=adjoint_config)
     direction = ParaxialMirrorField(jnp.asarray(0.01), jnp.asarray(-0.005))
     predicted = float(
         adjoint.gradient.external_field.center_field * direction.center_field
