@@ -18,6 +18,7 @@ and is actually used — is:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 import contextlib
 import functools
@@ -485,6 +486,14 @@ def _configure_compilation_cache(jax_module: Any, cache_dir: str | None) -> None
     if cache_dir is None:
         return
     _drop_unreadable_entries()
+
+    def setting(name: str, value: Callable[[], Any]) -> None:
+        # ``value`` is evaluated here, so a malformed variable is reported like a refused key.
+        try:
+            jax_module.config.update(name, value())
+        except Exception as error:
+            _cache_notice(cache_dir, name, error)
+
     try:
         # Keep the directory small before anything writes to it: every write
         # re-scans it (see _prune_cache_entries).  0 disables the bound.
@@ -492,69 +501,56 @@ def _configure_compilation_cache(jax_module: Any, cache_dir: str | None) -> None
         if max_entries > 0:
             _prune_cache_entries(cache_dir, max_entries,
                                  _default_cache_max_size(cache_dir))
-    except Exception:
-        pass
-    try:
-        jax_module.config.update("jax_enable_compilation_cache", True)
-    except Exception:
-        pass
-    try:
-        jax_module.config.update("jax_compilation_cache_dir", cache_dir)
-    except Exception:
-        pass
-    try:
-        # Store every compilation. The 1 s floor JAX defaults to left most of
-        # the polishing path's programs unstored - hundreds of sub-second
-        # compiles whose reload savings add up: the polished shaped-tokamak
-        # CLI rerun measured 60.6 s at floor 1 versus 31.6 s at floor 0
-        # (first runs 81.5 s versus 90.7 s, the write cost, paid once). Disk
-        # stays bounded by the eviction cap configured below.
-        min_compile = _env("CACHE_MIN_COMPILE_TIME_SECS", "0")
-        jax_module.config.update("jax_persistent_cache_min_compile_time_secs", float(min_compile))
-    except Exception:
-        pass
-    try:
-        min_entry = _env("CACHE_MIN_ENTRY_SIZE_BYTES", "-1")
-        jax_module.config.update("jax_persistent_cache_min_entry_size_bytes", int(min_entry))
-    except Exception:
-        pass
-    try:
-        xla_caches = _env("PERSISTENT_CACHE_XLA_CACHES").strip()
-        if not xla_caches:
-            platform_name = os.environ.get("JAX_PLATFORM_NAME", "").strip().lower()
-            platforms = os.environ.get("JAX_PLATFORMS", "").strip().lower()
-            visible_cuda = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip().lower()
-            gpu_requested = (
-                platform_name in ("gpu", "cuda")
-                or any(part.strip() in ("gpu", "cuda") for part in platforms.split(","))
-                or visible_cuda not in ("", "-1", "none", "no")
-            )
-            xla_caches = "xla_gpu_per_fusion_autotune_cache_dir" if gpu_requested else "none"
-        if xla_caches.lower() not in ("", "none", "0", "false", "no", "off"):
-            jax_module.config.update("jax_persistent_cache_enable_xla_caches", xla_caches)
-    except Exception:
-        pass
-    try:
-        # JAX's own eviction stays off (its default, -1): with it on, every
-        # cache write scans the directory under a lock (first gradient of a
-        # bundled deck, cold: 40.0 s against 22.9 s).  VMEX bounds the
-        # directory itself in _prune_cache_entries.  Without eviction JAX
-        # writes entries without its lock; a reader that meets a half-written
-        # entry warns and recompiles, and every entry is a valid executable
-        # for its key.  VMEX_COMPILATION_CACHE_MAX_SIZE=<bytes> turns JAX's
-        # bounded cache back on.
-        max_size = _env("COMPILATION_CACHE_MAX_SIZE")
-        if max_size:
-            jax_module.config.update("jax_compilation_cache_max_size", int(max_size))
-    except Exception:
-        pass
-    try:
-        explain = _env("EXPLAIN_CACHE_MISSES")
-        if explain.strip().lower() not in ("", "0", "false", "no"):
-            jax_module.config.update("jax_explain_cache_misses", True)
-    except Exception:
-        pass
+    except Exception as error:
+        _cache_notice(cache_dir, "VMEX_CACHE_MAX_ENTRIES", error)
+    setting("jax_enable_compilation_cache", lambda: True)
+    setting("jax_compilation_cache_dir", lambda: cache_dir)
+    # Store every compilation. The 1 s floor JAX defaults to left most of
+    # the polishing path's programs unstored - hundreds of sub-second
+    # compiles whose reload savings add up: the polished shaped-tokamak
+    # CLI rerun measured 60.6 s at floor 1 versus 31.6 s at floor 0
+    # (first runs 81.5 s versus 90.7 s, the write cost, paid once). Disk
+    # stays bounded by the eviction cap configured below.
+    setting("jax_persistent_cache_min_compile_time_secs",
+            lambda: float(_env("CACHE_MIN_COMPILE_TIME_SECS", "0")))
+    setting("jax_persistent_cache_min_entry_size_bytes",
+            lambda: int(_env("CACHE_MIN_ENTRY_SIZE_BYTES", "-1")))
+    xla_caches = _env("PERSISTENT_CACHE_XLA_CACHES").strip()
+    if not xla_caches:
+        platform_name = os.environ.get("JAX_PLATFORM_NAME", "").strip().lower()
+        platforms = os.environ.get("JAX_PLATFORMS", "").strip().lower()
+        visible_cuda = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip().lower()
+        gpu_requested = (
+            platform_name in ("gpu", "cuda")
+            or any(part.strip() in ("gpu", "cuda") for part in platforms.split(","))
+            or visible_cuda not in ("", "-1", "none", "no")
+        )
+        xla_caches = "xla_gpu_per_fusion_autotune_cache_dir" if gpu_requested else "none"
+    if xla_caches.lower() not in ("", "none", "0", "false", "no", "off"):
+        setting("jax_persistent_cache_enable_xla_caches", lambda: xla_caches)
+    # JAX's own eviction stays off (its default, -1): with it on, every
+    # cache write scans the directory under a lock (first gradient of a
+    # bundled deck, cold: 40.0 s against 22.9 s).  VMEX bounds the
+    # directory itself in _prune_cache_entries.  Without eviction JAX
+    # writes entries without its lock; a reader that meets a half-written
+    # entry warns and recompiles, and every entry is a valid executable
+    # for its key.  VMEX_COMPILATION_CACHE_MAX_SIZE=<bytes> turns JAX's
+    # bounded cache back on.
+    max_size = _env("COMPILATION_CACHE_MAX_SIZE")
+    if max_size:
+        setting("jax_compilation_cache_max_size", lambda: int(max_size))
+    if _env("EXPLAIN_CACHE_MISSES").strip().lower() not in ("", "0", "false", "no"):
+        setting("jax_explain_cache_misses", lambda: True)
 
+
+def _cache_notice(cache_dir: str, what: str, error: BaseException) -> None:
+    """Say once per process that part of the compile-cache setup was skipped, and why."""
+    from .core.errors import notice_once
+
+    notice_once("cache-setup", (
+        f"VMEX could not apply {what} to its compile cache in {cache_dir} ({type(error).__name__}: {error}); "
+        "solves still run but may compile more than needed. Fix or unset the VMEX_* cache variable it names, "
+        "or set VMEX_COMPILATION_CACHE=0 to turn the cache off"))
 
 _MAP_LIMIT_FILE = "/proc/sys/vm/max_map_count"
 _MAPS_FILE = "/proc/self/maps"

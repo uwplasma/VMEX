@@ -602,8 +602,8 @@ def test_machine_fingerprint_is_stable_and_platform_scoped(monkeypatch):
 
 
 def test_configure_compilation_cache_applies_and_survives_failures(monkeypatch):
-    """Every cache knob is applied to a healthy config and every failing
-    knob is swallowed (the import path must never break over tuning)."""
+    """Every cache knob is applied to a healthy config; a failing knob is
+    skipped with one notice (the import path must never break over tuning)."""
     from vmex import _compat
 
     class Config:
@@ -646,7 +646,8 @@ def test_configure_compilation_cache_applies_and_survives_failures(monkeypatch):
     assert ups.get("jax_explain_cache_misses") is True
     assert ups.get("jax_persistent_cache_enable_xla_caches") == "all"
 
-    # Every knob failing individually must not raise.
+    # Every knob failing individually must not raise, and is said once.
+    monkeypatch.setattr("vmex.core.errors._NOTICED", set())
     jx = Jax(fail_keys={
         "jax_enable_compilation_cache", "jax_compilation_cache_dir",
         "jax_persistent_cache_min_compile_time_secs",
@@ -654,8 +655,17 @@ def test_configure_compilation_cache_applies_and_survives_failures(monkeypatch):
         "jax_persistent_cache_enable_xla_caches",
         "jax_compilation_cache_max_size", "jax_explain_cache_misses",
     })
-    _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
-    assert jx.config.updates == {}
+    with pytest.warns(RuntimeWarning, match="could not apply jax_enable_compilation_cache") as seen:
+        _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
+    assert jx.config.updates == {} and len(seen) == 1
+
+    # A malformed variable is skipped with the same notice; the other knobs apply.
+    monkeypatch.setattr("vmex.core.errors._NOTICED", set())
+    monkeypatch.setenv("VMEX_CACHE_MIN_ENTRY_SIZE_BYTES", "1kB")
+    jx = Jax()
+    with pytest.warns(RuntimeWarning, match="jax_persistent_cache_min_entry_size_bytes .*ValueError"):
+        _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
+    assert jx.config.updates["jax_compilation_cache_dir"] == "/tmp/vmex-cache-test"
 
 
 # ---------------------------------------------------------------------------
