@@ -114,9 +114,9 @@ on-axis field gives zero trapped fraction while a QI :math:`B_0(\varphi)`
 with a finite mirror ratio stays finite.  Symmetric and LASYM equilibria use
 their own full-surface angular grids.
 
-Reading an older WOUT sets ``vmex_diagnostics_schema`` to zero and
-``vmex_trapped_fraction`` to ``None``; rewriting that object does not add the
-extension.
+Reading a WOUT without these names sets ``vmex_diagnostics_schema`` to zero
+and ``vmex_trapped_fraction`` to ``None``; rewriting that object does not add
+the extension.
 
 Parity with VMEC2000
 ~~~~~~~~~~~~~~~~~~~~

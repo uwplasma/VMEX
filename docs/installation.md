@@ -62,16 +62,11 @@ can reproduce each step yourself.
 pip install "vmex[all]"
 ```
 
-Installing into an environment that already holds older packages is
-supported: every floor (and the floors those packages declare, such as
-solvax's `equinox>=0.13.3`) upgrades an older copy instead of keeping it, and a
-nightly CI lane installs `vmex[all]` over a stale environment to keep it so.
-
-DESC (`desc-opt`, which requires `jax<0.10`) and other packages that cap JAX
-below 0.10 need their own environment: `vmex[turbulence]` and `vmex[all]`
-require `jax>=0.10.1`, so pip either upgrades JAX past their cap (and warns)
-or cannot resolve. The core `pip install vmex` still accepts JAX 0.9.2 and can
-share an environment with DESC.
+Installing over older packages upgrades each one below its floor; a nightly
+CI lane installs `vmex[all]` over a stale environment. A package that caps JAX
+shares the environment as long as its range overlaps VMEX's: DESC 0.17.4
+accepts `jax>=0.6.2,<=0.12.0.1`, and `vmex[turbulence]` and `vmex[all]` need
+`jax>=0.10.1`.
 
 ## Messages that stop a command
 
@@ -111,17 +106,18 @@ pip install -e .          # editable install, recommended for development
 ## Float64 and other JAX settings
 
 VMEC's numerics require double precision. `import vmex` changes no
-`jax.config` setting. VMEX's settings are applied in one place,
-`vmex.configure()`:
+`jax.config` setting; `vmex.configure()` applies VMEX's settings:
 
 - float64 (`jax_enable_x64`);
-- the machine-scoped persistent compilation cache;
+- the machine-scoped persistent compilation cache (off for jaxlib below 0.10);
 - synchronous CPU dispatch;
-- JAX logging at `ERROR`.
+- JAX logging at `ERROR`;
+- thread-count defaults (`NPROC`, `OPENBLAS_NUM_THREADS`) from the CPUs
+  available to the process.
 
-The `vmex` command calls it. In Python it runs on first use of `vmex.core`
-or `vmex.mirror`, unless you called it first or set `JAX_ENABLE_X64`
-yourself. Call it explicitly to choose:
+The `vmex` command calls it, and Python calls it on first use of `vmex.core`
+or `vmex.mirror` unless you called it first (an explicit `JAX_ENABLE_X64`
+sets its `x64`). Call it yourself to choose:
 
 ```python
 import vmex
@@ -130,10 +126,11 @@ vmex.configure()                          # the defaults above
 vmex.configure(compilation_cache=False)   # float64, no persistent cache
 ```
 
-Only these environment defaults are still set at `import vmex`, because XLA
-reads them once, before its backend starts (an explicit value always wins):
-`XLA_FLAGS` additions for CPU, `TF_CPP_MIN_LOG_LEVEL`, `ABSL_MIN_LOG_LEVEL` and
-`GLOG_minloglevel`. Child processes inherit them.
+`import vmex` sets the environment defaults XLA reads once at backend start
+(an explicit value wins; child processes inherit them): `XLA_FLAGS` (a
+CUDA-graph flag, plus a codegen split on macOS), `XLA_PYTHON_CLIENT_PREALLOCATE=false`
+(`VMEX_GPU_PREALLOCATE=1` keeps JAX's preallocation), `TF_CPP_MIN_LOG_LEVEL`,
+`ABSL_MIN_LOG_LEVEL` and `GLOG_minloglevel`.
 
 | `configure()` argument | Default | Overridden by |
 |---|---|---|
@@ -147,22 +144,18 @@ The solver refuses to run in float32 (`vmex.configure(x64=False)` or
 
 ## GPU support
 
-GPU-enabled JAX is intentionally not forced by VMEX because the right wheel
-depends on your platform and CUDA/ROCm version. Install the CPU package
-first, then install JAX for your accelerator following the
-[official JAX installation matrix](https://docs.jax.dev/en/latest/installation.html),
-e.g.:
+VMEX does not pick the GPU wheel, which depends on the platform and the
+CUDA/ROCm version. Install the CPU package, then JAX for your accelerator from
+the [JAX installation matrix](https://docs.jax.dev/en/latest/installation.html),
+for example:
 
 ```console
 pip install -U "jax[cuda13]"
 ```
 
-CUDA 13 wheels currently require an NVIDIA driver version of at least 580
-and a Python version supported by the current JAX release. On older Python
-versions, package resolution can select an older JAX release whose
-accelerator extras differ; always confirm the result with `vmex --doctor`.
-CUDA 12, ROCm, TPU, and platform-specific alternatives remain documented in
-JAX's installation matrix.
+CUDA 13 wheels need NVIDIA driver 580 or newer. On an older Python, pip may
+resolve an older JAX whose accelerator extras differ; confirm with
+`vmex --doctor`. CUDA 12, ROCm and TPU are in the same matrix.
 
 ### Windows with WSL2 and NVIDIA GPUs
 
@@ -193,17 +186,12 @@ python -m pip install --upgrade "jax[cuda13]>=0.10.1"
 vmex --doctor
 ```
 
-Use the CUDA extra selected by the current official JAX installation matrix
-if CUDA 13 is not appropriate. A healthy report must show the `gpu` backend,
-at least one `cuda:` device, and a passed JIT device probe. VMEX retains
-error-level XLA logging: setting `TF_CPP_MIN_LOG_LEVEL=3` would hide genuine
-CUDA failures and is not recommended. Disabling VMEX's persistent cache also
-removes the PJRT cache-hit message on affected JAX releases, but makes cold
-processes slower and is not the fix.
+A healthy report shows the `gpu` backend, at least one `cuda:` device and a
+passed JIT device probe. Do not set `TF_CPP_MIN_LOG_LEVEL=3`: it also hides
+real CUDA errors.
 
-VMEX then picks CPU or GPU per forward solve using a measured device policy —
-when the GPU actually pays off, and how to pin a device explicitly, is
-{doc}`howto/run-on-gpu`.
+VMEX picks CPU or GPU per forward solve from a measured policy; {doc}`howto/run-on-gpu`
+says when the GPU pays off and how to pin a device.
 
 ## Build the documentation locally
 
