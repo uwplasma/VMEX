@@ -45,14 +45,6 @@ def qi_eq():
 
 
 @pytest.fixture(scope="module")
-def tok_eq():
-    """Circular tokamak: strongly non-omnigenous (M=0, N=1) reference."""
-    eq = opt.solve_equilibrium(VmecInput.from_file(DATA_DIR / "input.circular_tokamak"))
-    assert eq.result.converged
-    return eq
-
-
-@pytest.fixture(scope="module")
 def qa_eq():
     """Landreman-Paul QA (low res): quasi-axisymmetric, i.e. not QI."""
     return opt.solve_equilibrium(
@@ -199,21 +191,21 @@ def test_residual_zero_on_analytic_qi_field():
     assert float(out_qa["total"]) > 1e-3
 
 
-def test_qi_deck_far_below_circular_tokamak(qi_eq, tok_eq):
+def test_qi_deck_far_below_circular_tokamak(qi_eq, circular_tokamak_eq):
     qi = omn.QIResidual(SURFACES, **FAST)
     total_qi = float(qi.total(qi_eq))
-    total_tok = float(qi.total(tok_eq))
+    total_tok = float(qi.total(circular_tokamak_eq))
     assert np.isfinite(total_qi) and np.isfinite(total_tok)
     assert total_tok > 1e-2                      # tokamak: badly non-QI
     assert total_qi < total_tok / 20.0           # QI deck: far below
 
 
 @pytest.mark.full
-def test_ordering_matches_wout_engine(qi_eq, tok_eq, qa_eq):
+def test_ordering_matches_wout_engine(qi_eq, circular_tokamak_eq, qa_eq):
     """Deck ordering agrees with the host booz_xform QI residual."""
     pytest.importorskip("booz_xform_jax")
     qi = omn.QIResidual(SURFACES, **FAST)
-    eqs = {"qi": qi_eq, "tok": tok_eq, "qa": qa_eq}
+    eqs = {"qi": qi_eq, "tok": circular_tokamak_eq, "qa": qa_eq}
     mine = {k: float(qi.total(eq)) for k, eq in eqs.items()}
     wout = {k: float(opt.quasi_isodynamic_residual_from_wout(
         eq, surfaces=list(SURFACES))["total"]) for k, eq in eqs.items()}
@@ -259,7 +251,9 @@ def test_surface_chunked_boozer_matches_unchunked_value_and_gradient(qi_eq):
 @pytest.mark.full
 def test_least_squares_implicit_composes():
     """Full QI boundary gradient is finite and agrees in both AD directions."""
-    inp = VmecInput.from_file(DATA_DIR / "input.minimal_seed_nfp2")
+    # Optimized nfp 2 QI deck (finite rotational transform): its fixed-point
+    # anchor certifies at the default refine_tol, unlike a zero-iota seed.
+    inp = VmecInput.from_file(DATA_DIR / "input.nfp2_QI")
     qi = omn.QIResidual((0.3, 0.7), mboz=8, nboz=8, nphi=41, nalpha=9, n_levels=6)
     problem = opt.VmecProblem.from_tuples(
         inp,

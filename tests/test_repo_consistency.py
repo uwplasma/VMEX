@@ -13,6 +13,7 @@ import importlib.util
 import inspect
 import json
 import re
+import subprocess
 import sys
 try:
     import tomllib
@@ -73,9 +74,8 @@ def _tool(name: str):
 
 
 def test_release_metadata_agrees() -> None:
-    citation = next(line.split(":", 1)[1].strip() for line in _read("CITATION.cff").splitlines()
-                    if line.startswith("version:"))
-    assert vmex.__version__ == PROJECT["version"] == citation
+    assert vmex.__version__ == PROJECT["version"]
+    assert not re.search(r"^(version|date-released):", _read("CITATION.cff"), re.MULTILINE)  # the release tag has them
     find = PYPROJECT["tool"]["setuptools"]["packages"]["find"]
     assert find["include"] == ["vmex*"]
     assert {"tests*", "docs*", "examples*", "tools*"} <= set(find["exclude"])
@@ -88,61 +88,146 @@ def test_release_metadata_agrees() -> None:
     assert not {"plots", "plot", "qi", "booz"} & set(EXTRAS)
 
 
-def _floors(*extras: str, python: str = "3.11") -> dict[str, str]:
-    floors: dict[str, str] = {}
-    for dep in [*PROJECT["dependencies"], *(r for name in extras for r in EXTRAS[name])]:
-        requirement = Requirement(dep)
-        if requirement.marker is not None and not requirement.marker.evaluate({"python_version": python}):
-            continue  # floors that apply to another Python (jax, scipy)
-        for spec in (s for s in requirement.specifier if s.operator == ">="):
-            floors[requirement.name] = max(floors.get(requirement.name, spec.version),
-                                           spec.version, key=Version)
-    return floors
+def _reference_floors(*extras: str, python: str) -> dict[str, str]:
+    """``vmex._compat.floors`` recomputed with tomllib and packaging, the reference TOML and PEP 508 parsers."""
+    found: dict[str, str] = {}
+    for extra, lines in (("", PROJECT["dependencies"]), *EXTRAS.items()):
+        for req in map(Requirement, lines if extra in ("", *extras) else ()):
+            if req.marker is None or req.marker.evaluate({"python_version": python, "extra": extra}):
+                for spec in (spec for spec in req.specifier if spec.operator == ">="):
+                    name = re.sub(r"[-_.]+", "-", req.name).lower()
+                    found[name] = max(found.get(name, spec.version), spec.version, key=Version)
+    return found
 
 
-def test_declared_floors_match_every_copy() -> None:
-    from vmex._compat import OPTIONAL_MINIMUMS
-
-    core = _floors(python=".".join(map(str, sys.version_info[:2])))
-    assert {name: Version(core[name]).release for name in vmex._MINIMUM_VERSIONS} \
-        == vmex._MINIMUM_VERSIONS
-    everything = _floors(*EXTRAS)
-    assert {name: everything[name] for name in OPTIONAL_MINIMUMS} == OPTIONAL_MINIMUMS
-    readme = _read("README.md")
-    quoted = dict(re.findall(r'"([A-Za-z0-9_.-]+)>=([0-9][^"]*)"', readme))
-    assert {"solvax", "booz_xform_jax", "essos", "virtual-casing-jax", "gkx", "dkx"} <= set(quoted)
-    # Optional integrations can require a newer version than the core install.
-    assert all(core.get(n, everything[n]) == f for n, f in quoted.items() if n not in {"jax", "jaxlib"})
-    for extra in ("all", "alfven", "coils", "freeb", "neoclassical", "turbulence", "optimizers"):
-        assert f'pip install "vmex[{extra}]"' in readme, extra
-    nightly = WORKFLOWS["nightly.yml"]
-    lane = nightly[nightly.index("if: matrix.install == 'floors'"):]
-    pins = dict(re.findall(r"([A-Za-z0-9_.-]+)==(\S+)", lane[:lane.index("- name:")]))
-    for name, floor in _floors("coils", "freeb", "neoclassical", "turbulence").items():
-        assert Version(pins[name]) == Version(floor), (name, floor)
-
-
-@pytest.mark.parametrize("found, message", [
-    (None, 'essos>=0.24.0; run: pip install "essos>=0.24.0"'),
-    ("0.19.2", 'essos>=0.24.0 (found 0.19.2); run: pip install -U "essos>=0.24.0"'),
-])
-def test_require_optional_names_the_fix(monkeypatch, found, message) -> None:
+@pytest.mark.parametrize("source", ["pyproject", "metadata"])
+def test_floors_match_the_reference_parsers(monkeypatch, source) -> None:
+    """A checkout reads pyproject.toml and a wheel its metadata: both give the floors packaging gives."""
     from vmex import _compat
 
-    def version(name):
+    monkeypatch.setattr(_compat, "__file__", str(ROOT / ("" if source == "pyproject" else "missing") / "vmex" / "x.py"))
+    version, extras = _compat.declared.__wrapped__()
+    if version == "0+unknown":
+        pytest.skip("a checkout on PYTHONPATH has no installed metadata")
+    assert version == PROJECT["version"], "stale installed metadata: pip install -e ."
+    assert source == "metadata" or extras == {"": PROJECT["dependencies"], **EXTRAS}
+    monkeypatch.setattr(_compat, "declared", lambda: (version, extras))
+    for python in ("3.10", "3.11", "3.12", "3.13"):
+        for chosen in [(), *((extra,) for extra in EXTRAS), tuple(EXTRAS)]:
+            assert _compat.floors(*chosen, python=python) == _reference_floors(*chosen, python=python)
+
+
+_STATED_FLOOR = re.compile(r"([A-Za-z][\w.-]*)['\"`]?\s*(?:>=|≥)\s*v?(\d+(?:\.\d+)*)"
+                           r"|([A-Za-z][\w-]*)\s+v?(\d+(?:\.\d+)+)\s+or\s+(?:later|newer)")
+
+
+def test_floors_are_written_once() -> None:
+    """pyproject.toml is the only place a dependency floor is written; everything else reads it.
+
+    Forbidden in README, docs, examples, ``vmex/``, ``tools/`` and pyproject comments: ``name >= V``,
+    ``name ≥ V`` and ``name V or later/newer`` for a declared requirement with ``V`` at or below its floor,
+    the forms install instructions take.  A version above the floor (a feature that needs more) is allowed,
+    and other phrasings (``V+``, ``at least V``, history) are not checked.
+    """
+    from packaging.utils import canonicalize_name
+
+    highest = {canonicalize_name(name): max(Version(_reference_floors(*EXTRAS, python=python).get(name, "0"))
+                                            for python in ("3.10", "3.13")) for name in _reference_floors(*EXTRAS, python="3.13")}
+    assert {"jax", "scipy", "solvax", "booz-xform-jax", "essos", "virtual-casing-jax", "gkx", "dkx"} <= set(highest)
+    texts = {rel: _read(rel) for rel in subprocess.run(
+        ["git", "ls-files", "README.md", "docs", "examples", "vmex", "tools"], cwd=ROOT,
+        capture_output=True, text=True, check=True).stdout.split() if rel.endswith((".md", ".rst", ".py"))}
+    texts["pyproject.toml"] = "\n".join(line for line in _read("pyproject.toml").splitlines() if line.lstrip().startswith("#"))
+    stated = [(rel, match[0]) for rel, text in texts.items() for match in _STATED_FLOOR.finditer(text)
+              if (name := canonicalize_name(match[1] or match[3])) in highest
+              and Version(match[2] or match[4]) <= highest[name]]
+    assert not stated, f"floors restated outside pyproject.toml (name the extra instead): {stated}"
+    for extra in ("all", "alfven", "coils", "freeb", "neoclassical", "turbulence", "optimizers"):
+        assert f'pip install "vmex[{extra}]"' in texts["README.md"], extra
+    nightly = WORKFLOWS["nightly.yml"]
+    lane = nightly[nightly.index("if: matrix.install == 'floors'"):]
+    lane = lane[:lane.index("- name:")]
+    assert "tools/dependency_floors.py coils turbulence freeb neoclassical" in lane
+    assert not {canonicalize_name(name) for name in re.findall(r"([\w.-]+)==", lane)} & set(highest)
+    printed = subprocess.run([sys.executable, str(ROOT / "tools" / "dependency_floors.py"), "coils"],
+                             capture_output=True, text=True, check=True).stdout.split()
+    py = "%d.%d" % sys.version_info[:2]
+    assert printed == [f"{name}=={floor}" for name, floor in _reference_floors("coils", python=py).items()]
+
+
+@pytest.mark.parametrize("marker", ["python_version >= '3.11' or python_version < '3.10'", "'3.11' <= python_version",
+                                    "python_version ~= '3.11'", "platform_machine == 'x86_64'", "os_name in 'posix'"])
+def test_unsupported_markers_raise(monkeypatch, marker) -> None:
+    from vmex import _compat
+
+    monkeypatch.setattr(_compat, "declared", lambda: ("0", {"": [f"jax>=0.9.2; {marker}"]}))
+    with pytest.raises(ValueError, match="unsupported marker in pyproject.toml"):
+        _compat.floors()
+
+
+@pytest.mark.parametrize("name, found, source, message", [
+    ("essos", None, None, 'essos>=9.1; run: pip install "essos>=9.1"'),
+    ("essos", "0.19.2", None, 'essos>=9.1 (found 0.19.2); run: pip install -U "essos>=9.1"'),
+    ("essos", None, "0.19.2", 'essos>=9.1 (found 0.19.2); run: pip install -U "essos>=9.1"'),  # a source checkout
+    ("essos", None, "9.2", None),
+    ("essos", None, "", "has no version to check"),
+    ("dkx", None, None, "dkx, which requires Python 9.0 or newer"),
+    ("gkx", None, None, 'gkx; run: pip install "vmex[turbulence]"'),
+    ("unknown-package", None, None, 'unknown-package; run: pip install "unknown-package"'),
+])
+def test_require_optional_names_the_fix(monkeypatch, name, found, source, message) -> None:
+    """Metadata decides, else an importable checkout's ``__version__``; without a floor the hint names
+    the Python or the extra."""
+    from vmex import _compat
+
+    def version(dist):
         if found is None:
-            raise _compat.importlib_metadata.PackageNotFoundError(name)
+            raise _compat.importlib_metadata.PackageNotFoundError(dist)
         return found
 
+    monkeypatch.setattr(_compat, "declared", lambda: ("0", {"": ["essos>=9.1"], "turbulence": ["gkx"],
+                                                          "neoclassical": ["dkx>=1; python_version >= '9.0'"]}))
+    assert _compat.floor("essos") == "9.1" and _compat.floor("dkx") is None
     monkeypatch.setattr(_compat.importlib_metadata, "version", version)
-    with pytest.raises(ImportError, match=re.escape("alpha-particle tracing needs " + message)):
-        _compat.require_optional("essos", "alpha-particle tracing")
+    monkeypatch.setattr(_compat, "_module_version", lambda dist: source)
+    if source == "":
+        with pytest.warns(RuntimeWarning, match=message):
+            _compat.require_optional(name, "f")
+    elif message is None:
+        _compat.require_optional(name, "f")
+    else:
+        with pytest.raises(_compat.OptionalDependencyError, match=re.escape(f"f needs {message}")):
+            _compat.require_optional(name, "f")
+    monkeypatch.setattr(_compat, "declared", lambda: ("0+unknown", {"": []}))  # no metadata and no pyproject
+    assert _compat.floors() == {} and _compat.floor("essos") is None
+
+
+@pytest.mark.parametrize("call, package", [
+    ("vmex.core.neoclassical:epsilon_effective_3_2_from_boozer", "neo-jax"),
+    ("vmex.core.fastion:fast_ion_from_state", "neo-jax"),
+    ("vmex.core.single_stage:coils_around_boundary", "essos"),
+    ("vmex.core.turbulence:flux_tube_geometry", "gkx"),
+    ("vmex.core.virtual_casing:plasma_field_on_boundary", "virtual-casing-jax"),
+])
+def test_optional_api_entry_points_name_the_install_command(monkeypatch, call, package) -> None:
+    """Each public entry into an optional package checks it first, so a missing one names the fix."""
+    import importlib
+
+    from vmex import _compat
+
+    module, name = call.split(":")
+    function = getattr(importlib.import_module(module), name)
+    monkeypatch.setattr(_compat, "_module_version", lambda dist: None)
+    monkeypatch.setattr(_compat.importlib_metadata, "version", lambda dist: (_ for _ in ()).throw(
+        _compat.importlib_metadata.PackageNotFoundError(dist)))
+    with pytest.raises(ImportError, match=re.escape(f'pip install "{package}>=')):
+        function(*[None] * (function.__code__.co_argcount - len(function.__defaults__ or ())))
 
 
 def test_import_guard_names_the_fix_and_skips_unknown_metadata(monkeypatch) -> None:
     monkeypatch.setattr(vmex, "_package_version",
                         lambda name: "1.14.1" if name == "scipy" else "0.11.1")
-    floor = re.escape(".".join(map(str, vmex._MINIMUM_VERSIONS["scipy"])))
+    floor = re.escape(vmex._floors()["scipy"])
     with pytest.raises(ImportError, match=rf'scipy >= {floor} \(found 1\.14\.1\).*pip install -U "scipy>={floor}"'):
         vmex._check_supported_versions()
 
@@ -295,7 +380,7 @@ def test_capability_contract_is_rendered_and_evidenced() -> None:
         assert all((ROOT / path).is_file() for path in row["evidence"])
     free = [row for row in data["rows"] if row["topology"] == "toroidal" and row["boundary"] == "free"]
     assert free and all(row["coupled_ad"] and row["jvp"] == "not-available" and row["vjp"] == "limited"
-                        and "experimental CPU" in row["scope"] for row in free)
+                        and "experimental reverse-mode" in row["scope"] for row in free)
     mirror = next(row for row in data["rows"] if row["id"] == "mirror-open-free-axisymmetric-supported")
     assert mirror["beta_max"] == _record(
         "benchmarks/mirror_free_boundary_axisymmetric.json")["case"]["supported_beta_max"]
@@ -476,3 +561,26 @@ def test_tracked_text_has_no_machine_paths_or_ai_mentions():
         for name, pattern in patterns.items():
             bad += [f"{rel}: {name}: {m.group(0)}" for m in re.finditer(pattern, text)]
     assert not bad, "\n".join(bad[:20])
+
+
+def test_tests_keep_solves_in_the_result_cache(tmp_path, monkeypatch):
+    """Solves kept between runs go through ``conftest.result_cache``.
+
+    A fixed ``/tmp`` path is shared by every user of a cluster node (the
+    second user cannot write it) and by every backend, so a GPU run would
+    check the results a CPU run left behind.
+    """
+    import tempfile
+
+    from tests.conftest import result_cache
+
+    fixed = [p.name for p in (ROOT / "tests").rglob("test_*.py")
+             if re.search(r"""(Path|open|os\.path\.join)\(\s*["']/tmp|gettempdir\(\)\)""", p.read_text())]
+    assert not fixed, fixed
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    path = result_cache("probe")
+    assert path.is_dir() and path.parent.parent == tmp_path
+    import jax
+    assert path.name.startswith("probe-") and path.name.endswith(
+        f"{jax.default_backend()}-x64{int(jax.config.jax_enable_x64)}")
+    assert path.parent.stat().st_mode & 0o077 == 0

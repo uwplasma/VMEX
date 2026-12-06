@@ -674,25 +674,30 @@ def scalfor(
     block is solved on rows ``0..jmax-1``, the ``m >= 1`` blocks on rows
     ``1..jmax-1`` with the axis row of the solution set to zero.  Rows
     ``>= jmax`` (the fixed edge in fixed-boundary mode) keep the input force.
+    All columns go through one batched solve: row 0 of an ``m >= 1`` system
+    is replaced by the decoupled row ``dx[1] * x[0] = 0``, which leaves its
+    rows ``>= 1``, pivots and acceptance checks unchanged.
 
     Parameters
     ----------
     force:
-        ``(ns, mpol, ntor+1)`` spectral force (VMEC ``gcr``/``gcz``), or
-        ``(ns, mpol, ntor+1, nfields)`` to precondition several parity
-        channels (e.g. ``frcc/frss`` or ``fzsc/fzcs``) in one batched solve.
+        ``(ns, mpol, ntor+1, *columns)`` spectral force (VMEC ``gcr``/``gcz``),
+        optionally with one more trailing axis to precondition several parity
+        channels (e.g. ``frcc/frss`` or ``fzsc/fzcs``) in the same solve.
     matrices:
-        Output of :func:`scalfor_matrices` for the matching force family.
+        Output of :func:`scalfor_matrices` for the matching force family;
+        extra trailing ``columns`` axes (e.g. the R and Z families stacked)
+        are solved together.
     jmax:
         Same ``jmax`` used to assemble ``matrices`` (static).
     tridiagonal_method:
         Forwarded to SOLVAX's checked tridiagonal solve
         (``"auto"``/``"thomas"``/``"lax"``; static). The default selects
-        Thomas for at most 256 radial rows and at least four m>0 coefficient
-        columns; longer or narrower systems retain SOLVAX's
-        platform selection. Short, batched VMEC systems spend most CUDA
-        time launching cuSPARSE kernels; the checked Thomas sweep avoids
-        those launches while retaining the same acceptance checks.
+        Thomas for at least four m>0 coefficient columns at any radial
+        size; narrower systems retain SOLVAX's platform selection. On an
+        A100 the cuSPARSE solve made a QA iteration at ns = 301 six times
+        slower than the checked Thomas sweep, which keeps the same
+        acceptance checks; on the CPU the two measured within noise.
     return_safe:
         Also return a scalar status.  Production calls use SOLVAX's
         unregularized pivot and backward-residual checks.  A rejected column
@@ -700,43 +705,33 @@ def scalfor(
         status false, preventing a singular preconditioner from injecting a
         NaN/Inf update while retaining a diagnosable failure signal.
     """
-    ax, bx, dx = matrices
+    ax, bx, dx = (jnp.asarray(x) for x in matrices)
     f = jnp.asarray(force)
-    stacked = f.ndim == 4
+    stacked = f.ndim > dx.ndim
     if not stacked:
         f = f[..., None]
     jmax = int(jmax)
     mpol = int(f.shape[1])
-    if tridiagonal_method == "auto" and jmax <= 256 and (mpol - 1) * f.shape[2] >= 4:
+    if tridiagonal_method == "auto" and (mpol - 1) * f.shape[2] >= 4:
         tridiagonal_method = "thomas"
     out = f
     safe = jnp.asarray(True)
-
-    def checked_solve(superdiagonal, diagonal, subdiagonal, rhs):
-        result = _sx_tridiagonal_solve_checked(
-            subdiagonal,
-            diagonal,
-            superdiagonal,
-            rhs,
-            method=tridiagonal_method,
-            pivot_rtol=1.0e-8,
-            residual_rtol=1.0e-8,
-            fallback="identity",
-        )
-        return result.solution, jnp.all(~result.diagnostics.fallback_used)
-
     if jmax > 0:
-        solution_m0, safe_m0 = checked_solve(
-            ax[:jmax, 0, :], dx[:jmax, 0, :], bx[:jmax, 0, :], f[:jmax, 0, :, :],
+        m = slice(None) if jmax > 1 else slice(0, 1)
+        lower, diag, upper, rhs = bx[:jmax, m], dx[:jmax, m], ax[:jmax, m], f[:jmax, m]
+        if jmax > 1:
+            # Row 1's sub-diagonal moves to the ignored slot of row 0, so a
+            # non-finite entry there stays as unused as in a solve from row 1.
+            lower = lower.at[0, 1:].set(lower[1, 1:]).at[1, 1:].set(0.0)
+            upper, rhs = (x.at[0, 1:].set(0.0) for x in (upper, rhs))
+            diag = diag.at[0, 1:].set(diag[1, 1:])
+        result = _sx_tridiagonal_solve_checked(
+            lower, diag, upper, rhs, method=tridiagonal_method,
+            pivot_rtol=1.0e-8, residual_rtol=1.0e-8, fallback="identity",
         )
-        safe = safe & safe_m0
-        out = out.at[:jmax, 0].set(solution_m0)
-        if mpol > 1 and jmax > 1:
-            solution_m, safe_m = checked_solve(
-                ax[1:jmax, 1:, :], dx[1:jmax, 1:, :], bx[1:jmax, 1:, :], f[1:jmax, 1:, :, :],
-            )
-            safe = safe & safe_m
-            out = out.at[1:jmax, 1:].set(solution_m)
+        safe = jnp.all(~result.diagnostics.fallback_used)
+        out = out.at[:jmax, m].set(result.solution)
+        if jmax > 1:
             out = out.at[0, 1:].set(0.0)
 
     result = out[..., 0] if not stacked else out

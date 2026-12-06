@@ -9,9 +9,7 @@ precision; ``--plot``/``--booz`` smoke; JSON input solves to the same
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
-import io
 import re
 from pathlib import Path
 
@@ -28,21 +26,13 @@ from vmex.core.errors import INPUT_ERROR_FLAG, MORE_ITER_FLAG, WERROR_MESSAGES
 from vmex.core.input import VmecInput
 from vmex.core.wout import read_wout
 
-from tests.conftest import resolve_golden_dir
+from tests.conftest import resolve_golden_dir, run_cli
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
 SOLOVEV_DECK = DATA_DIR / "input.solovev"
 GOLDEN_DIR = resolve_golden_dir()
 
 _ITER_ROW = re.compile(r"^\d\.\d{2}E[+-]\d{2}$")
-
-
-def _run_cli(argv: list[str]) -> tuple[int, str]:
-    """Run ``cli.main`` in-process, capturing stdout."""
-    buffer = io.StringIO()
-    with contextlib.redirect_stdout(buffer):
-        rc = cli.main(argv)
-    return int(rc), buffer.getvalue()
 
 
 def _iteration_rows(text: str) -> list[tuple[int, list[float]]]:
@@ -63,7 +53,7 @@ def _line_containing(text: str, pattern: str) -> str | None:
 def solovev_cli(tmp_path_factory) -> tuple[int, str, Path]:
     """One CLI solve of the solovev deck, shared by the checks below."""
     outdir = tmp_path_factory.mktemp("solovev_cli")
-    rc, stdout = _run_cli([str(SOLOVEV_DECK), "--outdir", str(outdir)])
+    rc, stdout = run_cli([str(SOLOVEV_DECK), "--outdir", str(outdir)])
     return rc, stdout, outdir / "wout_solovev.nc"
 
 
@@ -177,7 +167,7 @@ def test_no_stale_preconditioned_legend(solovev_cli):
 
 def test_plot_wout_smoke(solovev_cli, tmp_path):
     _, _, wout_path = solovev_cli
-    rc, _ = _run_cli(["--plot", str(wout_path), "--outdir", str(tmp_path), "--quiet"])
+    rc, _ = run_cli(["--plot", str(wout_path), "--outdir", str(tmp_path), "--quiet"])
     assert rc == 0
     pngs = sorted(p.name for p in tmp_path.glob("*.png"))
     assert pngs == [
@@ -189,7 +179,7 @@ def test_plot_wout_smoke(solovev_cli, tmp_path):
 
 def test_booz_and_plot_boozmn_smoke(solovev_cli, tmp_path):
     _, _, wout_path = solovev_cli
-    rc, _ = _run_cli(
+    rc, _ = run_cli(
         [
             str(wout_path), "--booz", "--mbooz", "8", "--nbooz", "8",
             "--booz-surfaces", "0.5", "--outdir", str(tmp_path), "--quiet",
@@ -198,13 +188,13 @@ def test_booz_and_plot_boozmn_smoke(solovev_cli, tmp_path):
     assert rc == 0
     boozmn = tmp_path / "boozmn_solovev.nc"
     assert boozmn.exists()
-    rc, _ = _run_cli(["--plot", str(boozmn), "--outdir", str(tmp_path), "--quiet"])
+    rc, _ = run_cli(["--plot", str(boozmn), "--outdir", str(tmp_path), "--quiet"])
     assert rc == 0
     assert (tmp_path / "boozmn_solovev_modB.png").exists()
 
 
 def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypatch):
-    """``--neoclassical`` hands the wout, profiles and Redl curve to DKX; missing DKX is named."""
+    """``--neoclassical`` hands the wout, profiles and Redl curve to DKX; an outdated DKX is named."""
     import sys
     import types
 
@@ -213,9 +203,15 @@ def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypat
     profiles.write_text('{"ne_coeffs": [1e20, -1e20], "Te_coeffs": [2e3, -2e3], "Ti_coeffs": [2e3, -2e3]}')
     argv = [str(wout_path), "--neoclassical", "--nc-preset", "quick", "--nc-profiles", str(profiles),
             "--nc-er", "-5", "--outdir", str(tmp_path), "--quiet"]
-    monkeypatch.setitem(sys.modules, "dkx.representative", None)
-    rc, stdout = _run_cli(argv)
-    assert rc != 0 and 'pip install "dkx>=' in stdout
+    from vmex import _compat
+
+    found = {"dkx": "0.1"}  # below the floor: the upgrade command, not a TypeError
+    real_version = _compat.importlib_metadata.version
+    monkeypatch.setattr(_compat.importlib_metadata, "version",
+                        lambda name: found[name] if name in found else real_version(name))
+    rc, stdout = run_cli(argv)
+    assert rc != 0 and f'needs dkx>={_compat.floor("dkx")} (found 0.1); run: pip install -U "dkx>=' in stdout
+    found["dkx"] = _compat.floor("dkx")
     calls = []
 
     def run_representative(path, *, out_path, quick, full, emit, er=None, profiles=None, redl_jdotb=None):
@@ -226,17 +222,62 @@ def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypat
     fake.run_representative = run_representative
     monkeypatch.setitem(sys.modules, "dkx", types.ModuleType("dkx"))
     monkeypatch.setitem(sys.modules, "dkx.representative", fake)
-    assert _run_cli(argv)[0] == 0
+    assert run_cli(argv)[0] == 0
     path, out, quick, er, kinetic, (s, jdotb) = calls.pop()
     assert (path, out, quick, er) == (wout_path, tmp_path / "solovev_neoclassical.png", True, -5.0)
     assert float(kinetic.ne_coeffs[0]) == 1e20 and s.shape == jdotb.shape and np.all(np.isfinite(jdotb))
-    rc, stdout = _run_cli([str(SOLOVEV_DECK), *argv[1:-1]])  # solve first, not quiet
+    rc, stdout = run_cli([str(SOLOVEV_DECK), *argv[1:-1]])  # solve first, not quiet
     assert rc == 0 and "Wrote neoclassical figure" in stdout
     ((path, _, quick, _, kinetic, _),) = calls
     assert path == tmp_path / "wout_solovev.nc" and quick and kinetic is not None
     (tmp_path / "boozmn_solovev.nc").touch()
     with pytest.raises(SystemExit):
-        _run_cli([str(tmp_path / "boozmn_solovev.nc"), "--neoclassical"])
+        run_cli([str(tmp_path / "boozmn_solovev.nc"), "--neoclassical"])
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["input.x", "--neoclasical"], "unrecognized arguments: --neoclasical (did you mean --neoclassical?)"),
+    (["input.x", "--nc-er", "1"], "--nc-er applies only with --neoclassical"),
+    (["input.x", "--collisional"], "--collisional applies only with --trace"),
+    (["input.x", "--ftol", "-1"], "argument --ftol: must be at least zero, got -1"),
+    (["input.x", "--max-iter", "0"], "argument --max-iter: must be greater than zero, got 0"),
+])
+def test_cli_usage_errors_name_the_fix(argv, message, capsys):
+    """Command-line mistakes stop before any work with exit 5; 2 stays "more iterations required"."""
+    with pytest.raises(SystemExit) as caught:
+        cli.main(argv)
+    assert caught.value.code == INPUT_ERROR_FLAG and message in capsys.readouterr().err
+    with pytest.raises(SystemExit) as caught:
+        cli.main(["--help"])
+    assert caught.value.code == 0
+
+
+def test_cli_reports_a_missing_accelerator_and_an_unreadable_file(tmp_path, monkeypatch):
+    """An absent GPU and a non-netCDF wout give a message and exit code 5, not a traceback."""
+    (tmp_path / "wout_x.nc").write_text("not netCDF")
+    rc, stdout = run_cli([str(tmp_path / "wout_x.nc"), "--plot"])
+    assert rc == INPUT_ERROR_FLAG and "CANNOT READ OR WRITE A FILE" in stdout and "OSError: " in stdout
+    monkeypatch.setattr(jax, "local_devices", lambda backend: (_ for _ in ()).throw(RuntimeError(backend)))
+    rc, stdout = run_cli([str(SOLOVEV_DECK), "--device", "cuda"])
+    assert rc == INPUT_ERROR_FLAG and "NO CUDA DEVICE" in stdout and "--device auto" in stdout
+
+
+def test_cli_checks_flag_packages_first_and_shows_other_import_errors(monkeypatch):
+    """A missing package for a flag stops before the solve; a broken import keeps its traceback."""
+    from vmex import _compat
+
+    monkeypatch.setattr(_compat, "_module_version", lambda name: None)
+    monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
+        _compat.importlib_metadata.PackageNotFoundError(name)))
+    rc, stdout = run_cli([str(SOLOVEV_DECK), "--neoclassical"])
+    assert rc == INPUT_ERROR_FLAG and 'pip install "dkx>=' in stdout and "WOUT" not in stdout
+    monkeypatch.undo()
+    monkeypatch.setattr(cli, "_dispatch", lambda *a, **k: (_ for _ in ()).throw(ImportError("symbol not found")))
+    with pytest.raises(ImportError, match="symbol not found"):
+        run_cli([str(SOLOVEV_DECK)])
+    monkeypatch.setattr(cli, "_dispatch", lambda *a, **k: (_ for _ in ()).throw(BrokenPipeError()))
+    monkeypatch.setattr(cli.os, "dup2", lambda *a: None)
+    assert cli.main([str(SOLOVEV_DECK)]) == 141
 
 
 # ---------------------------------------------------------------------------
@@ -247,7 +288,7 @@ def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypat
 def test_json_input_solves_to_same_wb(solovev_cli, tmp_path):
     _, _, wout_path = solovev_cli
     json_deck = VmecInput.from_file(SOLOVEV_DECK).to_json(tmp_path / "solovev.json")
-    rc, _ = _run_cli([str(json_deck), "--outdir", str(tmp_path), "--quiet"])
+    rc, _ = run_cli([str(json_deck), "--outdir", str(tmp_path), "--quiet"])
     assert rc == 0
     wb_json = float(read_wout(tmp_path / "wout_solovev.nc").wb)
     wb_indata = float(read_wout(wout_path).wb)
@@ -260,7 +301,7 @@ def test_json_input_solves_to_same_wb(solovev_cli, tmp_path):
 
 
 def test_bundled_test_smoke(tmp_path):
-    rc, _ = _run_cli(["--test", "--outdir", str(tmp_path), "--ftol", "1e-8", "--quiet"])
+    rc, _ = run_cli(["--test", "--outdir", str(tmp_path), "--ftol", "1e-8", "--quiet"])
     assert rc == 0
     wout = read_wout(tmp_path / "wout_nfp4_QH_warm_start.nc")
     assert int(wout.ns) == 35
@@ -278,13 +319,13 @@ def test_bundled_test_smoke(tmp_path):
 def test_unreadable_input_exits_with_input_error(tmp_path):
     bad = tmp_path / "input.bad"
     bad.write_text("this is not a namelist\n")
-    rc, stdout = _run_cli([str(bad)])
+    rc, stdout = run_cli([str(bad)])
     assert rc == INPUT_ERROR_FLAG
     assert WERROR_MESSAGES[INPUT_ERROR_FLAG] in stdout
 
 
 def test_missing_input_exits_with_input_error(tmp_path):
-    rc, stdout = _run_cli([str(tmp_path / "input.does_not_exist")])
+    rc, stdout = run_cli([str(tmp_path / "input.does_not_exist")])
     assert rc == INPUT_ERROR_FLAG
     assert WERROR_MESSAGES[INPUT_ERROR_FLAG] in stdout
 
@@ -298,7 +339,7 @@ def test_iteration_exhaustion_writes_wout_without_lfull3d1out(tmp_path):
     is often within a small factor of its tolerance; the non-zero exit code
     and ``wout.ier_flag`` carry the non-convergence instead.
     """
-    rc, stdout = _run_cli(
+    rc, stdout = run_cli(
         [str(SOLOVEV_DECK), "--outdir", str(tmp_path), "--max-iter", "20"]
     )
     assert rc == MORE_ITER_FLAG
@@ -315,7 +356,7 @@ def test_lfull3d1out_writes_wout_on_iteration_exhaustion(tmp_path):
         lfull3d1out=True,
     )
     deck = inp.to_indata(tmp_path / "input.lfull3d1out")
-    rc, stdout = _run_cli(
+    rc, stdout = run_cli(
         [str(deck), "--outdir", str(tmp_path), "--max-iter", "20"]
     )
     assert rc == MORE_ITER_FLAG
@@ -331,7 +372,7 @@ def test_lfull3d1out_writes_wout_on_iteration_exhaustion(tmp_path):
 
 
 def test_iteration_exhaustion_quiet_still_writes_wout(tmp_path):
-    rc, stdout = _run_cli(
+    rc, stdout = run_cli(
         [str(SOLOVEV_DECK), "--outdir", str(tmp_path), "--max-iter", "20", "--quiet"]
     )
     assert rc == MORE_ITER_FLAG
@@ -352,7 +393,7 @@ def test_lforbal_iteration_exhaustion_writes_wout(tmp_path):
         ftol_array=np.asarray([1.0e-30]),
     )
     deck = inp.to_indata(tmp_path / "input.lforbal")
-    rc, stdout = _run_cli([str(deck), "--outdir", str(tmp_path)])
+    rc, stdout = run_cli([str(deck), "--outdir", str(tmp_path)])
     assert rc == MORE_ITER_FLAG
     rows = _iteration_rows(stdout)
     assert [row[1][:3] for row in rows] == [
@@ -380,3 +421,17 @@ def test_polish_cli_flags_override_file_directives():
     options, sources = cli._resolve_polish_cli(args, file_options)
     assert options.polish is True and sources["polish"] == "cli"
     assert options.polish_fail == "error" and sources["polish_fail"] == "cli"
+
+
+def test_error_text_carries_the_hint_once(capsys):
+    """A library traceback shows the remedy; the CLI prints message and hint once each."""
+    from vmex.core.errors import VmecInputError
+
+    err = VmecInputError("NO GPU DEVICE", hint="install a JAX build for the accelerator")
+    assert str(err) == "NO GPU DEVICE\nHINT: install a JAX build for the accelerator"
+    assert str(VmecInputError("BAD")) == "BAD"
+    import jax
+
+    if jax.default_backend() == "cpu":
+        assert cli.main(["--device", "gpu", "missing.input"]) == 5
+        assert capsys.readouterr().out.count("HINT") == 1

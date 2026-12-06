@@ -21,6 +21,7 @@ jax.config.update("jax_enable_x64", True)
 from vmex import _compat
 from vmex.core import cli
 from vmex.core.coils import default_targets
+from vmex.core.errors import INPUT_ERROR_FLAG
 
 needs_essos = pytest.mark.skipif(importlib.util.find_spec("essos") is None, reason="requires ESSOS")
 
@@ -83,7 +84,7 @@ def test_coil_options_default_to_none_so_the_scaled_defaults_apply():
 def test_bad_coil_options_are_usage_errors(argv, capsys):
     with pytest.raises(SystemExit) as exc:
         _parse(*argv)
-    assert exc.value.code == 2
+    assert exc.value.code == INPUT_ERROR_FLAG
     assert "--coils" in capsys.readouterr().err
 
 
@@ -216,8 +217,9 @@ def test_coils_name_the_pip_command_without_essos(tmp_path, monkeypatch):
     """A missing or outdated ESSOS gets the fix, not an ImportError traceback."""
     wout = tmp_path / "wout_x.nc"
     wout.write_bytes(b"")
-    for patch in (lambda: monkeypatch.setitem(_compat.OPTIONAL_MINIMUMS, "essos", "999.0"),
-                  lambda: monkeypatch.setattr(_compat.importlib_metadata, "version", _missing)):
+    for patch in (lambda: monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: "0.1"),
+                  lambda: (monkeypatch.setattr(_compat.importlib_metadata, "version", _missing),
+                         monkeypatch.setattr(_compat, "_module_version", lambda name: None))):
         patch()
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):

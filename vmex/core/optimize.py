@@ -78,7 +78,9 @@ from solvax import (
 )
 
 from .device import AUTO
-from .errors import AdjointSolveError, VmecConvergenceError
+from .errors import (
+    INPUT_ERROR_FLAG, WERROR_MESSAGES, AdjointSolveError, VmecConvergenceError, VmecInputError,
+)
 from .input import VmecInput
 from .multigrid import solve_multigrid
 from .solver import (
@@ -110,6 +112,8 @@ from .statephysics import (
     _as_1d,
     _field_chain,
     _full_surface_values,
+    _hard_max,
+    _hard_min,
     _half_grid,
     _interp_half_grid,
     _half_mesh_profiles,
@@ -490,6 +494,11 @@ def solve_equilibrium(
     state, the runtime at the final ``ns`` and the solve result; its
     ``wout`` attribute gives the VMEC2000 output tables in SI units.
     """
+    if inp.lfreeb:
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+            "solve_equilibrium builds a fixed-boundary optimisation equilibrium but the input "
+            "has LFREEB = T; use vmex.solve_free_boundary_multigrid (or the single-stage "
+            "free-boundary optimisation), or pass dataclasses.replace(inp, lfreeb=False)"))
     if forward_ftol is not None and "ftol_array" in solve_kwargs:
         raise ValueError("forward_ftol and ftol_array cannot both be supplied")
     if forward_max_iterations is not None and "niter_array" in solve_kwargs:
@@ -932,13 +941,14 @@ def mirror_ratio(state: SpectralState, rt: SolverRuntime, *, s_index: int = -1) 
     ``|B|`` is evaluated on the solver's internal angular grid from the
     half-mesh field state (``|B|^2 = 2 (bsq - p)``, ``bcovar.f``); ``s_index``
     selects the half-mesh surface (default: outermost).  Hard max/min — smooth
-    almost everywhere, adequate for finite-difference least squares.
+    almost everywhere; at an exact tie the derivative is one valid subgradient
+    (:func:`~vmex.core.statephysics._hard_max`).
     """
     _, _, _, fields, _ = _field_chain(state, rt)
     bsq = jnp.asarray(fields.total_pressure) - jnp.asarray(fields.pressure)[:, None, None]
     bmag = jnp.sqrt(jnp.maximum(2.0 * bsq[s_index],
                                 jnp.asarray(jnp.finfo(bsq.dtype).tiny, dtype=bsq.dtype)))
-    bmax, bmin = jnp.max(bmag), jnp.min(bmag)
+    bmax, bmin = _hard_max(bmag), _hard_min(bmag)
     return (bmax - bmin) / (bmax + bmin)
 
 
@@ -1026,7 +1036,7 @@ def l_grad_b(eq, *, s_index: int = -1, ntheta: int = 24, nphi: int = 24) -> Arra
         ns=int(wout.ns), nfp=int(wout.nfp),
         s_index=s_index, ntheta=ntheta, nphi=nphi,
     )
-    return jnp.min(grid)
+    return _hard_min(grid)
 
 
 def l_grad_b_state(
@@ -1050,7 +1060,8 @@ def l_grad_b_state(
 
     ``softmin_k`` selects the reduction: ``None`` (default) is the hard
     ``min`` — exact, differentiable almost everywhere, but its gradient
-    jumps when the minimizing gridpoint switches.  A float ``k`` [1/m]
+    jumps when the minimizing gridpoint switches (at an exact tie it is one
+    valid subgradient, :func:`~vmex.core.statephysics._hard_max`).  A float ``k`` [1/m]
     returns the smooth soft minimum ``-logsumexp(-k * L) / k``, a lower
     bound on the hard minimum within ``log(ntheta * nphi) / k`` (about
     ``6.4 / k`` m at the default 24x24 grid; ``k = 50`` biases a ~1 m scale
@@ -1059,7 +1070,7 @@ def l_grad_b_state(
     tables = _lgradb_state_tables(state, rt)
     grid = _lgradb_grid(s_index=s_index, ntheta=ntheta, nphi=nphi, **tables)
     if softmin_k is None:
-        return jnp.min(grid)
+        return _hard_min(grid)
     k = jnp.asarray(float(softmin_k), dtype=grid.dtype)
     return -jax.scipy.special.logsumexp(-k * grid) / k
 
@@ -2965,8 +2976,8 @@ def _least_squares_implicit(
     def jacobian_rows_block(x: jnp.ndarray, state, data, bands=None, columns=None):
         """``jacobian_rows`` via one block-tridiagonal factorization (R25.2).
 
-        Same Jacobian as the default path to ``cfg.adjoint_tol`` (the GMRES
-        corrector runs against the identical preconditioned system) at a
+        Same Jacobian as the default path to ``cfg.jacobian_adjoint_tol``
+        (the GMRES corrector runs against the identical preconditioned system) at a
         cost that does not grow with the boundary-dof count.  Returns the
         certified per-dof responses ``dz_j`` alongside the rows (the R25.4
         perturbation warm-start linearization, same contract as
@@ -3185,13 +3196,21 @@ def _least_squares_implicit(
                 np.asarray(x, dtype=float), x0):
             holder["seed_certified"] = certified_trial(x)
             if not holder["seed_certified"]:
+                refined = imp._LAST_REFINED.get(cfg)
+                anchor = imp._SOLVE_STATS.get(cfg, {}).get("anchor_residual")
+                missed = refined is not None and refined[2] and anchor is not None
                 raise VmecConvergenceError(
                     "the optimizer's starting point has no certified "
-                    "equilibrium; it would be scored as the failed-solve "
-                    "penalty (cost ~5e11, zero gradient) and the stage would "
-                    "stop there",
-                    hint="re-seed the stage from a converged boundary, or "
-                         "raise forward_max_iterations / lower the resolution")
+                    "equilibrium"
+                    + (f": the solve converged, but its fixed-point anchor "
+                       f"ends at |F| = {anchor:.1e}, above refine_tol = "
+                       f"{cfg.refine_tol:.1e}" if missed else "")
+                    + "; it would be scored as the failed-solve penalty (cost "
+                    "~5e11, zero gradient) and the stage would stop there",
+                    hint=("pass refine_tol above that residual (numpy.inf "
+                          "differentiates the solved state unrefined)" if missed
+                          else "re-seed the stage from a converged boundary, or "
+                          "raise forward_max_iterations / lower the resolution"))
         holder["nres"] = residual.size
         return residual
 

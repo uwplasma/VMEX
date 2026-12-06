@@ -8,10 +8,9 @@ receives a value and a gradient from one reverse equilibrium adjoint instead of
 a residual vector and its full Jacobian.
 
 Seed, weights, radial grid and number of equilibrium solves are those of
-QI_optimization.py. On that equal footing (laptop, 2026-10-15) this run ends
+QI_optimization.py. On that equal footing this run ends
 at constructed QI 2.0e-3 (fine-grid 1.97e-3) against 3.0e-3 (2.76e-3) for
-least squares; the earlier 17x gap came from a different seed and weights.
-The summed scalar holds the aspect row more loosely: 9.7 against 8.8 (target
+least squares. The summed scalar holds the aspect row more loosely: 9.7 against 8.8 (target
 8).
 """
 

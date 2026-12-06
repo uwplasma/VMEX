@@ -29,9 +29,10 @@ from vmex.core.input import VmecInput
 from vmex.core.multigrid import interpolate_coefficients, interpolate_state
 from vmex.core.solver import SpectralState
 
+from tests.conftest import result_cache
+
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
 INPUT_FILE = DATA_DIR / "input.cth_like_fixed_bdy"
-CACHE = Path("/tmp/vmex_multigrid_cth_ns15_state.pkl")
 
 FIELDS = ("R_cos", "R_sin", "Z_cos", "Z_sin", "L_cos", "L_sin")
 NS_COARSE = 15
@@ -39,16 +40,17 @@ NS_COARSE = 15
 
 @pytest.fixture(scope="module")
 def coarse():
-    """Converged ns=15 cth state (new core solver), cached to /tmp."""
+    """Converged ns=15 cth state, cached between runs."""
     inp = VmecInput.from_file(str(INPUT_FILE))
-    if CACHE.exists():
-        with CACHE.open("rb") as fh:
+    cache = result_cache("multigrid_interp") / "cth_ns15_state.pkl"
+    if cache.exists():
+        with cache.open("rb") as fh:
             arrays = pickle.load(fh)
     else:
         result = solver.solve(inp, ftol=1e-12, mode="cli")
         assert result.converged
         arrays = {name: np.asarray(getattr(result.state, name)) for name in FIELDS}
-        with CACHE.open("wb") as fh:
+        with cache.open("wb") as fh:
             pickle.dump(arrays, fh)
     state = SpectralState(**{k: jax.numpy.asarray(v) for k, v in arrays.items()})
     assert int(state.R_cos.shape[0]) == NS_COARSE

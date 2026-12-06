@@ -78,10 +78,6 @@ class Prec2DConfig:
         Inner GMRES tolerances on ``||b - J delta||``.  A loose ``rtol`` gives
         an *inexact* Newton step (cheaper, still super-linear far from the
         asymptotic regime); tighten for a near-exact step.
-    finest:
-        Whether this runtime is the finest multigrid stage (VMEC2000
-        ``ns == ns_maxval``).  Single-grid solves are always finest; only the
-        last multigrid stage sets this ``True``.
     """
 
     threshold: float
@@ -91,7 +87,6 @@ class Prec2DConfig:
     gmres_max_restarts: int = 3
     gmres_rtol: float = 1.0e-2
     gmres_atol: float = 0.0
-    finest: bool = True
 
 
 def flat_operator(

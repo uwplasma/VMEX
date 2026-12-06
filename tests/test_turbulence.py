@@ -40,34 +40,14 @@ LINE = dict(s_index=7, alpha=0.3)          # one interior field line, off-symmet
 GK = dict(s_index=7, ntheta=16)            # modest solver budget for the proxies
 
 
-@pytest.fixture(scope="module")
-def shaped_eq():
-    """Finite-beta shaped tokamak, single 13-surface stage (fast)."""
-    inp = VmecInput.from_file(DATA_DIR / "input.shaped_tokamak_pressure")
-    inp = dataclasses.replace(inp, ns_array=np.array([13]),
-                              ftol_array=np.array([1e-12]),
-                              niter_array=np.array([2000]))
-    eq = opt.solve_equilibrium(inp)
-    assert eq.result.converged
-    return eq
-
-
-@pytest.fixture(scope="module")
-def vacuum_eq():
-    """Zero-pressure circular tokamak: the cvdrift = gbdrift limit."""
-    eq = opt.solve_equilibrium(VmecInput.from_file(DATA_DIR / "input.circular_tokamak"))
-    assert eq.result.converged
-    return eq
-
-
 # ---------------------------------------------------------------------------
 # Geometry adapter (no gkx needed)
 # ---------------------------------------------------------------------------
 
 
-def test_geometry_matches_stability_conventions(shaped_eq):
+def test_geometry_matches_stability_conventions(shaped_tokamak_eq):
     """Adapter arrays == stability.py's field-line assembly (same deck/line)."""
-    state, rt = shaped_eq.state, shaped_eq.runtime
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
     mapping = turb.gk_fieldline_geometry(state, rt, ntheta=64, equal_arc=False, **LINE)
 
     # Recompute the overlap set with stability.py's own point closure at the
@@ -107,9 +87,9 @@ def test_geometry_matches_stability_conventions(shaped_eq):
     assert float(mapping["s_hat"]) == pytest.approx(float(-2.0 * s_j * diota / iota))
 
 
-def test_geometry_internal_identities(shaped_eq):
+def test_geometry_internal_identities(shaped_tokamak_eq):
     """Metric/drift/mirror identities the GS2/GX conventions must satisfy."""
-    mapping = turb.gk_fieldline_geometry(shaped_eq.state, shaped_eq.runtime,
+    mapping = turb.gk_fieldline_geometry(shaped_tokamak_eq.state, shaped_tokamak_eq.runtime,
                                          ntheta=128, equal_arc=False, **LINE)
     bmag = np.asarray(mapping["bmag"])
     gds2, gds21, gds22 = (np.asarray(mapping[k]) for k in ("gds2", "gds21", "gds22"))
@@ -136,10 +116,10 @@ def test_geometry_internal_identities(shaped_eq):
     assert 0.0 < depth < 1.0
     assert abs(float(np.std(bmag) / np.mean(bmag)) - depth) > 1e-3   # not std/mean
     meta = mapping["vmex"]
-    assert float(mapping["R0"]) == pytest.approx(float(shaped_eq.wout.Rmajor_p), rel=1e-10)
+    assert float(mapping["R0"]) == pytest.approx(float(shaped_tokamak_eq.wout.Rmajor_p), rel=1e-10)
     assert float(meta["R_major"]) == float(mapping["R0"])
     assert float(mapping["R0"]) > float(meta["L_ref"]) > 0.0
-    assert float(meta["L_ref"]) == pytest.approx(float(shaped_eq.wout.Aminor_p), rel=1e-10)
+    assert float(meta["L_ref"]) == pytest.approx(float(shaped_tokamak_eq.wout.Aminor_p), rel=1e-10)
 
 
 def test_b_modulation_depth_is_gkx_analytic_epsilon():
@@ -151,7 +131,7 @@ def test_b_modulation_depth_is_gkx_analytic_epsilon():
     assert float(turb.b_modulation_depth(jnp.ones(16))) == 0.0
 
 
-def test_epsilon_is_local_inverse_aspect_ratio_on_circular_tokamak(vacuum_eq):
+def test_epsilon_is_local_inverse_aspect_ratio_on_circular_tokamak(circular_tokamak_eq):
     """On a ``1/R`` field the modulation depth is ``r / R_center`` of the surface.
 
     The circular vacuum tokamak (``R = 6``, ``a = 2``) has ``|B| ~ 1/R`` up to
@@ -159,7 +139,7 @@ def test_epsilon_is_local_inverse_aspect_ratio_on_circular_tokamak(vacuum_eq):
     ``sqrt(s) L_ref / R0`` up to that and the current-driven Shafranov shift
     of the surface centre.  ``std/mean`` would sit near ``eps / sqrt(2)``.
     """
-    mapping = turb.gk_fieldline_geometry(vacuum_eq.state, vacuum_eq.runtime,
+    mapping = turb.gk_fieldline_geometry(circular_tokamak_eq.state, circular_tokamak_eq.runtime,
                                          s_index=7, ntheta=128)
     meta = mapping["vmex"]
     expected = float(jnp.sqrt(meta["s"]) * meta["L_ref"] / meta["R_major"])
@@ -168,16 +148,16 @@ def test_epsilon_is_local_inverse_aspect_ratio_on_circular_tokamak(vacuum_eq):
     assert float(meta["L_ref"]) == pytest.approx(2.0, rel=0.05)
 
 
-def test_vacuum_limit_cvdrift_equals_gbdrift(vacuum_eq):
+def test_vacuum_limit_cvdrift_equals_gbdrift(circular_tokamak_eq):
     """Zero pressure: the cvdrift pressure correction vanishes identically."""
-    mapping = turb.gk_fieldline_geometry(vacuum_eq.state, vacuum_eq.runtime, **LINE)
+    mapping = turb.gk_fieldline_geometry(circular_tokamak_eq.state, circular_tokamak_eq.runtime, **LINE)
     np.testing.assert_allclose(np.asarray(mapping["cvdrift"]),
                                np.asarray(mapping["gbdrift"]), rtol=0.0, atol=1e-11)
 
 
-def test_equal_arc_gradpar_constant_and_values_consistent(shaped_eq):
+def test_equal_arc_gradpar_constant_and_values_consistent(shaped_tokamak_eq):
     """Equal-arc lane: exactly uniform gradpar, same geometry values."""
-    state, rt = shaped_eq.state, shaped_eq.runtime
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
     uniform = turb.gk_fieldline_geometry(state, rt, ntheta=128, equal_arc=False, **LINE)
     arc = turb.gk_fieldline_geometry(state, rt, ntheta=64, equal_arc=True, **LINE)
     gp = np.asarray(arc["gradpar"])
@@ -198,17 +178,17 @@ def test_equal_arc_gradpar_constant_and_values_consistent(shaped_eq):
     assert np.max(np.abs(np.asarray(arc["bmag"]) - bmag_interp)) < 5e-4
 
 
-def test_surface_index_validation(shaped_eq):
+def test_surface_index_validation(shaped_tokamak_eq):
     with pytest.raises(ValueError, match="out of range"):
-        turb.gk_fieldline_geometry(shaped_eq.state, shaped_eq.runtime, s_index=1)
+        turb.gk_fieldline_geometry(shaped_tokamak_eq.state, shaped_tokamak_eq.runtime, s_index=1)
     with pytest.raises(ValueError, match="ntheta"):
-        turb.gk_fieldline_geometry(shaped_eq.state, shaped_eq.runtime, ntheta=4)
+        turb.gk_fieldline_geometry(shaped_tokamak_eq.state, shaped_tokamak_eq.runtime, ntheta=4)
 
 
-def test_physical_s_selects_a_radius_not_a_grid_index(shaped_eq):
+def test_physical_s_selects_a_radius_not_a_grid_index(shaped_tokamak_eq):
     """``s`` on a grid surface is that surface bitwise; off the grid it
     converges at second order in ``hs`` to one physical radius."""
-    state, rt = shaped_eq.state, shaped_eq.runtime
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
     on_grid = turb.gk_fieldline_geometry(state, rt, s=7 / 12, alpha=0.3, ntheta=16)
     index = turb.gk_fieldline_geometry(state, rt, s_index=7, alpha=0.3, ntheta=16)
     for name in turb.GK_GEOMETRY_FIELDS + ("q", "s_hat"):
@@ -235,15 +215,15 @@ def test_physical_s_selects_a_radius_not_a_grid_index(shaped_eq):
         turb.gk_fieldline_geometry(state, rt, s=0.95)
 
 
-def test_wout_geometry_matches_live_state_without_reconstruction(shaped_eq, tmp_path):
+def test_wout_geometry_matches_live_state_without_reconstruction(shaped_tokamak_eq, tmp_path):
     """The read-only WOUT route reproduces the live-state mapping."""
     import vmex
 
     kwargs = dict(s_index=7, alpha=0.3, zeta0=0.2, ntheta=32,
                   equal_arc=False)
-    live = turb.gk_fieldline_geometry(shaped_eq.state, shaped_eq.runtime, **kwargs)
-    memory = turb.gk_fieldline_geometry_from_wout(shaped_eq.wout, **kwargs)
-    path = vmex.write_wout(tmp_path / "wout_geometry.nc", shaped_eq.wout)
+    live = turb.gk_fieldline_geometry(shaped_tokamak_eq.state, shaped_tokamak_eq.runtime, **kwargs)
+    memory = turb.gk_fieldline_geometry_from_wout(shaped_tokamak_eq.wout, **kwargs)
+    path = vmex.write_wout(tmp_path / "wout_geometry.nc", shaped_tokamak_eq.wout)
     file_mapping = turb.gk_fieldline_geometry_from_wout(path, **kwargs)
 
     for name in turb.GK_GEOMETRY_FIELDS + ("jacobian", "grho"):
@@ -260,13 +240,13 @@ def test_wout_geometry_matches_live_state_without_reconstruction(shaped_eq, tmp_
     assert memory["nfp"] == file_mapping["nfp"] == live["nfp"]
 
 
-def test_wout_geometry_rejects_invalid_normalization(shaped_eq):
+def test_wout_geometry_rejects_invalid_normalization(shaped_tokamak_eq):
     with pytest.raises(ValueError, match="Aminor_p"):
         turb.gk_fieldline_geometry_from_wout(
-            dataclasses.replace(shaped_eq.wout, Aminor_p=0.0))
+            dataclasses.replace(shaped_tokamak_eq.wout, Aminor_p=0.0))
     with pytest.raises(ValueError, match="Rmajor_p"):
         turb.gk_fieldline_geometry_from_wout(
-            dataclasses.replace(shaped_eq.wout, Rmajor_p=0.0))
+            dataclasses.replace(shaped_tokamak_eq.wout, Rmajor_p=0.0))
 
 
 # ---------------------------------------------------------------------------
@@ -293,10 +273,10 @@ def _require_gkx_eigenvectors():
         pytest.skip("needs gkx >= 2.4.2 (implicit eigenpair JVP)")
 
 
-def test_contract_passes_gkx_validation(shaped_eq):
+def test_contract_passes_gkx_validation(shaped_tokamak_eq):
     """The mapping satisfies gkx's validated flux-tube contract."""
     _require_gkx()
-    geom = turb.flux_tube_geometry(shaped_eq.state, shaped_eq.runtime,
+    geom = turb.flux_tube_geometry(shaped_tokamak_eq.state, shaped_tokamak_eq.runtime,
                                    validate=True, ntheta=32, **LINE)
     assert type(geom).__name__ == "FluxTubeGeometryData"
     assert geom.source_model == "vmex:core.turbulence"
@@ -304,7 +284,7 @@ def test_contract_passes_gkx_validation(shaped_eq):
     assert int(np.asarray(geom.theta).shape[0]) == 32
 
 
-def test_drive_gradients_reach_gkx_as_a_over_l(shaped_eq):
+def test_drive_gradients_reach_gkx_as_a_over_l(shaped_tokamak_eq):
     """``r_over_lt`` is R/L; GKX's operator consumes a/L.  Pin the conversion.
 
     GKX's ``LinearParams`` defaults are ``tprim = 2.49``, ``fprim = 0.8`` --
@@ -319,7 +299,7 @@ def test_drive_gradients_reach_gkx_as_a_over_l(shaped_eq):
     and this runs wherever gkx imports.
     """
     pytest.importorskip("gkx")
-    state, rt = shaped_eq.state, shaped_eq.runtime
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
     aspect = float(aspect_ratio(state, rt))
     assert aspect == pytest.approx(2.6427, rel=1e-3)
     params = turb._linear_params(None, 6.9, 2.2, aspect)
@@ -339,10 +319,10 @@ def test_drive_gradients_reach_gkx_as_a_over_l(shaped_eq):
         turb._linear_params(None, 6.9, None, aspect, 3.0, None)
 
 
-def test_growth_rate_is_itg_critical_gradient_monotone(shaped_eq):
+def test_growth_rate_is_itg_critical_gradient_monotone(shaped_tokamak_eq):
     """Strong ITG drive unstable, weak drive marginal; proxies positive."""
     _require_gkx()
-    state, rt = shaped_eq.state, shaped_eq.runtime
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
     gamma_hi = float(turb.turbulent_growth_rate(state, rt, r_over_lt=6.9, **GK))
     gamma_lo = float(turb.turbulent_growth_rate(state, rt, r_over_lt=1.0, **GK))
     assert 0.05 < gamma_hi < 5.0            # Cyclone-level drive: robustly unstable
@@ -350,10 +330,10 @@ def test_growth_rate_is_itg_critical_gradient_monotone(shaped_eq):
     assert gamma_hi > gamma_lo + 0.05       # monotone in the ITG drive
 
 
-def test_objective_vector_and_scalar_proxies_consistent(shaped_eq):
+def test_objective_vector_and_scalar_proxies_consistent(shaped_tokamak_eq):
     """Vector entries reproduce the documented saturation-rule proxies."""
     _require_gkx()
-    state, rt = shaped_eq.state, shaped_eq.runtime
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
     vec = np.asarray(turb.turbulence_objective_vector(state, rt, **GK))
     named = dict(zip(turb.TURBULENCE_OBJECTIVE_NAMES, vec))
     assert np.all(np.isfinite(vec))
@@ -374,7 +354,7 @@ ON_MACMINI = pytest.mark.skipif(os.environ.get("RUNNER_NAME") == "macmini",
 
 
 @ON_MACMINI
-def test_growth_rate_gradient_matches_finite_differences(shaped_eq):
+def test_growth_rate_gradient_matches_finite_differences(shaped_tokamak_eq):
     """gkx is JAX-traceable: AD == FD through geometry + eigensolve.
 
     Both AD modes: reverse (``jax.grad``, the hand-written objective lane)
@@ -382,7 +362,7 @@ def test_growth_rate_gradient_matches_finite_differences(shaped_eq):
     Jacobian traces through the objective rows).
     """
     _require_gkx()
-    state, rt = shaped_eq.state, shaped_eq.runtime
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
 
     def gamma(scale):
         setup = dataclasses.replace(rt.setup, mass=rt.setup.mass * scale)
@@ -399,11 +379,11 @@ def test_growth_rate_gradient_matches_finite_differences(shaped_eq):
 
 
 @ON_MACMINI
-def test_eigenvector_weighted_proxy_differentiates_in_both_modes(shaped_eq):
+def test_eigenvector_weighted_proxy_differentiates_in_both_modes(shaped_tokamak_eq):
     """The quasilinear proxy weights the dominant eigenvector; GKX's bordered eigenpair tangent must give the FD slope in
     reverse mode and in the forward mode ``jac="implicit"`` uses."""
     _require_gkx_eigenvectors()
-    state, rt = shaped_eq.state, shaped_eq.runtime
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
 
     def value(scale):
         setup = dataclasses.replace(rt.setup, mass=rt.setup.mass * scale)
@@ -416,11 +396,11 @@ def test_eigenvector_weighted_proxy_differentiates_in_both_modes(shaped_eq):
     assert abs(float(jax.jacfwd(value)(1.0)) - fd) <= tolerance
 
 
-def test_grad_wrt_state_is_finite(shaped_eq):
+def test_grad_wrt_state_is_finite(shaped_tokamak_eq):
     """The state gradient the implicit-gradient lane composes with is finite."""
     _require_gkx()
-    rt = shaped_eq.runtime
-    grad = jax.grad(lambda st: turb.turbulent_growth_rate(st, rt, **GK))(shaped_eq.state)
+    rt = shaped_tokamak_eq.runtime
+    grad = jax.grad(lambda st: turb.turbulent_growth_rate(st, rt, **GK))(shaped_tokamak_eq.state)
     leaves = jax.tree.leaves(grad)
     assert leaves
     assert all(np.all(np.isfinite(np.asarray(leaf))) for leaf in leaves)

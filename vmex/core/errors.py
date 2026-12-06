@@ -14,6 +14,9 @@ VMEC2000 counterpart: the ``ier_flag`` error codes defined in
 
 from __future__ import annotations
 
+import sys
+import threading
+import warnings
 from dataclasses import dataclass
 
 # VMEC2000 ier_flag values (Sources/General/vmec_params.f).
@@ -76,8 +79,8 @@ class VmecError(Exception):
     def __post_init__(self) -> None:
         super().__init__(self.message)
 
-    def __str__(self) -> str:  # pragma: no cover - trivial
-        return self.message
+    def __str__(self) -> str:
+        return f"{self.message}\nHINT: {self.hint}" if self.hint else self.message
 
 
 @dataclass
@@ -296,3 +299,39 @@ class MgridNotFoundError(VmecError):
 
     ier_flag: int = INPUT_ERROR_FLAG
     path: str = ""
+
+
+_NOTICED: set[str] = set()
+_NOTICE_LOCK = threading.Lock()
+
+_COMPILE_FALLBACK = ("VMEX could not use a cached or ahead-of-time compiled solver lane ({}); "
+                     "the solve continues by compiling it, with identical results")
+
+
+def caller_level() -> int:
+    """``stacklevel`` that points a warning, raised by the calling function, at the first frame outside vmex."""
+    frame, level = sys._getframe(1), 1
+    while frame.f_back is not None and frame.f_globals.get("__name__", "").startswith("vmex."):
+        frame, level = frame.f_back, level + 1
+    return level
+
+
+def notice_once(key: str, message: str) -> None:
+    """Say ``message`` once per process about a fallback VMEX has already taken.
+
+    It is a RuntimeWarning pointing at the caller.  The fallback must finish whatever the
+    warning filters say, so a warning promoted to an error is printed to stderr instead.
+    """
+    with _NOTICE_LOCK:
+        if key in _NOTICED:
+            return
+        _NOTICED.add(key)
+    try:
+        warnings.warn(message, RuntimeWarning, stacklevel=caller_level())
+    except Warning:
+        sys.stderr.write(f"RuntimeWarning: {message}\n")
+
+
+def notice_compile_fallback(error: BaseException) -> None:
+    """Say once per process that a compiled lane was replaced by compiling on demand, and why."""
+    notice_once("compile-fallback", _COMPILE_FALLBACK.format(f"{type(error).__name__}: {error}"))

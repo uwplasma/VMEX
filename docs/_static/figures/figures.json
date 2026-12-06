@@ -65,7 +65,7 @@
       "sha256": "37364f8d12766b6c812fa6bbec725c8650ccb6b6e29c9b14197c61b8ff6e63e7",
       "bytes": 146928,
       "generator": "examples/mirror/mirror_fixed_boundary_nonaxisymmetric.py",
-      "command": "python examples/mirror/mirror_fixed_boundary_nonaxisymmetric.py",
+      "command": "python examples/mirror/mirror_fixed_boundary_nonaxisymmetric.py && cp results/mirror_fixed_boundary_nonaxisymmetric/mirror_fixed_boundary_3d.webp docs/_static/figures/",
       "inputs": [],
       "record": "benchmarks/mirror_fixed_boundary.json",
       "generated": "2026-09-05",
@@ -100,7 +100,7 @@
       "sha256": "4a578e5c2426475ec1ee4cf1b132b5ed7a06b5094f0b497edda11bd38d76c077",
       "bytes": 119474,
       "generator": "examples/mirror/qi_mirror_hybrid_fourier_vs_bspline.py",
-      "command": "python examples/mirror/qi_mirror_hybrid_fourier_vs_bspline.py",
+      "command": "python examples/mirror/qi_mirror_hybrid_fourier_vs_bspline.py && cp results/qi_mirror_hybrid/qi_mirror_hybrid.webp docs/_static/figures/",
       "inputs": [
         "examples/data/input.nfp2_QI"
       ],
@@ -322,7 +322,7 @@
       "sha256": "d85d810fb2bf0dc382e2b89a761e55175233dd5da3a9c579682b45d23fa8d04d",
       "bytes": 34518,
       "generator": "examples/force_balance_polishing.py",
-      "command": "python examples/force_balance_polishing.py",
+      "command": "python examples/force_balance_polishing.py && cp output_force_balance_polishing/readme_polish_before_after.webp docs/_static/figures/",
       "inputs": [
         "examples/data/input.shaped_tokamak_pressure"
       ],
@@ -341,7 +341,7 @@
       "sha256": "4ce5d535844dd9eaa01fed0cb316d40fe8593b4889ca7bc33e948d66bdf5d3f3",
       "bytes": 87180,
       "generator": "examples/force_balance_polishing.py",
-      "command": "python examples/force_balance_polishing.py",
+      "command": "python examples/force_balance_polishing.py && cp output_force_balance_polishing/readme_polish_plot.webp docs/_static/figures/",
       "inputs": [
         "examples/data/input.shaped_tokamak_pressure"
       ],
@@ -815,7 +815,7 @@
       "bytes": 30200,
       "sha256": "5b32185af978f7b6ddb37ecc004915293d37060ad10dad856c467f82c8fccccd",
       "generator": "examples/prescribed_current_polishing.py",
-      "command": "python examples/prescribed_current_polishing.py",
+      "command": "python examples/prescribed_current_polishing.py && cp output_prescribed_current_polishing/readme_polish_stellarator.webp docs/_static/figures/",
       "inputs": [
         "examples/data/input.LandremanPaul2021_QA_beta0p5_bootstrap"
       ],
@@ -904,6 +904,23 @@
         "README.md"
       ],
       "note": "pwO_optimization.py (ASPECT_TARGET 6, ELONGATION_LIMIT 9, no IOTA_CEILING) with BOOTSTRAP_TERM None and band: |B| in Boozer coordinates and on the boundary, DKX <j.B> on five surfaces (I_bs -135 and -5 kA), and alpha losses (1000 particles, 5 ms, s = 0.3). WebP quality 70."
+    },
+    {
+      "path": "docs/_static/figures/readme_parallel_scaling.webp",
+      "sha256": "77950d2aac6c3edd4cf40ec3be7430d153c0a24b30270843926d733a5ca24936",
+      "bytes": 19468,
+      "generator": "docs/_static/figures/sources/make_parallel_scaling_figure.py",
+      "command": "python docs/_static/figures/sources/make_parallel_scaling_figure.py",
+      "inputs": [],
+      "record": null,
+      "generated": "2026-12-04",
+      "hardware": "HPC nodes with 4 A100 GPUs and one 64-core CPU, float64",
+      "reproducible": "command",
+      "bytes_verified": true,
+      "used_in": [
+        "README.md"
+      ],
+      "note": "Drawn from the committed measurement record only; two back-to-back runs reproduced the bytes. The record lists every timed round; the plotted value is the fastest warm round."
     }
   ]
 }

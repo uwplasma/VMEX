@@ -18,15 +18,19 @@ Usage
    vmex --booz wout_*.nc       — run booz_xform_jax, write boozmn_*.nc
    vmex --plot boozmn_*.nc     — Boozer contour/spectrum plots
    vmex --trace wout_*.nc      — trace alpha particles (ESSOS), plot losses
+   vmex --neoclassical wout_*.nc — DKX neoclassical transport
+   vmex --turbulence input.X   — solve, then GKX linear and nonlinear turbulence
+   vmex --alfven wout_*.nc     — ALFVEX Alfven continuum gaps and a gap mode
    vmex --coils wout_*.nc      — optimize coils for the equilibrium (ESSOS)
    vmex --scale PATH [B R]     — dimensionally scale an input or WOUT
+   vmex --to-input wout_*.nc   — reconstruct input.* from a WOUT
    vmex --doctor               — installation and JAX backend diagnostics
    vmex --test                 — run and plot the bundled quick-start case
 
 The positional argument is a VMEC input file (``input.*`` namelist or a
 structured-JSON ``.json`` deck), a DESC equilibrium (text deck, ``.h5``/``.hdf5``
 or ``.pkl``/``.pickle``), or a ``wout_*.nc``/``mout_*.nc``/``boozmn_*.nc`` file
-for ``--plot``/``--booz``/``--trace``.  Input keys and DESC conversion are
+for the post-processing flags.  Input keys and DESC conversion are
 described in :doc:`vmec2000-compatibility`.
 
 Options
@@ -39,13 +43,10 @@ Options
    * - Option
      - Meaning
    * - ``--plot [PATH]``
-     - Generate plots. With a ``wout_*.nc`` file, plot the summary (including
-       automatic Boozer ``|B|`` and 3-D LCFS), cross-sections, profiles, and
-       standalone normalized radial force-balance,
-       Mercier/pressure-ramp stability, and 3-D LCFS figures; with
-       a ``mout_*.nc`` file, plot horizontal straight-axis mirror diagnostics;
-       with a ``boozmn_*.nc`` file, plot Boozer diagnostics; with an input
-       file, solve first and plot the resulting WOUT.
+     - Plot a ``wout_*.nc`` (summary with Boozer ``|B|`` and 3-D LCFS,
+       cross-sections, profiles, force balance, Mercier stability), a
+       ``mout_*.nc`` (mirror diagnostics) or a ``boozmn_*.nc`` (Boozer
+       diagnostics); with an input file, solve first and plot the WOUT.
    * - ``--desc-tol X``
      - DESC boundary truncation bound, from 0 to 0.01 (default 0.01); 0 keeps
        every nonzero boundary mode.
@@ -53,6 +54,8 @@ Options
      - Write a scaled input or WOUT. Optional positional factors are
        ``B_scale R_scale``; with no factors the target is ARIES-CS size in
        the ``--scale-target`` convention.
+   * - ``--to-input``
+     - Write ``input.<case>`` from a WOUT without solving it.
    * - ``--scale-target {volavgB,axis}``
      - ARIES-CS convention of ``--scale`` and ``--trace``: ``volavgB``
        (default) ``volavgB = 5.8646 T``, ``Aminor_p = 1.7044 m``; ``axis``
@@ -70,9 +73,8 @@ Options
      - Trace fusion alpha particles through the equilibrium with ESSOS
        (guiding centre), scaled in memory to ARIES-CS size: print the
        scaling factors, the loss fraction with its binomial error and the
-       lost/axis-termination/failure counts, and write ``*_trace.json``,
-       ``*_trace.npz`` and four figures (loss fraction vs log time, 3-D
-       orbits, ``v_par/v``, energy error). Works on a ``wout_*.nc`` input
+       lost and failed counts, and write ``*_trace.json``, ``*_trace.npz``,
+       a six-panel ``*_trace.png`` and the 3-D loss map ``*_trace_3d.png``. Works on a ``wout_*.nc`` input
        or after solving an input file (requires ESSOS, ``pip install
        essos``). See :doc:`/howto/use-essos-fields-and-coils`.
    * - ``--coils``
@@ -112,17 +114,24 @@ Options
        order first), optional ``helicity_n``. Adds the Redl ``<j.B>`` curve.
    * - ``--nc-er X``
      - ``E_r`` [kV/m] for ``--neoclassical`` (default: the ambipolar root).
+   * - ``--turbulence``
+     - Gyrokinetic turbulence with GKX on one flux tube of the solved
+       equilibrium or a ``wout_*.nc``: a linear ``ky`` scan and a nonlinear
+       ITG run to saturation. Writes ``*_turbulence.out.nc``,
+       ``*_turbulence*.png``, ``*_turbulence.json`` and the GKX decks
+       (requires ``pip install "vmex[turbulence]"``).
+   * - ``--turbulence-s``, ``--turbulence-alpha``, ``--turbulence-gradients``,
+       ``--turbulence-kinetic-electrons``, ``--turbulence-tmax``
+     - Flux-tube ``s`` (default 0.5), field-line label (0), ``a/L_T`` and
+       ``a/L_n`` (``3 1``), kinetic electrons on a 16x16 grid, and the cap on
+       the nonlinear run in ``a/v_ti`` (800).
    * - ``--alfven``
      - Shear-Alfven continuum with ALFVEX on a ``wout_*.nc`` input or after
        solving an input file: the local gaps of each mode family (TAE, EAE,
-       MAE, HAE, and BAE when the WOUT has pressure) and a gap mode that stays
-       clear of the continuum. Writes ``*_alfven.png`` (continuum against
-       ``r/a`` coloured by dominant ``m``, the mode harmonics and the mode in
-       the poloidal plane) and ``*_alfven.json`` (requires
-       ``pip install "vmex[alfven]"``). Defaults pick the harmonics from
-       ``nfp`` and the rotational transform; frequencies scale as the inverse
-       square root of the density. The WOUT needs about 32 radial surfaces
-       or more; VMEX warns below that.
+       MAE, HAE, and BAE when the WOUT has pressure) and a gap mode clear of
+       the continuum. Writes ``*_alfven.png`` and ``*_alfven.json`` (requires
+       ``pip install "vmex[alfven]"``). Frequencies scale as the inverse
+       square root of the density; VMEX warns below about 32 radial surfaces.
    * - ``--alfven-config TOML`` / ``--alfven-density M3`` / ``--alfven-ion-mass AMU``
      - An ``alfvex run`` case file (unknown keys are rejected; ``[plasma]
        density_profile`` gives polynomial coefficients in ``s``), the central
@@ -134,7 +143,8 @@ Options
        ``3e-3`` of ``m = 1``).
    * - ``--trace-tmax X`` / ``--trace-timestep X``
      - Tracing horizon / integrator step in seconds (defaults ``1e-2`` /
-       ``2.5e-7`` times ``Aminor_p / 1.7044 m``).
+       ``1.25e-7`` times ``Aminor_p / 1.7044 m``; adaptive methods use the
+       step only as the first trial).
    * - ``--trace-particles N`` / ``--trace-times N``
      - Ensemble size / saved samples per orbit (defaults 500 / 1000).
    * - ``--trace-s X`` / ``--trace-seed N``
@@ -145,15 +155,20 @@ Options
        ``--trace``.
    * - ``--trace-method M`` / ``--trace-tolerance TOL`` / ``--no-trace-compact``
      - Integrator (``adaptive8`` default, ``adaptive``, ``rk4``, ``dopri5``,
-       ``dopri8``), its error tolerance, and compaction of early losses.
+       ``dopri8``), its error tolerance (default ``3e-7``), and compaction of
+       early losses.
    * - ``--trace-birth {surface,volume}``
      - Birth on ``--trace-s`` or through the volume at the D-T fusion rate.
    * - ``--collisional`` / ``--trace-ne0 N`` / ``--trace-te0 T``
      - Monte Carlo collisions with on-axis density [m^-3] and temperature
        [keV] (defaults ``4e20`` / ``12``).
    * - ``--trace-mode-cut C``
-     - Drop Boozer modes below ``C`` times the largest amplitude. Every
-       ``--trace-*`` option and its cost: :doc:`/howto/trace-alpha-particles`.
+     - Drop Boozer modes below ``C`` times the largest amplitude (default
+       ``2e-4``).
+   * - ``--trace-angle-grid N``
+     - ESSOS angular table points per wavelength (default 6; 0 uses the
+       direct spectrum). Every ``--trace-*`` option and its cost:
+       :doc:`/howto/trace-alpha-particles`.
    * - ``--outdir DIR``
      - Directory for wout/boozmn/figure output (default: alongside the
        input).
@@ -162,7 +177,7 @@ Options
    * - ``--mode {cli,jit}``
      - Solver lane: ``cli`` (jitted blocks with host residual checks, live
        printing, exact-``ftol`` exit; default) or ``jit`` (single
-       ``lax.while_loop``).
+       ``lax.while_loop``). Free-boundary and mirror decks always run ``cli``.
    * - ``--device {auto,none,cpu,gpu,cuda,rocm,tpu}``
      - JAX solve placement. ``auto`` (default) applies VMEX's measured policy,
        ``none`` leaves placement to JAX, and the other values request a
@@ -179,29 +194,28 @@ Options
        directive, polishing is disabled.  Precedence is
        ``CLI > Python keyword > file directive > default``.
    * - ``--polish-fail {error,fallback,warn}``
-     - What a failed polish does: raise, return the unpolished state, or
-       return it and print a warning. Never a silent substitution.
+     - What a failed polish does: raise (default), return the unpolished
+       state with the failure recorded in its polish report, or return it
+       with a warning.
    * - ``--restart WOUT``
-     - Hot-restart the solve from a ``wout_*.nc`` file (VMEX- or
-       VMEC2000-written): the equilibrium state is rebuilt from the file,
-       coarse multigrid rungs at or below its resolution are skipped, and
-       radial/mode-table differences are resampled. Overrides a
-       ``RESTART_WOUT`` deck entry. See
-       :doc:`/howto/restart-from-previous-run`.
+     - Hot-restart from a VMEX- or VMEC2000-written ``wout_*.nc``: coarse
+       rungs at or below its resolution are skipped and radial/mode
+       differences resampled. Overrides ``RESTART_WOUT``.
    * - ``--prefetch-compile`` / ``--no-prefetch-compile``
      - Overlap the next multigrid rung's compilation with the current rung's
        iteration (default: on). ``--no-prefetch-compile`` compiles
-       sequentially and uses less peak memory (about 25% less on
-       ``cth_like_free_bdy``); results are bit-identical.
+       sequentially and uses less peak memory; results are bit-identical.
    * - ``--jacobian-retries N``
      - Retry a stage from its best finite checkpoint after the VMEC2000
-       75-Jacobian-reset condition, using a reduced ``DELT`` (default 2).
+       75-Jacobian-reset condition, with zero velocity and half the preceding
+       initial step (default 2).
        Use 0 to preserve VMEC2000's immediate fatal-stop behavior.
    * - ``--coils PATH``
      - With a path (and an ``LFREEB = T`` deck): ESSOS-style coils file (``.json`` or ``.npz`` with ``dofs_curves``,
        ``dofs_currents``, ``n_segments``, ``nfp``, ``stellsym``) supplying
-       the external field of an ``LFREEB = T`` deck directly via Biot-Savart
-       (pairs with ``MGRID_FILE = 'DIRECT_COILS'``).
+       the external field of an ``LFREEB = T`` deck: the Biot-Savart field is
+       tabulated into an in-memory mgrid (pairs with ``MGRID_FILE =
+       'DIRECT_COILS'``; requires ESSOS).
    * - ``--doctor``
      - Print installation, Python, package, and JAX backend diagnostics.
    * - ``--test``
@@ -216,18 +230,36 @@ Free boundary and restart
 
 An ``LFREEB = T`` deck with a readable ``MGRID_FILE`` (or
 ``MGRID_FILE = 'DIRECT_COILS'`` with ``--coils``) runs the free-boundary
-ladder; a missing mgrid file is an input error (exit code 5), as in STELLOPT's
-VMEC.  See :doc:`/howto/free-boundary`.  ``--restart`` or
-the deck key ``RESTART_WOUT`` seeds a fixed- or free-boundary solve from a
-wout file (:doc:`/howto/restart-from-previous-run`).
+ladder; a missing mgrid file is an input error (exit code 5), where VMEC2000
+falls back to a fixed-boundary solve.  See :doc:`/howto/free-boundary`.
+``--restart`` or ``RESTART_WOUT`` seeds a fixed- or free-boundary solve
+(:doc:`/howto/restart-from-previous-run`).
 
 Exit codes (zero-crash policy)
 ------------------------------
 
 Every failure maps to a typed :class:`vmex.core.errors.VmecError`; the
 CLI prints the VMEC2000 ``werror`` message plus a one-line hint and exits
-with the matching ``ier_flag`` code (0 on success, 2 for "MORE ITERATIONS
-REQUIRED", etc.). There are no raw tracebacks in normal operation.
+with the matching ``ier_flag`` code. There are no raw tracebacks in normal
+operation.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 90
+
+   * - exit
+     - meaning
+   * - 0
+     - converged (or the requested plot, Boozer or post-processing run finished)
+   * - 2
+     - ``MORE ITERATIONS REQUIRED``: NITER exhausted; the unconverged wout is written
+   * - 5
+     - input error, including command-line mistakes, a missing or outdated optional
+       package, an unreadable file and an unavailable ``--device``
+   * - 141
+     - the reader of the output closed early (``vmex ... | head``)
+   * - other
+     - the VMEC2000 ``ier_flag`` of a fatal solver error; no wout is written
 
 An NITER-exhausted run still writes the unconverged WOUT, the equilibrium
 summary and the ``MORE ITERATIONS REQUIRED`` block (``fileout.f``

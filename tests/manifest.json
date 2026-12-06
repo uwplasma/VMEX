@@ -45,7 +45,7 @@
     ["tests/test_newton.py", "free-boundary", "integration", "slow", "cpu", "none", "analytic", ["pr-parity-a1", "full-free-boundary-adjoint"]],
     ["tests/test_freeboundary_implicit.py", "free-boundary", "ad", "slow", "cpu-gpu", "none", "fd", ["pr-parity-a1", "full-free-boundary-adjoint"]],
     ["tests/test_virtual_casing_api.py", "virtual-casing", "unit", "fast", "cpu", "none", "none", ["pr-parity-a1", "full-core-fb-a"]],
-    ["tests/test_virtual_casing_physics.py", "virtual-casing", "ad", "medium", "cpu-gpu", "reference-nc", "fd", ["pr-parity-a1", "optional", "full-core-fb-a"]],
+    ["tests/test_virtual_casing_physics.py", "virtual-casing", "ad", "medium", "cpu-gpu", "reference-nc", "fd", ["pr-parity-c5", "optional", "full-core-fb-a"]],
     ["tests/test_freeboundary_multigrid.py", "free-boundary", "integration", "slow", "cpu-gpu", "golden", "vmec2000", ["pr-parity-a1", "full-core-fb-b"]],
     ["tests/test_freeboundary_stress.py", "free-boundary", "integration", "medium", "cpu-gpu", "generated", "analytic", ["pr-parity-a1"]],
     ["tests/test_solve_phiedge.py", "free-boundary", "integration", "medium", "cpu-gpu", "generated", "analytic", ["pr-parity-f", "full-core-fb-a"]],
@@ -105,7 +105,7 @@
     ["tests/test_repo_consistency.py", "infrastructure", "unit", "fast", "cpu", "none", "none", ["pr-fast", "pr-parity-c2", "full-core-n-s"]],
     ["tests/test_restart.py", "equilibrium", "integration", "medium", "cpu-gpu", "golden", "vmec2000", ["pr-parity-a2", "full-core-n-s"]],
     ["tests/test_refine_staging.py", "ad", "unit", "fast", "cpu", "none", "analytic", ["pr-parity-c5", "full-core-n-s"]],
-    ["tests/test_runtime_recompile_keys.py", "equilibrium", "unit", "fast", "cpu", "none", "analytic", ["pr-parity-c2", "pr-fast", "full-core-n-s"]],
+    ["tests/test_runtime_recompile_keys.py", "equilibrium", "unit", "fast", "cpu", "none", "analytic", ["pr-parity-c2", "pr-fast", "gpu-smoke", "full-core-n-s"]],
     ["tests/test_scaling.py", "equilibrium", "oracle", "slow", "cpu-gpu", "reference-nc", "analytic", ["pr-parity-c5", "full-core-n-s"]],
     ["tests/test_setup.py", "equilibrium", "unit", "fast", "cpu-gpu", "none", "analytic", ["pr-parity-c2", "pr-fast", "full-core-n-s"]],
     ["tests/test_setup_extras.py", "equilibrium", "unit", "fast", "cpu", "none", "analytic", ["pr-parity-c2", "full-core-n-s"]],
@@ -136,19 +136,15 @@
     "tests/test_lasym_free_case.py": "fixture helper; no collected tests",
     "tests/test_qi_free_boundary_case.py": "fixture helper; no collected tests"
   },
-  "local_only": {
-    "gpu-smoke": {
-      "reason": "the full GPU suite needs an NVIDIA GPU and minutes of compilation; CI runs only the short pr-gpu-ci subset on the self-hosted GPU runners",
-      "command": "pytest -q $(python tools/test_manifest.py select gpu-smoke)"
-    }
-  },
   "selectors": {
     "pr-gpu-ci": [
       "tests/test_gpu_ci.py::test_gpu_is_default_without_platform_environment_pins",
       "tests/test_gpu_ci.py::test_bounce_action_cpu_gpu_parity",
       "tests/test_gpu_ci.py::test_j_invariant_qi_cpu_gpu_parity",
       "tests/test_gpu_ci.py::test_maximum_j_cpu_gpu_parity",
-      "tests/test_gpu_ci.py::test_trapped_fraction_value_and_gradient_cpu_gpu_parity"
+      "tests/test_gpu_ci.py::test_trapped_fraction_value_and_gradient_cpu_gpu_parity",
+      "tests/test_gpu_ci.py::test_max_elongation_forward_and_reverse_agree_on_gpu",
+      "tests/test_runtime_recompile_keys.py::test_default_device_context_reuses_lane"
     ],
     "pr-device": [
       "tests/test_device.py::test_fixed_boundary_builds_runtime_in_device_context",
@@ -161,6 +157,9 @@
       "tests/test_device.py::test_put_numeric_leaves_host_stages_cross_accelerator_copy",
       "tests/test_device.py::test_put_numeric_leaves_does_not_inspect_tracer_devices",
       "tests/test_device.py::test_wout_builder_uses_state_device_context",
+      "tests/test_freeboundary_implicit.py::test_auto_gpu_gradient_returns_input_cotangents_on_the_config_device",
+      "tests/test_freeboundary_implicit.py::test_host_solve_runs_on_the_config_device",
+      "tests/test_implicit_grad_fd.py::test_cotangent_on_another_device_than_the_parameters",
       "tests/test_freeboundary_multigrid.py::test_stage_transfer_carries_vacuum_and_interpolates_final_xc",
       "tests/test_gpu_ci.py::test_device_scope_second_host_device_gradient_equality",
       "tests/test_gpu_ci.py::test_second_host_device_unconverged_adjoint_raises_typed_error"

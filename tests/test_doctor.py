@@ -117,6 +117,38 @@ def test_main_prints_report_and_returns_zero(capsys):
     assert doctor.main() == 0
     out = capsys.readouterr().out
     assert "vmex installation doctor" in out
+    for section in ("CPU:", "VMEX imported:", "JAX x64: True", "Local devices:",
+                    "auto, small solve", "auto, large solve", "Environment:"):
+        assert section in out
+    test = out.split("Self-test solve")[1].splitlines()
+    assert "residual" in test[1] and "NOT CONVERGED" not in test[1] and not test[2].startswith("  - ")
+
+
+def test_report_hides_home_user_secrets_and_hosts(monkeypatch):
+    """The text is meant to be pasted: no home path, user name, credential or host name.
+
+    Variables VMEX set itself are marked, and container variables are left out.
+    """
+    import os
+
+    from vmex import _compat
+
+    monkeypatch.setattr(doctor.getpass, "getuser", lambda: "someone")
+    monkeypatch.setattr(_compat, "_USER_ENVIRONMENT", frozenset(
+        ("VMEX_COMPILATION_CACHE_DIR", "VMEX_API_TOKEN", "SLURM_CPUS_PER_TASK", "JAX_COORDINATOR_ADDRESS")))
+    monkeypatch.setenv("VMEX_COMPILATION_CACHE_DIR", os.path.expanduser("~/x/someone/cache"))
+    monkeypatch.setenv("VMEX_API_TOKEN", "abc123")
+    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "32")
+    monkeypatch.setenv("JAX_COORDINATOR_ADDRESS", "nid001234:1234")
+    monkeypatch.setenv("NPROC", "16")
+    for name in ("SLURM_TOPOLOGY_ADDR", "CUDA_BASE_IMAGE", "JAX_TOOLBOX_REF", "NCCL_SOCKET_IFNAME"):
+        monkeypatch.setenv(name, "skipped")
+    env = "\n".join(doctor._environment_lines())
+    assert "VMEX_API_TOKEN=<hidden>\n" in env + "\n" and "abc123" not in env
+    assert "SLURM_CPUS_PER_TASK=32\n" in env and "skipped" not in env
+    assert "JAX_COORDINATOR_ADDRESS=<host>:1234" in env and "NPROC=16  (set by VMEX)" in env
+    text = doctor._tidy(env)
+    assert "~/x/<user>/cache" in text and os.path.expanduser("~") not in text
 
 
 def test_wsl2_gpu_reports_known_jaxlib_fixes(monkeypatch):
@@ -146,7 +178,7 @@ def test_wsl2_gpu_reports_known_jaxlib_fixes(monkeypatch):
     assert "two-component Windows NVIDIA driver versions" in joined
     text = doctor.format_report(report)
     assert "WSL2:        yes" in text
-    assert "WSL2 NVIDIA: NVIDIA GeForce RTX 4090, 566.36" in text
+    assert "nvidia-smi:  NVIDIA GeForce RTX 4090, 566.36" in text
 
 
 def test_wsl2_detection_and_nvidia_smi_fallback(monkeypatch):
@@ -219,7 +251,7 @@ def test_jax_probe_covers_empty_bad_and_legacy_device_paths(monkeypatch):
     import jax
 
     monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
-    monkeypatch.setattr(jax, "devices", lambda: ())
+    monkeypatch.setattr(jax, "local_devices", lambda: ())
     backend, devices, probe, error = doctor._jax_info()
     assert backend is None and devices == () and probe is None
     assert error == "JAX returned no devices"
@@ -237,7 +269,7 @@ def test_jax_probe_covers_empty_bad_and_legacy_device_paths(monkeypatch):
         def device(self):
             return "cuda:0"
 
-    monkeypatch.setattr(jax, "devices", lambda: ("cuda:0",))
+    monkeypatch.setattr(jax, "local_devices", lambda: ("cuda:0",))
     monkeypatch.setattr(jax, "device_put", lambda values, device: values)
     monkeypatch.setattr(jax, "device_get", lambda result: result)
     monkeypatch.setattr(jax, "jit", lambda function: lambda values: FakeResult(14.0))
@@ -304,3 +336,34 @@ def test_compilation_cache_line_reports_each_cache_state(monkeypatch, tmp_path):
     monkeypatch.setattr(_compat, "_default_cache_max_size", lambda _dir: 4096.0)
     line = doctor._compilation_cache_line()
     assert "GiB" in line and "at the bound" in line
+    assert (doctor._gib(None), doctor._gib(2**29), doctor._gib(3 * 2**40), doctor._gib(14 * 2**50)) == (
+        "?", "0.5 GiB", "3.0 TiB", "14.0 PiB")
+
+
+def test_cpu_line_and_fallbacks(monkeypatch):
+    """The CPU line names the XLA thread count; a missing /proc or user name never breaks the report."""
+    monkeypatch.setattr("solvax.available_cpus", lambda: 32)
+    monkeypatch.delenv("NPROC", raising=False)
+    assert doctor._cpu_line().endswith("VMEX uses 32 (XLA threads 16, ensemble and finite-difference workers 32)")
+    monkeypatch.setenv("NPROC", "8")
+    monkeypatch.setattr(doctor, "open", lambda *a: (_ for _ in ()).throw(OSError()), raising=False)
+    assert "XLA threads 8" in doctor._cpu_line()
+    monkeypatch.setattr(doctor.getpass, "getuser", lambda: (_ for _ in ()).throw(KeyError()))
+    assert doctor._tidy("x") == "x"
+
+
+def test_device_failures_are_reported_not_raised(monkeypatch):
+    """A failing solve, a backend without CPU and a broken VMEX import each become text."""
+    import jax
+
+    from vmex.core import solver
+
+    monkeypatch.setattr(solver, "solve", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no memory\nmore")))
+    assert doctor._self_test_lines()[1].endswith("FAILED RuntimeError: no memory")
+    devices = jax.local_devices
+    monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
+    monkeypatch.setattr(jax, "local_devices", lambda backend=None: devices() if backend is None else
+                        (_ for _ in ()).throw(RuntimeError("no cpu")))
+    assert doctor._local_devices() == devices()
+    monkeypatch.setattr(doctor, "_device_lines", lambda: 1 / 0)
+    assert "VMEX checks failed: ZeroDivisionError" in doctor.format_report(doctor.collect_report())

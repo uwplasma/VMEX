@@ -42,10 +42,6 @@ python -c "import json,collections; print(collections.Counter(
     r[6] for r in json.load(open('tests/manifest.json'))['records']))"
 ```
 
-On VMEX 0.11.0 that reads `analytic` 53, `vmec2000` 18, `fd` 17,
-`none` 17, `external` 10, `golden` 7. Run it rather than trusting the
-snapshot; it moves with every test added.
-
 ## VMEC2000 parity, tier by tier
 
 Parity is checked at four different resolutions of detail. Each tier is a
@@ -107,8 +103,9 @@ checksums. `tests/test_golden_digests.py` compares them at `rtol` `2e-4` for
 `wb` and `aspect`, `5e-4` for the volume, field, extent and geometry
 checksums, `3e-3` for the `iotaf` endpoints, and `3e-3` by default, all with
 `atol=1e-8` so quantities passing through zero do not produce false
-failures. Two cases run on every pull request; five more run under
-`RUN_FULL=1`. Regenerate with `python tools/make_golden_digests.py`.
+failures. All seven cases run on every pull request, and a case also fails
+when it needs more than 30 % more iterations than pinned. Regenerate with
+`python tools/make_golden_digests.py`.
 
 ### The output file: every variable, by class
 
@@ -146,13 +143,15 @@ Quote it by its measured maxima, never as "machine precision":
   **`2.5e-10`**, on `iotaf` for `HSX_QHS_vacuum_ns201`;
 - worst `betatotal` difference `2.2e-13`; worst `volume_p` difference
   `1.2e-16`;
-- worst boundary coefficient difference `1.4e-17` where it was measured;
+- worst boundary coefficient difference `2.8e-17` absolute (W7-X) where it
+  was measured;
 - iteration counts identical on five of six decks, and different by exactly
   one on `ITERModel` (1469 against 1470); Jacobian resets identical wherever
   recorded.
 
-The record, with deck and reference-binary hashes, is in git history at that
-commit; {doc}`/reference/performance` quotes its table.
+The record, with deck and reference-binary hashes, is in git history at
+commit `c2ea63e2` (`fresh_decks_vs_vmec2000_2026-09-02.json`);
+{doc}`/reference/performance` quotes its table.
 
 ## Continuous force, native states and WOUT reconstruction
 
@@ -166,7 +165,7 @@ known equilibrium, not convergence of a VMEX solve to that equilibrium.
 ### Cross-code reconstruction record
 
 [`benchmarks/strong_force_comparison_m4.json`](../../benchmarks/strong_force_comparison_m4.json)
-contains the following historical values of pointwise-normalized force L2
+records the pointwise-normalized force L2
 after each output has been sampled to WOUT and reconstructed by VMEX:
 
 | WOUT source | shaped tokamak | NFP=2 QA |
@@ -182,20 +181,20 @@ row does not demonstrate certified 3-D polishing. The original cases were
 selected for successful tokamak polishing, so they do not establish how often
 it helps on other configurations.
 
-![Historical WOUT reconstruction measurements](../_static/figures/readme_strong_force_comparison.webp)
+![WOUT reconstruction measurements](../_static/figures/readme_strong_force_comparison.webp)
 
 A separate native DESC measurement (2026-09-03)
 reports `<|F|>/<|grad p|> = 4.01e-6` on DESC's own shaped-tokamak equilibrium.
 Exporting that state to 129 surfaces and fitting VMEX splines gives pointwise
 normalized L2 `7.13e-2`. Those two norms are different; their quotient is not
-an error amplification factor. They establish that the old table cannot be
+an error amplification factor. So the table above cannot be
 used to claim VMEX is more accurate than DESC. A solver comparison must
 independently refine each native representation and use the same physical
 norm, region, boundary, profiles and flux conventions.
 
 Figure/source hashes remain checked in
 `tests/test_repo_consistency.py::test_strong_force_figure_matches_its_sources`.
-The checks preserve this historical record; they do not rerun the solvers or
+The checks pin this record; they do not rerun the solvers or
 certify a native accuracy ordering.
 
 ### Force-balance polish
@@ -216,7 +215,7 @@ but has no stationarity certificate or qualified WOUT export. See the
 
 The bundled `input.nfp4_QI_finite_beta` run reached **2.53% beta** at
 `ns=51` in 2,599 iterations. This is an equilibrium/diagnostic example, not
-a new optimization result or a continuous-force certificate. The README's QA
+an optimization result or a continuous-force certificate. The README's QA
 panel, from the bundled `input.nfp2_QA_finite_beta`, reached **2.70% beta** at
 `ns=45` in 757 iterations and is the same kind of example. Their inputs,
 figures and solve provenance are recorded in
@@ -380,7 +379,7 @@ see rather than what VMEX stores.
 |---|---|---|
 | Boozer tables (`vmex.core.boozer_tables`) | `bmnc`, `R`/`Z` tables, `iota`/`G`/`I` against the wout rows | `rtol=1e-8` |
 | ESSOS field handoff | `AbsB` and coordinates, wout path against in-memory equilibrium | `rtol=0.0` (exact) |
-| `neo_jax` effective ripple | `epsilon_eff` on three surfaces | `rtol=5e-5` |
+| `neo_jax` effective ripple | `epsilon_eff^(3/2)`, state route against wout route | `rtol=0.1` (QA), `2e-2` (non-symmetric) |
 | DESC | pointwise current and force through the shared oracle | `rtol=3e-13` / `3e-10` |
 
 The ESSOS and `neo_jax` tests are `importorskip`-gated, so they run in the
@@ -414,25 +413,22 @@ jitted, as users do; those comparisons turn jit off locally for the eager side.
 This section is deliberately specific. Absence of a claim here does not mean
 a claim exists elsewhere.
 
-- **Free-boundary forward derivatives.** JVPs are `not-available`. The
-  reverse derivative of the reconverged free-boundary root is `limited` and
-  explicitly experimental, CPU only. Low-memory GPU compilation and failed-trial
-  handling are open promotion gates. `tests/test_repo_consistency.py`
-  asserts these statuses, so the claim cannot quietly widen.
-- **Free-boundary roots are anchored, not free.** A converged free-boundary
-  solve at `ftol = 1e-12` sat about 1.2e-2 from the root of its projected
-  coupled residual in coefficient norm on the 0.5 % beta single-stage deck,
-  and warm restarts from different references gave values differing by up to
-  12 %. The implicit free-boundary solve now Newton-anchors every certifiable
-  state on that root (#432), where the adjoint is exact (1e-9–6e-7 against
-  finite differences of anchored roots); `refine_tol=inf` skips the anchor.
-  The Newton work is an extra cost per trial.
+- **Free-boundary derivatives.** JVPs are `not-available`; the reverse
+  derivative is `limited` and experimental. VMEC's `ftol` test does not put a
+  free-boundary state on the root of its coupled plasma-vacuum residual, so
+  the implicit free-boundary solve Newton-anchors every certifiable state on
+  that root (`refine_tol=1e-10` by default; `refine_tol=inf` skips it, and a
+  state the anchor cannot land is a failed trial) and differentiates there.
+  The Newton work is an extra cost per trial. Cold compile time, GPU memory
+  and failed-trial recovery are open promotion gates.
+  `tests/test_repo_consistency.py` asserts these statuses, so the claim cannot
+  quietly widen.
 - **Zero-beta free boundaries that meet an island chain.** VMEC's model needs
   a nested flux surface that encloses PHIEDGE. When the coil field has an
   island chain or stochastic layer at that flux, no such equilibrium exists.
   VMEX, VMEC2000 and VMEC++ then limit-cycle instead of converging. One
   optimized single-stage coil set had a 4/9 chain at the boundary, confirmed
-  by field-line tracing. Nothing in VMEX detects this yet. Check it by
+  by field-line tracing. VMEX does not detect this. Check it by
   field-line tracing, or by whether the coil-field B.n/B on the boundary falls
   with resolution.
 - **Mirror beta above 10%.** The axisymmetric open-mirror free-boundary lane
@@ -452,9 +448,9 @@ a claim exists elsewhere.
   Solov'ev projection tests validate the oracle and representation. They
   do not establish that the nonlinear high-order solve recovers the analytic
   state from a perturbed guess or solves a finite-beta 3-D case.
-- **`virtual_casing.py` and `turbulence.py`** are excluded from the coverage
-  gate, because their finite-difference gradient tests are optional-dependency
-  gated and skip in the core lane.
+- **`virtual_casing.py`, `turbulence.py`, `gk_run.py` and `alfven_run.py`**
+  are excluded from the coverage gate, because they need optional extras and
+  their tests skip in the core lane.
 - **Memory figures** in {doc}`/reference/performance` are measurements on
   particular decks, not high-resolution upper bounds.
 
@@ -478,7 +474,7 @@ RUN_FULL=1 pytest -q $(python tools/test_manifest.py select full-core-d-f0)
 
 Four pytest markers gate the slower evidence: `full` (needs `RUN_FULL=1`),
 `weekly` (high-resolution campaigns, excluded from nightly), `gpu` (needs a
-real device; CI runs only the short `pr-gpu-ci` subset on self-hosted runners, so the full `gpu-smoke` lane is local-only) and
+real device; pull requests run the short `pr-gpu-ci` subset on self-hosted runners and the weekly workflow runs the whole `gpu-smoke` lane there with `RUN_FULL=1`) and
 `vmec2000_live` (needs `--run-vmec2000` and a local `xvmec2000`). There is no `nightly`, `slow` or `live` marker. Passing
 `--vmex-report PATH` writes a machine-readable record of what ran, what was
 slowest, and — importantly for reading a green run — every test that skipped

@@ -1,28 +1,17 @@
 """Backend (CPU/GPU) selection policy for the core solve lanes.
 
-Measured basis: ``benchmarks/gpu_baseline.json`` (see its ``meta.notes`` for
-the per-deck timings).  Per-iteration throughput favours the GPU (up to 3x
-wall on NuhrenbergZille-class decks), but the GPU pays fixed per-solve
-overheads (~0.2-0.4 s dispatch/transfer floor plus compile/cache-load on
-cold processes), so small decks that converge in well under a second of CPU
-work finish faster on the CPU.
+``device="auto"`` places each solve stage by its radial surfaces ``ns`` and its
+per-iteration work ``ns * mnmax * nznt`` (surfaces x spectral modes x angular
+grid points).  A stage goes to the GPU from :data:`GPU_MIN_ITERATION_WORK`
+with at least :data:`GPU_MIN_SURFACES` surfaces and from
+:data:`GPU_SHORT_GRID_WORK` below that; everything else runs on the CPU, which
+was faster on such stages in the A100 measurements.
 
-The rule uses the per-iteration work proxy ``ns * mnmax * nznt`` (radial
-surfaces x spectral modes x angular grid — the cost driver of the
-``totzsps/tomnsps`` batched matmuls that dominate one ``funct3d`` pass).
-The measured decks split into two clusters: work proxies up to ~24e3 where
-the CPU wins and any misclassification costs < 0.5 s either way, and
-proxies >= ~490e3 where the GPU wins by 2-3x.
-:data:`GPU_MIN_ITERATION_WORK` = ``100_000`` sits between them (their
-geometric mean is ~109e3).
-
-Mode count is an independent guard: the measured GPU winners have at most
-162 active Fourier modes, while a high-resolution HSX deck (``mnmax=858``)
-ran ~3.4x *slower* on the GPU even warm, despite a large work proxy.
-:data:`GPU_MAX_SPECTRAL_MODES` = 512 sits between the largest measured GPU
-winner (288 modes) and that high-mode CPU winner; the intermediate range is
-not calibrated, and the cutoff is not claimed as a hardware-independent
-crossover — explicit placement remains available to measure newer hardware.
+The rule and its measurements (warm solves, and first solves with an empty
+and with a filled compilation cache) are in ``docs/howto/run-on-gpu.md``.
+Every choice is said once per process with the argument that overrides it;
+:func:`cpu_if_gpu_full` reruns a call on the CPU, with a warning, when the
+GPU runs out of memory.
 
 The policy is a *default* only: an explicit ``device=`` argument to
 ``solve``/``solve_multigrid`` always wins, while ``device=None`` follows
@@ -33,6 +22,8 @@ JAX default device or platform themselves.
 from __future__ import annotations
 
 import contextlib
+import functools
+import threading
 from typing import Any
 
 import jax
@@ -41,11 +32,14 @@ import numpy as np
 __all__ = [
     "AUTO",
     "GPU_MIN_ITERATION_WORK",
-    "GPU_MAX_SPECTRAL_MODES",
+    "GPU_MIN_SURFACES",
+    "GPU_SHORT_GRID_WORK",
+    "FFT_SYNTHESIS_MODES",
     "iteration_work",
     "recommended_device",
     "resolve_device",
     "resolve_implicit_device",
+    "free_boundary_devices",
     "resolve_mirror_device",
     "device_context",
     "device_scope",
@@ -56,13 +50,15 @@ __all__ = [
 #: usual JAX meaning: do not add a placement context.
 AUTO = "auto"
 
-#: Minimum ``ns * mnmax * nznt`` per-iteration work for the GPU to be the
-#: recommended default (see the measured table in the module docstring).
+#: Minimum ``ns * mnmax * nznt`` for a stage on the GPU (module docstring).
 GPU_MIN_ITERATION_WORK = 100_000
+#: Below this many surfaces a stage needs :data:`GPU_SHORT_GRID_WORK`.
+GPU_MIN_SURFACES = 32
+GPU_SHORT_GRID_WORK = 500_000
 
-#: Above this many active Fourier modes, the measured high-mode HSX solve is
-#: faster on the host CPU even though its aggregate work proxy is large.
-GPU_MAX_SPECTRAL_MODES = 512
+#: Above this many active Fourier modes the solver synthesizes with separable
+#: FFTs on accelerators and ARM CPUs (``solve(use_fft=None)``).
+FFT_SYNTHESIS_MODES = 512
 
 
 def iteration_work(resolution: Any) -> int:
@@ -71,18 +67,76 @@ def iteration_work(resolution: Any) -> int:
 
 
 def recommended_device(resolution: Any) -> str:
-    """``"cpu"`` or ``"gpu"``: the measured-rule recommendation for one stage.
+    """``"cpu"`` or ``"gpu"`` for one stage (see the module docstring).
 
-    Purely resolution-based (the benchmark thresholds in the module
-    docstring); does **not** check what hardware is present — use
-    :func:`resolve_device` for the availability- and pin-aware decision.
+    Does not check user pins or whether a GPU exists; :func:`resolve_device` does.
     """
-    if (
-        iteration_work(resolution) < GPU_MIN_ITERATION_WORK
-        or int(resolution.mnmax) > GPU_MAX_SPECTRAL_MODES
-    ):
-        return "cpu"
-    return "gpu"
+    return _recommendation(resolution)[0]
+
+
+def _recommendation(resolution: Any) -> tuple[str, str]:
+    """``(kind, reason)`` of :func:`recommended_device`; the reason is said to the user."""
+    work, ns = iteration_work(resolution), int(resolution.ns)
+    floor = GPU_MIN_ITERATION_WORK if ns >= GPU_MIN_SURFACES else GPU_SHORT_GRID_WORK
+    if work < floor:
+        return "cpu", (f"its work ns*mnmax*nznt = {work} is below {floor}, where the GPU's "
+                       "measured CPU solves were faster")
+    return "gpu", f"its work ns*mnmax*nznt = {work} is at least {floor}"
+
+
+def _announce(kind: str, why: str, what: str = "this solve stage") -> None:
+    """Say once per process and choice where ``device="auto"`` put ``what``, why, and how to override."""
+    from .errors import notice_once
+
+    notice_once(f"auto-{what}-{kind}", (
+        f"device='auto' runs {what} on the {kind.upper()}: {why}. Pass device='cpu' or "
+        "device='gpu' (vmex --device) to choose; said once per process."))
+
+
+#: GPU allocation failures: XLA's out-of-memory status and cuFFT's plan allocation.
+_GPU_FULL = ("RESOURCE_EXHAUSTED", "out of memory", "Failed to create cuFFT batched plan")
+_gpu_state = threading.local()  # .depth: wrapped calls running in this thread
+
+
+def cpu_if_gpu_full(solve):
+    """Rerun ``device="auto"`` calls on the CPU when the GPU runs out of memory, and keep the CPU after.
+
+    JAX sees only its own process's memory, so a GPU shared with another
+    process can fail at allocation or FFT-plan creation.  The first failure
+    is announced once; later ``auto`` calls in the process go straight to the
+    CPU.  Only the outermost wrapped call reruns.
+    """
+    @functools.wraps(solve)
+    def placed(*args, device: Any = AUTO, **kwargs):
+        outer = not getattr(_gpu_state, "depth", 0)
+        rerun = (outer and isinstance(device, str) and device == AUTO and not _user_selected_placement()
+                 and jax.default_backend() != "cpu")
+        if rerun and _GPU_FULL_SEEN:
+            return solve(*args, device="cpu", **kwargs)
+        _gpu_state.depth = getattr(_gpu_state, "depth", 0) + 1
+        try:
+            return solve(*args, device=device, **kwargs)
+        except Exception as error:
+            if not (rerun and any(word in str(error) for word in _GPU_FULL)):
+                raise
+            gpu_error = error
+        finally:
+            _gpu_state.depth -= 1
+        from .errors import notice_once
+
+        _GPU_FULL_SEEN.append(True)
+        notice_once("gpu-full", (
+            f"device='auto': the GPU ran out of memory ({str(gpu_error).strip().splitlines()[0][:160]}); this "
+            "call and every later device='auto' solve in this process run on the CPU. Pass device='gpu' "
+            "to stop on the error or device='cpu' to skip the GPU."))
+        try:
+            return solve(*args, device="cpu", **kwargs)
+        except Exception as cpu_error:
+            raise cpu_error from gpu_error
+    return placed
+
+
+_GPU_FULL_SEEN: list[bool] = []
 
 
 def _user_selected_placement() -> bool:
@@ -117,22 +171,22 @@ def resolve_device(device: Any = AUTO, resolution: Any = None):
             return None
         if resolution is None:
             raise ValueError("resolution is required when device='auto'")
-        kind = recommended_device(resolution)
-        default = jax.default_backend()
-        if kind == "gpu":
-            if default != "cpu":
-                return None  # already going to run on the accelerator
-            try:
-                return jax.local_devices(backend="gpu")[0]
-            except RuntimeError:
-                return None  # CPU-only machine: nothing to do
-        if default == "cpu":
-            return None  # already on CPU
-        return jax.local_devices(backend="cpu")[0]
-    if kind in ("gpu", "cuda", "rocm"):
-        return jax.local_devices(backend="gpu")[0]
-    if kind in ("cpu", "tpu"):
-        return jax.local_devices(backend=kind)[0]
+        if jax.default_backend() == "cpu":
+            return None  # no accelerator: nothing to choose
+        kind, why = _recommendation(resolution)
+        _announce(kind, why)
+        return None if kind == "gpu" else jax.local_devices(backend="cpu")[0]
+    if kind in ("gpu", "cuda", "rocm", "cpu", "tpu"):
+        try:
+            return jax.local_devices(backend="gpu" if kind in ("cuda", "rocm") else kind)[0]
+        except RuntimeError:
+            from .errors import VmecInputError
+
+            found = ", ".join(sorted({d.platform for d in jax.devices()}))
+            raise VmecInputError(f"NO {kind.upper()} DEVICE", hint=(
+                f"device={device!r}: JAX sees only {found} devices. Install a JAX build for the "
+                "accelerator (https://docs.jax.dev/en/latest/installation.html), or pass "
+                "device='auto', which runs on the CPU when there is no accelerator")) from None
     raise ValueError(
         f"unknown device {device!r}; expected 'auto', None, 'cpu', 'gpu', "
         "'cuda', 'rocm', 'tpu' or a jax.Device"
@@ -178,11 +232,26 @@ def resolve_implicit_device(device: Any = AUTO, resolution: Any = None, *,
     if jax.default_backend() == "cpu":
         return None
     if block_jacobian and jax.default_backend() == "gpu":
+        _announce("gpu", "the block Jacobian is one factorization and batched solves", "the exact Jacobian")
         return jax.local_devices(backend="gpu")[0]
-    try:
-        return jax.local_devices(backend="cpu")[0]
-    except RuntimeError:  # pragma: no cover - CPU device always present
-        return None
+    _announce("cpu", "per-parameter GMRES solves measured slower on a GPU", "implicit derivatives")
+    return jax.local_devices(backend="cpu")[0]
+
+
+def free_boundary_devices(device: Any, resolution: Any):
+    """``(configuration device, GPU for eager calls or None)`` of free-boundary derivatives.
+
+    ``"auto"`` on a GPU host keeps the configuration on the CPU, where a
+    ``jax.jit`` trace runs the host solve, and runs eager solves and gradients
+    on the GPU when :func:`recommended_device` picks it; it says which.
+    """
+    if not (isinstance(device, str) and device.strip().lower() == AUTO
+            and jax.default_backend() == "gpu" and not _user_selected_placement()):
+        return resolve_implicit_device(device, resolution), None
+    kind, why = _recommendation(resolution)
+    _announce(kind, why + ("; under jax.jit, on the CPU" if kind == "gpu" else ""),
+              "free-boundary solves and gradients")
+    return jax.local_devices(backend="cpu")[0], (jax.local_devices(backend="gpu")[0] if kind == "gpu" else None)
 
 
 def resolve_mirror_device(device: Any = AUTO):
@@ -200,6 +269,7 @@ def resolve_mirror_device(device: Any = AUTO):
         return resolve_device(device)
     if _user_selected_placement() or jax.default_backend() == "cpu":
         return None
+    _announce("cpu", "it alternates host SciPy steps with JAX callbacks", "the mirror solve")
     return jax.local_devices(backend="cpu")[0]
 
 
@@ -306,7 +376,7 @@ def commit_to_single_device(tree: Any) -> Any:
     JAX keys a compiled executable on array commitment as well as on shapes
     and dtypes, so arguments that mix committed and uncommitted arrays on the
     same device compile a second executable.  When every JAX-array leaf has
-    the same ``SingleDeviceSharding``, put them all there: values and device
+    the same one-device sharding, put them all there: values and device
     are unchanged, only the commitment flag becomes uniform.  A tree with no
     array leaves, a tracer, or any other layout is returned unchanged, and
     non-array leaves always pass through untouched.
@@ -318,7 +388,7 @@ def commit_to_single_device(tree: Any) -> Any:
     if not arrays:
         return tree
     sharding = leaves[arrays[0]].sharding
-    if not isinstance(sharding, jax.sharding.SingleDeviceSharding) or any(
+    if len(sharding.device_set) != 1 or any(
         leaves[index].sharding != sharding for index in arrays
     ):
         return tree

@@ -66,6 +66,7 @@ from .errors import (
     VmecError,
     VmecInputError,
     WERROR_MESSAGES,
+    notice_compile_fallback,
 )
 from .fields import magnetic_fields, metric_elements
 from .fourier import ModeTable
@@ -90,7 +91,7 @@ from .solver import (
     _due_rows_pending,
     _finalize, _geometry, _initial_carry, _physical_coefficients, _select, _initial_state, _leaf_signature,
     _loop_driver_config, _make_body,
-    _result_from_carry, _trajectory_rows, _zero_cache, prepare_runtime, resolution_from_input,
+    _result_from_carry, _trajectory_rows, _zero_cache, prepare_runtime, resolution_from_input, warn_first_stage_only,
     reguess_initial_axis, runtime_with_baselines,
     _resolve_use_fft,
 )
@@ -242,7 +243,8 @@ def _step_lane(carry, rt: SolverRuntime, evaluation_state: SpectralState,
     def cond(loop):
         k, c = loop
         activate = (c.iteration > 1) & (c.fsqr + c.fsqz <= ACTIVATION_FSQ)
-        return jnp.where(until_activation, ~(c.done | activate), k == 0)
+        # A pending restart pass belongs to the same iteration: always finish it.
+        return jnp.where(until_activation, ~(c.done | activate), k == 0) | c.pending
 
     def step(loop):
         k, c = loop
@@ -423,6 +425,12 @@ def free_boundary_resolution(
             hint="regenerate the mgrid with at least "
                  f"{floor} planes per period (kp a multiple works best)",
         )
+    if compatible[0] != floor:
+        from .errors import notice_once
+
+        notice_once(f"nzeta-{kp}-{floor}", (
+            f"NZETA = 0 with a {kp}-plane mgrid: VMEX solves with NZETA = {compatible[0]}, the smallest "
+            f"divisor of the table's planes at or above 2*NTOR + 4 = {floor}. Set NZETA to choose."))
     return replace(resolution, nzeta=int(compatible[0]))
 
 
@@ -892,6 +900,11 @@ def _vacuum_executables(resolution, *, mf: int, nf: int, signgs: int, wint,
     if cached is not None:
         _assert_static_filament_topology(cached[0], axis_r0, axis_z0)
         return cached
+    if solve_device is not None:
+        from .errors import notice_once
+
+        notice_once("nestor-cpu", "the plasma runs on the GPU and NESTOR's dense vacuum solve on the CPU; "
+                    "no argument changes this placement.")
     basis = vacuum_basis(
         mf=int(mf), nf=int(nf), ntheta3=int(resolution.ntheta3),
         nzeta=int(resolution.nzeta), nfp=int(resolution.nfp),
@@ -1099,7 +1112,7 @@ def _presf_ns_scale_traceable(params, inp: VmecInput, ns: int):
 # leaf-avals)`` where the tag carries the lane name plus — for the
 # per-basis NESTOR closures — the owning ``_VACUUM_EXECUTABLE_CACHE`` key,
 # so same-shaped programs with different baked constants can never be
-# confused.  Consumption (:func:`_call_lane`) falls back silently to the
+# confused.  Consumption (:func:`_call_lane`) warns and falls back to the
 # ordinary jitted lane on any mismatch.  This is cache warming only: a
 # prefetched executable is XLA output for the IDENTICAL lowering, so every
 # iteration is bit-for-bit the on-demand result.  Standalone executables
@@ -1170,8 +1183,8 @@ def _call_lane(tag: Any, lane: Any, args: tuple,
     if executable is not None:
         try:
             return executable(*args)
-        except Exception:
-            pass
+        except Exception as error:
+            notice_compile_fallback(error)
     return lane(*args, **kwargs)
 
 
@@ -1217,7 +1230,7 @@ def _prefetch_stage_lane_set(
         ns_i = int(resolution.ns)
         dtype = rt.setup.s_full.dtype
         zeros_edge = jnp.zeros((basis.ntheta3, basis.nzeta), dtype=dtype)
-        rt_fixed = replace(rt, lfreeb=False, bsqvac_edge=zeros_edge,
+        rt_fixed = replace(rt, lfreeb=False, release_m1_n0=True, bsqvac_edge=zeros_edge,
                            presf_ns_scale=jnp.asarray(0.0, dtype=dtype))
         rt_freeb = replace(
             rt, lfreeb=True, jmax=ns_i, bsqvac_edge=zeros_edge,
@@ -1336,8 +1349,8 @@ def _launch_free_lane_prefetch(
                 lmove_axis=lmove_axis, vacuum_on=vacuum_on,
                 entry_lanes=entry_lanes, cancel=cancel,
             )
-        except Exception:      # silent fallback: on-demand compilation
-            pass
+        except Exception as error:  # the stage compiles on demand when it starts
+            notice_compile_fallback(error)
 
     thread = threading.Thread(
         target=worker, name="vmex-fb-lane-prefetch", daemon=True)
@@ -1555,8 +1568,8 @@ def _solve_free_boundary_stage(
     :class:`~vmex.core.mgrid.MgridField`-compatible object with a
     ``b_cyl(r, phi, z)`` method — e.g. a direct-coil Biot-Savart field).
     Raises :class:`~vmex.core.errors.MgridNotFoundError` when the deck's
-    mgrid file is missing and no field is supplied (callers such as the CLI
-    implement VMEC2000's warn-and-fall-back-to-fixed-boundary policy).
+    mgrid file is missing and no field is supplied; the CLI stops with exit
+    code 5 (VMEC2000 instead warns and runs the deck as fixed boundary).
 
     ``error_on_no_convergence=False`` returns the final state instead of
     raising when NITER is exhausted (useful against unconverged goldens).
@@ -1713,7 +1726,7 @@ def _solve_free_boundary_stage(
                 "carried vacuum-pressure grid has shape "
                 f"{tuple(carried_edge.shape)}, expected {tuple(zeros_edge.shape)}"
             )
-    rt_fixed = replace(rt, lfreeb=False, bsqvac_edge=zeros_edge,
+    rt_fixed = replace(rt, lfreeb=False, release_m1_n0=True, bsqvac_edge=zeros_edge,
                        presf_ns_scale=jnp.asarray(0.0, dtype=dtype))
     rt_freeb = replace(
         rt, lfreeb=True, jmax=ns, bsqvac_edge=carried_edge,
@@ -1906,7 +1919,7 @@ def _solve_free_boundary_stage(
                     carried_edge = jnp.asarray(
                         vacuum_continuation.bsqvac, dtype=dtype)
             rt_fixed = replace(
-                rt, lfreeb=False, bsqvac_edge=zeros_edge,
+                rt, lfreeb=False, release_m1_n0=True, bsqvac_edge=zeros_edge,
                 presf_ns_scale=jnp.asarray(0.0, dtype=dtype),
             )
             rt_freeb = replace(
@@ -2248,6 +2261,8 @@ def solve_free_boundary(
     ``result.position_control``.
     """
     if resolution is None:
+        if initial_state is None:
+            warn_first_stage_only(inp, "solve_free_boundary", "solve_free_boundary_multigrid")
         # The angular grid depends on the field table (VMEC2000's NZETA
         # divisibility rule), so the field must be loaded before the
         # resolution is minted; a supplied resolution is validated against
@@ -2387,6 +2402,8 @@ def solve_phiedge(
         No PHIEDGE met the target within ``max_iter`` solves, for example
         because the target is out of reach or no equilibrium exists there.
     """
+    if solve_kwargs.get("resolution") is None:  # said once for this call, not for each trial solve
+        warn_first_stage_only(inp, "solve_phiedge", "solve_free_boundary_multigrid")
     evaluate = _phiedge_metric(metric)
     x = float(inp.phiedge if phiedge0 is None else phiedge0)
     if x == 0.0:
@@ -2403,8 +2420,10 @@ def solve_phiedge(
             kwargs["max_iterations"] = min(2 * int(good[0][2].iterations), int(
                 solve_kwargs.get("max_iterations") or inp.niter_array[0]))
         try:
-            result = solve_free_boundary(trial, external_field=external_field,
-                                         initial_state=warm, **kwargs)
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", r"solve_free_boundary\(\) solves the first", RuntimeWarning)
+                result = solve_free_boundary(trial, external_field=external_field,
+                                             initial_state=warm, **kwargs)
         except VmecError as exc:
             if not good:
                 raise
