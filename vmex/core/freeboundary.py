@@ -243,7 +243,8 @@ def _step_lane(carry, rt: SolverRuntime, evaluation_state: SpectralState,
     def cond(loop):
         k, c = loop
         activate = (c.iteration > 1) & (c.fsqr + c.fsqz <= ACTIVATION_FSQ)
-        return jnp.where(until_activation, ~(c.done | activate), k == 0)
+        # A pending restart pass belongs to the same iteration: always finish it.
+        return jnp.where(until_activation, ~(c.done | activate), k == 0) | c.pending
 
     def step(loop):
         k, c = loop
