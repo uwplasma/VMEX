@@ -29,7 +29,6 @@ jax.config.update("jax_enable_x64", True)
 
 from vmex.core import omnigenity as omn
 from vmex.core import optimize as opt
-from vmex.core.errors import VmecConvergenceError
 from vmex.core.input import VmecInput
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
@@ -252,18 +251,15 @@ def test_surface_chunked_boozer_matches_unchunked_value_and_gradient(qi_eq):
 @pytest.mark.full
 def test_least_squares_implicit_composes():
     """Full QI boundary gradient is finite and agrees in both AD directions."""
-    inp = VmecInput.from_file(DATA_DIR / "input.minimal_seed_nfp2")
+    # Optimized nfp 2 QI deck (finite rotational transform): its fixed-point
+    # anchor certifies at the default refine_tol, unlike a zero-iota seed.
+    inp = VmecInput.from_file(DATA_DIR / "input.nfp2_QI")
     qi = omn.QIResidual((0.3, 0.7), mboz=8, nboz=8, nphi=41, nalpha=9, n_levels=6)
-    terms = [(qi, 0.0, 1.0), (opt.aspect_ratio, 6.0, 1.0)]
-    # This seed's fixed-point anchor floors near |F| ~ 1e-8 (Newton makes no
-    # progress; descent to ftol 1e-16 reaches 1.6e-8), above the default
-    # refine_tol: the start is refused with the residual named, and the
-    # documented opt-out differentiates the solved state.
-    strict = opt.VmecProblem.from_tuples(inp, terms, max_mode=1)
-    with pytest.raises(VmecConvergenceError, match="above refine_tol"):
-        strict.value_and_grad(strict.x0)
     problem = opt.VmecProblem.from_tuples(
-        inp, terms, max_mode=1, refine_tol=np.inf)
+        inp,
+        [(qi, 0.0, 1.0), (opt.aspect_ratio, 6.0, 1.0)],
+        max_mode=1,
+    )
     value, gradient = problem.value_and_grad(problem.x0)
     residual, jacobian = problem.residual_and_jac(problem.x0)
     assert np.isfinite(value)
