@@ -35,6 +35,8 @@ import numpy as np
 from jax.experimental import serialize_executable as _se
 from jax._src.lib import xla_client
 
+from .errors import notice_compile_fallback, notice_once
+
 _LANES: list = []               #: every AotLane, for :func:`release`
 MAX_FILES = 64                  #: executables kept per cache directory
 _SOURCE_HASH: str | None = None
@@ -242,7 +244,10 @@ class AotLane:
                 payload, in_tree, out_tree, backend=device.client,
                 execution_devices=[device])
             os.utime(path)
-        except Exception:                        # absent, stale or corrupt
+        except FileNotFoundError:                # first use of this lane
+            compiled = None
+        except Exception as error:               # stale, corrupt or unreadable
+            _notice_cache("read", directory, error)
             compiled = None
         if compiled is None:
             compiled = _compile(lambda: self._flat(args, static, digest).lower(
@@ -283,8 +288,8 @@ class AotLane:
             old = sorted(directory.glob("*.aot"), key=lambda p: p.stat().st_mtime)
             for stale in old[:-MAX_FILES]:
                 stale.unlink(missing_ok=True)
-        except Exception:                        # read-only or full disk
-            pass
+        except Exception as error:               # read-only or full disk
+            _notice_cache("write", directory, error)
 
     def __call__(self, *args: Any, **static: Any) -> Any:
         """Run the cached executable, falling back to the jitted lane.
@@ -296,16 +301,26 @@ class AotLane:
         """
         try:
             compiled = self.executable(*args, **static)
-        except Exception:
+        except Exception as error:
+            notice_compile_fallback(error)
             compiled = None
         if compiled is not None:
             try:
                 return compiled(*args)
-            except Exception:
+            except Exception as error:
                 if any(getattr(leaf, "is_deleted", bool)()
                        for leaf in jax.tree_util.tree_leaves(args)):
                     raise
+                notice_compile_fallback(error)
         return self.jit(*args, **static)
+
+
+def _notice_cache(action: str, directory: Path, error: BaseException) -> None:
+    """Say once per process that the compile cache cannot be read or written, and how to move it."""
+    notice_once(f"cache-{action}", (
+        f"VMEX could not {action} its compile cache in {directory} ({type(error).__name__}: {error}); "
+        "solves still run but compile again in each new process. Set VMEX_COMPILATION_CACHE_DIR to a "
+        "writable directory, or VMEX_COMPILATION_CACHE=0 to turn the cache off"))
 
 
 def aot_lane(fn: Callable | None = None, **jit_kwargs: Any):

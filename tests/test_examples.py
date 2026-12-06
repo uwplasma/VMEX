@@ -259,6 +259,8 @@ _NO_OUTPUT_NAME = {
 def test_examples_follow_the_flat_template() -> None:
     """Examples are flat scripts: no argparse, no ``__main__``, one smoke switch.
 
+    They write into the working directory, never into the tracked docs figures.
+
     Optimization examples also name their outputs from one top-of-script
     ``OUTPUT_NAME`` and read ``VMEX_EXAMPLES_CI`` through ``ci_smoke`` so the
     smoke budget has a single, visible place.
@@ -275,6 +277,9 @@ def test_examples_follow_the_flat_template() -> None:
             if (isinstance(node, ast.Compare) and isinstance(node.left, ast.Name)
                     and node.left.id == "__name__"):
                 found.append("has a __main__ guard")
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and (
+                    node.value == "_static" or ("_static/" in node.value and " " not in node.value)):
+                found.append("writes into docs/_static")
         if "optimization" in script.parts:
             assigned = {t.id for n in tree.body if isinstance(n, ast.Assign)
                         for t in n.targets if isinstance(t, ast.Name)}
@@ -527,7 +532,7 @@ def test_force_balance_polishing_example(tmp_path):
     assert near_axis is not None, out
     initial, final = (float(g) for g in near_axis.groups())
     assert final < 0.1 * initial, out
-    assert (outdir / "polish_before_after.webp").stat().st_size > 10_000
+    assert (outdir / "readme_polish_before_after.webp").stat().st_size > 10_000
 
 
 def test_hot_restart_scan(tmp_path):

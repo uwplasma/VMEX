@@ -4,14 +4,13 @@ Performance records
 This page collects the measured wall time, iteration counts and memory of the
 solver and of the force-balance polish.  Every number on it quotes a committed
 record under ``benchmarks/``, or a measurement whose record was retired to
-keep the repository small and stays in git history at the named VMEX commit;
-a number without either is not stated.  Hosts differ
-between records, so the quantity that carries across machines is a ratio
-between codes on one host, not an absolute time.  The most current speed
-record is the fresh-deck run below (VMEX 0.8.1, commit ``8ef81c44``,
-Apple M4): on six decks VMEX had never been run on, it took 0.50–1.34x the
-VMEC2000 wall time with a warm persistent compilation cache and 0.60–3.13x
-with the cache cleared.
+keep the repository small and stays in git history at the named commit.
+Hosts differ between records, so the quantity that carries across machines is
+a ratio between codes on one host, not an absolute time.  The cross-code
+speed comparison is the fresh-deck run below (VMEX 0.8.1, Apple M4): on six
+decks VMEX had never been run on, it took 0.50–1.34x the VMEC2000 wall time
+with a warm persistent compilation cache and 0.60–3.13x with the cache
+cleared.
 
 Fresh decks against ``xvmec2000`` (VMEX 0.8.1, 2026-09-02)
 ------------------------------------------------------------
@@ -22,8 +21,8 @@ run through ``vmex`` and the serial Fortran ``xvmec2000`` on an Apple M4 with
 JAX 0.11.1 in float64, at VMEX commit ``8ef81c44``.  Cold is a fresh process
 with the persistent compilation cache removed; warm is a fresh process
 reusing it; each run used a fresh directory.  The record, with reference
-binary and deck hashes, is in git history at commit ``8ef81c44``.  Iterations are listed as xvmec2000 /
-vmex.
+binary and deck hashes, is ``fresh_decks_vs_vmec2000_2026-09-02.json``, in git
+history at commit ``c2ea63e2``.  Iterations are listed as xvmec2000 / vmex.
 
 =========================  =============  ================  =============  =============  =============  ===========
 deck                       nfp/mpol/ntor  ns ladder         xvmec2000 [s]  vmex cold [s]  vmex warm [s]  iterations
@@ -39,8 +38,8 @@ Nührenberg–Zille 1988 QHS  6/9/5          16/51             6.4            11
 On every deck VMEX follows the Fortran trajectory: the same per-level
 iteration counts (the ITER model differs by one iteration at its 1e-18
 floor) and the same Jacobian-reset counts on the five decks that record
-them.  The largest recorded differences are ``1.4e-10`` relative in
-``iotaf`` (ARIES-CS), ``2.2e-13`` relative in beta, and ``2.8e-17``
+them.  The largest recorded differences are ``2.5e-10`` relative in
+``iotaf`` (HSX), ``2.2e-13`` relative in beta, and ``2.8e-17``
 absolute in the boundary harmonics (W7-X).  Warm, VMEX took 0.50x (HSX) to
 1.34x (ITER model) the Fortran wall time.  The cold gap is XLA compilation:
 on the ITER model the compile census counts 12.65 s across 650 programs, six
@@ -73,9 +72,7 @@ an optimization loop.  The table is rendered from ``benchmarks/baseline.json``
 by ``tools/render_performance_docs.py``.  That record was measured on
 2026-07-26 at commit ``314e5ba5`` (VMEX 0.3.0) on an Apple-Silicon host, one
 fresh process per code run sequentially; its ``_provenance`` block states that
-runtime package versions were not recorded, and it has not been re-measured
-since.  Read it as a VMEX 0.3.0 result; the fresh-deck record above is the
-current comparison.
+runtime package versions were not recorded.  Read it as a VMEX 0.3.0 result.
 
 .. begin generated-baseline-table (tools/render_performance_docs.py)
 
@@ -208,13 +205,14 @@ iterations for VMEX and VMEC2000.  The traces are in
 GPU (VMEX 0.9.1, 2026-09-16)
 ----------------------------
 
-A run of ``tools/run_gpu_matrix.py`` re-measured the CPU-versus-GPU
-sweep on two NVIDIA RTX A4000s with JAX 0.11.1 at the VMEX 0.9.1 commit.
+``tools/run_gpu_matrix.py`` measured the CPU-versus-GPU forward-solve sweep
+on two NVIDIA RTX A4000s with JAX 0.11.1 at VMEX 0.9.1 (record
+``gpu_a4000_2026-09-16.json``, in git history at commit ``ef88081f``).
 The GPU won no cell: warm gain ran 0.17x to 0.83x across every shipped deck
 and every point of the synthetic ``ns x mnmax`` scan, including
-``NuhrenbergZille_1988_QHS`` at 111 s of warm CPU work.  It replaces the
-2026-07-09 record ``benchmarks/gpu_baseline.json`` (jax 0.6.2), whose
-throughput crossover does not transfer.  The placement policy and how to
+``NuhrenbergZille_1988_QHS`` at 111 s of warm CPU work.  The throughput
+crossover in ``benchmarks/gpu_baseline.json`` (same GPU model, 2026-07-09,
+JAX 0.6.2) does not reproduce on that stack.  The placement policy and how to
 measure on your own hardware are in :doc:`/howto/run-on-gpu` and
 :doc:`/explanation/architecture`.
 
@@ -234,11 +232,8 @@ cache cannot satisfy every call. Report VMEX and dependency versions, device,
 precision, resolution, tolerances, iterations and available CPU cores with the
 results. Compilation, cache loading and execution have different costs.
 
-Matched fixed- and free-boundary gradient checks at revision ``d8791437`` found
-lower warm GPU costs on selected workloads, with larger first-call costs.
-These results qualify the tested problems and software stack. Benchmark your
-own objective before choosing a device or CPU thread count; small solves can
-slow down when given more threads.
+Benchmark your own objective before choosing a device or CPU thread count;
+small solves can slow down when given more threads.
 
 For independent equilibria, compare process counts and threads per process
 within a fixed core and memory budget. A single equilibrium runs on one device;
@@ -251,8 +246,10 @@ Persistent compilation cache (2026-09-03)
 JAX re-scans the whole cache directory on every write: ``put`` globs each
 entry, stats it and reads its access-time sidecar under the directory-wide
 lock, so the cost grows with the number of resident entries.
-A cache-scaling measurement (commit ``2d3be2c0``, Apple M4, JAX 0.11.1; the record notes other work was running, so its wall
-times are upper bounds) measures 0.028 ms per resident entry: a write costs
+A cache-scaling measurement (``cache_entry_scaling_m4_2026-09-03.json``, in
+git history at commit ``928d4fc3``; VMEX commit ``2d3be2c0``, Apple M4, JAX
+0.11.1; other work was running, so its wall times are upper bounds) measures
+0.028 ms per resident entry: a write costs
 5.7 ms at 250 entries and 304 ms at 10880.  On one bundled deck a solve took
 7.46 s against an empty cache and 31.3 s against a 10880-entry cache,
 25.623 s of it in cache writes.
@@ -266,12 +263,9 @@ bound, so a large workload keeps its own working set.  Set
 ``VMEX_CACHE_MAX_ENTRIES`` to change the bound, or to ``0`` to disable
 trimming.
 
-JAX's own byte bound is left off (``jax_compilation_cache_max_size=-1``).
-With a finite bound JAX also takes a directory lock and re-scans the
-directory on every write, and a cold first value and gradient on
-``input.li383_low_res`` at ``ns=31`` (914 programs, Apple M4, JAX 0.12.0.1)
-took 40.0 s against 22.9 s unbounded (22.2 s with the cache off); a second
-process reloads the cache in 5.6 s against 5.8 s.  VMEX trims the directory
+JAX's own byte bound is left off (``jax_compilation_cache_max_size=-1``):
+with a finite bound JAX also takes a directory lock and re-scans the
+directory on every write.  VMEX trims the directory
 itself at import: to the entry bound above and to a byte bound that scales with
 the free disk (2 to 20 GiB), oldest entries first.  Without JAX's lock a
 concurrent process can read a half-written entry; JAX then warns and
@@ -292,14 +286,10 @@ forces it on.
 The solver step and block lanes and the free-boundary vacuum loop and full
 vacuum update are also stored as serialized executables under ``aot/`` in the
 cache directory, so a new process runs them without tracing or lowering.
-Each loads onto the one device its arguments use.  A warm ``cth_like``
-free-boundary solve (36-core x86 host, pinned to 4 loaded cores, JAX 0.12.0.1,
-4 alternated runs) takes 14.8–17.4 s against 16.9–23.2 s before; tracing,
-lowering and loading drop from 4.6–6.1 s to 2.2–2.5 s.  A first free-boundary
-value and gradient in a new process hits the cache for all of its 332
-programs and still spends 51–62 s tracing, lowering and loading them
-(no change outside the noise, 3 runs): those adjoint programs take the
-user's field function as a static argument, which no file can be keyed on.
+Each loads onto the one device its arguments use.  A first free-boundary
+value and gradient in a new process still traces and lowers its adjoint
+programs even when every one hits the cache: they take the user's field
+function as a static argument, which no file can be keyed on.
 The cache lives in ``$XDG_CACHE_HOME/vmex/jax_cache`` (``~/.cache`` when
 unset), in one subdirectory per CPU model, feature set, Python and jaxlib
 build.  Nodes of a cluster with the same CPU therefore share it: a job on a
@@ -403,24 +393,19 @@ degree  cold force [s]  warm force [ms]  cold grad [s]  warm grad [ms]  d2/drho2
 
 The accuracy column reconstructs ``rho^2 exp(s)`` and compares its second
 ``rho`` derivative at 2001 points.  Degree 5, the default of
-:func:`~vmex.core.strong_force.lift_high_order_state` (the polish driver
-defaults to 3), keeps warm force and gradient evaluation below a
+:func:`~vmex.core.strong_force.lift_high_order_state` and of ``PolishConfig``,
+keeps warm force and gradient evaluation below a
 millisecond; degree 7 is available for
 p-refinement and certification at a larger compile footprint (the record's
 ``peak_rss_increase_mib`` fields).
 
-Force-balance polish (2026-09-26)
----------------------------------
+Force-balance polish
+--------------------
 
-``vmex examples/data/input.shaped_tokamak_pressure --polish`` (M4 CPU,
-float64) certifies an RMS force of ``7.1e-6`` of ``volavgB**2 / (mu0
-Aminor_p)`` with projected stationarity ``1.3e-10`` in 68 s end to end with an
-empty compilation cache and 32 s with a populated one; the ordinary solve alone
-takes about 5 s.  A new chart per knot insertion changes array shapes, so the
-first run compiles each kernel shape once.  In a warm polish the Gauss--Newton
-normal matrix (partial assembly ``A = D S``, 0.55 s on the final 4 369-coordinate
-chart), the SuperLU KKT factors (about 0.9 s each), and the two independent
-certificates dominate.  Peak RSS is about 3.5 GB.
+``--polish`` adds its own compilation and work to the ordinary solve.  A new
+chart per knot insertion changes array shapes, so the first run compiles each
+kernel shape once.  In a warm polish the Gauss--Newton normal matrix (partial assembly ``A = D S``), the SuperLU KKT
+factors and the two independent certificates dominate.
 
 Solver keywords
 ---------------
@@ -430,14 +415,14 @@ elsewhere. ``time_step`` overrides the deck's initial ``DELT``. ``emit`` is a
 callable that receives each printed line instead of ``print``. ``prec2d`` takes
 a :class:`~vmex.core.preconditioner_2d.Prec2DConfig` for the opt-in 2D block
 preconditioner above. ``polish_config`` takes a ``PolishConfig`` for the
-force-balance polish below. ``lconm1`` (default true) applies VMEC2000's m=1
+force-balance polish above. ``lconm1`` (default true) applies VMEC2000's m=1
 R/Z constraint pair. ``max_iterations`` caps the iterations of a single-grid
 solve (default: the deck's ``NITER``). On a multigrid ladder
 ``coarse_grid_retry`` (default true) retries once with an automatic ``ns=3``
 stage when the first grid has an invalid Jacobian, ``release_stage_cache``
 (default false) clears JAX's in-memory caches between radial grids to lower
-peak memory, and ``prefetch_compile`` compiles the next rung in a background
-thread; none of the three changes the result.
+peak memory, and ``prefetch_compile`` (default false; the CLI turns it on)
+compiles the next rung in a background thread; none of the three changes the result.
 
 Historical and generated records
 --------------------------------

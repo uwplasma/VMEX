@@ -14,6 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import json
+import warnings
 
 import numpy as np
 import pytest
@@ -370,7 +371,7 @@ def test_structured_json_modes_and_unknown_keys_are_not_ignored() -> None:
         VmecInput.from_json_text('{"free_boundary_method": "only_coils"}')
     assert caught.value.code == "D00K_FREE_BOUNDARY_METHOD_UNSUPPORTED"
 
-    with pytest.raises(ValueError, match="unknown structured JSON input key"):
+    with pytest.raises(ValueError, match=r"unknown structured JSON input key\(s\): mpoll \(did you mean mpol\?\)"):
         VmecInput.from_json_text('{"free_boundary_method": "nestor", "mpoll": 6}')
 
 
@@ -399,10 +400,28 @@ def test_cxx_vmec_json_defaults_are_accepted_and_others_raise() -> None:
         assert caught.value.code == "D00L_JSON_KEY_UNSUPPORTED"
 
 
-def test_unknown_indata_name_is_not_ignored() -> None:
-    """A misspelled physics control cannot become an accidental default."""
-    with pytest.raises(ValueError, match="unknown INDATA variable.*PHIEDG"):
-        VmecInput.from_indata_text("&INDATA\nPHIEDG = 0.5\n/\n")
+@pytest.mark.parametrize("text, message", [
+    ("&INDATA\nPHIEDG = 0.5\n/\n", r"unknown INDATA variable\(s\): PHIEDG \(did you mean PHIEDGE\?\)"),
+    ("&INDATA\nPMASS_TYPE = 'two_pwr'\n/\n", "PMASS_TYPE = 'two_pwr' is not implemented; supported: .*two_power"),
+])
+def test_unknown_or_unsupported_indata_fails_with_the_alternative(text, message) -> None:
+    """A misspelled or unsupported control fails before setup and names what to write instead."""
+    with pytest.raises(ValueError, match=message):
+        VmecInput.from_indata_text(text)
+    with pytest.warns(RuntimeWarning, match="fixed boundary, as VMEC2000 does") as caught:
+        assert not VmecInput.from_indata_text("&INDATA\nLFREEB = T\nMGRID_FILE = 'NONE'\n/\n").lfreeb
+    assert caught[0].filename == __file__  # points at the caller, not at vmex
+    with warnings.catch_warnings(record=True) as caught:  # VMEC2000 tests only 'NONE'; an empty name is not it
+        warnings.simplefilter("always")
+        VmecInput.from_indata_text("&INDATA\nLFREEB = T\nMGRID_FILE = ''\n/\n")
+    assert not [w for w in caught if "fixed boundary" in str(w.message)]
+    with pytest.warns(RuntimeWarning, match="LBOOZ = T .* vmex --booz"):
+        VmecInput.from_indata_text("&INDATA\n/\n&BOOZ_XFORM_JAX\n  LBOOZ = T\n/\n")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # a commented-out LBOOZ = T is not read
+        VmecInput.from_indata_text("&INDATA\n/\n&BOOZ_XFORM_JAX\n  ! LBOOZ = T runs booz_xform\n  LBOOZ = F\n/\n")
+    with pytest.raises(ValueError, match="ESSOS coils file.*--coils"):
+        VmecInput.from_json_text('{"nfp": 2, "dofs_curves": []}')
 
 
 def test_indexed_indata_vectors_overlay_vmec_defaults() -> None:
