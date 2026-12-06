@@ -4276,9 +4276,12 @@ def frozen_path_directional_fd(
         p_h = jax.tree.map(lambda a, d: a + sign * h * d, params, tangent)
         z = z_star
         r0 = max(_norm(F(z, p_h)), 1.0)
-        for _ in range(newton_steps):
+        for step in range(newton_steps):
             fz = F(z, p_h)
-            if _norm(fz) <= newton_rtol * r0:
+            # At least one step: for a small ``h`` the perturbed residual is
+            # already below the absolute floor, and stopping there would
+            # difference the unmoved state.
+            if step and _norm(fz) <= newton_rtol * r0:
                 break
             # Newton step (dF/dz) delta = F(z, p_h), matrix-free forward solve.
             _, jvp = jax.linearize(lambda zz: F(zz, p_h), z)

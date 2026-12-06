@@ -4,7 +4,7 @@
 outside the last closed flux surface, in tesla at Cartesian points in metres: the field
 of the coils or any other external source, plus the field of the currents inside the
 plasma. The plasma part is the virtual-casing field of the boundary data
-(`virtual_casing_jax`, installed with `pip install "vmex[coils]"`). This page lists every
+(`virtual_casing_jax`, installed with `pip install "vmex[freeb]"`). This page lists every
 constructor, parameter, attribute and method. {doc}`/tutorials/exterior-field` walks
 through them with runnable code, and {doc}`/explanation/nestor-vacuum` derives the
 quadratures.

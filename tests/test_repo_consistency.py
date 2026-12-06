@@ -155,23 +155,6 @@ def test_floors_are_written_once() -> None:
     assert printed == [f"{name}=={floor}" for name, floor in _reference_floors("coils", python=py).items()]
 
 
-def test_floor_gaps_name_the_python_or_the_extra(monkeypatch) -> None:
-    from vmex import _compat
-
-    monkeypatch.setattr(_compat, "declared", lambda: ("0", {"": ["booz_xform_jax>=0.5.2"], "coils": ["essos"],
-                                                          "neoclassical": ["dkx>=2.14.0; python_version >= '9.0'"]}))
-    assert _compat.floor("booz-xform-jax") == "0.5.2" and _compat.floor("dkx") is None
-    monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
-        _compat.importlib_metadata.PackageNotFoundError(name)))
-    for name, message in [("dkx", "f needs dkx, which requires Python 9.0 or newer"),
-                          ("essos", 'f needs essos; run: pip install "vmex[coils]"'),
-                          ("unknown-package", 'f needs unknown-package; run: pip install "unknown-package"')]:
-        with pytest.raises(ImportError, match=re.escape(message)):
-            _compat.require_optional(name, "f")
-    monkeypatch.setattr(_compat, "declared", lambda: ("0+unknown", {"": []}))  # no metadata and no pyproject
-    assert _compat.floors() == {} and _compat.floor("essos") is None
-
-
 @pytest.mark.parametrize("marker", ["python_version >= '3.11' or python_version < '3.10'", "'3.11' <= python_version",
                                     "python_version ~= '3.11'", "platform_machine == 'x86_64'", "os_name in 'posix'"])
 def test_unsupported_markers_raise(monkeypatch, marker) -> None:
@@ -182,22 +165,63 @@ def test_unsupported_markers_raise(monkeypatch, marker) -> None:
         _compat.floors()
 
 
-@pytest.mark.parametrize("found, message", [
-    (None, 'essos>=9.1; run: pip install "essos>=9.1"'),
-    ("0.19.2", 'essos>=9.1 (found 0.19.2); run: pip install -U "essos>=9.1"'),
+@pytest.mark.parametrize("name, found, source, message", [
+    ("essos", None, None, 'essos>=9.1; run: pip install "essos>=9.1"'),
+    ("essos", "0.19.2", None, 'essos>=9.1 (found 0.19.2); run: pip install -U "essos>=9.1"'),
+    ("essos", None, "0.19.2", 'essos>=9.1 (found 0.19.2); run: pip install -U "essos>=9.1"'),  # a source checkout
+    ("essos", None, "9.2", None),
+    ("essos", None, "", "has no version to check"),
+    ("dkx", None, None, "dkx, which requires Python 9.0 or newer"),
+    ("gkx", None, None, 'gkx; run: pip install "vmex[turbulence]"'),
+    ("unknown-package", None, None, 'unknown-package; run: pip install "unknown-package"'),
 ])
-def test_require_optional_names_the_fix(monkeypatch, found, message) -> None:
+def test_require_optional_names_the_fix(monkeypatch, name, found, source, message) -> None:
+    """Metadata decides, else an importable checkout's ``__version__``; without a floor the hint names
+    the Python or the extra."""
     from vmex import _compat
 
-    def version(name):
+    def version(dist):
         if found is None:
-            raise _compat.importlib_metadata.PackageNotFoundError(name)
+            raise _compat.importlib_metadata.PackageNotFoundError(dist)
         return found
 
+    monkeypatch.setattr(_compat, "declared", lambda: ("0", {"": ["essos>=9.1"], "turbulence": ["gkx"],
+                                                          "neoclassical": ["dkx>=1; python_version >= '9.0'"]}))
+    assert _compat.floor("essos") == "9.1" and _compat.floor("dkx") is None
     monkeypatch.setattr(_compat.importlib_metadata, "version", version)
-    monkeypatch.setattr(_compat, "floor", {"essos": "9.1"}.get)
-    with pytest.raises(ImportError, match=re.escape("alpha-particle tracing needs " + message)):
-        _compat.require_optional("essos", "alpha-particle tracing")
+    monkeypatch.setattr(_compat, "_module_version", lambda dist: source)
+    if source == "":
+        with pytest.warns(RuntimeWarning, match=message):
+            _compat.require_optional(name, "f")
+    elif message is None:
+        _compat.require_optional(name, "f")
+    else:
+        with pytest.raises(_compat.OptionalDependencyError, match=re.escape(f"f needs {message}")):
+            _compat.require_optional(name, "f")
+    monkeypatch.setattr(_compat, "declared", lambda: ("0+unknown", {"": []}))  # no metadata and no pyproject
+    assert _compat.floors() == {} and _compat.floor("essos") is None
+
+
+@pytest.mark.parametrize("call, package", [
+    ("vmex.core.neoclassical:epsilon_effective_3_2_from_boozer", "neo-jax"),
+    ("vmex.core.fastion:fast_ion_from_state", "neo-jax"),
+    ("vmex.core.single_stage:coils_around_boundary", "essos"),
+    ("vmex.core.turbulence:flux_tube_geometry", "gkx"),
+    ("vmex.core.virtual_casing:plasma_field_on_boundary", "virtual-casing-jax"),
+])
+def test_optional_api_entry_points_name_the_install_command(monkeypatch, call, package) -> None:
+    """Each public entry into an optional package checks it first, so a missing one names the fix."""
+    import importlib
+
+    from vmex import _compat
+
+    module, name = call.split(":")
+    function = getattr(importlib.import_module(module), name)
+    monkeypatch.setattr(_compat, "_module_version", lambda dist: None)
+    monkeypatch.setattr(_compat.importlib_metadata, "version", lambda dist: (_ for _ in ()).throw(
+        _compat.importlib_metadata.PackageNotFoundError(dist)))
+    with pytest.raises(ImportError, match=re.escape(f'pip install "{package}>=')):
+        function(*[None] * (function.__code__.co_argcount - len(function.__defaults__ or ())))
 
 
 def test_import_guard_names_the_fix_and_skips_unknown_metadata(monkeypatch) -> None:
@@ -356,7 +380,7 @@ def test_capability_contract_is_rendered_and_evidenced() -> None:
         assert all((ROOT / path).is_file() for path in row["evidence"])
     free = [row for row in data["rows"] if row["topology"] == "toroidal" and row["boundary"] == "free"]
     assert free and all(row["coupled_ad"] and row["jvp"] == "not-available" and row["vjp"] == "limited"
-                        and "experimental CPU" in row["scope"] for row in free)
+                        and "experimental reverse-mode" in row["scope"] for row in free)
     mirror = next(row for row in data["rows"] if row["id"] == "mirror-open-free-axisymmetric-supported")
     assert mirror["beta_max"] == _record(
         "benchmarks/mirror_free_boundary_axisymmetric.json")["case"]["supported_beta_max"]

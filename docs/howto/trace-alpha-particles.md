@@ -11,11 +11,10 @@ vmex wout_case.nc --trace          # 500 alphas, 10 ms, ARIES-CS size
 vmex input.case --trace            # solve first, then trace
 ```
 
-The default run takes under a minute on a 10-core laptop (see Cost below). While it runs it reports, on
-stderr, the share of `tmax` traced, the elapsed time and an estimate of the time left
-(ESSOS 0.20.0 and later). It then prints the scaling factors, the step, the number of Boozer
-modes, the wall time split into compile and run, and the loss fraction with
-its binomial error:
+While it runs it reports, on stderr, the share of `tmax` traced, the elapsed
+time and an estimate of the time left. It then prints the scaling factors, the
+step, the number of Boozer modes, the wall time split into compile and run,
+and the loss fraction with its binomial error:
 
 ```text
  Loss fraction: 12.30% ± 1.04% (123 of 1000 particles lost)
@@ -39,16 +38,15 @@ A WOUT whose spectrum looks truncated (`spectral_truncation > 3e-3`) triggers a 
 | `--trace-ne0 N0`, `--trace-te0 T0` | `4e20`, `12` | on-axis electron density [m^-3] and temperature [keV] | none |
 | `--trace-no-scale` | off | trace the equilibrium at its own size and field | none |
 | `--trace-angle-grid N` | 6 | angular table points per shortest wavelength; 0 evaluates the retained Fourier spectrum directly | table interpolation accuracy |
-| `--trace-energy-eV E`, `--trace-mass-kg M`, `--trace-charge-coulomb Q` | alpha | kinetic energy [eV], mass [kg] and signed charge [C] of another species; with `--collisional`, a particle below 1.5 T is thermalised, so low-energy ions stop at once | through speed and drifts |
+| `--trace-energy-eV E`, `--trace-mass-kg M`, `--trace-charge-coulomb Q` | alpha | kinetic energy [eV], mass [kg] and signed charge [C] of another species; with `--collisional`, a particle below 1.5 times the local temperature is thermalised, so low-energy ions stop at once | through speed and drifts |
 | `--trace-no-resolution-check` | off | skip the truncated-spectrum warning ({doc}`trace-resolution`) | none |
 | `--scale-target axis` | `volavgB` | ARIES-CS convention of the in-memory scaling | none |
 | `--mbooz M`, `--nbooz N` | 32, 32 | Boozer resolution of the traced field | small |
 | `--trace-seed K`, `--trace-times K` | 42, 1000 | births and collision noise; samples of the loss-fraction curve | none |
 | `--trace-mode-cut C` | `2e-4` | drop modes below `C` times the largest cosine/sine amplitude | grows with the modes up to 48, then flat (ESSOS sums them once onto an angle table) |
 
-The wall time is `particles × tmax / timestep` times a per-step cost. For
-example, going from the default to 5000 alphas over 0.1 s costs 50 times the
-default, about 25 min on the same laptop. Run that on a workstation or a GPU.
+The wall time is `particles × tmax / timestep` times a per-step cost, so 5000
+alphas over 0.1 s cost 100 times the default. Run that on a workstation or a GPU.
 
 ```console
 vmex wout_case.nc --trace --trace-particles 5000 --trace-tmax 0.1
@@ -112,22 +110,13 @@ Next to the input (or in `--outdir`):
 
 ## Cost
 
-On an Apple M3 Max laptop (10 performance cores, load average 6-9), the
-default ARIES-CS run (`wout_n3are_R7.75B5.7.nc`, 1000 alphas, 10 ms, 41
-Boozer modes) takes 28 s: 25 s of tracing, of which 1.9 s is compilation.
-It loses 12.3 % ± 1.0 %. The defaults are now 500 alphas (± 1.5 %) and a
-mode cut of 2e-4 (see the convergence section). `--trace` gives JAX one CPU
-device per usable core (on Linux, the cores the process may run on). On Apple
-silicon it uses only the performance cores unless there are at least as many
-efficiency cores. On an M4 (4 + 6) all 10 cores trace 1.7x faster than the 4
-performance cores. A device count in `XLA_FLAGS` or `JAX_NUM_CPU_DEVICES`
-wins. The Boozer transform is one jitted pass over all surfaces: about 1.5 s for the default ARIES-CS run (100 surfaces, 32 x 32 modes) on four CPU threads, after the first compilation.
-
-**CPU or GPU.** Since ESSOS 0.19.3 (parallel spline lookup and compaction of
-lost alphas) a GPU is the faster choice for large ensembles: 1,024 alphas over
-2 ms take 2.4 s warm on an RTX A4000 against 18 s on eight CPU devices
-(uwplasma/ESSOS#98). ESSOS 0.21 (angle table, lost alphas dropped) cut the
-default ARIES-CS run on 10 M4 cores from 111 s to 53 s and QA from 11 s to 7 s.
+`--trace` gives JAX one CPU device per usable core (on Linux, the cores the
+process may run on). On Apple silicon it uses only the performance cores
+unless there are at least as many efficiency cores. A device count in
+`XLA_FLAGS` or `JAX_NUM_CPU_DEVICES` wins. The Boozer transform is one jitted
+pass over all surfaces. For large ensembles a GPU is faster than the CPU:
+1,024 alphas over 2 ms take 2.4 s warm on an RTX A4000 against 18 s on eight
+CPU devices (ESSOS 0.19.3, uwplasma/ESSOS#98).
 
 ## Convergence of the defaults
 
@@ -164,11 +153,11 @@ reactor scale, CTH-like and nfp2_QA_omnigenity (which loses everything).
   3e-4 misses the reactor-scale Landreman–Paul QA (−2.4σ): its few
   symmetry-breaking modes sit between `2e-4` and `3e-4` of `B00`. The default
   is 2e-4, the coarsest cut that is safe on all twenty.
-- **Timestep.** This table used the earlier fixed RK4 step
+- **Timestep.** This table used the fixed RK4 step
   (`1.25e-7 s × a / 1.7044 m`), which is the larger error: the energy error
   exceeds `1e-3` in six cases (bold), up to 27 % in the three-period QI, and
   halving the step moves the nfp4 QI loss fraction by −3.5σ. The default is
-  now adaptive (next section). `--trace` prints the largest energy error after
+  adaptive (next section). `--trace` prints the largest energy error after
   every run and, above `1e-3`, says the orbits are not converged and how to
   tighten the run.
 - **The `K = 0` equations.** `--trace` drops the radial covariant field
@@ -189,7 +178,7 @@ RTX A4000, common births, against adaptive Dopri5 at `1e-10`:
 
 | integrator | total time (8 cases) | worst energy error | loss fraction vs reference |
 |---|---|---|---|
-| fixed RK4, earlier default step | 90 s | 2e-1 | within 2.0σ |
+| fixed RK4, `1.25e-7 s × a / 1.7044 m` | 90 s | 2e-1 | within 2.0σ |
 | fixed RK4, quarter step | 360 s | 4e-4 | within 1.0σ |
 | fixed Dopri8, default step | 256 s | 2e-3 | within 1.4σ |
 | adaptive Dopri5, `1e-8` | 341 s | 3e-5 | within 1.0σ |
@@ -219,9 +208,9 @@ method's step count grows as `tolerance^(-1/8)`.
 
 ## Against SIMPLE and SIMSOPT
 
-This comparison was measured with VMEX 0.11.4, before the toroidal-flux sign
-and alpha-mass corrections of 0.11.7, and has not been rerun. The totals
-agreed, but individual orbits differ. After the corrections, ESSOS,
+This comparison was measured with VMEX 0.11.4, whose toroidal-flux sign and
+alpha mass were corrected in 0.11.7; it has not been rerun. The totals
+agreed; individual orbits differ. With the corrections, ESSOS,
 FIRM3D/CATAPULT and SIMPLE agree on all 512 loss labels of a matched
 5 ms case (uwplasma/VMEX#516).
 

@@ -116,17 +116,11 @@ __all__ = [
 
 
 def _require_vcj() -> None:
-    if _HAVE_VCJ:
-        from .._compat import require_optional
+    from .._compat import require_optional
 
-        require_optional("virtual-casing-jax", "the virtual-casing exterior field")
-    if not _HAVE_VCJ:  # pragma: no cover - dependency-guard branch
-        raise ImportError(
-            "vmex.core.virtual_casing requires the optional dependency "
-            "'virtual_casing_jax' (canonical repository "
-            "https://github.com/uwplasma/virtual_casing_jax). Install it "
-            "with `pip install vmex[freeb]`."
-        ) from _IMPORT_ERROR
+    require_optional("virtual-casing-jax", "the virtual-casing exterior field")
+    if not _HAVE_VCJ:  # pragma: no cover - installed but not importable: show why
+        raise _IMPORT_ERROR
 
 
 # ---------------------------------------------------------------------------
@@ -210,9 +204,12 @@ def surface_field_data_from_wout(
     The construction is validated by ``|B_total . n| / |B|`` ~ 1e-16 on a
     converged equilibrium (the VMEC free-boundary condition), see the module test.
 
-    Pure vmex numerics — usable without ``virtual_casing_jax``.
+    Pure vmex numerics — usable without ``virtual_casing_jax``.  ``wout`` is
+    a :class:`~vmex.core.wout.WoutData` or a path to one.
     """
+    from .wout import read_wout
 
+    wout = wout if hasattr(wout, "nfp") else read_wout(wout)
     nfp = int(wout.nfp)
     lasym = bool(getattr(wout, "lasym", False))
     ns = int(wout.ns)

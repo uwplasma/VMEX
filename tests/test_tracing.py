@@ -174,7 +174,7 @@ def test_cli_particle_parameters_require_trace_and_forward_units(solovev_wout, t
                         ("--trace-charge-coulomb", str(c.ELEMENTARY_CHARGE))]:
         with pytest.raises(SystemExit) as exc:
             cli.main([str(solovev_wout), flag, value, "--quiet"])
-        assert exc.value.code == 2
+        assert exc.value.code == 5
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         rc = cli.main([str(solovev_wout), "--trace", "--trace-no-scale", "--quiet",
                        "--trace-energy-eV", "20000", "--trace-mass-kg", str(2*c.PROTON_MASS),

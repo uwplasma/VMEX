@@ -196,6 +196,33 @@ def test_trapped_fraction_value_and_gradient_cpu_gpu_parity():
 
 
 @_requires_gpu
+def test_max_elongation_forward_and_reverse_agree_on_gpu():
+    """<grad f, v> equals the JVP of f along v for the hard maximum elongation.
+
+    With ``jnp.max`` the compiled JVP on a GPU returned exactly zero on this
+    boundary while the reverse derivative and the CPU gave 1.34e-2.
+    """
+    inp = VmecInput.from_file(DATA_DIR / "input.nfp2_QA_finite_beta")
+    with device_policy.device_scope(_gpu()):
+        runtime = solver.prepare_runtime(inp)
+        state = solver._initial_state(runtime.setup)
+        rng = np.random.default_rng(1)
+        direction = jax.tree.map(
+            lambda a: jax.numpy.asarray(1e-3 * rng.standard_normal(a.shape)), state)
+
+        def elongation(x):
+            return optimize.max_elongation(x, runtime)
+
+        gradient = jax.jit(jax.grad(elongation))(state)
+        reverse = sum(float(jax.numpy.vdot(a, b)) for a, b in zip(
+            jax.tree.leaves(gradient), jax.tree.leaves(direction)))
+        forward = float(jax.jit(
+            lambda x, t: jax.jvp(elongation, (x,), (t,))[1])(state, direction))
+    assert abs(forward) > 1e-3
+    np.testing.assert_allclose(forward, reverse, rtol=1e-12)
+
+
+@_requires_gpu
 def test_lasym_jdotb_implicit_cpu_gpu_parity():
     inp = VmecInput.from_file(DATA_DIR / "input.up_down_asymmetric_tokamak")
     inp = dataclasses.replace(

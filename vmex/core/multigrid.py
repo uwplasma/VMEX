@@ -218,6 +218,7 @@ def _launch_lane_prefetch(
     inp: VmecInput, *, ns_next: int, ftol_next: float, niter_next: int,
     lconm1: bool, time_step, tcon0, gamma, nstep, precon_type,
     prec2d_threshold, prec2d, use_fft, device, lambda_m0_floor=None, hold_m1=False,
+    finest=True,
 ) -> threading.Thread:
     """Start compiling the NEXT rung's block-lane executable in the background.
 
@@ -243,6 +244,7 @@ def _launch_lane_prefetch(
                     precon_type=precon_type,
                     prec2d_threshold=prec2d_threshold, prec2d=prec2d,
                     use_fft=use_fft, lambda_m0_floor=lambda_m0_floor, hold_m1=hold_m1,
+                    finest=finest,
                 )
                 _prefetch_block_lane(
                     rt, use_fft=use_fft, time_step0=time_step0
@@ -456,6 +458,7 @@ def solve_multigrid(
                 precon_type=precon_type, prec2d_threshold=prec2d_threshold,
                 prec2d=prec2d, use_fft=stage_use_fft,
                 lambda_m0_floor=lambda_m0_floor, hold_m1=hold_m1,
+                finest=nsval == int(ns_arr.max()),
             )
             target = _placement_device(device, resolution)
             state = _put_numeric_leaves(state, target)
@@ -511,6 +514,7 @@ def solve_multigrid(
                     prec2d_threshold=prec2d_threshold, prec2d=prec2d,
                     use_fft=use_fft_next, device=device,
                     lambda_m0_floor=lambda_m0_floor, hold_m1=hold_m1,
+                    finest=ns_next == int(ns_arr.max()),
                 )
         with device_context(device, resolution):
             carry = _solve_stage(

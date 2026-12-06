@@ -844,15 +844,45 @@ def install_hint(name: str, feature: str) -> str:
     return f'{feature} needs {name}; run: pip install "{name}"'
 
 
+class OptionalDependencyError(ImportError):
+    """An optional package is missing or below its floor; the message names the install command."""
+
+
+def _module_version(name: str) -> str | None:
+    """``__version__`` ("" if unset) of the module that distribution ``name`` installs; None if not importable."""
+    import importlib
+    import importlib.util
+
+    module = name.replace("-", "_")
+    if module in sys.modules:
+        if sys.modules[module] is None:
+            return None
+    elif importlib.util.find_spec(module) is None:
+        return None
+    return str(getattr(importlib.import_module(module), "__version__", ""))
+
+
 def require_optional(name: str, feature: str) -> None:
-    """Raise ImportError naming the fix if ``name`` is missing or below its floor (a stale environment)."""
+    """Raise :class:`OptionalDependencyError` naming the fix if ``name`` is missing or below its floor.
+
+    A package importable without distribution metadata (a source checkout on ``PYTHONPATH``) is
+    judged by its ``__version__``, or accepted with a warning when it has none.
+    """
+    import warnings
+
     from packaging.version import Version
 
+    minimum = floor(name)  # None: no floor applies
     try:
         found = importlib_metadata.version(name)
     except importlib_metadata.PackageNotFoundError:
-        raise ImportError(install_hint(name, feature)) from None
-    minimum = floor(name)
+        found = _module_version(name)
+        if found is None:
+            raise OptionalDependencyError(install_hint(name, feature)) from None
+        if not found:
+            warnings.warn(f"{feature} needs {name}; the importable {name} has no version to check",
+                          RuntimeWarning, stacklevel=2)
+            return
     if minimum is not None and Version(found) < Version(minimum):
-        raise ImportError(f'{feature} needs {name}>={minimum} (found {found}); '
-                          f'run: pip install -U "{name}>={minimum}"')
+        raise OptionalDependencyError(f'{feature} needs {name}>={minimum} (found {found}); '
+                                      f'run: pip install -U "{name}>={minimum}"')

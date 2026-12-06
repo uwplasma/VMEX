@@ -685,6 +685,7 @@ The total volume-averaged beta is computed by VMEC as:
    \beta_{\mathrm{total}} = \frac{W_P}{W_B}.
 
 VMEX follows the same normalization when emitting ``wout`` files.
+
 Source references
 -----------------
 
