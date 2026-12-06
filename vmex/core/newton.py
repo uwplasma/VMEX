@@ -84,15 +84,15 @@ def solve_free_boundary_newton(
             cfg.vacuum_program.bsq(state, rt, field)))
 
     if start is None:
-        state, mask, rcon0, zcon0 = jax.tree.map(jnp.asarray, fbi._host_solve_and_mask_impl(
+        state, mask, rcon0, zcon0 = im._device_pin(icfg, jax.tree.map(jnp.asarray, fbi._host_solve_and_mask_impl(
             cfg, jax.tree.map(np.asarray, params), jax.tree.map(np.asarray, field),
-            error_on_no_convergence=False))
+            error_on_no_convergence=False)))
         report = fbi._FREE_LAST_ANCHOR.get(cfg)
     else:
         if isinstance(start, (WoutData, str)) or hasattr(start, "__fspath__"):
             state0 = state_from_wout(start, inp=free, ns=ns)
         else:
-            state0 = start
+            state0 = im._device_pin(icfg, start)
         rcon0 = zcon0 = jnp.zeros_like(base_rt.rcon0)
         rt0 = runtime(state0, rcon0, zcon0)
         mask = jax.tree.map(lambda a: jnp.asarray(np.asarray(a)), im._dof_mask(

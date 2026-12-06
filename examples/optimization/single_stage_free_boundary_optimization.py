@@ -420,9 +420,11 @@ free_result = vj.solve_free_boundary_multigrid(
     raise_on_max_iterations=False)
 final_converged = bool(np.all(np.asarray(free_result.converged)))
 final_delbsq = float(free_result.vacuum.delbsq)
+# The targets are evaluated on the device the re-solve ran on (a GPU, if any).
 final_context = im.runtime_from_params(
     im.params_from_input(final_input),
-    vj.make_free_boundary_config(final_input, field_final, ns=final_ns[-1]).implicit)
+    vj.make_free_boundary_config(final_input, field_final, ns=final_ns[-1],
+                                 device=next(iter(free_result.state.R_cos.devices()))).implicit)
 final_values = {
     "QA total": float(qs.total_state(free_result.state, final_context)),
     "aspect": float(opt.aspect_ratio(free_result.state, final_context)),
