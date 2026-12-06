@@ -756,7 +756,7 @@ def _one_cache_domain() -> list[int] | None:
 _OWN_NPROC: str | None = None
 
 
-def _pin_cache_domain() -> int | None:
+def _pin_cache_domain(explicit: bool = False) -> int | None:
     """Start JAX's CPU threads on one L3 cache domain; return its core count.
 
     Iteration threads that hand work across L3 domains pay for every hand-off.
@@ -766,19 +766,28 @@ def _pin_cache_domain() -> int | None:
     child processes and :func:`solvax.available_cpus` see the whole
     allocation.  Does nothing when the user chose threads (``NPROC``,
     ``PJRT_NPROC``, ``OMP_NUM_THREADS``), off the main thread, after the JAX
-    backend started, or when the CPUs already share one domain.
+    backend started, or when the CPUs already share one domain; an
+    ``explicit`` request says which of these stopped it.
     """
     import threading
     import warnings
 
-    if (threading.current_thread() is not threading.main_thread()
-            or os.environ.get("NPROC", _OWN_NPROC) != _OWN_NPROC
-            or any(os.environ.get(name) for name in ("PJRT_NPROC", "OMP_NUM_THREADS"))
-            or getattr(sys.modules.get("jax._src.xla_bridge"), "_backends", None)):
-        return None
-    _CONFIGURED["cache_domain_tried"] = True
-    cores = _one_cache_domain()
-    if not cores:
+    reason = (
+        "it runs off the main thread" if threading.current_thread() is not threading.main_thread()
+        else "NPROC, PJRT_NPROC or OMP_NUM_THREADS is set"
+        if (os.environ.get("NPROC", _OWN_NPROC) != _OWN_NPROC
+            or any(os.environ.get(name) for name in ("PJRT_NPROC", "OMP_NUM_THREADS")))
+        else "the JAX backend already started"
+        if getattr(sys.modules.get("jax._src.xla_bridge"), "_backends", None) else None)
+    if reason is None:
+        _CONFIGURED["cache_domain_tried"] = True
+        cores = _one_cache_domain()
+        reason = None if cores else ("the allowed CPUs share one L3 cache domain, or the CPU "
+                                     "topology is not readable (Linux only)")
+    if reason is not None:
+        if explicit:
+            warnings.warn(f"VMEX_CPU_CACHE_DOMAIN / cpu_cache_domain=True has no effect: {reason}",
+                          RuntimeWarning, stacklevel=3)
         return None
     full = os.sched_getaffinity(0)
     try:
@@ -864,7 +873,7 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
     _apply_compilation_cache_policy(jax)
     _CONFIGURED["x64"] = bool(x64)
     if cpu_cache_domain or (cpu_cache_domain is None and _cache_domain_requested()):
-        _pin_cache_domain()     # last: the CPU client starts with every setting above
+        _pin_cache_domain(explicit=True)     # last: the CPU client starts with every setting above
 
 
 def ensure_configured() -> None:
@@ -891,7 +900,7 @@ def require_x64() -> None:
     applied it before.
     """
     if _cache_domain_requested() and not _CONFIGURED.get("cache_domain_tried"):
-        _pin_cache_domain()
+        _pin_cache_domain(explicit=True)
     import jax
 
     if not jax.config.jax_enable_x64:

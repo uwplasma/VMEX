@@ -998,27 +998,41 @@ def test_cli_pins_only_small_cpu_solves(monkeypatch, tmp_path):
     assert not cli._cpu_cache_domain_pays(args)                    # too large to pay
     monkeypatch.setattr(cli, "_CACHE_DOMAIN_MAX_SIZE", 100_000)
     assert not cli._cpu_cache_domain_pays(cli.build_parser().parse_args([str(deck), "--device", "gpu"]))
+    assert not cli._cpu_cache_domain_pays(cli.build_parser().parse_args([str(deck), "--neoclassical"]))
     monkeypatch.setenv("SLURM_NTASKS", "4")
     assert not cli._cpu_cache_domain_pays(args)                    # MPI-style launch
 
 
 def test_cache_domain_opt_in_starts_the_backend_after_vmex_settings(monkeypatch):
-    """The pin starts the CPU client, which reads the dispatch mode: it must come last
-    (the option is absent on newer JAX, where dispatch is not configurable)."""
+    """The pin starts the CPU client, which reads the dispatch mode and x64: it must come last."""
     import jax
+    from jax._src import xla_bridge
 
+    flag = getattr(xla_bridge, "_CPU_ENABLE_ASYNC_DISPATCH", None)
+    if flag is None:
+        pytest.skip("this JAX has no CPU dispatch flag")
+    before = flag.value
     seen = []
     monkeypatch.setattr(_compat, "_pin_cache_domain",
-                        lambda: seen.append((getattr(jax.config, "jax_cpu_enable_async_dispatch", False),
-                                             jax.config.jax_enable_x64)))
+                        lambda explicit=False: seen.append((flag.value, jax.config.jax_enable_x64, explicit)))
     monkeypatch.delenv("JAX_CPU_ENABLE_ASYNC_DISPATCH", raising=False)
     monkeypatch.setitem(_compat._CONFIGURED, "x64", True)
-    _compat.configure(cpu_cache_domain=True)
-    assert seen == [(False, True)]
-    seen.clear()
-    monkeypatch.setenv("VMEX_CPU_CACHE_DOMAIN", "1")
-    _compat.configure(cpu_cache_domain=False)          # an explicit False wins over the variable
-    assert seen == []
+    try:
+        jax.config.update("jax_cpu_enable_async_dispatch", True)
+        _compat.configure(cpu_cache_domain=True)
+        assert seen == [(False, True, True)]       # configure set sync dispatch first
+        seen.clear()
+        monkeypatch.setenv("VMEX_CPU_CACHE_DOMAIN", "1")
+        _compat.configure(cpu_cache_domain=False)          # an explicit False wins over the variable
+        assert seen == []
+    finally:
+        jax.config.update("jax_cpu_enable_async_dispatch", before)
+
+
+def test_explicit_cache_domain_request_says_why_it_cannot_apply(monkeypatch):
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    with pytest.warns(RuntimeWarning, match="has no effect: NPROC, PJRT_NPROC or OMP_NUM_THREADS is set"):
+        assert _compat._pin_cache_domain(explicit=True) is None
 
 
 def test_unreadable_cache_entry_is_replaced(tmp_path):

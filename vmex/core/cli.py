@@ -1690,24 +1690,18 @@ def _cpu_cache_domain_pays(args) -> bool:
     any user choice of threads alone).  Never for GPU solves, MPI launches,
     tracing, or a CPU mask the user narrowed outside a batch scheduler.
     """
-    import importlib.util
-    import pkgutil
-
     from .input import VmecInput
 
     if (args.trace or args.doctor or args.test or args.plot is not None or args.input is None
+            or any(getattr(args, flag, None) for flag in _FLAG_PACKAGES)   # other codes run in-process
             or os.environ.get("VMEX_CPU_CACHE_DOMAIN", "").strip().lower() in ("0", "false", "no", "off")
             or args.device not in ("auto", "cpu", "none")
             or any(os.environ.get(k) for k in ("OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "PMIX_RANK"))
             or int(os.environ.get("SLURM_NTASKS", "1") or 1) > 1
             or not hasattr(os, "sched_getaffinity")):
         return False
-    plugins = importlib.util.find_spec("jax_plugins")
-    paths = [*sys.path, *((plugins.submodule_search_locations or []) if plugins else [])]
     if (args.device != "cpu" and os.environ.get("JAX_PLATFORMS", "").strip().lower() != "cpu"
-            and (os.path.exists("/dev/nvidiactl") or os.path.exists("/dev/kfd")
-                 or any(m.name.startswith(("jax_cuda", "jax_rocm"))
-                        for m in pkgutil.iter_modules(paths)))):
+            and any(os.path.exists(node) for node in ("/dev/nvidiactl", "/dev/kfd", "/dev/dxg"))):
         return False            # a GPU may take the solve
     if "SLURM_JOB_ID" not in os.environ and len(os.sched_getaffinity(0)) < (os.cpu_count() or 1):
         return False
@@ -1759,7 +1753,7 @@ def main(argv: list[str] | None = None) -> int:
     ``JAX_COMPILATION_CACHE_DIR``) — makes repeat processes of the same
     configuration skip compilation entirely.
     """
-    from .._compat import configure
+    from .._compat import _pin_cache_domain, configure
 
     configure()  # the command's JAX settings: float64, cache, sync CPU dispatch
     parser = build_parser()
@@ -1775,7 +1769,7 @@ def main(argv: list[str] | None = None) -> int:
         if used and not getattr(args, flag):
             parser.error(f"--{used[0].replace('_', '-')} applies only with --{flag}")
     if _cpu_cache_domain_pays(args):
-        configure(cpu_cache_domain=True)
+        _pin_cache_domain()     # the command's own choice: announced only when it applies
     if bool(args.trace):
         _split_host_devices()
     # Flushing sink: with stdout redirected to a file (cluster batch logs),
