@@ -18,7 +18,7 @@ JAX 0.11 GPU builds return wrong `jax.linearize` values for some programs; use J
 | Which GPU | the process's first local GPU | `device=jax.local_devices(backend="gpu")[i]`, `CUDA_VISIBLE_DEVICES` |
 | Ensembles with several GPUs | `solve_ensemble` deals the members over the process's GPUs when it sees two or more, the first member is GPU-sized, and no other task of the Slurm step sees the same GPUs without `jax.distributed`; every stage of a member runs on its GPU; every result comes back on the first device | `devices=[...]`; `device=` (no spreading) |
 | Several processes (`jax.distributed`) | each process uses only its own devices; one equilibrium is never split over devices | one task per GPU (`srun --gpus-per-task=1`) |
-| XLA threads in one CPU solve | the CPUs the process may use (affinity, cgroup, Slurm/PBS/LSF), at most 16 | `NPROC`, set before Python starts |
+| XLA threads in one CPU solve | the CPUs the process may use (affinity, cgroup, Slurm/PBS/LSF), at most 16; the `vmex` command starts them on the physical cores of one L3 cache domain for a CPU solve up to `mnmax * ns` = 100 000 on Linux, and says so | `NPROC`, set before Python starts; `VMEX_CPU_CACHE_DOMAIN=0/1`, `vmex.configure(cpu_cache_domain=True)` |
 | Ensemble and finite-difference workers | one thread per available CPU, at most one per member | `workers=` |
 | Probe threads of an exact Jacobian | available CPUs, at most 8, on a CPU device; one on a GPU | `probe_workers=` |
 | BLAS threads | as XLA threads | `OPENBLAS_NUM_THREADS` |

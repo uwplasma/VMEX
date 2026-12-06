@@ -6,13 +6,14 @@ on:
       job:
         description: Which job to run
         type: choice
-        options: [all, campaign, full-lanes]
+        options: [all, campaign, full-lanes, gpu]
         default: all
   schedule:
     - cron: "17 1 * * 6"
 
 concurrency:
-  group: Weekly-${{ github.ref }}
+  # Per job choice, so a dispatched GPU run never cancels a scheduled run.
+  group: Weekly-${{ github.ref }}-${{ inputs.job }}
   cancel-in-progress: true
 
 permissions:
@@ -23,6 +24,7 @@ jobs:
     # Fresh upstream releases (e.g. a wheel dropped for one OS) break installs
     # without any VMEX change; this catches them within a week.
     name: pip install (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.extra }})
+    if: inputs.job != 'gpu'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -48,7 +50,7 @@ jobs:
 
   campaign:
     name: Weekly ${{ matrix.campaign }}
-    if: inputs.job != 'full-lanes'
+    if: inputs.job != 'full-lanes' && inputs.job != 'gpu'
     runs-on: ubuntu-latest
     # Each campaign retains its converged physics contract while staying
     # bounded to one hour on a cold hosted runner.
@@ -105,7 +107,7 @@ jobs:
     # campaign already owns are skipped here.  ``vmec2000_live`` tests need a
     # local VMEC2000 build and ``--run-vmec2000``, so they stay local-only.
     name: Weekly ${{ matrix.lane }}
-    if: inputs.job != 'campaign'
+    if: inputs.job != 'campaign' && inputs.job != 'gpu'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
@@ -237,10 +239,45 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  gpu:
+    # Every gpu-marked test, full ones included, on the newest JAX: the
+    # pull-request smoke (ci.yml) runs Python 3.10, which caps JAX at 0.6.2.
+    # Runner, CUDA extra and GPU environment (one device per runner, no
+    # preallocation) are those of that smoke.
+    name: Weekly GPU (CUDA)
+    if: >-
+      contains(fromJSON('["", "all", "gpu"]'), inputs.job) &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, Linux, uwplasma-gpu]
+    timeout-minutes: 60
+    env:
+      UV_SYSTEM_PYTHON: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install with CUDA 12 JAX
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          uv venv --python 3.13 "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          echo "VIRTUAL_ENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" . pytest 'jax[cuda12]'
+      - name: Require the GPU backend
+        run: python -c "import jax; assert jax.default_backend() == 'gpu', jax.devices(); print(jax.__version__)"
+      - name: GPU tests
+        env:
+          RUN_FULL: "1"
+          XLA_FLAGS: --xla_force_host_platform_device_count=2
+        run: pytest -q -m gpu $(python tools/test_manifest.py select gpu-smoke) -rs --durations=25
+      - name: Remove the virtual environment
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/venv"
+
   report:
     # A failed or timed-out scheduled run opens one tracking issue, or comments
     # on it while it stays open, so a red weekly run does not go unnoticed.
-    needs: [install, campaign, full-lanes]
+    needs: [install, campaign, full-lanes, gpu]
     if: >-
       always() && github.event_name == 'schedule' &&
       github.repository == 'uwplasma/VMEX' &&
