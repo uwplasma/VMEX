@@ -65,7 +65,7 @@ def test_defaults_deck_and_settings_block(tmp_path):
     # jtwist = round(2 * 0.8 * 0.5 / 2) = 0 -> 1; the box follows GKX's rule x0 = y0 jtwist / factor
     for needle in ("s = 0.5 (rho = 0.707)", "alpha = 0", "q = 1.400", "s_hat = 0.800", "a/LT = 3", "a/Ln = 1",
                    "96 x 96 x 144 (48 points per turn x 3 turns)", "(Nl, Nm) = (4, 8)", "y0 = 10", "jtwist = 1 (GKX default rule)",
-                   "t_max = 800", "SEM <= 10%", "t = 300", "adiabatic", "nu_i = 0.01", "D = 0.05", "float32",
+                   "t_max = 800 a/v_ti (--turbulence-tmax)", "SEM <= 10%", "t = 300", "adiabatic", "nu_i = 0.01", "D = 0.05", "float32",
                    "uncertainty", "seed", str(out)):
         assert needle in text, needle
 
@@ -138,20 +138,19 @@ def test_turbulence_smoke(tmp_path, capsys):
         assert (tmp_path / f"smoke_turbulence{suffix}.png").stat().st_size > 10_000
 
 
-def test_turbulence_flag_runs_after_a_solve_and_reports_missing_gkx(tmp_path, monkeypatch):
+def test_turbulence_flag_runs_after_a_solve_and_reports_missing_gkx(tmp_path, monkeypatch, capsys):
     """The solve path hands its WOUT to the driver; an ImportError becomes the dependency message."""
-    from vmex.core import cli
-    from vmex.core.errors import VmecInputError
+    from vmex import _compat
 
     calls = []
+    monkeypatch.setattr(_compat, "require_optional", lambda name, feature: None)
     monkeypatch.setattr(gk_run, "run_turbulence", lambda wout, outdir, cfg, emit: calls.append((wout, cfg)))
     assert main(["--test", "--turbulence", "--turbulence-s", "0.3", "--outdir", str(tmp_path), "--quiet"]) == 0
     assert calls and calls[0][0].name.startswith("wout_") and calls[0][1].s == 0.3
 
     def missing(*args, **kwargs):
-        raise ImportError("vmex --turbulence needs gkx>=2.6.0")
+        raise _compat.OptionalDependencyError("vmex --turbulence needs gkx>=2.6.0")
 
     monkeypatch.setattr(gk_run, "run_turbulence", missing)
-    args = cli.build_parser().parse_args([str(calls[0][0]), "--turbulence"])
-    with pytest.raises(VmecInputError, match="OPTIONAL DEPENDENCY"):
-        cli._run_turbulence(calls[0][0], args, tmp_path, emit=print, quiet=True)
+    assert main([str(calls[0][0]), "--turbulence", "--quiet"]) == 5
+    assert "OPTIONAL DEPENDENCY\n\n HINT : vmex --turbulence needs gkx>=2.6.0" in capsys.readouterr().out

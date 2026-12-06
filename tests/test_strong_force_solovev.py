@@ -468,3 +468,54 @@ def test_series_helpers_reproduce_the_closed_forms():
             [np.sqrt(s) ** m * eq.q_lambda(m, np.asarray(s)) for m in range(1, 17)]
         )
         np.testing.assert_allclose(series, reference, rtol=0.0, atol=1e-15)
+
+
+# ---------------------------------------------------------------------------
+# the VMEC solve of the same family converges to the closed form
+# ---------------------------------------------------------------------------
+
+
+def test_solver_converges_to_the_closed_form_at_the_expected_order():
+    """``input.solovev_analytical`` (Hirshman & Whitson 1983) is this family with
+    ``R0 = 4``, ``a = 1/2``, ``c = sqrt(5/2)``, ``psi_a = 1`` and ``F0^2 a^2 = 4 gamma
+    psi_a``, which makes ``iota = -2`` on every surface.  The deck's ``PRES_SCALE``
+    and ``PHIEDGE`` are the closed-form ``p(0)`` and ``2 pi phipf``, and its
+    ``CURTOR`` then sets iota through the solve, so pressure, current and flux
+    must balance as the Grad-Shafranov solution says.
+
+    Measured errors at ns = 11 / 21 / 31: edge ``|iota + 2|`` 2.3e-4 / 5.7e-5 /
+    2.5e-5 (second order); level-set error ``max |psi(R, Z)/psi_a - s|`` 3.1e-4 /
+    9.4e-5 / 4.8e-5 (order 1.7, largest next to the axis); axis ``4 - R_axis``
+    5.4e-4 / 2.6e-4 / 1.7e-4 (first order).
+    """
+    import dataclasses
+    from pathlib import Path
+
+    from vmex.core.input import VmecInput
+    from vmex.core.multigrid import solve_multigrid
+    from vmex.core.wout import wout_from_state
+
+    eq = _Solovev(R0=4.0, a=0.5, c=np.sqrt(2.5), F0=4.0 * np.sqrt(0.4), psi_a=1.0)
+    deck = VmecInput.from_file(Path(__file__).parents[1] / "examples/data/input.solovev_analytical")
+    assert float(deck.pres_scale) == pytest.approx(float(eq.pressure(0.0)), rel=1e-12)
+    assert float(deck.phiedge) == pytest.approx(2.0 * np.pi * abs(float(eq.phipf(0.0))), rel=1e-12)
+    theta = np.linspace(0.0, 2.0 * np.pi, 64, endpoint=False)
+    errors = []
+    for ns in (11, 21):
+        inp = dataclasses.replace(deck, ns_array=np.array([ns]), ftol_array=np.array([1e-14]),
+                                  niter_array=np.array([4000]))
+        r = solve_multigrid(inp, verbose=False, device="cpu")
+        assert r.converged
+        w = wout_from_state(inp=inp, state=r.state, fsqr=float(r.fsqr), fsqz=float(r.fsqz),
+                            fsql=float(r.fsql), niter=int(r.iterations), converged=True)
+        R = np.asarray(w.rmnc) @ np.cos(np.outer(w.xm, theta))
+        Z = np.asarray(w.zmns) @ np.sin(np.outer(w.xm, theta))
+        s = np.linspace(0.0, 1.0, ns)
+        np.testing.assert_allclose(w.presf, eq.pressure(s), rtol=0.0, atol=1e-9 * eq.pressure(0.0))
+        errors.append((abs(w.iotaf[-1] - eq.rotational_transform(1.0)),
+                       np.max(np.abs(eq.psi(R, Z) / eq.psi_a - s[:, None])),
+                       eq.R0 - R[0, 0]))
+    (iota11, psi11, axis11), (iota21, psi21, axis21) = errors
+    assert iota21 < 7e-5 and 1.8 < np.log2(iota11 / iota21) < 2.2
+    assert psi21 < 1.2e-4 and np.log2(psi11 / psi21) > 1.5
+    assert 0.0 < axis21 < 3e-4 and np.log2(axis11 / axis21) > 0.9

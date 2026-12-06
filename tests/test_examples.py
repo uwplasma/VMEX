@@ -66,32 +66,19 @@ def test_released_essos_reads_bundled_coil_fixtures() -> None:
 
 
 def test_coil_examples_need_only_the_pinned_essos_release() -> None:
-    """Every coil example runs on the ESSOS the ``coils`` extra installs.
-
-    These examples used to raise with a ``pip install essos @ git+...`` line
-    because the API they need (uwplasma/ESSOS#58) was unreleased. ESSOS 0.17
-    carries it, the extra pins that floor, and the instruction is gone -- so
-    what has to stay true is that the floor and the API agree.
-    """
+    """Every coil example runs on the ESSOS the ``coils`` extra installs (uwplasma/ESSOS#58 is released)."""
     from importlib.metadata import version
 
     from packaging.version import Version
 
-    try:
-        import tomllib
-    except ModuleNotFoundError:  # Python 3.10
-        import tomli as tomllib
-
-    pyproject = tomllib.loads((REPO / "pyproject.toml").read_text())
-    coils = pyproject["project"]["optional-dependencies"]["coils"]
-    assert coils == ["essos>=0.22.0"], coils
+    from vmex._compat import floor
 
     for script in ESSOS_COIL_EXAMPLES:
         text = script.read_text()
         assert "git+https://github.com/uwplasma/ESSOS" not in text, script.name
 
     essos = pytest.importorskip("essos")
-    assert Version(version("essos")) >= Version("0.17"), version("essos")
+    assert Version(version("essos")) >= Version(floor("essos")), version("essos")
     from essos.coils import Coils
     from essos.dynamics import LevelsetStoppingCriterion, trace_field_lines
     from essos.objective_functions import (
@@ -259,6 +246,8 @@ _NO_OUTPUT_NAME = {
 def test_examples_follow_the_flat_template() -> None:
     """Examples are flat scripts: no argparse, no ``__main__``, one smoke switch.
 
+    They write into the working directory, never into the tracked docs figures.
+
     Optimization examples also name their outputs from one top-of-script
     ``OUTPUT_NAME`` and read ``VMEX_EXAMPLES_CI`` through ``ci_smoke`` so the
     smoke budget has a single, visible place.
@@ -275,6 +264,9 @@ def test_examples_follow_the_flat_template() -> None:
             if (isinstance(node, ast.Compare) and isinstance(node.left, ast.Name)
                     and node.left.id == "__name__"):
                 found.append("has a __main__ guard")
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and (
+                    node.value == "_static" or ("_static/" in node.value and " " not in node.value)):
+                found.append("writes into docs/_static")
         if "optimization" in script.parts:
             assigned = {t.id for n in tree.body if isinstance(n, ast.Assign)
                         for t in n.targets if isinstance(t, ast.Name)}
@@ -394,7 +386,7 @@ def _run_example(script: Path, cwd: Path, timeout: int = 2400,
         assert str(script.relative_to(REPO)) in EXECUTED_EXAMPLES, (
             f"{script.relative_to(REPO)} is run by a test but is not listed in "
             "EXECUTED_EXAMPLES")
-    env = dict(os.environ, VMEX_EXAMPLES_CI="1", **extra_env)
+    env = dict(os.environ, **{"VMEX_EXAMPLES_CI": "1", **extra_env})
     env.pop("JAX_DISABLE_JIT", None)
     proc = subprocess.run(
         [sys.executable, str(script), *args], cwd=cwd, env=env,
@@ -527,7 +519,7 @@ def test_force_balance_polishing_example(tmp_path):
     assert near_axis is not None, out
     initial, final = (float(g) for g in near_axis.groups())
     assert final < 0.1 * initial, out
-    assert (outdir / "polish_before_after.webp").stat().st_size > 10_000
+    assert (outdir / "readme_polish_before_after.webp").stat().st_size > 10_000
 
 
 def test_hot_restart_scan(tmp_path):
@@ -959,10 +951,12 @@ def test_free_boundary_relax_constraint(tmp_path):
     assert float(rows["relaxed"]) < 0.5 * float(rows["converged"]), out  # 3x at ns = 12
 
 
-@pytest.mark.full  # nightly: coarse free-boundary tokamak solve, one adjoint per observable and six re-solves
-def test_free_boundary_tokamak_pf_response(tmp_path):
+@pytest.mark.full  # weekly: free-boundary tokamak solve, one adjoint per observable and six re-solves
+@pytest.mark.parametrize("smoke", ["1", "0"], ids=["smoke", "shipped"])  # shipped: ns 16, mpol 8
+def test_free_boundary_tokamak_pf_response(tmp_path, smoke):
     pytest.importorskip("essos.fields")
-    out = _run_example(EXAMPLES / "free_boundary_tokamak_pf_response.py", tmp_path, timeout=1500)
+    out = _run_example(EXAMPLES / "free_boundary_tokamak_pf_response.py", tmp_path, timeout=1500,
+                       VMEX_EXAMPLES_CI=smoke)
     worst = float(re.search(r"relative to each row's largest entry: ([0-9.eE+-]+)", out).group(1))
     assert worst < 1e-3, out  # implicit derivative vs reconverged central differences
 

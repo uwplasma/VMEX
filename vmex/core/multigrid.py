@@ -37,7 +37,9 @@ from __future__ import annotations
 import gc
 import functools
 import threading
+import warnings
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -47,7 +49,8 @@ import jax.numpy as jnp
 
 from .device import AUTO, _placement_device, _put_numeric_leaves, device_context
 from .errors import (
-    BAD_JACOBIAN_FLAG, MORE_ITER_FLAG, SUCCESSFUL_TERM_FLAG, VmecJacobianError,
+    BAD_JACOBIAN_FLAG, INPUT_ERROR_FLAG, MORE_ITER_FLAG, SUCCESSFUL_TERM_FLAG,
+    WERROR_MESSAGES, VmecInputError, VmecJacobianError, caller_level, notice_compile_fallback,
 )
 from .fourier import ModeTable, mode_table
 from .input import VmecInput, _vmec_ns_prefix
@@ -218,6 +221,7 @@ def _launch_lane_prefetch(
     inp: VmecInput, *, ns_next: int, ftol_next: float, niter_next: int,
     lconm1: bool, time_step, tcon0, gamma, nstep, precon_type,
     prec2d_threshold, prec2d, use_fft, device, lambda_m0_floor=None, hold_m1=False,
+    finest=True,
 ) -> threading.Thread:
     """Start compiling the NEXT rung's block-lane executable in the background.
 
@@ -243,12 +247,13 @@ def _launch_lane_prefetch(
                     precon_type=precon_type,
                     prec2d_threshold=prec2d_threshold, prec2d=prec2d,
                     use_fft=use_fft, lambda_m0_floor=lambda_m0_floor, hold_m1=hold_m1,
+                    finest=finest,
                 )
                 _prefetch_block_lane(
                     rt, use_fft=use_fft, time_step0=time_step0
                 )
-        except Exception:      # silent fallback: on-demand compilation
-            pass
+        except Exception as error:  # the rung compiles on demand when it starts
+            notice_compile_fallback(error)
 
     thread = threading.Thread(
         target=worker, name="vmex-lane-prefetch", daemon=True)
@@ -279,6 +284,12 @@ def _stage_ladder(inp, ns_array, ftol_array, niter_array, restart_from, initial_
 
     ftol_arr = stage_values(ftol_array, inp.ftol_array, np.float64)
     niter_arr = stage_values(niter_array, inp.niter_array, np.int64)
+    untoleranced = [str(int(n)) for n, f in zip(ns_arr, ftol_arr) if not f > 0]
+    if untoleranced and n_stages > 1:
+        warnings.warn(
+            f"the stage(s) ns = {', '.join(untoleranced)} have no tolerance (FTOL_ARRAY entry 0; a scalar FTOL sets "
+            "only the first stage), so they run to NITER_ARRAY; give FTOL_ARRAY one value per NS_ARRAY entry",
+            RuntimeWarning, stacklevel=caller_level())
     if restart_from is not None:
         if initial_state is not None:
             raise ValueError("pass either restart_from or initial_state, not both")
@@ -286,6 +297,52 @@ def _stage_ladder(inp, ns_array, ftol_array, niter_array, restart_from, initial_
         first = skip_ladder_rungs(ns_arr, int(initial_state.R_cos.shape[0]))
         ns_arr, ftol_arr, niter_arr = ns_arr[first:], ftol_arr[first:], niter_arr[first:]
     return ns_arr, ftol_arr, niter_arr, initial_state
+
+
+def _drop(names) -> str:
+    """'mode; drop it' or 'mode, hold_m1; drop them'."""
+    names = list(names)
+    return f"{', '.join(names)}; drop {'it' if len(names) == 1 else 'them'}"
+
+
+def free_boundary_route(inp: VmecInput, caller: str, solver: str) -> Path:
+    """mgrid file for an ``LFREEB = T`` input handed to a fixed-boundary entry point.
+
+    Decision table (``VmecInput`` already applies ``readin.f``: ``LFREEB = T``
+    with ``MGRID_FILE = 'NONE'`` becomes ``LFREEB = F``; an empty name stays
+    ``LFREEB = T``, as in VMEC2000, and is an error here):
+
+    - ``LFREEB = F``: fixed-boundary solve, this function is not called;
+    - ``LFREEB = T``, readable ``MGRID_FILE``: returns the path, and a
+      ``RuntimeWarning`` names ``solver`` and the file.  A relative name is
+      looked up in the current directory first (VMEC2000), then next to the
+      input file (``inp.source_dir``, set by :meth:`VmecInput.from_file`);
+    - ``LFREEB = T`` with an empty name, a file found in neither place, or
+      ``MGRID_FILE = 'DIRECT_COILS'``: :class:`VmecInputError` naming what
+      was tried and both remedies.
+    """
+    name = str(inp.mgrid_file or "").strip().strip("'\"")
+    remedy = (f"call {solver}(inp, mgrid_path=...) or {solver}(inp, external_field=...), or "
+              "pass dataclasses.replace(inp, lfreeb=False) to solve this boundary as fixed")
+
+    def fail(what: str):
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=f"{caller}: LFREEB = T but {what}; {remedy}")
+
+    if not name:
+        fail("MGRID_FILE is empty")
+    if name.upper() == "DIRECT_COILS":
+        fail("MGRID_FILE = 'DIRECT_COILS' needs a coil field")
+    path = Path(name).expanduser()
+    tried = [path] if path.is_absolute() else [Path.cwd() / path] + (
+        [Path(inp.source_dir) / path] if inp.source_dir is not None else [])
+    found = next((p for p in tried if p.is_file()), None)
+    if found is None:
+        fail(f"MGRID_FILE = '{name}' was not found (tried {', '.join(map(str, tried))})")
+    warnings.warn(
+        f"{caller}: LFREEB = T, so {solver} runs with the mgrid {found}. Call {solver} "
+        "directly to make this explicit, or pass dataclasses.replace(inp, lfreeb=False) to "
+        "solve this boundary as fixed.", RuntimeWarning, stacklevel=caller_level())
+    return found
 
 
 def solve_multigrid(
@@ -423,7 +480,29 @@ def solve_multigrid(
     are handled by :func:`solve_file`, not by this physics-only API.
 
     Returns the final stage's :class:`~vmex.core.solver.SolveResult`.
+    An ``LFREEB = T`` input runs :func:`solve_free_boundary_multigrid` with
+    its mgrid, announced by a ``RuntimeWarning``, or raises
+    :class:`VmecInputError` when the mgrid is missing; the decision table is
+    in :func:`free_boundary_route`.
     """
+    if bool(inp.lfreeb):
+        mgrid = free_boundary_route(inp, "solve_multigrid", "solve_free_boundary_multigrid")
+        fixed_only = dict(mode=mode != "cli", polish_force_balance=polish_force_balance is not False,
+                          polish_config=polish_config is not None,
+                          lambda_m0_floor=lambda_m0_floor is not None, hold_m1=hold_m1 is not None)
+        if any(fixed_only.values()):
+            raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+                "solve_multigrid: LFREEB = T runs solve_free_boundary_multigrid, which does not take "
+                f"{_drop(k for k, v in fixed_only.items() if v)}, or pass "
+                "dataclasses.replace(inp, lfreeb=False) to solve this boundary as fixed"))
+        return solve_free_boundary_multigrid(
+            inp, ns_array, ftol_array, niter_array, mgrid_path=mgrid, verbose=verbose, emit=emit,
+            initial_state=initial_state, restart_from=restart_from, device=device,
+            raise_on_max_iterations=raise_on_max_iterations, time_step=time_step, tcon0=tcon0,
+            gamma=gamma, nstep=nstep, lconm1=lconm1, precon_type=precon_type,
+            prec2d_threshold=prec2d_threshold, prec2d=prec2d, jacobian_retries=jacobian_retries,
+            coarse_grid_retry=coarse_grid_retry, use_fft=use_fft,
+            release_stage_cache=release_stage_cache, prefetch_compile=prefetch_compile)
     polish = _resolve_force_balance_polish(
         inp, None, polish_force_balance
     )
@@ -456,6 +535,7 @@ def solve_multigrid(
                 precon_type=precon_type, prec2d_threshold=prec2d_threshold,
                 prec2d=prec2d, use_fft=stage_use_fft,
                 lambda_m0_floor=lambda_m0_floor, hold_m1=hold_m1,
+                finest=nsval == int(ns_arr.max()),
             )
             target = _placement_device(device, resolution)
             state = _put_numeric_leaves(state, target)
@@ -511,6 +591,7 @@ def solve_multigrid(
                     prec2d_threshold=prec2d_threshold, prec2d=prec2d,
                     use_fft=use_fft_next, device=device,
                     lambda_m0_floor=lambda_m0_floor, hold_m1=hold_m1,
+                    finest=ns_next == int(ns_arr.max()),
                 )
         with device_context(device, resolution):
             carry = _solve_stage(

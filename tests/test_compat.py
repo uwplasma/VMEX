@@ -48,8 +48,11 @@ def test_cache_dir_env_precedence(clean_cache_env):
     path = _compat._default_compilation_cache_dir()
     assert path is not None and "vmex" in path and "jax_cache" in path
 
-    # explicit JAX var wins verbatim; 'disabled' turns it off
     fingerprint = _compat._cache_machine_fingerprint()
+    mp.setenv("XDG_CACHE_HOME", "/tmp/xdg")
+    assert _compat._default_compilation_cache_dir() == f"/tmp/xdg/vmex/jax_cache/{fingerprint}"
+
+    # explicit JAX var wins verbatim; 'disabled' turns it off
     mp.setenv("JAX_COMPILATION_CACHE_DIR", "/tmp/jaxcache")
     assert _compat._default_compilation_cache_dir() == f"/tmp/jaxcache/{fingerprint}"
     mp.setenv("JAX_COMPILATION_CACHE_DIR", "disabled")
@@ -117,19 +120,30 @@ def test_machine_scoped_never_nests_machines():
     assert _compat._machine_scoped(f"/shared/c/{other}") == f"/shared/c/{fingerprint}"
 
 
-def test_fingerprint_separates_hosts(monkeypatch):
-    """Two cluster nodes never share a cache directory, whatever their
-    /proc/cpuinfo says: XLA:CPU loads an entry built for other CPU features
-    after only logging the mismatch."""
-    real = _compat._host_identity()
-    assert real and real == _compat._host_identity()
-    monkeypatch.setattr(_compat.platform, "system", lambda: "Darwin")
-    assert _compat._host_identity()        # hardware UUID, or the hostname
-    monkeypatch.undo()
-    monkeypatch.setattr(_compat, "_host_identity", lambda: "node001")
-    first = _compat._cache_machine_fingerprint()
-    monkeypatch.setattr(_compat, "_host_identity", lambda: "node002")
-    assert _compat._cache_machine_fingerprint() != first
+def test_fingerprint_follows_the_cpu_not_the_host(monkeypatch, tmp_path):
+    """Nodes with one CPU description share a cache; any CPU difference
+    splits it, because XLA:CPU loads an entry built for other CPU features
+    after only logging the mismatch.  The hostname keys it only when no CPU
+    description is readable."""
+    monkeypatch.setattr(_compat.platform, "system", lambda: "Linux")
+    cpuinfo = tmp_path / "cpuinfo"
+    monkeypatch.setattr(_compat, "_CPUINFO_FILE", str(cpuinfo))
+
+    def fingerprint(node, flags):
+        monkeypatch.setattr(_compat.platform, "node", lambda: node)
+        cpuinfo.write_text("" if flags is None else
+                           f"model name\t: EPYC 7763\nflags\t\t: {flags}\n")
+        return _compat._cache_machine_fingerprint()
+
+    assert fingerprint("nid001", "avx2 fma") == fingerprint("nid002", "avx2 fma")
+    assert fingerprint("nid001", "avx2 fma") != fingerprint("nid001", "avx2 fma avx512f")
+    assert fingerprint("nid001", None) != fingerprint("nid002", None)
+    # every distinct per-core value counts (hybrid and big.LITTLE parts)
+    one = fingerprint("nid001", "avx2 fma")
+    cpuinfo.write_text(cpuinfo.read_text() * 2)
+    assert _compat._cache_machine_fingerprint() == one
+    cpuinfo.write_text(cpuinfo.read_text() + "flags\t\t: avx2\n")
+    assert _compat._cache_machine_fingerprint() != one
 
 
 class _PolicyConfig:
@@ -840,6 +854,7 @@ def test_import_points_jax_at_the_single_scoped_default(tmp_path):
         key: value
         for key, value in os.environ.items()
         if "COMPILATION_CACHE" not in key and not key.startswith("VMEX_")
+        and key != "XDG_CACHE_HOME"
     }
     env["HOME"] = str(tmp_path)
     env["VMEX_COMPILATION_CACHE"] = "1"  # jaxlib < 0.10 keeps the cache off unless asked
@@ -1004,3 +1019,41 @@ def test_cache_domain_opt_in_starts_the_backend_after_vmex_settings(monkeypatch)
     monkeypatch.setenv("VMEX_CPU_CACHE_DOMAIN", "1")
     _compat.configure(cpu_cache_domain=False)          # an explicit False wins over the variable
     assert seen == []
+
+
+def test_unreadable_cache_entry_is_replaced(tmp_path):
+    """A truncated entry (a job killed mid-write) is deleted when it fails to
+    load, so the recompile writes it again and the next process hits."""
+    import warnings
+
+    import jax
+    import jax.numpy as jnp
+    from jax._src import compilation_cache
+
+    saved = {k: getattr(jax.config, k) for k in (
+        "jax_compilation_cache_dir", "jax_enable_compilation_cache",
+        "jax_persistent_cache_min_compile_time_secs",
+        "jax_persistent_cache_min_entry_size_bytes")}
+    try:
+        _compat._configure_compilation_cache(jax, str(tmp_path))
+        compilation_cache.reset_cache()
+
+        def run():
+            jax.clear_caches()
+            return jax.jit(lambda x: jnp.sin(x) * 3.0 + 1.0)(jnp.arange(5.0))
+
+        want = run()
+        for entry in tmp_path.glob("*-cache"):
+            entry.write_bytes(entry.read_bytes()[: entry.stat().st_size // 2])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            assert (run() == want).all()
+        assert any("compilation cache" in str(w.message) for w in caught)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            assert (run() == want).all()          # rewritten: a clean hit
+        assert not any("compilation cache" in str(w.message) for w in caught)
+    finally:
+        for k, v in saved.items():
+            jax.config.update(k, v)
+        compilation_cache.reset_cache()

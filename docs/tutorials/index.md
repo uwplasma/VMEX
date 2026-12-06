@@ -1,10 +1,10 @@
 # Tutorials
 
-Four lessons: three in order, from install to a finished optimization, and one on the field outside the plasma. Each one is
-a single path with visible results at every step and runs on a plain
-`pip install vmex` CPU install. The decks they use are in the repository's
-`examples/data/` directory, and the scripts they include from `examples/`
-are executed by CI.
+Three lessons in order, from install to a finished optimization, and one on
+the field outside the plasma. All run on a CPU; the first three need only
+`pip install vmex`, the exterior-field lesson needs `vmex[freeb]`. The decks
+are in the repository's `examples/data/`, and CI runs the scripts they
+include from `examples/`.
 
 ```{toctree}
 :maxdepth: 1
