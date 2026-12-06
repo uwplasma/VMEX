@@ -36,7 +36,7 @@ import json
 import re
 import sys
 import warnings
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field as dataclass_field, fields, replace
 from itertools import product
 from pathlib import Path
 from typing import Any, Dict, List, Tuple, Union
@@ -877,6 +877,8 @@ class VmecInput:
     fgiveup: float = 30.0        #: give-up factor on ftol (lgiveup)
     lambda_m0_floor: float | None = None  #: radial m=0 lambda preconditioner floor (None: diagonal)
     position_nmax: int = 0           #: highest helical harmonic controlled (0 = uniform B_Z only)
+    #: directory of the file this input was read from (relative MGRID_FILE lookup); not compared or written
+    source_dir: Any = dataclass_field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         set_ = object.__setattr__
@@ -987,6 +989,8 @@ class VmecInput:
         if not isinstance(other, VmecInput):
             return NotImplemented
         for f in fields(self):
+            if not f.compare:
+                continue
             a, b = getattr(self, f.name), getattr(other, f.name)
             if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
                 if not (np.shape(a) == np.shape(b) and np.array_equal(a, b)):
@@ -1066,8 +1070,11 @@ class VmecInput:
         path = Path(path)
         text = toml_as_json(path, path.read_text())
         if path.suffix.lower() == ".json" or text.lstrip()[:1] == "{":
-            return cls.from_json_text(text)
-        return cls.from_indata_text(text)
+            inp = cls.from_json_text(text)
+        else:
+            inp = cls.from_indata_text(text)
+        object.__setattr__(inp, "source_dir", path.resolve().parent)
+        return inp
 
     @classmethod
     def from_wout(cls, source) -> "VmecInput":
@@ -1465,6 +1472,8 @@ class VmecInput:
 
         data: Dict[str, Any] = {}
         for f in fields(self):
+            if not f.compare:
+                continue
             value = getattr(self, f.name)
             if f.name in ("rbc", "zbs", "rbs", "zbc"):
                 data[f.name] = sparse(value)

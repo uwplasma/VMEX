@@ -499,7 +499,7 @@ def _structural_token(cfg: ImplicitConfig) -> Any:
     fields = tuple(
         (f.name, ("shape", np.shape(getattr(inp, f.name)))
          if f.name in _PARAM_FIELDS else _content_token(getattr(inp, f.name)))
-        for f in dataclasses.fields(inp))
+        for f in dataclasses.fields(inp) if f.compare)
     rbc, zbs = np.asarray(inp.rbc, dtype=float), np.asarray(inp.zbs, dtype=float)
     rotation = (bool(inp.lasym) and int(inp.mpol) >= 2
                 and abs(rbc[int(inp.ntor), 1]) + abs(zbs[int(inp.ntor), 1]) == 0.0)
@@ -4173,6 +4173,12 @@ def run(
     ``runtime_from_params(params, make_config(...))`` per evaluation.
     """
     inp = VmecInput.from_file(source) if isinstance(source, str) else source
+    if inp.lfreeb:
+        from .errors import INPUT_ERROR_FLAG, WERROR_MESSAGES, VmecInputError
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+            "implicit.run differentiates a fixed-boundary equilibrium but the input has "
+            "LFREEB = T; use vmex.core.freeboundary_implicit for free-boundary derivatives, or "
+            "pass dataclasses.replace(inp, lfreeb=False) to differentiate this boundary as fixed"))
     # Resolve the requested device ONCE and run the entire operation inside
     # its context: the solve and runtime_from_params rebuild static tables
     # from host constants, which otherwise commit to JAX's default device

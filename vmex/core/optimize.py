@@ -78,7 +78,9 @@ from solvax import (
 )
 
 from .device import AUTO
-from .errors import AdjointSolveError, VmecConvergenceError
+from .errors import (
+    INPUT_ERROR_FLAG, WERROR_MESSAGES, AdjointSolveError, VmecConvergenceError, VmecInputError,
+)
 from .input import VmecInput
 from .multigrid import solve_multigrid
 from .solver import (
@@ -492,6 +494,11 @@ def solve_equilibrium(
     state, the runtime at the final ``ns`` and the solve result; its
     ``wout`` attribute gives the VMEC2000 output tables in SI units.
     """
+    if inp.lfreeb:
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+            "solve_equilibrium builds a fixed-boundary optimisation equilibrium but the input "
+            "has LFREEB = T; use vmex.solve_free_boundary_multigrid (or the single-stage "
+            "free-boundary optimisation), or pass dataclasses.replace(inp, lfreeb=False)"))
     if forward_ftol is not None and "ftol_array" in solve_kwargs:
         raise ValueError("forward_ftol and ftol_array cannot both be supplied")
     if forward_max_iterations is not None and "niter_array" in solve_kwargs:
