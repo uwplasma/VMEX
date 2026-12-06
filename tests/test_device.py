@@ -34,17 +34,17 @@ def _res(ns: int, mpol: int, ntor: int, nfp: int = 1) -> Resolution:
 
 
 def test_recommendation_follows_the_measured_crossover():
-    """Cases the A100 measurements decide clearly (warm, against 16 host threads).
+    """Cases the A100 measurements decide clearly (warm and filled-cache first solves, 16 host threads).
 
-    CPU: a 3-D stage on 16 surfaces with 128 modes (1.3x faster there) and an
-    axisymmetric stage at ns = 501 (2.5x).  GPU: 3-D at ns = 51 with 50 modes
-    (1.4x), at ns = 16 with 800 modes (3.5x), and at ns = 201 with 1152 modes (17x).
+    CPU: 3-D at ns = 16 with 72 modes (1.4x faster there), 3-D at ns = 501 with
+    32 modes (1.6x) and axisymmetric at ns = 501 (3x and more).  GPU: 3-D at
+    ns = 51 with 128 modes (2.5x), at ns = 16 with 512 modes (2.4x) and
+    axisymmetric at ns = 201 with 24 modes (1.2-2x).
     """
-    assert dev.recommended_device(_res(ns=16, mpol=8, ntor=8)) == "cpu"
-    assert dev.recommended_device(_res(ns=501, mpol=24, ntor=0)) == "cpu"
-    assert dev.recommended_device(_res(ns=11, mpol=6, ntor=6)) == "cpu"
-    for ns, mpol in ((51, 5), (16, 20), (201, 24)):
-        assert dev.recommended_device(_res(ns=ns, mpol=mpol, ntor=mpol, nfp=2)) == "gpu"
+    for ns, mpol, ntor in ((16, 6, 6), (501, 4, 4), (501, 24, 0)):
+        assert dev.recommended_device(_res(ns=ns, mpol=mpol, ntor=ntor)) == "cpu"
+    for ns, mpol, ntor in ((51, 8, 8), (16, 16, 16), (201, 24, 0)):
+        assert dev.recommended_device(_res(ns=ns, mpol=mpol, ntor=ntor)) == "gpu"
 
 
 def test_auto_reruns_on_the_cpu_when_the_gpu_is_full(monkeypatch):

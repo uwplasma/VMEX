@@ -1,22 +1,22 @@
 """Backend (CPU/GPU) selection policy for the core solve lanes.
 
-``device="auto"`` places each solve stage by its per-iteration work
-``ns * mnmax * nznt`` (radial surfaces x spectral modes x angular grid points).
-A GPU pays a fixed cost per kernel launch and per solve that the CPU does not,
-and its radial sweeps are sequential, so it gains only when each surface
-carries enough angular and spectral work and the solve is long enough:
+``device="auto"`` places each solve stage by its radial surfaces ``ns`` and its
+per-iteration work ``ns * mnmax * nznt`` (surfaces x spectral modes x angular
+grid points).  A GPU pays a fixed cost per kernel launch and per solve, and
+its radial sweeps are sequential, so it gains only when each surface carries
+enough work and the radial grid is neither short nor very long:
 
-- an axisymmetric stage (one toroidal plane) stays on the CPU: its surfaces
-  carry a few hundred points and modes, and the A100 lost up to 2.5x there;
-- a 3-D stage goes to the GPU from :data:`GPU_MIN_ITERATION_WORK` when it has
-  at least :data:`GPU_MIN_SURFACES` surfaces, and from ten times that work
-  otherwise (short radial grids converge in a fraction of a second, which the
-  GPU's per-solve cost does not repay).
+- a stage with more than :data:`GPU_MAX_SURFACES` surfaces stays on the CPU;
+- otherwise it goes to the GPU from :data:`GPU_MIN_ITERATION_WORK` with at
+  least :data:`GPU_MIN_SURFACES` surfaces, and from
+  :data:`GPU_SHORT_GRID_WORK` below that;
+- everything else runs on the CPU.
 
-On an A100 against 16 host threads the worst measured loss is 1.39x (an
-axisymmetric deck at ``ns = 256``) and the GPU wins up to 17x at 1152 modes
-(``docs/howto/run-on-gpu.md``).  :func:`cpu_if_gpu_full` reruns a stage on
-the CPU when the GPU runs out of memory.
+The rule and its measurements (warm solves, and first solves with an empty
+and with a filled compilation cache) are in ``docs/howto/run-on-gpu.md``.
+Every choice is said once per process with the argument that overrides it;
+:func:`cpu_if_gpu_full` reruns a call on the CPU, with a warning, when the
+GPU runs out of memory.
 
 The policy is a *default* only: an explicit ``device=`` argument to
 ``solve``/``solve_multigrid`` always wins, while ``device=None`` follows
@@ -38,6 +38,8 @@ __all__ = [
     "AUTO",
     "GPU_MIN_ITERATION_WORK",
     "GPU_MIN_SURFACES",
+    "GPU_SHORT_GRID_WORK",
+    "GPU_MAX_SURFACES",
     "FFT_SYNTHESIS_MODES",
     "iteration_work",
     "recommended_device",
@@ -54,10 +56,13 @@ __all__ = [
 #: usual JAX meaning: do not add a placement context.
 AUTO = "auto"
 
-#: Minimum ``ns * mnmax * nznt`` for a 3-D stage on the GPU (module docstring).
+#: Minimum ``ns * mnmax * nznt`` for a stage on the GPU (module docstring).
 GPU_MIN_ITERATION_WORK = 100_000
-#: Below this many surfaces a 3-D stage needs ten times the work for the GPU.
+#: Below this many surfaces a stage needs :data:`GPU_SHORT_GRID_WORK`.
 GPU_MIN_SURFACES = 32
+GPU_SHORT_GRID_WORK = 500_000
+#: Above this many surfaces a stage stays on the CPU.
+GPU_MAX_SURFACES = 300
 
 #: Above this many active Fourier modes the solver synthesizes with separable
 #: FFTs on accelerators and ARM CPUs (``solve(use_fft=None)``).
@@ -80,9 +85,10 @@ def recommended_device(resolution: Any) -> str:
 def _recommendation(resolution: Any) -> tuple[str, str]:
     """``(kind, reason)`` of :func:`recommended_device`; the reason is said to the user."""
     work, ns = iteration_work(resolution), int(resolution.ns)
-    if int(resolution.nzeta) == 1:
-        return "cpu", "an axisymmetric stage carries too little work per surface for a GPU"
-    floor = GPU_MIN_ITERATION_WORK * (1 if ns >= GPU_MIN_SURFACES else 10)
+    if ns > GPU_MAX_SURFACES:
+        return "cpu", (f"its {ns} surfaces exceed {GPU_MAX_SURFACES}, where the GPU's sequential "
+                       "radial sweeps are slower than the CPU")
+    floor = GPU_MIN_ITERATION_WORK if ns >= GPU_MIN_SURFACES else GPU_SHORT_GRID_WORK
     if work < floor:
         return "cpu", (f"its work ns*mnmax*nznt = {work} is below {floor}, where the GPU's "
                        "fixed per-solve cost outweighs its speed")

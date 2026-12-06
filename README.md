@@ -583,6 +583,9 @@ pip install "git+https://github.com/ToBlick/mrx@dd1942e9efae05c57d62c02dc3207f87
   residual-plus-Jacobian evaluation of a 48-parameter QA problem (6723 rows) takes 0.2 s on one
   A100 and 0.4 s on 16 host cores of the same HPC node (VMEX 0.16.0, median of three, warm points
   1e-5 apart); the first evaluation compiles, 24 s on the CPU and 51 s on the GPU with an empty compilation cache.
+  Reverse and forward mode agree to `1e-9` and match Richardson-extrapolated finite differences
+  within their uncertainty on tokamak, stellarator, free-boundary and mirror cases
+  ([measured accuracy](https://vmex.readthedocs.io/en/latest/explanation/adjoint-gradients.html#measured-accuracy)).
 - **Validation record.** The [validation record](docs/explanation/validation.md) lists every
   gate, tolerance and benchmark record, with the measured accuracy of each lane.
 
@@ -637,7 +640,18 @@ results in input order, each identical to solving that input alone; `workers=1` 
 baseline. Set worker and device budgets with the
 [ensemble guide](https://vmex.readthedocs.io/en/latest/howto/parallel-ensembles.html).
 
-Defaults for CPU, GPU and whole nodes, and when to change them: [running on CPU, GPU and whole nodes](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html#running-on-cpu-gpu-and-whole-nodes).
+VMEX chooses these for you and says so once per process, naming the switch:
+
+| Choice | Automatic | Override |
+| --- | --- | --- |
+| CPU or GPU, per solve stage | GPU for 32 to 300 surfaces from `ns * mnmax * nznt` = 100 000, and for fewer surfaces from 500 000; CPU otherwise | `device=`, `vmex --device` |
+| A GPU that runs out of memory | the call reruns on the CPU with a warning | `device="gpu"` |
+| Ensembles on a node with several GPUs | members dealt over the process's GPUs | `devices=[...]`, `device=` |
+| XLA threads of a CPU solve | the CPUs of the allocation, at most 16 | `NPROC` |
+| Compilation cache | on, in `$XDG_CACHE_HOME/vmex/jax_cache` | `VMEX_COMPILATION_CACHE_DIR` |
+
+The measurements behind the device rule and the other defaults for CPU, GPU and whole nodes are in
+[running on CPU, GPU and whole nodes](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html#gpu-auto-defaults).
 
 ## Running the examples
 
