@@ -1101,7 +1101,7 @@ def _presf_ns_scale_traceable(params, inp: VmecInput, ns: int):
 # leaf-avals)`` where the tag carries the lane name plus — for the
 # per-basis NESTOR closures — the owning ``_VACUUM_EXECUTABLE_CACHE`` key,
 # so same-shaped programs with different baked constants can never be
-# confused.  Consumption (:func:`_call_lane`) falls back silently to the
+# confused.  Consumption (:func:`_call_lane`) warns and falls back to the
 # ordinary jitted lane on any mismatch.  This is cache warming only: a
 # prefetched executable is XLA output for the IDENTICAL lowering, so every
 # iteration is bit-for-bit the on-demand result.  Standalone executables

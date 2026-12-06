@@ -44,7 +44,7 @@ def test_adapter_values_ordering_and_bounds(li383):
     assert np.all(np.asarray(out["gamma_alpha"]) <= np.asarray(out["f_trapped"]) + 1e-9)
 
 
-@pytest.mark.full  # 7 min and 12 GB at peak: too large for a shared PR runner
+@pytest.mark.full  # several minutes and 5 to 7 GB at peak: too large for a shared PR runner
 @pytest.mark.parametrize("proxy, tolerance", [("gamma_c", 0.01), ("gamma_alpha", 0.05)])
 def test_gradient_through_the_solve_matches_converged_finite_differences(proxy, tolerance):
     """Reverse mode vs central differences of the re-solved value on nfp4_QH_warm_start (ns = 31, iota -1.05).
