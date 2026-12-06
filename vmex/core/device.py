@@ -4,8 +4,8 @@
 per-iteration work ``ns * mnmax * nznt`` (surfaces x spectral modes x angular
 grid points).  A stage goes to the GPU from :data:`GPU_MIN_ITERATION_WORK`
 with at least :data:`GPU_MIN_SURFACES` surfaces and from
-:data:`GPU_SHORT_GRID_WORK` below that; everything else runs on the CPU, where
-the measured A100 solves were faster (the GPU's fixed per-solve cost).
+:data:`GPU_SHORT_GRID_WORK` below that; everything else runs on the CPU, which
+was faster on such stages in the A100 measurements.
 
 The rule and its measurements (warm solves, and first solves with an empty
 and with a filled compilation cache) are in ``docs/howto/run-on-gpu.md``.
@@ -234,7 +234,7 @@ def resolve_implicit_device(device: Any = AUTO, resolution: Any = None, *,
     if block_jacobian and jax.default_backend() == "gpu":
         _announce("gpu", "the block Jacobian is one factorization and batched solves", "the exact Jacobian")
         return jax.local_devices(backend="gpu")[0]
-    _announce("cpu", "per-parameter GMRES solves are launch-bound on a GPU", "implicit derivatives")
+    _announce("cpu", "per-parameter GMRES solves measured slower on a GPU", "implicit derivatives")
     return jax.local_devices(backend="cpu")[0]
 
 

@@ -34,21 +34,20 @@ before the JAX backend (or SciPy's BLAS) starts.
 (gpu-auto-rule)=
 ## How `auto` chooses
 
-A solve stage with 32 to 256 radial surfaces goes to the GPU when its per-iteration
-work `ns * mnmax * nznt` (surfaces x Fourier modes x angular grid points) is at least
-100 000; with fewer surfaces it needs 500 000; with more than 256 it stays on the CPU.
-A GPU pays a fixed cost per kernel launch and per solve, and its radial sweeps are
-sequential: short grids do not repay the fixed cost, and from `ns = 301` a GPU
-iteration costs several times more than at `ns = 201`. Each choice is printed once
-per process as a `RuntimeWarning` with its reason and the `device=` that overrides
-it. If the GPU runs out of memory or cannot plan an FFT (another process may hold
-it), the call reruns on the CPU with a warning; `device="gpu"` stops on the error
-instead.
+A solve stage goes to the GPU when its per-iteration work `ns * mnmax * nznt`
+(radial surfaces x Fourier modes x angular grid points) is at least 100 000 with 32 or
+more surfaces, or at least 500 000 with fewer; otherwise it runs on the CPU, which was
+faster on those stages in the measurements below. Each choice is printed once per
+process as a `RuntimeWarning` with its reason and the `device=` that overrides it. If
+the GPU runs out of memory or cannot plan an FFT (another process may hold it), the
+call reruns on the CPU with one warning and later `auto` solves in the process stay
+there; `device="gpu"` stops on the error instead.
 
 Measured on one A100 and 16 threads of its AMD EPYC 7763 host, float64, one stage
 with `ftol = 1e-11`, each first solve in a fresh process (an empty compilation cache,
 then a second process with that cache filled), the warm solve as the second call in
-the process; one round per cell, nodes with A100 40 GB and 80 GB:
+the process; nodes with A100 40 GB and 80 GB, one round per cell up to `ns = 201` and
+the median of three above (one at `ns = 301` with 128 modes):
 
 | Deck | `ns` | modes | work | warm: CPU / A100 | first solve, filled cache | first solve, empty cache | `auto` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -61,20 +60,19 @@ the process; one round per cell, nodes with A100 40 GB and 80 GB:
 | QA | 25 | 1152 | 41 932 800 | 7.2 / 0.9 s | 8.3 / 9.5 s | 12.4 / 17.8 s | GPU |
 | QA | 101 | 128 | 3 102 720 | 6.3 / 1.4 s | 7.6 / 2.9 s | 11.3 / 10.7 s | GPU |
 | QA | 201 | 128 | 6 174 720 | 15.5 / 2.4 s | 16.8 / 4.0 s | 20.4 / 12.0 s | GPU |
-| QA | 301 | 128 | 9 246 720 | 35.9 / 55.7 s | — | 41.0 / 65.5 s | CPU |
-| QA | 401 | 32 | 1 231 872 | 19.0 / 23.1 s | — | 24.2 / 32.8 s | CPU |
+| QA | 301 | 32 | 924 672 | 11.4 / 3.1 s | 12.4 / 4.6 s | 16.1 / 11.5 s | GPU |
+| QA | 301 | 128 | 9 246 720 | 35.5 / 4.2 s | 36.8 / 5.8 s | 40.4 / 13.4 s | GPU |
+| QA | 501 | 32 | 1 539 072 | 26.5 / 5.0 s | 27.2 / 6.5 s | 30.8 / 13.5 s | GPU |
 | DSHAPE (axisymmetric) | 51 | 24 | 34 272 | 0.3 / 0.5 s | 1.1 / 1.7 s | 3.3 / 6.4 s | CPU |
 | DSHAPE (axisymmetric) | 201 | 24 | 135 072 | 2.5 / 1.3 s | 3.4 / 2.4 s | 5.6 / 7.8 s | GPU |
-| DSHAPE (axisymmetric) | 401 | 24 | 269 472 | 7.5 / 4.5 s | — | 10.7 / 11.1 s | CPU |
+| DSHAPE (axisymmetric) | 301 | 24 | 202 272 | 4.6 / 1.6 s | 5.5 / 2.8 s | 7.8 / 7.9 s | GPU |
+| DSHAPE (axisymmetric) | 501 | 24 | 336 672 | 9.6 / 2.7 s | 10.8 / 3.7 s | 12.5 / 8.8 s | GPU |
 
-Over 104 warm cases (QA and DSHAPE, `ns` 11 to 501, 4 to 1152 modes) the rule picks
-the slower device by more than 5 % in 3, at most 1.67 times (3 s: DSHAPE at
-`ns = 301` and `401`, where the GPU wins); over 19 first solves with a filled cache
-in 1, at most 1.14 times (1.2 s). With an empty cache the CPU compiles about 4.5 s
-faster, so it is faster in 10 of 25 cases where `auto` picks the GPU, by at most 1.74
-times (5.3 s); that cost is paid once per machine and resolution. The single
-threshold `ns * mnmax * nznt` >= 100 000 with axisymmetric stages on the CPU missed
-14 warm cases, by up to 2.0 times, and 1.6 times (24 s) on first solves at `ns = 301`.
+Over 95 warm cases (QA and DSHAPE, `ns` 11 to 501, 4 to 1152 modes) the rule picks
+the slower device by more than 5 % once, by 1.11 times (0.1 s); over 24 first solves
+with a filled cache once, by 1.14 times (1.2 s). With an empty cache the CPU compiles
+about 4.5 s faster, so it is faster in 10 of 24 cases where `auto` picks the GPU, by
+at most 1.74 times (5.3 s); that cost is paid once per machine and resolution.
 A three-stage QA ladder to `ns = 201` with 1152 modes takes 6.1 s on the A100 and
 107 s on the host CPU.
 
