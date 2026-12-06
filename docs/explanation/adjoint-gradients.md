@@ -3,10 +3,10 @@
 VMEX differentiates converged fixed-boundary equilibria by applying the
 implicit function theorem at the converged fixed point — one linear solve per
 scalar objective, O(1) memory in the iteration count, no unrolling, no
-finite-difference step size. All of that linear algebra runs on
-[SOLVAX](https://pypi.org/project/solvax/), the linear/adjoint solver layer
-factored out of this code base; this page states the formulation and the six
-SOLVAX solve classes exactly as the code uses them.
+finite-difference step size. That linear algebra runs on
+[SOLVAX](https://pypi.org/project/solvax/), a separate linear/adjoint solver
+package; this page states the formulation and the solve classes as the code
+uses them.
 
 ## The implicit function theorem on the fixed point
 
@@ -98,8 +98,8 @@ step is accurate but too long: the residual rises, and the pass keeps the best
 iterate it saw. VMEX then restarts from that iterate, refactorizing there, for
 at most two more passes and only while each pass still lowers the residual.
 The restarted state is kept only when it reaches `refine_tol`; an uncertified
-restart from a far line-search trial otherwise becomes the next trial's warm
-start and stalled the single-stage example after one L-BFGS-B iteration. On
+restart from a far line-search trial would otherwise become the next trial's
+warm start and can stall an optimization. On
 an exact integer-family deck (NS=65, TCON0=0) one pass stopped at 1.2e-07;
 with the restart the same call reaches 6.2e-14. The returned state is never
 worse than the host state. The measured case and its per-step trace are in the
@@ -111,19 +111,19 @@ tangents, `solve_implicit_status` reports status 3, the optimizers treat the
 trial as a failed one, and the anchor residual of the latest refinement is
 `anchor_residual` in the solve statistics. The batched pullback
 `implicit_state_pullback_multi_rhs` returns NaN in the same case. With
-`refine_tol = numpy.inf` the check is skipped and the previous behaviour is
-kept. The free-boundary implicit lane has its own anchor and status and is
+`refine_tol = numpy.inf` the refinement and this check are skipped. The free-boundary implicit lane has its own anchor and status and is
 not gated by this check.
 
 Public optimization factories expose the same `refine_tol`. Its default is
 a refinement target, not a universal observable-accuracy certificate. Qualify
 any change against nonlinear residuals and independently reconverged observable
-derivatives; disabling refinement with `numpy.inf` is a legacy comparison.
+derivatives; `numpy.inf` is for comparisons against the unrefined root.
 
-## The six SOLVAX solve classes
+## The solve classes
 
-Every linear solve in the gradient stack goes through SOLVAX. The complete
-inventory, with the call site each class serves:
+Every linear solve in the fixed-boundary gradient stack goes through SOLVAX;
+the free-boundary Schur transpose adds LAPACK and SciPy. The inventory, with
+the call site each class serves:
 
 1. `solvax.gmres` / `solvax.gcrot` provide tangent solves, response corrections
    and the host-eager scalar-adjoint fallback in `vmex/core/implicit.py`.
@@ -200,14 +200,12 @@ The lasym `n = 0` entry is held too: at finite `mpol` it moves the surfaces (by
 makes the 2-D asymmetric gradient equal re-solved differences to 1e-10
 (`tests/test_implicit_grad.py::test_lasym_2d_gradient_matches_resolved_central_differences`).
 
-For free-boundary solves, compare against re-solves anchored by Newton steps
-on the same projected coupled residual. A converged free-boundary solve at
-`ftol = 1e-12` can sit about 1e-2 from that root in coefficient norm, so
-differences of warm-started re-solves do not measure the adjoint. Against
-anchored roots the free-boundary adjoint agreed to 1e-9–6e-7 on the 0.5 %
-beta single-stage objective. The values the optimizer receives are those
-unanchored states, so the gradient and the value can refer to slightly
-different points (see the [research plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md), lane A).
+For free-boundary solves, VMEC's `ftol` test does not put the state on the
+root of the projected coupled residual, so differences of warm-started
+re-solves do not measure the adjoint. The implicit free-boundary solve
+Newton-anchors every certifiable state on that root (its own `refine_tol`,
+default 1e-10) and returns the value and the derivative there; compare against
+re-solves anchored the same way.
 
 Mirror ratio, iota and Boozer/QI diagnostics can amplify root, sampling or
 branch-selection differences. On `li383_low_res`,
@@ -217,8 +215,8 @@ sign, inspect those causes rather than dismissing the check or assuming the
 adjoint is wrong. Compare raw/projected residuals, frozen state components and
 independently refined diagnostics. If no agreement window is resolved, report
 that observable's derivative as unqualified; frozen-path agreement alone does
-not close the gap. See the [validation record](validation.md) and current
-[research plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md) for the measured scope.
+not close the gap. See the [validation record](validation.md) for the
+measured scope.
 
 ## Forward mode for least-squares Jacobians
 

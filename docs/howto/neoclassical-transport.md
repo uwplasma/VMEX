@@ -30,16 +30,13 @@ and per surface `E_r`, the three `<j·B>` and the species fluxes. The README
 figure is redrawn from it by
 `docs/_static/figures/sources/make_neoclassical_figure.py`.
 
-## Presets and cost
+## Presets
 
-| `--nc-preset` | surfaces | use | wall time |
-|---|---|---|---|
-| `quick` | 2 | smoke run; the numbers are not reportable | 5 min |
-| `default` | 5 | the README figure | 6.5 min |
-| `full` | 5 | wider monoenergetic grid, finer profile solves | longer |
-
-Times are for the bundled `input.LandremanPaul2021_QA_beta2p5_bootstrap` WOUT
-with `--nc-profiles` on 4 CPU cores with one BLAS thread, compilation included.
+| `--nc-preset` | surfaces (`r/a`) | use |
+|---|---|---|
+| `quick` | 0.4, 0.7 | smoke run; the numbers are not reportable |
+| `default` | 0.25 to 0.85, five | the README figure |
+| `full` | as `default` | wider monoenergetic grid, finer profile solves; slowest |
 
 ## Profiles
 

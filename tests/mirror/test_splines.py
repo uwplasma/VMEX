@@ -597,12 +597,12 @@ def test_coefficient_native_energy_gradient_matches_central_difference() -> None
         return mirror_energy(evaluated, discretization.grid, axial_flux_derivative=0.1).total
 
     derivative = jnp.vdot(jax.grad(objective)(projected.radius_coefficients), direction)
-    step = 3.0e-6
-    finite_difference = (
-        objective(projected.radius_coefficients + step * direction)
-        - objective(projected.radius_coefficients - step * direction)
-    ) / (2.0 * step)
-    np.testing.assert_allclose(derivative, finite_difference, rtol=2.0e-7, atol=2.0e-7)
+    # Fourth-order stencil: the energy is ~1.7e6, so a second-order difference
+    # meets round-off (eps |E| / h) before its h^2 error falls below 2e-7.
+    step = 2.0e-4
+    energy = lambda k: objective(projected.radius_coefficients + k * step * direction)  # noqa: E731
+    finite_difference = (8.0 * (energy(1) - energy(-1)) - energy(2) + energy(-2)) / (12.0 * step)
+    np.testing.assert_allclose(derivative, finite_difference, rtol=2.0e-8)
 
 
 def _free_boundary_spline_fixture():

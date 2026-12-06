@@ -1519,3 +1519,32 @@ def test_nearby_re_solves_difference_to_the_adjoint():
     values = [float(well(jax.tree.map(lambda a, b: a + s * h * b, p0, tangent)))
               for s in (1.0, -1.0)]
     assert (values[0] - values[1]) / (2 * h) == pytest.approx(adjoint, rel=2e-6)
+
+
+def test_frozen_path_fd_resolves_a_step_below_the_newton_floor():
+    """The frozen-path difference moves the state even for a tiny step.
+
+    ``pres_scale`` moves the magnetic axis (the Shafranov shift) only through
+    the state. At ``h = 1e-5`` the perturbed residual (7e-12) already sits
+    below the absolute Newton floor: a reference that skips the Newton step
+    differences the unmoved state and reads zero. Taken, the step reproduces
+    the adjoint.
+    """
+    inp = VmecInput.from_file(str(DATA_DIR / "input.solovev"))
+    inp = dataclasses.replace(
+        inp.change_resolution(mpol=3, ntor=0, ntheta=12, nzeta=4),
+        ns_array=np.asarray([5]), ftol_array=np.asarray([1e-12]),
+        niter_array=np.asarray([2000]))
+    cfg = im.make_config(inp, ftol=1e-12, max_iterations=2000)
+    p0 = im.params_from_input(inp)
+    tangent = dataclasses.replace(
+        jax.tree.map(jnp.zeros_like, p0), pres_scale=jnp.asarray(1.0))
+
+    def axis(state, rt):
+        return state.R_cos[0].ravel()[0]
+
+    adjoint = float(jax.grad(lambda p: axis(
+        im.solve_implicit(p, cfg), im.runtime_from_params(p, cfg)))(p0).pres_scale)
+    fd, info = im.frozen_path_directional_fd(p0, cfg, axis, tangent, h=1e-5)
+    assert max(info["newton_res"]) < 1e-11
+    assert fd == pytest.approx(adjoint, rel=1e-4)  # measured 6e-6

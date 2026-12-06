@@ -1,9 +1,9 @@
 # Use ESSOS fields, coils and alpha tracing
 
 VMEX and [ESSOS](https://github.com/uwplasma/ESSOS) meet at two Python seams,
-and each one runs in a single direction. Neither package imports the other:
-the equilibrium crosses as a wout, the coil field crosses as a tabulated
-grid. Requires ESSOS (`pip install essos`).
+each in one direction: the equilibrium crosses as a wout, the coil field as a
+tabulated grid. Neither package requires the other; install ESSOS with
+`pip install "vmex[coils]"`.
 
 | Direction | Call | Crosses as |
 | --- | --- | --- |
@@ -91,19 +91,16 @@ is better. See {doc}`/explanation/interior-field`.
 
 Tabulated coil and mgrid fields (`MgridField.from_coils`, `from_cartesian_field`, `from_file`,
 `from_input`) take `order=1` (trilinear, the VMEC2000-parity default) or `order=3` (tricubic,
-C1). On the Landreman-Paul QA coils tricubic is about 10x more accurate in |B| just outside the
-LCFS and costs about 12% more solve time on a free-boundary deck; see {doc}`free-boundary`.
+C1); see {doc}`free-boundary`.
 
-For an exterior field, `vj.VmecExtender.from_file("wout_my_case.nc",
+For an exterior field (`vmex[freeb]`), `vj.VmecExtender.from_file("wout_my_case.nc",
 external_field=coils.B)` combines the plasma's virtual-casing contribution with
 the supplied coil field. The plasma part is a quadrature over a source grid on
-the plasma surface, sampled by default from the boundary's aspect ratio, field
-periods and requested digits. Its error grows rapidly near that surface, so at
-the points where its error estimate misses the requested digits an eager call
-switches to a target-graded quadrature (from virtual-casing-jax), accurate to
-about 1e-12 of the field from one minor radius to the surface itself at a few
-milliseconds per point;
-`with_graded_quadrature()` uses it everywhere, including under `jit`. Targets
+the plasma surface, sized from the boundary's aspect ratio, field periods and
+requested digits. Its error grows rapidly near that surface, so where its error
+estimate misses the requested digits the call switches to a target-graded
+quadrature from virtual-casing-jax ({doc}`/tutorials/exterior-field`);
+`with_graded_quadrature()` uses it everywhere. Targets
 must also stay away from coil filaments, and an MGRID field has a finite
 tabulated domain. The exterior field-line example
 (`examples/vmex_fieldline_tracing_finite_beta.py`) traces through the graded
