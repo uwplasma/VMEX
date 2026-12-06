@@ -162,6 +162,7 @@ from solvax import (
     gmres as _solvax_gmres,
 )
 
+from .._compat import _linearize_with_gpu_workaround
 from .device import (
     AUTO, _put_numeric_leaves, commit_to_single_device, resolve_implicit_device,
 )
@@ -1814,7 +1815,7 @@ def _refine_step_core(z: SpectralState, fz: SpectralState,
     residual at the stepped iterate inside the same executable.
     """
     F = residual_fn(cfg, frozen, dof_mask)
-    _, jvp = jax.linearize(lambda t: F(t, params), z)
+    _, jvp = _linearize_with_gpu_workaround(lambda t: F(t, params), z, device=cfg.device)
     b_flat, unravel = ravel_pytree(fz)
     n = int(b_flat.shape[0])
     m = min(int(cfg.adjoint_gcrot_m), n)

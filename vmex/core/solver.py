@@ -113,6 +113,7 @@ _harden_compilation_cache()
 import jax.numpy as jnp
 from jax import lax
 
+from .._compat import _linearize_with_gpu_workaround
 from .aot import aot_lane, compile_lane, release as aot_release
 from .device import (
     AUTO,
@@ -443,6 +444,7 @@ class SolverRuntime:
     # fsqr+fsqz+fsql < threshold).  Static meta: the branch is only traced when
     # present, so a NONE run never compiles the GMRES/HVP graph.
     prec2d: Any = None
+    newton_platform: str | None = None
     #: trajectory buffer rows (static); 0 means ``max_iterations``.
     trajectory_rows: int = 0
     #: floor of the m = 0 lambda radial preconditioner
@@ -491,7 +493,7 @@ class SolverRuntime:
 _register(SolverRuntime, meta=(
     "resolution", "gamma", "tcon0",
     "jmax", "lforbal", "lmove_axis", "hold_m1", "release_m1_n0",
-    "lfreeb", "prec2d", "trajectory_rows", "lambda_m0_floor",
+    "lfreeb", "prec2d", "newton_platform", "trajectory_rows", "lambda_m0_floor",
 ))
 
 
@@ -821,6 +823,16 @@ def prepare_runtime(
     # still performs its first evolve/funct3d pass before ``iter2 >= niter``
     # terminates the stage, so the effective trajectory capacity is one.
     effective_iterations = max(1, requested_iterations)
+    newton = _resolve_prec2d(source, prec2d, precon_type, prec2d_threshold, finest=finest)
+    newton_platform = None
+    if newton is not None:
+        # Capture placement before placement_neutral clears the JAX context.
+        radial = setup.s_full
+        if isinstance(radial, jax.Array) and not isinstance(radial, jax.core.Tracer) and radial.committed:
+            newton_platform = next(iter(radial.devices())).platform
+        else:
+            device = jax.config.jax_default_device
+            newton_platform = getattr(device, "platform", device) or jax.default_backend()
     rt = SolverRuntime(
         resolution=resolution, setup=setup,
         gamma=float(defaults["gamma"] if gamma is None else gamma),
@@ -842,7 +854,7 @@ def prepare_runtime(
         hold_m1=bool((HOLD_M1.get() if hold_m1 is None else hold_m1) and setup.lconm1
                      and (resolution.ntor > 0 or resolution.lasym)),
         rcon0=jnp.zeros(()), zcon0=jnp.zeros(()),  # placeholder, replaced below
-        prec2d=_resolve_prec2d(source, prec2d, precon_type, prec2d_threshold, finest=finest),
+        prec2d=newton, newton_platform=newton_platform,
         lambda_m0_floor=lambda_m0_floor,
     )
     rcon0, zcon0 = _constraint_baselines(
@@ -1303,10 +1315,11 @@ def _newton_step(
     force, x0, lam = _newton_force(rt, state, cache, iteration, fsqz_previous)
 
     def do_newton(stored):
-        f0, jvp = jax.linearize(force, x0)
-        # batched probes assemble faster on CPU; single probes compile faster on GPU
         device = jax.config.jax_default_device
-        cpu = getattr(device, "platform", device or jax.default_backend()) == "cpu"
+        backend = rt.newton_platform or getattr(device, "platform", device) or jax.default_backend()
+        f0, jvp = _linearize_with_gpu_workaround(force, x0, device=backend)
+        # Batched probes assemble faster on CPU. Single probes compile faster on GPU.
+        cpu = backend == "cpu"
         factors = lax.cond(stored[0], lambda: stored[1],
                            lambda: block_hessian_factors(jvp, x0.shape, lam, batch=32 if cpu else 1))
         # the linearized force is its own Jacobian: GMRES reuses the trace

@@ -367,3 +367,24 @@ def test_device_failures_are_reported_not_raised(monkeypatch):
     assert doctor._local_devices() == devices()
     monkeypatch.setattr(doctor, "_device_lines", lambda: 1 / 0)
     assert "VMEX checks failed: ZeroDivisionError" in doctor.format_report(doctor.collect_report())
+
+
+def test_device_report_warns_for_jax_011_gpu(monkeypatch):
+    import jax
+
+    from vmex import _compat
+
+    gpu = types.SimpleNamespace(
+        platform="gpu", device_kind="test GPU", memory_stats=lambda: {},
+    )
+    cpu = jax.local_devices(backend="cpu")[0]
+    monkeypatch.setattr("solvax.available_memory", lambda device: 0)
+    warning = f"WARNING: {_compat._JAX_011_GPU}"
+    for version, devices, expected in (
+        ("0.11.1", [cpu], False),
+        ("0.11.1", [gpu, cpu], True),
+        ("0.12.1", [gpu, cpu], False),
+    ):
+        monkeypatch.setattr(jax, "__version__", version)
+        monkeypatch.setattr(doctor, "_local_devices", lambda: devices)
+        assert (warning in doctor._device_lines()) is expected

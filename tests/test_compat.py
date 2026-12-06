@@ -1109,4 +1109,37 @@ def test_jax_011_notice_fires_once_on_a_gpu_compile_only(monkeypatch):
         for _ in range(2):
             _compat._jax_011_gpu_notice(compiled, 0.1)
     assert [str(w.message) for w in caught] == [_compat._JAX_011_GPU]
-    assert caught[0].category is RuntimeWarning and 'jax[cuda13]>=0.12.1' in _compat._JAX_011_GPU
+    assert caught[0].category is RuntimeWarning and "JAX 0.12.1 or newer" in str(caught[0].message)
+
+
+@pytest.mark.parametrize("version, platform, direct", [
+    ("0.11.1", "gpu", True), ("0.11.2.dev0", "rocm", True),
+    ("0.11.1", "cpu", False), ("0.12.1", "gpu", False),
+])
+def test_linearize_workaround_preserves_primal_and_tangent(monkeypatch, version, platform, direct):
+    import jax
+    import jax.numpy as jnp
+    import numpy as np
+
+    point = {"x": jnp.asarray([2.0, 3.0])}
+    direction = {"x": jnp.asarray([4.0, 5.0])}
+    fun = jax.jit(lambda z: z["x"] ** 2)
+    original = jax.linearize
+    calls = []
+
+    def linearize(*args):
+        calls.append(True)
+        return original(*args)
+
+    monkeypatch.setattr(jax, "__version__", version)
+    monkeypatch.setattr(jax, "default_backend", lambda: "gpu" if platform == "cpu" else "cpu")
+    monkeypatch.setattr(jax, "linearize", linearize)
+    monkeypatch.setattr("vmex.core.errors._NOTICED", set())
+    if direct:
+        with pytest.warns(RuntimeWarning, match="JAX 0.11 on a GPU"):
+            primal, push = _compat._linearize_with_gpu_workaround(fun, point, device=platform)
+    else:
+        primal, push = _compat._linearize_with_gpu_workaround(fun, point, device=platform)
+    np.testing.assert_array_equal(primal, [4.0, 9.0])
+    np.testing.assert_array_equal(jax.jit(push)(direction), [16.0, 30.0])
+    assert bool(calls) is (not direct)

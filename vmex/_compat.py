@@ -630,14 +630,36 @@ def _after_compile(event: str, *_: Any, **__: Any) -> None:
         _relieve_map_pressure(sys.modules["jax"])
 
 
-_JAX_011_GPU = ("JAX 0.11 on a GPU returns wrong jax.linearize values for jitted programs and, on GPUs "
-                "older than Hopper, stops the free-boundary gradient with a Pallas kernel error; "
-                'pip install -U "jax[cuda13]>=0.12.1" (or jax[cuda12]) fixes both')
+_JAX_011_GPU = (
+    "JAX 0.11 on a GPU can return incorrect values from jax.linearize. "
+    "VMEX uses direct JVPs for the affected force updates. Free-boundary "
+    "gradients can also fail with a Pallas kernel error on CUDA GPUs older "
+    "than Hopper. Upgrade to JAX 0.12.1 or newer for your GPU backend."
+)
+
+
+def _jax_011_gpu(jax_module, device=None) -> bool:
+    """Whether the selected device uses the affected JAX release series."""
+    return (jax_module.__version__.startswith("0.11.")
+            and (getattr(device, "platform", device) or jax_module.default_backend())
+            in ("gpu", "cuda", "rocm"))
+
+
+def _linearize_with_gpu_workaround(fun, point, *, device=None):
+    """Evaluate the force and apply its JVP directly on affected GPU builds."""
+    import jax
+
+    if _jax_011_gpu(jax, device if device is not None else jax.config.jax_default_device):
+        from .core.errors import notice_once
+
+        notice_once("jax-0.11-gpu", _JAX_011_GPU)
+        return fun(point), lambda tangent: jax.jvp(fun, (point,), (tangent,))[1]
+    return jax.linearize(fun, point)
 
 
 def _jax_011_gpu_notice(event: str, *_: Any, **__: Any) -> None:
-    """JAX monitoring listener (JAX 0.11 only): :data:`_JAX_011_GPU`, once, at the first GPU compile."""
-    if event == "/jax/core/compile/backend_compile_duration" and sys.modules["jax"].default_backend() == "gpu":
+    """Warn once at the first compile on a JAX 0.11 GPU backend."""
+    if event == "/jax/core/compile/backend_compile_duration" and _jax_011_gpu(sys.modules["jax"]):
         from .core.errors import notice_once
 
         notice_once("jax-0.11-gpu", _JAX_011_GPU)
