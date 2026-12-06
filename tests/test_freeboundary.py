@@ -714,9 +714,11 @@ def test_cached_vacuum_executable_rechecks_dynamic_axis(monkeypatch):
     axis_r = jnp.asarray([1.0])
     axis_z = jnp.asarray([0.0])
     device = next(iter(axis_r.devices()))
+    # A GPU plasma solves its vacuum on the host CPU, which is part of the key.
+    solve = jax.local_devices(backend="cpu")[0] if device.platform == "gpu" else None
     monkeypatch.setitem(
         FB._VACUUM_EXECUTABLE_CACHE,
-        (resolution, 1, 2, 3, False, False, str(device), "None"),
+        (resolution, 1, 2, 3, False, False, str(device), str(solve)),
         cached,
     )
     seen = []

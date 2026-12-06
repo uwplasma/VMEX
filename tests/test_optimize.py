@@ -3,7 +3,7 @@ conventions on golden wouts (QH is ``(helicity_m, helicity_n) = (1, -1)``
 with ``helicity_n`` in units of nfp); scalar targets vs the wout engine at
 1e-8 and vs golden VMEC2000 at solver-drift tolerances; QI residual pins;
 boundary dof packing, ESS scaling, and least-squares smokes on solovev.
-The converged solovev state is cached in ``/tmp``; golden wout fixtures
+The converged solovev state is cached between runs; golden wout fixtures
 resolve through ``conftest.resolve_golden_dir``.
 """
 
@@ -29,11 +29,10 @@ from vmex.core.wout import read_wout  # noqa: E402
 from vmex.core import optimize as opt  # noqa: E402
 from vmex.core import qi  # noqa: E402
 
-from tests.conftest import resolve_golden_dir  # noqa: E402
+from tests.conftest import resolve_golden_dir, result_cache  # noqa: E402
 
 GOLDEN_DIR = resolve_golden_dir()
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
-CACHE_DIR = Path("/tmp/vmex_test_cache_optimize")
 
 SURFACES = [0.25, 0.5, 0.75, 1.0]
 
@@ -48,7 +47,7 @@ def _golden_wout(case: str):
 
 
 # ---------------------------------------------------------------------------
-# Converged solovev equilibrium, cached in /tmp
+# Converged solovev equilibrium, cached between runs
 # ---------------------------------------------------------------------------
 
 _STATE_FIELDS = ("R_cos", "R_sin", "Z_cos", "Z_sin", "L_cos", "L_sin")
@@ -56,11 +55,11 @@ _STATE_FIELDS = ("R_cos", "R_sin", "Z_cos", "Z_sin", "L_cos", "L_sin")
 
 @pytest.fixture(scope="module")
 def solovev_eq() -> opt.Equilibrium:
-    """Converged solovev equilibrium (core multigrid solver), /tmp-cached."""
+    """Converged solovev equilibrium (core multigrid solver), cached between runs."""
     from vmex.core.solver import SpectralState, prepare_runtime, resolution_from_input
 
     inp = VmecInput.from_file(DATA_DIR / "input.solovev")
-    cache = CACHE_DIR / "solovev_state.npz"
+    cache = result_cache("optimize") / "solovev_state.npz"
     if cache.exists():
         data = np.load(cache)
         state = SpectralState(**{k: jax.numpy.asarray(data[k]) for k in _STATE_FIELDS})
@@ -72,7 +71,6 @@ def solovev_eq() -> opt.Equilibrium:
         return opt.Equilibrium(inp=inp, state=state, runtime=runtime, result=result)
     eq = opt.solve_equilibrium(inp)
     assert eq.result.converged
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache,
              **{k: np.asarray(getattr(eq.state, k)) for k in _STATE_FIELDS},
              fsqr=eq.result.fsqr, fsqz=eq.result.fsqz, fsql=eq.result.fsql,

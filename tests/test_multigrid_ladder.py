@@ -18,8 +18,8 @@ Reference facts (measured 2026-07-09, local xvmec2000 / PARVMEC 9.0):
   VMEC2000, needs ~300 iters from fsq ~ 4e-6); the test asserts <75%.
 
 Compile counting uses ``jax_log_compiles`` in cold subprocesses (rules out
-in-process cache pollution); converged states are pickle-cached under
-``/tmp/vmex_ladder_cache``.
+in-process cache pollution); converged states are pickle-cached
+(``conftest.result_cache``).
 """
 
 from __future__ import annotations
@@ -43,8 +43,9 @@ from vmex.core import multigrid, solver
 from vmex.core.errors import BAD_JACOBIAN_FLAG, VmecJacobianError
 from vmex.core.input import VmecInput
 
+from tests.conftest import result_cache
+
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
-CACHE_DIR = Path("/tmp/vmex_ladder_cache")
 
 #: xvmec2000 ladder results (see module docstring for provenance).
 VMEC2000_LADDER_WB = {
@@ -67,9 +68,8 @@ def _load_input(case: str) -> VmecInput:
 
 
 def _cached_direct(case: str, ftol: float) -> solver.SolveResult:
-    """Direct single-grid solve, memoized on disk (/tmp pickle)."""
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    path = CACHE_DIR / f"direct_{case}_{ftol:.0e}.pkl"
+    """Direct single-grid solve, memoized on disk."""
+    path = result_cache("multigrid_ladder") / f"direct_{case}_{ftol:.0e}.pkl"
     if path.exists():
         with open(path, "rb") as fh:
             return pickle.load(fh)
@@ -601,8 +601,7 @@ def test_hot_restart_cth_perturbed_boundary():
     assert hot.fsq_history[0, 0] < 1e-4           # measured ~4e-6 (cold: 3.8e-2)
 
     # and it solves the NEW problem: wb matches the cold perturbed solve
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    path = CACHE_DIR / "direct_cth_perturbed_1e-14.pkl"
+    path = result_cache("multigrid_ladder") / "direct_cth_perturbed_1e-14.pkl"
     if path.exists():
         with open(path, "rb") as fh:
             cold = pickle.load(fh)

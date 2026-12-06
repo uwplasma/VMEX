@@ -26,7 +26,6 @@ import dataclasses
 import gc
 import os
 import pickle
-import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -45,10 +44,20 @@ from vmex.core import stability as stab
 from vmex.core.errors import AdjointSolveError
 from vmex.core.input import VmecInput
 
+from tests.conftest import result_cache
+
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
-FD_CACHE = Path(tempfile.gettempdir()) / "vmex_implicit_fd_cache_held_m1_n0.pkl"
 # Host solves as the implicit path runs them: the m=1 constrained family held.
 _held_solve = im._holding_m1(solver.solve)
+
+
+def _beside_params(state):
+    """The host solve's state on the default device, where the parameters are.
+
+    A small deck solves on the CPU under ``auto``; on a GPU host the fixtures'
+    parameters are on the GPU.
+    """
+    return jax.device_put(state, jax.local_devices()[0])
 
 
 @pytest.fixture(autouse=True)
@@ -72,10 +81,14 @@ CASES = {
 # ---------------------------------------------------------------------------
 
 
+def _fd_cache() -> Path:
+    return result_cache("implicit_grad") / "fd_held_m1_n0.pkl"
+
+
 def _load_cache() -> dict:
-    if FD_CACHE.exists():
+    if _fd_cache().exists():
         try:
-            with FD_CACHE.open("rb") as fh:
+            with _fd_cache().open("rb") as fh:
                 return pickle.load(fh)
         except Exception:
             return {}
@@ -84,7 +97,7 @@ def _load_cache() -> dict:
 
 def _store_cache(cache: dict) -> None:
     try:
-        with FD_CACHE.open("wb") as fh:
+        with _fd_cache().open("wb") as fh:
             pickle.dump(cache, fh)
     except OSError:
         pass
@@ -176,8 +189,9 @@ def case(request):
     result = _held_solve(inp, cfg.resolution, ftol=cfg.ftol,
                           max_iterations=cfg.max_iterations, mode="cli")
     rt = im.runtime_from_params(p0, cfg)
-    mask = im._dof_mask(result.state, rt, cfg)
-    return name, inp, cfg, p0, result.state, rt, mask
+    state = _beside_params(result.state)
+    mask = im._dof_mask(state, rt, cfg)
+    return name, inp, cfg, p0, state, rt, mask
 
 
 @pytest.fixture(scope="module")
@@ -189,8 +203,9 @@ def solovev(request):
     result = _held_solve(inp, cfg.resolution, ftol=cfg.ftol,
                           max_iterations=cfg.max_iterations, mode="cli")
     rt = im.runtime_from_params(p0, cfg)
-    mask = im._dof_mask(result.state, rt, cfg)
-    return name, inp, cfg, p0, result.state, rt, mask
+    state = _beside_params(result.state)
+    mask = im._dof_mask(state, rt, cfg)
+    return name, inp, cfg, p0, state, rt, mask
 
 
 # ---------------------------------------------------------------------------
@@ -901,8 +916,9 @@ def lasym():
                           max_iterations=cfg.max_iterations, mode="cli")
     assert result.converged
     rt = im.runtime_from_params(p0, cfg)
-    mask = im._dof_mask(result.state, rt, cfg)
-    return "up_down_asymmetric_tokamak", inp, cfg, p0, result.state, rt, mask
+    state = _beside_params(result.state)
+    mask = im._dof_mask(state, rt, cfg)
+    return "up_down_asymmetric_tokamak", inp, cfg, p0, state, rt, mask
 
 
 def test_lasym_fixed_boundary_mask_matches_vjp_oracle(lasym):
@@ -1212,7 +1228,8 @@ def test_plain_solve_hold_m1_keyword_holds_the_lasym_n0_entry(lasym):
     held = solver.solve(inp, cfg.resolution, hold_m1=True, **kwargs).state
     released = solver.solve(inp, cfg.resolution, **kwargs).state
     guess = np.asarray(solver._initial_state(rt.setup).Z_cos)[:, k]
-    np.testing.assert_array_equal(np.asarray(held.Z_cos)[:, k], guess)
+    # the guess is built where the parameters live: 1e-17 round-off on a GPU against an exact CPU 0
+    np.testing.assert_allclose(np.asarray(held.Z_cos)[:, k], guess, rtol=0.0, atol=1e-15)
     np.testing.assert_array_equal(np.asarray(held.Z_cos), np.asarray(x_held.Z_cos))
     assert np.max(np.abs(np.asarray(released.Z_cos)[:, k] - guess)) > 1e-6
     inner = im._holding_m1(solver.solve)(inp, cfg.resolution, hold_m1=False, **kwargs).state
@@ -1333,8 +1350,9 @@ def lasym_3d():
                           max_iterations=cfg.max_iterations, mode="cli")
     assert result.converged
     rt = im.runtime_from_params(p0, cfg)
-    mask = im._dof_mask(result.state, rt, cfg)
-    return "basic_non_stellsym_simsopt", inp, cfg, p0, result.state, rt, mask
+    state = _beside_params(result.state)
+    mask = im._dof_mask(state, rt, cfg)
+    return "basic_non_stellsym_simsopt", inp, cfg, p0, state, rt, mask
 
 
 @pytest.mark.full
