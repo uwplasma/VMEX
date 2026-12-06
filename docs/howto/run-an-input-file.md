@@ -36,7 +36,7 @@ vmex input.circular_tokamak --outdir results/   # wout + figures into results/
 vmex input.circular_tokamak --quiet             # silence the iteration table
 ```
 
-Default output location is alongside the input file.
+Without `--outdir`, output goes next to the input file.
 
 ## Override convergence from the command line
 
@@ -50,8 +50,8 @@ their deck entries.
 
 ## Check the exit code
 
-VMEX has a zero-crash policy: every failure maps to a typed
-{class}`vmex.core.errors.VmecError`, printed as the VMEC2000 `werror`
+Solver failures map to a typed {class}`vmex.core.errors.VmecError`,
+printed as the VMEC2000 `werror`
 message plus a one-line hint, and the process exits with the matching
 `ier_flag` (0 success, 2 for "MORE ITERATIONS REQUIRED", ...). An
 NITER-exhausted run still writes its unconverged wout through the normal

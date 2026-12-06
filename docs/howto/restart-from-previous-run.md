@@ -3,9 +3,9 @@
 Seed a solve from an earlier result instead of starting cold: from an
 in-memory state (`initial_state=`), or from any `wout_*.nc` file — VMEX-,
 VMEC2000-, or PARVMEC-written — via `restart_from=` / `vmex --restart`.
-A converged same-deck restart re-converges in 1 iteration instead of 435
-(cth `ns=15` at `FTOL 1e-14`, including from the VMEC2000-written golden
-wout).
+Restarting the CTH-like deck (`ns=15`, `FTOL 1e-14`) from its
+VMEC2000-written wout re-converges in 1 iteration instead of about 435
+(`tests/test_restart.py`).
 
 ## Restart from a wout file (CLI)
 
@@ -29,9 +29,10 @@ its coarse rung.
 
 ## Restart from a wout file (Python)
 
-Every solve entry point accepts `restart_from` — a `wout_*.nc` path, a
+`solve`, `solve_multigrid`, `solve_free_boundary_multigrid` and
+`solve_equilibrium` accept `restart_from`: a `wout_*.nc` path, a
 {class}`~vmex.core.wout.WoutData`, a previous
-{class}`~vmex.core.solver.SolveResult`, or a bare
+{class}`~vmex.core.solver.SolveResult`, or a
 {class}`~vmex.core.solver.SpectralState`:
 
 ```python
@@ -46,7 +47,7 @@ maps exactly — `rmnc/zmns` (and LASYM partners) remapped by `(m, n)` onto
 the target `MPOL/NTOR` table, rescaled to internal `mscale*nscale`
 normalization, rotated into the evolved m=1-constrained basis, and the
 half-mesh `lmns` inverted surface-by-surface to the full-mesh internal
-lambda. R/Z are exact at machine precision and lambda on every interior
+lambda. R/Z are exact to machine precision, and lambda on every interior
 surface, so a converged wout restarts at its converged residual. Radial differences pass through the same
 `interp.f` transfer as the multigrid ladder (up- and down-sampling), and a
 seed finer than the whole ladder runs only the final rung.
@@ -75,12 +76,10 @@ Solve the first point cold, then seed every successive point from the
 previous converged state. A warm restart takes fewer iterations than a cold
 solve of the same point, by a margin that shrinks as the step between points
 grows. Boundary moves of 1e-4 to 1e-2 on the low-resolution QA deck took
-212–391 warm iterations against 806 cold. The example below needs only one
+212–391 warm iterations against 806 cold. `examples/hot_restart_scan.py` needs about one
 per point, because at zero pressure with a prescribed transform a PHIEDGE
-scan does not move the geometry. Because VMEX caches one
-compiled executable per solver structure, points after the first compile
-nothing at fixed resolution: a same-shape warm run with new parameters
-compiles nothing.
+scan does not move the geometry. VMEX caches one compiled executable per
+solver structure, so at fixed resolution only the first point compiles.
 
 ### The hot-restart scan pattern
 
@@ -134,10 +133,7 @@ instead: {doc}`parallel-ensembles`.
 ## When each pays off
 
 - **`initial_state=` or `restart_from=<SolveResult>`** — parameter scans in
-  one process: no I/O, and successive points take fewer iterations than a
-  cold solve. How many depends on how far the equilibrium moves: 212–391
-  against 806 cold for boundary moves of 1e-4 to 1e-2 on the low-resolution
-  QA deck (above).
+  one process: no I/O, and fewer iterations than a cold solve (above).
 - **`restart_from=` / `--restart`** — resume across processes or machines,
   refine a converged run at higher resolution, or seed from a VMEC2000
   archive: anything that starts from a file.

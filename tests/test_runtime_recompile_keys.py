@@ -14,6 +14,7 @@ recompile, with lower-only checks and a small compiled-loop regression:
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 from pathlib import Path
 
@@ -291,3 +292,22 @@ def test_silent_gpu_solve_takes_while_lane_with_identical_iterates(monkeypatch) 
     assert calls
     assert int(loop.iterations) == int(block.iterations)
     np.testing.assert_allclose(float(loop.wb), float(block.wb), rtol=1e-12)
+
+
+def test_default_device_context_reuses_the_while_lane():
+    """The while lane (GPU silent solves, ``mode="jit"``) compiles once in and out of a device context."""
+    import jax
+
+    with jax.disable_jit(False):
+        rt = _small_runtime(1.0)
+        state = solver._initial_state(rt.setup)
+        device = next(iter(state.R_cos.devices()))
+        solver._while_lane.clear_cache()
+        sizes = []
+        for inside in (False, True):
+            with jax.default_device(device) if inside else contextlib.nullcontext():
+                jax.block_until_ready(solver._run_loop(
+                    state, rt, mode="jit", ijacob=0, verbose=False, emit=None,
+                    time_step0=0.9, nstep=200))
+            sizes.append(solver._while_lane._cache_size())
+        assert sizes == [1, 1]

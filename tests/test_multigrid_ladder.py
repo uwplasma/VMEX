@@ -277,9 +277,10 @@ def test_ladder_forwards_explicit_2d_preconditioner(monkeypatch):
     monkeypatch.setattr(multigrid, "prepare_runtime", stop_after_prepare)
     with pytest.raises(RuntimeError, match="stop"):
         multigrid.solve_multigrid(
-            _load_input("cth_like_fixed_bdy"), ns_array=[5],
+            _load_input("cth_like_fixed_bdy"), ns_array=[5, 9],
             precon_type="NONE", prec2d_threshold=3e-7, prec2d=marker,
         )
+    assert seen[0]["finest"] is False  # evolve.f: 2-D blocks only at ns_maxval
     assert seen[0]["precon_type"] == "NONE"
     assert seen[0]["prec2d_threshold"] == 3e-7
     assert seen[0]["prec2d"] is marker
@@ -669,3 +670,29 @@ def test_ladder_gives_up_with_more_iter_status_not_silently() -> None:
     soft = multigrid.solve_multigrid(inp, raise_on_max_iterations=False, **kw)
     assert not soft.converged and soft.iterations == 5
     assert VmecInput.from_indata_text("&INDATA\nLGIVEUP = T\nFGIVEUP = 3.0\n/\n").fgiveup == 3.0
+
+
+def test_single_grid_entry_and_untoleranced_stages_are_named(monkeypatch):
+    """``solve`` on a ladder deck says which stage it runs; zero FTOL_ARRAY stages are named; results unchanged."""
+    import warnings
+
+    from vmex.core import freeboundary
+
+    inp = _load_input("circular_tokamak")  # NS_ARRAY = 10 17
+    with pytest.warns(RuntimeWarning, match=r"solve\(\) solves the first NS_ARRAY stage only \(ns = 10.*ns = 17 are "
+                                            r"not run\. solve_multigrid\(\) runs the whole ladder"):
+        warned = solver.solve(inp, max_iterations=5, raise_on_max_iterations=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        quiet = solver.solve(inp, solver.resolution_from_input(inp), max_iterations=5, raise_on_max_iterations=False)
+    assert float(warned.fsqr) == float(quiet.fsqr)
+    monkeypatch.setattr(freeboundary, "_external_field_from_input", lambda *a: (_ for _ in ()).throw(StopIteration))
+    with pytest.warns(RuntimeWarning, match="solve_free_boundary_multigrid"), pytest.raises(StopIteration):
+        freeboundary.solve_free_boundary(inp)
+    monkeypatch.setattr(freeboundary, "solve_free_boundary", lambda *a, **k: (_ for _ in ()).throw(StopIteration))
+    with pytest.warns(RuntimeWarning, match=r"solve_phiedge\(\) solves the first"), pytest.raises(StopIteration):
+        freeboundary.solve_phiedge(inp, phiedge0=1.0)
+    scalar = VmecInput.from_indata_text("&INDATA\n NS_ARRAY = 9 17 33\n FTOL = 1e-12\n/\n")
+    with pytest.warns(RuntimeWarning, match=r"the stage\(s\) ns = 17, 33 have no tolerance .*FTOL_ARRAY one value"):
+        _, ftol, _, _ = multigrid._stage_ladder(scalar, None, None, None, None, None)
+    assert ftol.tolist() == [1e-12, 0.0, 0.0]

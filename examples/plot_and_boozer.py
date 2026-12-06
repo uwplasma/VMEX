@@ -15,8 +15,7 @@ CLI equivalent: ``vmex examples/data/input.li383_low_res --plot --booz``.
 
 The deck is LI383 (NCSX-class, three field periods) at finite beta -- it
 carries a seven-term pressure polynomial and the solve reports betatotal
-4.262e-02. The Boozer step needs the optional ``booz_xform_jax`` package and is
-skipped with a message when it is absent.
+4.262e-02.
 """
 
 import os
@@ -70,13 +69,8 @@ figures = vj.plot_wout(wout_path, OUTPUT_DIR, which=FIGURES)
 for key, path in figures.items():
     print(f"  [{key:9s}] {path}")
 
-# run_booz_xform raises ImportError without the optional booz_xform_jax
-# package; the figures above are already written, so skip with a message.
 if RUN_BOOZER:
-    try:
-        boozmn_path = vj.run_booz_xform(wout_path, outdir=OUTPUT_DIR)
-        print(f"Wrote {boozmn_path}")
-        for key, path in vj.plot_boozmn(boozmn_path, OUTPUT_DIR).items():
-            print(f"  [booz:{key:9s}] {path}")
-    except ImportError as exc:
-        print(f"skipping Boozer step ({exc}); pip install booz_xform_jax")
+    boozmn_path = vj.run_booz_xform(wout_path, outdir=OUTPUT_DIR)
+    print(f"Wrote {boozmn_path}")
+    for key, path in vj.plot_boozmn(boozmn_path, OUTPUT_DIR).items():
+        print(f"  [booz:{key:9s}] {path}")
