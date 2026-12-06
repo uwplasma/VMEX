@@ -561,37 +561,6 @@ def _pcurr_pedestal_i(coefficients, x):
 # ----------------------------------------------------------------------------
 
 
-def _cubic_endpoint_derivatives(x_knots, y_knots):
-    """Endpoint slopes used by VMEC's ``spline_cubic``.
-
-    VMEC fixes the first derivative at each endpoint with a quadratic fit
-    through the first/last three knots (not a natural spline); with only two
-    knots this reduces to the secant slope.
-    """
-    n = int(x_knots.shape[0])
-    if n <= 1:
-        zero = jnp.zeros((), dtype=y_knots.dtype)
-        return zero, zero
-    if n == 2:
-        slope = (y_knots[1] - y_knots[0]) / (x_knots[1] - x_knots[0])
-        return slope, slope
-    c_left = (
-        (y_knots[2] - y_knots[0]) / (x_knots[2] - x_knots[0])
-        - (y_knots[1] - y_knots[0]) / (x_knots[1] - x_knots[0])
-    ) / (x_knots[2] - x_knots[1])
-    yp1 = (y_knots[1] - y_knots[0]) / (x_knots[1] - x_knots[0]) - c_left * (
-        x_knots[1] - x_knots[0]
-    )
-    c_right = (
-        (y_knots[-3] - y_knots[-1]) / (x_knots[-3] - x_knots[-1])
-        - (y_knots[-2] - y_knots[-1]) / (x_knots[-2] - x_knots[-1])
-    ) / (x_knots[-3] - x_knots[-2])
-    ypn = (y_knots[-2] - y_knots[-1]) / (x_knots[-2] - x_knots[-1]) - c_right * (
-        x_knots[-2] - x_knots[-1]
-    )
-    return yp1, ypn
-
-
 def _knot_setup(x_knots, y_knots, x):
     """Shared bracket lookup: clip to the knot range and find the interval."""
     n = int(x_knots.shape[0])
@@ -626,8 +595,8 @@ def _cubic_spline(x_knots, y_knots, x, *, integrate: bool, akima: bool = False):
     if akima and n >= 4:
         spline = cubic_spline(x_knots, y_knots, slopes="akima")
     else:
-        slopes = _cubic_endpoint_derivatives(x_knots, y_knots)
-        spline = cubic_spline(x_knots, y_knots, bc="clamped", end_slopes=slopes)
+        # VMEC's spline_cubic clamps each end to the parabola through its three end knots.
+        spline = cubic_spline(x_knots, y_knots, bc="clamped", end_slopes="bessel")
     x = jnp.clip(x, x_knots[0], x_knots[-1])
     if integrate:
         return cubic_spline_antiderivative(spline, x)

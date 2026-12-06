@@ -560,11 +560,11 @@ def test_measured_chunk_size_follows_the_memory_budget(monkeypatch):
     ``[1, dim]``; without a measurement the square-root heuristic bounds
     the chunk instead of guessing a budget.
     """
-    monkeypatch.setattr(im, "_measured_memory_bytes", lambda device=None: 1000)
+    monkeypatch.setattr(im, "available_memory", lambda device=None: 1000)
     assert im.measured_chunk_size(64, 100) == 5  # 0.5 * 1000 // 100
     assert im.measured_chunk_size(3, 100) == 3  # clamped to dim
     assert im.measured_chunk_size(64, 10**9) == 1  # never below one column
-    monkeypatch.setattr(im, "_measured_memory_bytes", lambda device=None: None)
+    monkeypatch.setattr(im, "available_memory", lambda device=None: None)
     assert im.measured_chunk_size(64, 100) == 8  # ceil(sqrt(64)) fallback
 
 

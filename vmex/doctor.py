@@ -147,8 +147,9 @@ def _device_lines() -> list[str]:
     """Process and device view, and what ``device="auto"`` picks for a small and a large solve."""
     import jax
 
+    from solvax import available_memory
+
     from .core import device as policy
-    from .core.implicit import _measured_memory_bytes
     from .core.input import VmecInput
     from .core.solver import resolution_from_input
 
@@ -160,15 +161,16 @@ def _device_lines() -> list[str]:
             os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
         cc = getattr(dev, "compute_capability", None)
         lines.append(f"  - {dev} {dev.device_kind}{f' (cc {cc})' if cc else ''}: {_gib(limit)} {'host RAM' if dev.platform == 'cpu' else 'JAX pool'}, "
-                     f"{_gib(_measured_memory_bytes(dev))} free")
-    user = "; JAX placement chosen by the user" if policy._user_selected_placement() else ""
+                     f"{_gib(available_memory(dev))} free")
+    user = policy._user_selected_placement()
     for label, mpol, ns in (("small", 4, 9), ("large", 12, 101)):
         res = resolution_from_input(VmecInput.from_indata_text(_SELF_TEST_DECK).change_resolution(
             mpol=mpol, ntor=mpol), ns=ns)
-        lines.append(f"auto, {label} solve (ns {ns}, {res.mnmax} modes): "
-                     f"{policy._placement_device('auto', res)}; work {policy.iteration_work(res)} "
-                     f"(3-D GPU from {policy.GPU_MIN_ITERATION_WORK}, x10 below "
-                     f"{policy.GPU_MIN_SURFACES} surfaces){user}")
+        kind, why = policy._recommendation(res)
+        place = ((jax.config.jax_default_device or jax.local_devices()[0]) if user or kind == "gpu" or jax.default_backend() == "cpu"
+                 else jax.local_devices(backend="cpu")[0])
+        lines.append(f"auto, {label} solve (ns {ns}, {res.mnmax} modes): {place}; "
+                     + ("JAX placement chosen by the user" if user else why))
     return lines
 
 
@@ -282,7 +284,7 @@ def _jax_info() -> tuple[str | None, tuple[str, ...], str | None, str | None]:
 
         started = perf_counter()
         backend = str(jax.default_backend())
-        live_devices = tuple(jax.devices())
+        live_devices = tuple(jax.local_devices())
         devices = tuple(str(device) for device in live_devices)
         if not live_devices:
             raise RuntimeError("JAX returned no devices")

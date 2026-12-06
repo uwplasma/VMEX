@@ -152,6 +152,7 @@ from jax.flatten_util import ravel_pytree
 from solvax import (
     auto_chunk_size,
     available_cpus,
+    available_memory,
     block_tridiag_matvec,
     block_cyclic_reduction_factor,
     block_thomas_factor,
@@ -2911,37 +2912,6 @@ def _tree_bytes(tree: Any) -> int:
     )
 
 
-def _measured_memory_bytes(device: Any = None) -> int | None:
-    """Measured available memory of the execution target, in bytes.
-
-    An accelerator ``jax.Device`` reports through its own runtime
-    (``memory_stats()``: ``bytes_limit - bytes_in_use``).  Host execution
-    measures free RAM via :mod:`psutil` when importable, else Linux
-    ``/proc/meminfo`` ``MemAvailable``.  Returns ``None`` when nothing
-    trustworthy is measurable — callers then fall back to solvax's
-    device-independent square-root heuristic instead of guessing a budget.
-    """
-    if device is not None and getattr(device, "platform", "cpu") != "cpu":
-        stats = getattr(device, "memory_stats", lambda: None)() or {}
-        limit = stats.get("bytes_limit")
-        if limit:
-            return max(int(limit) - int(stats.get("bytes_in_use", 0)), 0)
-        return None
-    try:
-        import psutil
-        return int(psutil.virtual_memory().available)
-    except Exception:
-        pass
-    try:
-        with open("/proc/meminfo") as handle:
-            for line in handle:
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) * 1024
-    except OSError:
-        pass
-    return None
-
-
 def measured_chunk_size(
     dim: int,
     per_column_bytes: int,
@@ -2966,7 +2936,7 @@ def measured_chunk_size(
     """
     return auto_chunk_size(
         int(dim), int(max(1, per_column_bytes)),
-        max_memory_bytes=_measured_memory_bytes(device),
+        max_memory_bytes=available_memory(device),
         element_bytes=1, memory_fraction=memory_fraction,
     )
 

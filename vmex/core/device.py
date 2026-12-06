@@ -43,6 +43,7 @@ __all__ = [
     "recommended_device",
     "resolve_device",
     "resolve_implicit_device",
+    "free_boundary_devices",
     "resolve_mirror_device",
     "device_context",
     "device_scope",
@@ -73,13 +74,32 @@ def recommended_device(resolution: Any) -> str:
 
     Does not check user pins or whether a GPU exists; :func:`resolve_device` does.
     """
-    work = iteration_work(resolution)
-    floor = GPU_MIN_ITERATION_WORK * (1 if int(resolution.ns) >= GPU_MIN_SURFACES else 10)
-    return "cpu" if int(resolution.nzeta) == 1 or work < floor else "gpu"
+    return _recommendation(resolution)[0]
+
+
+def _recommendation(resolution: Any) -> tuple[str, str]:
+    """``(kind, reason)`` of :func:`recommended_device`; the reason is said to the user."""
+    work, ns = iteration_work(resolution), int(resolution.ns)
+    if int(resolution.nzeta) == 1:
+        return "cpu", "an axisymmetric stage carries too little work per surface for a GPU"
+    floor = GPU_MIN_ITERATION_WORK * (1 if ns >= GPU_MIN_SURFACES else 10)
+    if work < floor:
+        return "cpu", (f"its work ns*mnmax*nznt = {work} is below {floor}, where the GPU's "
+                       "fixed per-solve cost outweighs its speed")
+    return "gpu", f"its work ns*mnmax*nznt = {work} is at least {floor}"
+
+
+def _announce(kind: str, why: str, what: str = "this solve stage") -> None:
+    """Say once per process and choice where ``device="auto"`` put ``what``, why, and how to override."""
+    from .errors import notice_once
+
+    notice_once(f"auto-{what}-{kind}-{why.split(' = ')[0]}", (
+        f"device='auto' runs {what} on the {kind.upper()}: {why}. Pass device='cpu' or "
+        "device='gpu' (vmex --device) to choose; said once per process."))
 
 
 def cpu_if_gpu_full(solve):
-    """Rerun ``device="auto"`` solves on the CPU when the GPU runs out of memory.
+    """Rerun ``device="auto"`` solves on the CPU when the GPU runs out of memory, with a warning.
 
     JAX sees only its own process's memory, so a GPU shared with another
     process can fail at allocation or FFT-plan creation.
@@ -92,7 +112,12 @@ def cpu_if_gpu_full(solve):
             full = any(word in str(error) for word in ("RESOURCE_EXHAUSTED", "cuFFT", "out of memory"))
             if not full or device != AUTO or _user_selected_placement() or jax.default_backend() == "cpu":
                 raise
-        warnings.warn("device='auto': the GPU ran out of memory; solving on the CPU", RuntimeWarning, stacklevel=2)
+            first = str(error).strip().splitlines()[0][:200]
+        from .errors import caller_level
+
+        warnings.warn(f"device='auto': the GPU failed ({first}); the whole {solve.__name__} call reruns "
+                      "on the CPU. Pass device='gpu' to stop on this error or device='cpu' to skip "
+                      "the GPU.", RuntimeWarning, stacklevel=caller_level())
         return solve(*args, device="cpu", **kwargs)
     return placed
 
@@ -129,22 +154,22 @@ def resolve_device(device: Any = AUTO, resolution: Any = None):
             return None
         if resolution is None:
             raise ValueError("resolution is required when device='auto'")
-        kind = recommended_device(resolution)
-        default = jax.default_backend()
-        if kind == "gpu":
-            if default != "cpu":
-                return None  # already going to run on the accelerator
-            try:
-                return jax.local_devices(backend="gpu")[0]
-            except RuntimeError:
-                return None  # CPU-only machine: nothing to do
-        if default == "cpu":
-            return None  # already on CPU
-        return jax.local_devices(backend="cpu")[0]
-    if kind in ("gpu", "cuda", "rocm"):
-        return jax.local_devices(backend="gpu")[0]
-    if kind in ("cpu", "tpu"):
-        return jax.local_devices(backend=kind)[0]
+        if jax.default_backend() == "cpu":
+            return None  # no accelerator: nothing to choose
+        kind, why = _recommendation(resolution)
+        _announce(kind, why)
+        return None if kind == "gpu" else jax.local_devices(backend="cpu")[0]
+    if kind in ("gpu", "cuda", "rocm", "cpu", "tpu"):
+        try:
+            return jax.local_devices(backend="gpu" if kind in ("cuda", "rocm") else kind)[0]
+        except RuntimeError:
+            from .errors import VmecInputError
+
+            found = ", ".join(sorted({d.platform for d in jax.devices()}))
+            raise VmecInputError(f"NO {kind.upper()} DEVICE", hint=(
+                f"device={device!r}: JAX sees only {found} devices. Install a JAX build for the "
+                "accelerator (https://docs.jax.dev/en/latest/installation.html), or pass "
+                "device='auto', which runs on the CPU when there is no accelerator")) from None
     raise ValueError(
         f"unknown device {device!r}; expected 'auto', None, 'cpu', 'gpu', "
         "'cuda', 'rocm', 'tpu' or a jax.Device"
@@ -190,11 +215,26 @@ def resolve_implicit_device(device: Any = AUTO, resolution: Any = None, *,
     if jax.default_backend() == "cpu":
         return None
     if block_jacobian and jax.default_backend() == "gpu":
+        _announce("gpu", "the block Jacobian is one factorization and batched solves", "the exact Jacobian")
         return jax.local_devices(backend="gpu")[0]
-    try:
-        return jax.local_devices(backend="cpu")[0]
-    except RuntimeError:  # pragma: no cover - CPU device always present
-        return None
+    _announce("cpu", "per-parameter GMRES solves are launch-bound on a GPU", "implicit derivatives")
+    return jax.local_devices(backend="cpu")[0]
+
+
+def free_boundary_devices(device: Any, resolution: Any):
+    """``(configuration device, GPU for eager calls or None)`` of free-boundary derivatives.
+
+    ``"auto"`` on a GPU host keeps the configuration on the CPU, where a
+    ``jax.jit`` trace runs the host solve, and runs eager solves and gradients
+    on the GPU when :func:`recommended_device` picks it; it says which.
+    """
+    if not (isinstance(device, str) and device.strip().lower() == AUTO
+            and jax.default_backend() == "gpu" and not _user_selected_placement()):
+        return resolve_implicit_device(device, resolution), None
+    kind, why = _recommendation(resolution)
+    _announce(kind, why + ("; under jax.jit, on the CPU" if kind == "gpu" else ""),
+              "free-boundary solves and gradients")
+    return jax.local_devices(backend="cpu")[0], (jax.local_devices(backend="gpu")[0] if kind == "gpu" else None)
 
 
 def resolve_mirror_device(device: Any = AUTO):
@@ -212,6 +252,7 @@ def resolve_mirror_device(device: Any = AUTO):
         return resolve_device(device)
     if _user_selected_placement() or jax.default_backend() == "cpu":
         return None
+    _announce("cpu", "it alternates host SciPy steps with JAX callbacks", "the mirror solve")
     return jax.local_devices(backend="cpu")[0]
 
 

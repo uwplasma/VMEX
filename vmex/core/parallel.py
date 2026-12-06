@@ -285,6 +285,7 @@ def _spread_devices(inp: Any, multigrid: bool) -> list[Any] | None:
     import jax
 
     from .device import _user_selected_placement, recommended_device
+    from .errors import notice_once
     from .solver import resolution_from_input
 
     try:
@@ -292,11 +293,18 @@ def _spread_devices(inp: Any, multigrid: bool) -> list[Any] | None:
     except RuntimeError:
         return None
     ns = int(inp.ns_array[-1]) if multigrid and len(inp.ns_array) else None
-    tasks = os.environ.get("SLURM_NTASKS_PER_NODE") or os.environ.get("SLURM_NTASKS") or "1"
-    shared = int(re.match(r"\d*", tasks).group() or 1) > 1 and jax.process_count() == 1
-    if len(gpus) < 2 or shared or _user_selected_placement() or recommended_device(
+    if len(gpus) < 2 or _user_selected_placement() or recommended_device(
             resolution_from_input(inp, ns=ns)) != "gpu":
         return None
+    tasks = os.environ.get("SLURM_NTASKS_PER_NODE") or os.environ.get("SLURM_NTASKS") or "1"
+    if int(re.match(r"\d*", tasks).group() or 1) > 1 and jax.process_count() == 1:
+        notice_once("ensemble-shared", (
+            f"solve_ensemble keeps every member on one GPU: this Slurm step has {tasks} tasks that "
+            f"see the same {len(gpus)} GPUs without jax.distributed. Pass devices=[...] to spread."))
+        return None
+    notice_once("ensemble-spread", (
+        f"solve_ensemble deals the members over this process's {len(gpus)} GPUs and returns the "
+        "results on the first. Pass devices=[...] to choose them or device=... for one device."))
     return gpus
 
 
