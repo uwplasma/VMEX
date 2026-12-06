@@ -953,6 +953,7 @@ def test_explicit_float32_choice_is_respected_and_refused_by_the_solver():
 @pytest.mark.parametrize("cpus, pool", [(3, "3"), (500, str(_compat._MAX_THREADS))])
 def test_configure_sizes_thread_pools_and_keeps_user_values(monkeypatch, cpus, pool):
     monkeypatch.setattr("solvax.available_cpus", lambda: cpus)
+    monkeypatch.setattr(_compat, "_one_cache_domain", lambda: None)
     monkeypatch.setitem(_compat._CONFIGURED, "x64", True)
     for name in ("NPROC", "ESSOS_CPU_DEVICES"):
         monkeypatch.setenv(name, "1")
@@ -962,6 +963,76 @@ def test_configure_sizes_thread_pools_and_keeps_user_values(monkeypatch, cpus, p
     assert os.environ["NPROC"] == pool
     assert os.environ["ESSOS_CPU_DEVICES"] == str(cpus)
     assert os.environ["OPENBLAS_NUM_THREADS"] == "7"
+
+
+def test_one_cache_domain_picks_physical_cores_of_the_largest_l3(monkeypatch, tmp_path):
+    """Two L3 domains of four cores with SMT siblings 8..15; this thread may use 0-5 and 8-13."""
+    for cpu in range(16):
+        base = tmp_path / f"cpu{cpu}"
+        (base / "topology").mkdir(parents=True)
+        (base / "cache" / "index3").mkdir(parents=True)
+        core = cpu % 8
+        (base / "topology" / "thread_siblings_list").write_text(f"{core},{core + 8}\n")
+        (base / "cache" / "index3" / "shared_cpu_list").write_text(
+            "0-3,8-11\n" if core < 4 else "4-7,12-15\n")
+    monkeypatch.setattr(_compat, "_SYS_CPU", str(tmp_path))
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {*range(6), *range(8, 14)}, raising=False)
+    assert _compat._one_cache_domain() == [0, 1, 2, 3]
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {0, 1, 8, 9}, raising=False)
+    assert _compat._one_cache_domain() is None          # already inside one domain
+
+
+def test_cli_pins_only_small_cpu_solves(monkeypatch, tmp_path):
+    from vmex.core import cli
+
+    if not hasattr(os, "sched_getaffinity"):
+        pytest.skip("no CPU affinity interface on this platform")
+    deck = tmp_path / "input.small"
+    deck.write_text("&INDATA\n MPOL = 5\n NTOR = 5\n NS_ARRAY = 7 16\n RBC(0,0) = 1.0\n"
+                    " RBC(0,1) = 0.1\n ZBS(0,1) = 0.1\n/\n")
+    monkeypatch.setenv("JAX_PLATFORMS", "cpu")
+    monkeypatch.setenv("SLURM_JOB_ID", "1")
+    args = cli.build_parser().parse_args([str(deck)])
+    assert cli._cpu_cache_domain_pays(args)
+    monkeypatch.setattr(cli, "_CACHE_DOMAIN_MAX_SIZE", 100)
+    assert not cli._cpu_cache_domain_pays(args)                    # too large to pay
+    monkeypatch.setattr(cli, "_CACHE_DOMAIN_MAX_SIZE", 100_000)
+    assert not cli._cpu_cache_domain_pays(cli.build_parser().parse_args([str(deck), "--device", "gpu"]))
+    assert not cli._cpu_cache_domain_pays(cli.build_parser().parse_args([str(deck), "--neoclassical"]))
+    monkeypatch.setenv("SLURM_NTASKS", "4")
+    assert not cli._cpu_cache_domain_pays(args)                    # MPI-style launch
+
+
+def test_cache_domain_opt_in_starts_the_backend_after_vmex_settings(monkeypatch):
+    """The pin starts the CPU client, which reads the dispatch mode and x64: it must come last."""
+    import jax
+    from jax._src import xla_bridge
+
+    flag = getattr(xla_bridge, "_CPU_ENABLE_ASYNC_DISPATCH", None)
+    if flag is None:
+        pytest.skip("this JAX has no CPU dispatch flag")
+    before = flag.value
+    seen = []
+    monkeypatch.setattr(_compat, "_pin_cache_domain",
+                        lambda explicit=False: seen.append((flag.value, jax.config.jax_enable_x64, explicit)))
+    monkeypatch.delenv("JAX_CPU_ENABLE_ASYNC_DISPATCH", raising=False)
+    monkeypatch.setitem(_compat._CONFIGURED, "x64", True)
+    try:
+        jax.config.update("jax_cpu_enable_async_dispatch", True)
+        _compat.configure(cpu_cache_domain=True)
+        assert seen == [(False, True, True)]       # configure set sync dispatch first
+        seen.clear()
+        monkeypatch.setenv("VMEX_CPU_CACHE_DOMAIN", "1")
+        _compat.configure(cpu_cache_domain=False)          # an explicit False wins over the variable
+        assert seen == []
+    finally:
+        jax.config.update("jax_cpu_enable_async_dispatch", before)
+
+
+def test_explicit_cache_domain_request_says_why_it_cannot_apply(monkeypatch):
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    with pytest.warns(RuntimeWarning, match="has no effect: NPROC, PJRT_NPROC or OMP_NUM_THREADS is set"):
+        assert _compat._pin_cache_domain(explicit=True) is None
 
 
 def test_unreadable_cache_entry_is_replaced(tmp_path):

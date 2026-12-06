@@ -1673,6 +1673,46 @@ def _split_host_devices() -> None:
         pass
 
 
+#: Largest ``mnmax * ns`` for which the command runs a CPU solve on one L3
+#: cache domain (see :func:`_cpu_cache_domain_pays`).  On 32 cores of an AMD
+#: EPYC 7763 node (four L3 domains) one domain was 22-47% faster per iteration
+#: up to 512 modes at ns = 99 (51k), and 19% slower at 1152 modes, ns = 201 (232k).
+_CACHE_DOMAIN_MAX_SIZE = 100_000
+
+
+def _cpu_cache_domain_pays(args) -> bool:
+    """Whether this command run should compute on one L3 cache domain.
+
+    The command owns its process and reads the deck before JAX starts, so it
+    can choose what a library call must not: for a CPU solve up to
+    :data:`_CACHE_DOMAIN_MAX_SIZE` (``mnmax * ns``), XLA's threads start on
+    one L3 domain (:func:`vmex._compat._pin_cache_domain`, which also leaves
+    any user choice of threads alone).  Never for GPU solves, MPI launches,
+    tracing, or a CPU mask the user narrowed outside a batch scheduler.
+    """
+    from .input import VmecInput
+
+    if (args.trace or args.doctor or args.test or args.plot is not None or args.input is None
+            or any(getattr(args, flag, None) for flag in _FLAG_PACKAGES)   # other codes run in-process
+            or os.environ.get("VMEX_CPU_CACHE_DOMAIN", "").strip().lower() in ("0", "false", "no", "off")
+            or args.device not in ("auto", "cpu", "none")
+            or any(os.environ.get(k) for k in ("OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "PMIX_RANK"))
+            or int(os.environ.get("SLURM_NTASKS", "1") or 1) > 1
+            or not hasattr(os, "sched_getaffinity")):
+        return False
+    if (args.device != "cpu" and os.environ.get("JAX_PLATFORMS", "").strip().lower() != "cpu"
+            and any(os.path.exists(node) for node in ("/dev/nvidiactl", "/dev/kfd", "/dev/dxg"))):
+        return False            # a GPU may take the solve
+    if "SLURM_JOB_ID" not in os.environ and len(os.sched_getaffinity(0)) < (os.cpu_count() or 1):
+        return False
+    try:
+        inp = VmecInput.from_file(str(Path(args.input).expanduser()))
+        mnmax = int(inp.ntor) + 1 + (int(inp.mpol) - 1) * (2 * int(inp.ntor) + 1)
+        return mnmax * max(int(n) for n in inp.ns_array) <= _CACHE_DOMAIN_MAX_SIZE
+    except Exception:       # not a VMEC deck (wout, mout, ...): nothing to size
+        return False
+
+
 #: Optional package each post-solve flag needs, checked before the solve (--coils is checked at setup).
 _FLAG_PACKAGES = {"trace": ("essos", "alpha-particle tracing"),
                   "turbulence": ("gkx", "vmex --turbulence"), "neoclassical": ("dkx", "vmex --neoclassical"),
@@ -1713,7 +1753,7 @@ def main(argv: list[str] | None = None) -> int:
     ``JAX_COMPILATION_CACHE_DIR``) — makes repeat processes of the same
     configuration skip compilation entirely.
     """
-    from .._compat import configure
+    from .._compat import _pin_cache_domain, configure
 
     configure()  # the command's JAX settings: float64, cache, sync CPU dispatch
     parser = build_parser()
@@ -1728,6 +1768,8 @@ def main(argv: list[str] | None = None) -> int:
         used = [d for d in vars(args) if d.startswith(prefixes) and getattr(args, d) != parser.get_default(d)]
         if used and not getattr(args, flag):
             parser.error(f"--{used[0].replace('_', '-')} applies only with --{flag}")
+    if _cpu_cache_domain_pays(args):
+        _pin_cache_domain()     # the command's own choice: announced only when it applies
     if bool(args.trace):
         _split_host_devices()
     # Flushing sink: with stdout redirected to a file (cluster batch logs),

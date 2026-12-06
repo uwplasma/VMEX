@@ -30,6 +30,7 @@ import os
 import platform
 
 
+_SYS_CPU = "/sys/devices/system/cpu"
 _MAX_THREADS = 16                    # past this, measured CPU time grows much faster than speed
 _CACHE_FORMAT_VERSION = "4"
 _CACHE_MAX_ENTRIES = 1024            # resident executables; see _prune_cache_entries
@@ -719,9 +720,102 @@ _configure_jax_environment()
 _CONFIGURED: dict[str, bool] = {}
 
 
+def _cpu_ids(text: str) -> list[int]:
+    """Parse a Linux CPU list such as ``16-23,80-87``."""
+    out: list[int] = []
+    for part in text.strip().split(","):
+        low, _, high = part.partition("-")
+        out.extend(range(int(low), int(high or low) + 1))
+    return out
+
+
+def _one_cache_domain() -> list[int] | None:
+    """Physical cores of the largest L3 cache domain this thread may use.
+
+    ``None`` unless the allowed CPUs span several L3 domains (Linux only).
+    Iteration threads that hand work across L3 domains pay for every hand-off;
+    see :func:`_pin_cache_domain` for when that is worth confining them.
+    """
+    allowed: set[int] = getattr(os, "sched_getaffinity", lambda _: set())(0)
+    domains: dict[str, list[int]] = {}
+    try:
+        for cpu in sorted(allowed):
+            base = f"{_SYS_CPU}/cpu{cpu}/"
+            with open(base + "topology/thread_siblings_list") as fh:
+                siblings = [c for c in _cpu_ids(fh.read()) if c in allowed]
+            with open(base + "cache/index3/shared_cpu_list") as fh:
+                if siblings[0] == cpu:          # one hardware thread per core
+                    domains.setdefault(fh.read().strip(), []).append(cpu)
+    except (OSError, ValueError, IndexError):
+        return None
+    best = max(domains.values(), key=len, default=[])
+    return best[:_MAX_THREADS] if len(domains) > 1 and len(best) > 1 else None
+
+
+#: The NPROC value VMEX itself exported (a user's own value is left alone).
+_OWN_NPROC: str | None = None
+
+
+def _pin_cache_domain(explicit: bool = False) -> int | None:
+    """Start JAX's CPU threads on one L3 cache domain; return its core count.
+
+    Iteration threads that hand work across L3 domains pay for every hand-off.
+    The calling (main) thread is confined to the physical cores of the largest
+    domain while the CPU backend starts its thread pool, which keeps that
+    placement, and is then given its full mask back, so other libraries,
+    child processes and :func:`solvax.available_cpus` see the whole
+    allocation.  Does nothing when the user chose threads (``NPROC``,
+    ``PJRT_NPROC``, ``OMP_NUM_THREADS``), off the main thread, after the JAX
+    backend started, or when the CPUs already share one domain; an
+    ``explicit`` request says which of these stopped it.
+    """
+    import threading
+    import warnings
+
+    reason = (
+        "it runs off the main thread" if threading.current_thread() is not threading.main_thread()
+        else "NPROC, PJRT_NPROC or OMP_NUM_THREADS is set"
+        if (os.environ.get("NPROC", _OWN_NPROC) != _OWN_NPROC
+            or any(os.environ.get(name) for name in ("PJRT_NPROC", "OMP_NUM_THREADS")))
+        else "the JAX backend already started"
+        if getattr(sys.modules.get("jax._src.xla_bridge"), "_backends", None) else None)
+    if reason is None:
+        _CONFIGURED["cache_domain_tried"] = True
+        cores = _one_cache_domain()
+        reason = None if cores else ("the allowed CPUs share one L3 cache domain, or the CPU "
+                                     "topology is not readable (Linux only)")
+    if reason is not None:
+        if explicit:
+            warnings.warn(f"VMEX_CPU_CACHE_DOMAIN / cpu_cache_domain=True has no effect: {reason}",
+                          RuntimeWarning, stacklevel=3)
+        return None
+    full = os.sched_getaffinity(0)
+    try:
+        os.sched_setaffinity(0, cores)
+        os.environ["NPROC"] = str(len(cores))      # the pool's size, read at backend start
+        import jax
+
+        jax.devices("cpu")                      # the pool starts with this placement
+    except (OSError, RuntimeError) as err:
+        warnings.warn(f"VMEX could not place its threads on one L3 cache domain ({err}); "
+                      "computing unpinned", RuntimeWarning, stacklevel=3)
+        return None
+    finally:
+        os.sched_setaffinity(0, full)
+        if _OWN_NPROC is not None:      # the pool is sized; children see VMEX's usual default
+            os.environ["NPROC"] = _OWN_NPROC
+    warnings.warn(
+        f"VMEX computes on the {len(cores)} cores of one L3 cache domain (CPUs "
+        f"{cores[0]}..{cores[-1]}): hand-offs between cache domains cost more than the "
+        "extra cores gain for this size; VMEX_CPU_CACHE_DOMAIN=0 or NPROC overrides",
+        RuntimeWarning, stacklevel=3)
+    return len(cores)
+
+
 def configure(*, x64: bool = True, compilation_cache: bool = True,
               cpu_async_dispatch: bool | None = None,
-              logging_level: str | None = None) -> None:
+              logging_level: str | None = None,
+              cpu_cache_domain: bool | None = None) -> None:
     """Apply VMEX's JAX settings to this process, explicitly.
 
     ``import vmex`` leaves ``jax.config`` alone.  The settings below are
@@ -738,17 +832,27 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
       (``JAX_CPU_ENABLE_ASYNC_DISPATCH`` overrides), so memory is reclaimed
       at the host callbacks of exact-Jacobian optimizations.  It takes effect
       only before JAX first runs a computation.
+    - ``cpu_cache_domain``: on Linux, run JAX's CPU threads on the physical
+      cores of one L3 cache domain (see :func:`_pin_cache_domain`).  Off by
+      default; ``VMEX_CPU_CACHE_DOMAIN=1`` turns it on at this call or, without
+      one, at the first solve.  The ``vmex`` command chooses it for small and
+      medium CPU solves, never when a GPU may take the solve (a CPU-only run
+      on a GPU node needs ``JAX_PLATFORMS=cpu`` or ``--device cpu``).  Applied
+      last, so the CPU backend starts with the settings above; it has no
+      effect once JAX has run a computation.
     - ``logging_level``: ``jax_logging_level``, default ``ERROR``
       (``VMEX_JAX_LOGGING_LEVEL`` or ``JAX_LOGGING_LEVEL`` overrides;
       ``INHERIT`` leaves it).
     """
+    global _OWN_NPROC
     from solvax import available_cpus
 
     # Neither pool sees a quota or a scheduler allocation, and idle pools spin.
     # NPROC is read when the JAX backend starts, OPENBLAS_NUM_THREADS when SciPy
     # loads BLAS: values already set, or set too late to apply, stay the user's.
     cpus = available_cpus()
-    os.environ.setdefault("NPROC", str(min(cpus, _MAX_THREADS)))
+    if "NPROC" not in os.environ:
+        os.environ["NPROC"] = _OWN_NPROC = str(min(cpus, _MAX_THREADS))
     os.environ.setdefault("OPENBLAS_NUM_THREADS", str(min(cpus, _MAX_THREADS)))
     os.environ.setdefault("ESSOS_CPU_DEVICES", str(cpus))
     import jax
@@ -768,6 +872,8 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
     _CONFIGURED["compilation_cache"] = bool(compilation_cache)
     _apply_compilation_cache_policy(jax)
     _CONFIGURED["x64"] = bool(x64)
+    if cpu_cache_domain or (cpu_cache_domain is None and _cache_domain_requested()):
+        _pin_cache_domain(explicit=True)     # last: the CPU client starts with every setting above
 
 
 def ensure_configured() -> None:
@@ -778,11 +884,23 @@ def ensure_configured() -> None:
     if _CONFIGURED:
         return
     value = os.environ.get("JAX_ENABLE_X64", "").strip().lower()
-    configure(x64=value not in ("0", "false", "no", "off", "n", "f"))
+    # Implicit at import: VMEX_CPU_CACHE_DOMAIN waits for the first solve (require_x64).
+    configure(x64=value not in ("0", "false", "no", "off", "n", "f"), cpu_cache_domain=False)
+
+
+def _cache_domain_requested() -> bool:
+    return _env("CPU_CACHE_DOMAIN").lower() in ("1", "true", "yes", "on")
 
 
 def require_x64() -> None:
-    """Raise when JAX is not in float64: VMEX's solver is float64 only."""
+    """Raise when JAX is not in float64: VMEX's solver is float64 only.
+
+    Every solve starts here, so ``VMEX_CPU_CACHE_DOMAIN=1`` is applied here
+    on the first solve (not at import) when no explicit :func:`configure`
+    applied it before.
+    """
+    if _cache_domain_requested() and not _CONFIGURED.get("cache_domain_tried"):
+        _pin_cache_domain(explicit=True)
     import jax
 
     if not jax.config.jax_enable_x64:
