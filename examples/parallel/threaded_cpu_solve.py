@@ -47,15 +47,16 @@ if ci_smoke:
 
 inp = replace(vj.VmecInput.from_file(INPUT_FILE), ns_array=[NS], ftol_array=[FTOL],
               niter_array=[5000])
-print(f"CPUs available: {vj.parallel.available_cpus()}, XLA threads: {os.environ['NPROC']}")
+print(f"CPUs available: {vj.parallel.available_cpus()}, XLA threads: {os.environ['NPROC']}", flush=True)
 
 ### One solve #################################################################
 
 vj.solve(inp, verbose=False)  # compile once, so the timings below are execution
 started = time.perf_counter()
+print("Running the equilibrium solve", flush=True)
 result = vj.solve(inp, verbose=False)
 print(f"one solve: {time.perf_counter() - started:.2f} s, {result.iterations} iterations, "
-      f"converged {result.converged}")
+      f"converged {result.converged}", flush=True)
 
 ### An ensemble on a thread pool ##############################################
 
@@ -64,6 +65,6 @@ started = time.perf_counter()
 results = vj.parallel.solve_ensemble(members, workers=ENSEMBLE_WORKERS, multigrid=False,
                                      verbose=False)
 print(f"{ENSEMBLE_SIZE} solves on {ENSEMBLE_WORKERS} workers: "
-      f"{time.perf_counter() - started:.2f} s, all converged {all(r.converged for r in results)}")
+      f"{time.perf_counter() - started:.2f} s, all converged {all(r.converged for r in results)}", flush=True)
 print("first member identical to the single solve:",
-      bool((results[0].state.R_cos == result.state.R_cos).all()) and results[0].iterations == result.iterations)
+      bool((results[0].state.R_cos == result.state.R_cos).all()) and results[0].iterations == result.iterations, flush=True)

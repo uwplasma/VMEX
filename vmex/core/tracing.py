@@ -1,10 +1,10 @@
 """The vmex-to-ESSOS field handoff, and alpha tracing on top of it.
 
-- :func:`essos_vmec_field` — hand a solved equilibrium (or a wout file) to
+- :func:`essos_vmec_field`, hand a solved equilibrium (or a wout file) to
   ESSOS as an ``essos.fields.Vmec``, ready for ESSOS tracing, surfaces and
   field queries.  An ESSOS coil field entering a vmex free-boundary solve goes
   the other way through :meth:`~vmex.core.mgrid.MgridField.from_coils`.
-- :func:`trace_alphas` — trace fusion-born alpha particles and return the
+- :func:`trace_alphas`, trace fusion-born alpha particles and return the
   loss diagnostics as an :class:`AlphaTracingResult` (``vmex --trace``).
 
 Tracing runs in Boozer coordinates: ``booz_xform_jax`` transforms the
@@ -633,7 +633,7 @@ def trace_alphas(
         Warn when :func:`spectral_truncation` exceeds
         :data:`RESOLUTION_TOLERANCE` (see :func:`truncation_message`).
 
-    ``wall_time_s`` measures orbit integration. Metadata additionally reports
+    ``wall_time_s`` measures orbit integration. Metadata reports
     setup and total API wall times. ``compile_time_s`` includes JAX compilation
     during setup; ``trace_compile_time_s`` covers integration only. Compilation
     telemetry overlaps wall time and must not be added to it.

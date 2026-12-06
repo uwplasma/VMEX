@@ -3,7 +3,7 @@
 
 VMEX exposes the problem through ``jax_value_and_grad``, so any Optax chain
 drives it: here gradient clipping followed by Adam, stepped in a plain Python
-loop rather than by a line-searching optimizer. That is the trade — a fixed
+loop rather than by a line-searching optimizer. That is the trade, a fixed
 step schedule, no line search, and the monitor records every step.
 """
 
@@ -91,7 +91,7 @@ terms = [(qi, 0.0, 10.0), (opt.aspect_ratio, ASPECT_TARGET, 0.01),
          (abs_mean_iota, opt.at_least(IOTA_FLOOR), 10.0), (opt.max_elongation, opt.at_most(ELONGATION_LIMIT), 1.0)]
 problem = opt.VmecProblem.from_tuples(inp, terms, max_mode=MAX_MODE,
     vary_major_radius=VARY_MAJOR_RADIUS, use_ess=True, progress=True, evaluation_progress=True)
-print(f"dof_names = {problem.dof_names}")
+print(f"dof_names = {problem.dof_names}", flush=True)
 problem.compile_value_and_gradient()
 transform = optax.chain(
     optax.clip_by_global_norm(GRADIENT_CLIP),
@@ -123,6 +123,7 @@ x = x0 + scales * y
 equilibrium = problem.equilibrium_from_x(x)
 final_input = replace(problem.input_from_x(x), ns_array=np.array([FINAL_NS]),
                       ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve", flush=True)
 final_equilibrium = opt.solve_equilibrium(final_input, initial_state=equilibrium.solution,
                                           verbose=not ci_smoke, raise_on_max_iterations=True)
 
@@ -131,9 +132,9 @@ final_equilibrium = opt.solve_equilibrium(final_input, initial_state=equilibrium
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
 print(f"Optax Adam: final cost = {float(problem.jax_fun(x)):.12e}, "
-      f"QI total = {float(qi.total(final_equilibrium)):.6e}")
-print(f"Wrote {input_path}\nWrote {wout_path}")
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+      f"QI total = {float(qi.total(final_equilibrium)):.6e}", flush=True)
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

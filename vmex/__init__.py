@@ -9,34 +9,34 @@ links to the module that documents it.
 
 **Inputs and run controls**
 
-- :class:`~vmex.core.input.VmecInput` — INDATA / VMEC++-JSON input pytree
+- :class:`~vmex.core.input.VmecInput`, INDATA / VMEC++-JSON input pytree
 - :class:`~vmex.core.run_options.RunOptions` /
   :class:`~vmex.core.run_options.InputRequest` /
-  :func:`~vmex.core.run_options.read_input_request` — ``!@VMEX`` directives
+  :func:`~vmex.core.run_options.read_input_request`, ``!@VMEX`` directives
   and the JSON ``_vmex`` section (execution metadata, never physics)
 
 **Solvers**
 
-- :func:`~vmex.core.solver.solve` — single-grid fixed-boundary solve
-- :func:`~vmex.core.multigrid.solve_multigrid` — NS_ARRAY ladder (runvmec.f)
-- :func:`~vmex.core.multigrid.solve_file` — run a deck the way the CLI does
+- :func:`~vmex.core.solver.solve`, single-grid fixed-boundary solve
+- :func:`~vmex.core.multigrid.solve_multigrid`, NS_ARRAY ladder (runvmec.f)
+- :func:`~vmex.core.multigrid.solve_file`. Run a deck the way the CLI does
   (directives honored, ``wout_<case>.nc`` written)
-- :func:`~vmex.core.freeboundary.solve_free_boundary` — NESTOR free boundary
-- :func:`~vmex.core.freeboundary.relax_free_boundary_constraint` — remove the constraint bias of a free-boundary LCFS
-- :func:`~vmex.core.multigrid.solve_free_boundary_multigrid` — free-boundary ladder
-- :func:`~vmex.core.freeboundary.solve_phiedge` — PHIEDGE whose free-boundary
+- :func:`~vmex.core.freeboundary.solve_free_boundary`, NESTOR free boundary
+- :func:`~vmex.core.freeboundary.relax_free_boundary_constraint`, remove the constraint bias of a free-boundary LCFS
+- :func:`~vmex.core.multigrid.solve_free_boundary_multigrid`, free-boundary ladder
+- :func:`~vmex.core.freeboundary.solve_phiedge`, PHIEDGE whose free-boundary
   LCFS meets a target outboard radius or volume
-- :func:`~vmex.core.freeboundary_implicit.phiedge_root` — that PHIEDGE with
+- :func:`~vmex.core.freeboundary_implicit.phiedge_root`, that PHIEDGE with
   its implicit-function-theorem gradient
 - :func:`~vmex.core.freeboundary_implicit.make_free_boundary_config` /
   :func:`~vmex.core.freeboundary_implicit.solve_free_boundary_implicit` /
   :func:`~vmex.core.freeboundary_implicit.solve_free_boundary_implicit_status`
-  — coupled NESTOR/VMEC implicit derivative
+  - coupled NESTOR/VMEC implicit derivative
 - :func:`~vmex.core.newton.solve_free_boundary_newton` →
-  :class:`~vmex.core.newton.NewtonResult` — opt-in Newton polish of a
+  :class:`~vmex.core.newton.NewtonResult`, opt-in Newton polish of a
   free-boundary equilibrium on its coupled root
 - :func:`~vmex.core.restart.state_from_wout` /
-  :func:`~vmex.core.restart.restart_state` — hot restart from any wout
+  :func:`~vmex.core.restart.restart_state`, hot restart from any wout
   (also ``solve*(..., restart_from=...)``)
 
 **Outputs and scaling**
@@ -44,22 +44,22 @@ links to the module that documents it.
 - :class:`~vmex.core.wout.WoutData` / :func:`~vmex.core.wout.read_wout` /
   :func:`~vmex.core.wout.write_wout` / :func:`~vmex.core.wout.wout_from_state`
   / :func:`~vmex.core.wout.wout_from_result` (the one-call form: deck + solve result)
-- :func:`~vmex.core.statephysics.wout_tables_from_state` — the wout radial and Fourier
+- :func:`~vmex.core.statephysics.wout_tables_from_state`, the wout radial and Fourier
   tables of a state, traceable (gradients flow)
-- :func:`~vmex.core.turbulence.gk_fieldline_geometry_from_wout` — GK
+- :func:`~vmex.core.turbulence.gk_fieldline_geometry_from_wout`, GK
   field-line geometry from any compatible wout, without a solve
 - :func:`~vmex.core.scaling.scale_input` / :func:`~vmex.core.scaling.scale_wout`
-  / :func:`~vmex.core.scaling.scale_mgrid` — dimensional similarity transforms
-- :func:`~vmex.core.scaling.axis_field` / :func:`~vmex.core.scaling.match_b0` —
+  / :func:`~vmex.core.scaling.scale_mgrid`, dimensional similarity transforms
+- :func:`~vmex.core.scaling.axis_field` / :func:`~vmex.core.scaling.match_b0`.
   ``|B|`` on the magnetic axis, and the scaled deck that sets it
-- :func:`~vmex.core.setup.boundary_volume` — input-boundary volume, the
+- :func:`~vmex.core.setup.boundary_volume`, input-boundary volume, the
   ``TVOLUME`` that holds an optimized plasma at its seed size
 
 **High-order reconstruction and strong-force certificate**
 
 - :class:`~vmex.core.strong_force.HighOrderEquilibriumState` /
   :func:`~vmex.core.strong_force.high_order_state_from_wout` /
-  :func:`~vmex.core.strong_force.lift_high_order_state` — axis-regular
+  :func:`~vmex.core.strong_force.lift_high_order_state`, axis-regular
   continuous reconstruction
   (:func:`~vmex.core.strong_force.traced_lift` is its traceable form)
 - :func:`~vmex.core.strong_force.evaluate_high_order_fields` →
@@ -72,80 +72,80 @@ links to the module that documents it.
   :class:`~vmex.core.strong_force.StrongForceReport` (carrying two
   :class:`~vmex.core.strong_force.ForceErrorNormalizations`, whole-domain
   and windowed) /
-  :func:`~vmex.core.strong_force.plot_strong_force_report` — independent
+  :func:`~vmex.core.strong_force.plot_strong_force_report`, independent
   strong-force certificate
 - :func:`~vmex.core.omnigenity.boozer_spectrum_state` /
-  :func:`~vmex.core.omnigenity.boozer_spectrum_high_order` — Boozer ``|B|``
+  :func:`~vmex.core.omnigenity.boozer_spectrum_high_order`, Boozer ``|B|``
   spectrum without a sampled radial mesh
 
 **Force-balance polishing**
 
 - :class:`~vmex.core.polish.PolishConfig` /
   :class:`~vmex.core.polish.PolishResult` /
-  :class:`~vmex.core.polish.PolishReport` — certified native force
+  :class:`~vmex.core.polish.PolishReport`, certified native force
   balance of axisymmetric fixed-boundary decks (``solve*(..., polish=...)``)
 
 **Optimization**
 
-- ``vmex.optimize`` — objectives + least-squares driver (module)
-- ``vmex.implicit`` — implicit differentiation of the equilibrium (module)
-- ``vmex.parallel`` — concurrent ensembles of independent solves (module)
+- ``vmex.optimize``, objectives + least-squares driver (module)
+- ``vmex.implicit``, implicit differentiation of the equilibrium (module)
+- ``vmex.parallel``, concurrent ensembles of independent solves (module)
 - :class:`~vmex.core.problem.VmecProblem` /
   :class:`~vmex.core.problem.FunctionProblem` /
-  :class:`~vmex.core.problem.Evaluation` — optimizer-neutral value,
+  :class:`~vmex.core.problem.Evaluation`, optimizer-neutral value,
   residual, and derivative callables
 - :class:`~vmex.core.monitoring.OptimizationMonitor` /
-  :class:`~vmex.core.monitoring.OptimizationRecord` — accepted iterations;
-  :class:`~vmex.core.monitoring.EquilibriumReporter` — compact diagnostics
+  :class:`~vmex.core.monitoring.OptimizationRecord`, accepted iterations;
+  :class:`~vmex.core.monitoring.EquilibriumReporter`, compact diagnostics
 
 **Post-processing and plotting**
 
-- :func:`~vmex.core.boozer.run_booz_xform` — Boozer transform (booz_xform_jax)
+- :func:`~vmex.core.boozer.run_booz_xform`, Boozer transform (booz_xform_jax)
 - :func:`~vmex.core.neoclassical.epsilon_effective_3_2_from_state` /
-  :func:`~vmex.core.neoclassical.epsilon_effective_3_2_from_wout` — differentiable
+  :func:`~vmex.core.neoclassical.epsilon_effective_3_2_from_wout`, differentiable
   effective-ripple profile ``epsilon_eff**(3/2)`` (Nemov bounce integrals)
-- :func:`~vmex.core.fastion.fast_ion_from_wout` — fast-ion ``Gamma_c`` / ``Gamma_alpha``
+- :func:`~vmex.core.fastion.fast_ion_from_wout`, fast-ion ``Gamma_c`` / ``Gamma_alpha``
   from any compatible wout, without a solve
-- :func:`~vmex.core.tracing.essos_vmec_field` — hand a solved equilibrium to
+- :func:`~vmex.core.tracing.essos_vmec_field`, hand a solved equilibrium to
   ESSOS as an ``essos.fields.Vmec`` (optional ESSOS dependency);
   :func:`~vmex.core.tracing.essos_tracing_fields` adds the exterior field and
   wall for ``essos.dynamics.Tracing``
 - :func:`~vmex.core.tracing.trace_alphas` →
   :class:`~vmex.core.tracing.AlphaTracingResult` /
-  :func:`~vmex.core.plotting.plot_tracing` — optional alpha-particle
+  :func:`~vmex.core.plotting.plot_tracing`, optional alpha-particle
   tracing in Boozer coordinates (ESSOS; also ``vmex --trace``)
 - :func:`~vmex.core.coils.optimize_coils` →
   :class:`~vmex.core.coils.CoilResult` /
-  :func:`~vmex.core.plotting.plot_coils` — optional coil optimization for the
+  :func:`~vmex.core.plotting.plot_coils`, optional coil optimization for the
   boundary of a wout (ESSOS; also ``vmex --coils``)
 - :func:`~vmex.core.plotting.plot_wout` / :func:`~vmex.core.plotting.plot_boozmn`
   / :func:`~vmex.core.plotting.plot_bootstrap_current`
   / :func:`~vmex.core.plotting.plot_optimization_movie`
-  / :func:`~vmex.core.plotting.plot_optimization_objects` — wout, boozmn,
+  / :func:`~vmex.core.plotting.plot_optimization_objects`, wout, boozmn,
   bootstrap, optimization-history, and surfaces-and-coils plots
 
 **External fields**
 
 - :class:`~vmex.core.mgrid.MgridData` / :class:`~vmex.core.mgrid.MgridField`
   / :func:`~vmex.core.mgrid.read_mgrid` / :func:`~vmex.core.mgrid.write_mgrid`
-  / :func:`~vmex.core.mgrid.tabulate_cartesian_field` — mgrid or tabulated
+  / :func:`~vmex.core.mgrid.tabulate_cartesian_field`, mgrid or tabulated
   direct field (``MgridField.from_coils`` tabulates an ESSOS coil set)
-- :class:`~vmex.core.position_control.PositionControl` — opt-in feedback on a
+- :class:`~vmex.core.position_control.PositionControl`, opt-in feedback on a
   vertical field that holds a plasma at a target radius in a free-boundary
   solve (``position_control=`` of the free-boundary solvers)
-- :class:`~vmex.core.extender.MagneticField` — base JAX field with explicit
+- :class:`~vmex.core.extender.MagneticField`, base JAX field with explicit
   and stored-point evaluation;
-  :class:`~vmex.core.extender.VmecInteriorField` — field inside the plasma;
-  :class:`~vmex.core.extender.VmecExtender` — field outside the plasma surface
+  :class:`~vmex.core.extender.VmecInteriorField`, field inside the plasma;
+  :class:`~vmex.core.extender.VmecExtender`, field outside the plasma surface
 - :class:`~vmex.core.virtual_casing.PlasmaVacuumInterface` /
   :func:`~vmex.core.virtual_casing.surface_field_data_from_state` /
   :func:`~vmex.core.virtual_casing.surface_field_data_from_high_order` /
-  :func:`~vmex.core.virtual_casing.surface_field_data_from_wout` —
+  :func:`~vmex.core.virtual_casing.surface_field_data_from_wout`.
   virtual-casing diagnostics on a prescribed plasma-vacuum interface
 
 **Errors, diagnostics, and modules**
 
-- ``vmex.errors`` — typed zero-crash exceptions (module); also exported
+- ``vmex.errors``, typed zero-crash exceptions (module); also exported
   directly: :class:`~vmex.core.errors.VmecError`,
   :class:`~vmex.core.errors.VmecInputError`,
   :class:`~vmex.core.errors.VmecJacobianError`,
@@ -153,8 +153,8 @@ links to the module that documents it.
   :class:`~vmex.core.errors.VmecNumericalError`,
   :class:`~vmex.core.errors.MgridNotFoundError`,
   :class:`~vmex.core.errors.StrongForceCertificationError`
-- ``vmex.doctor`` — installation diagnostics behind ``vmex --doctor`` (module)
-- ``vmex.core`` — the solver internals (module)
+- ``vmex.doctor``, installation diagnostics behind ``vmex --doctor`` (module)
+- ``vmex.core``, the solver internals (module)
 
 The ``vmex`` console entry point (``vmec`` is an alias) lives in
 :mod:`vmex.core.cli`.

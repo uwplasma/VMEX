@@ -146,6 +146,7 @@ inp = replace(inp, pmass_type="power_series", am=am,
               pcurr_type="power_series", ac=ac, curtor=0.0)
 
 # One seed solve calibrates the profile amplitude to the requested beta.
+print(f"Running the equilibrium solve on {jax.default_backend()}", flush=True)
 seed = opt.solve_equilibrium(inp)
 profile_scale = TARGET_BETA / float(seed.wout.betatotal)
 n0 *= profile_scale ** (1 / 3)
@@ -241,11 +242,11 @@ monitor = opt.OptimizationMonitor()
 
 ### Run the optimization ######################################################
 
-print("===== seed: Picard current at the ambipolar E_r =====")
+print("===== seed: Picard current at the ambipolar E_r =====", flush=True)
 inp, equilibrium = make_consistent(inp, None)
 seed_equilibrium = equilibrium
 report("self-consistent seed", equilibrium)
-print(f"seed <j.B> inconsistency (rms, VMEX vs DKX): {inconsistency(equilibrium):.3f}")
+print(f"seed <j.B> inconsistency (rms, VMEX vs DKX): {inconsistency(equilibrium):.3f}", flush=True)
 
 # One problem serves every stage: the boundary dofs of the largest stage plus
 # the current spline, of which a stage frees the boundary only, so every
@@ -260,10 +261,10 @@ monitor.problem = problem
 x = problem.x0
 costs = []
 for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
-    print(f"\n===== QI stage, max_mode = {max_mode} =====")
+    print(f"\n===== QI stage, max_mode = {max_mode} =====", flush=True)
     names = problem.stage_dof_names(max_mode)[:-N_CURRENT_SPLINE]  # the boundary only
     stage = problem.subproblem(active=names, x=x)
-    print(f"dof_names = {stage.dof_names}")
+    print(f"dof_names = {stage.dof_names}", flush=True)
     cost_start = float(np.sum(stage.residual(stage.x0) ** 2))
     result = least_squares(
         stage.residual, stage.x0, jac=stage.residual_jac, x_scale=stage.scales,
@@ -275,7 +276,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
     inp = problem.input_from_x(x)
     equilibrium = problem.equilibrium_from_x(x)
     report(f"mode {max_mode}", equilibrium)
-    print(f"--- Picard step after mode {max_mode} ---")
+    print(f"--- Picard step after mode {max_mode} ---", flush=True)
     inp, equilibrium = make_consistent(inp, equilibrium)
     report(f"mode {max_mode}, consistent current", equilibrium)
     x = problem.x_from_input(opt.resample_current_profile(inp, N_CURRENT_SPLINE))
@@ -286,27 +287,28 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 # on the verification grid and judge the current against DKX there.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+print(f"Running the equilibrium solve on {jax.default_backend()}", flush=True)
 final_equilibrium = opt.solve_equilibrium(final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
 
 ### Print, plot and save ######################################################
 
-print(f"cost: initial {costs[0]:.6e} -> final {costs[-1]:.6e}")
+print(f"cost: initial {costs[0]:.6e} -> final {costs[-1]:.6e}", flush=True)
 report("final", final_equilibrium)
 error = inconsistency(final_equilibrium)
 for row in zip(*kinetic_rows(final_equilibrium)):
     print(f"[final] s = {row[0]:.3f}: <j.B> VMEX {row[1]:+.4f}, Redl {row[2]:+.4f}, "
-          f"DKX {row[3]:+.4f} MA T/m^2, ambipolar E_r {row[4]:+.2f} kV/m")
-print(f"[final] <j.B> inconsistency (rms, VMEX vs DKX): {error:.3f}")
+          f"DKX {row[3]:+.4f} MA T/m^2, ambipolar E_r {row[4]:+.2f} kV/m", flush=True)
+print(f"[final] <j.B> inconsistency (rms, VMEX vs DKX): {error:.3f}", flush=True)
 assert costs[-1] < costs[0], "the optimization did not lower the objective"
 assert error < CONSISTENCY_LIMIT, "the equilibrium current does not match DKX"
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}")
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 vj.plot_bootstrap_current(CURRENT_FIGURE, final_equilibrium, bootstrap)
-print(f"Wrote {CURRENT_FIGURE}")
+print(f"Wrote {CURRENT_FIGURE}", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

@@ -1,7 +1,7 @@
 # Scale a configuration to reactor size
 
 `vmex --scale` applies the ideal-MHD dimensional similarity transform to an
-input deck or wout file — by explicit `B_scale R_scale` factors, or to
+input deck or wout file, by explicit `B_scale R_scale` factors, or to
 ARIES-CS size when no factors are given. The default target,
 `--scale-target volavgB`, is the ARIES-CS wout's own VMEC `volavgB = 5.8646 T`
 and `Aminor_p = 1.7044 m`, the normalisation of Bader et al. (NF 2021),
@@ -117,7 +117,7 @@ are exact. A fixed boundary gives `Aminor_p` directly by Fourier quadrature,
 but the field depends
 on the converged internal field, so VMEX runs a bounded radial probe at
 `ns <= 9` and `ns <= 17` (final probe `ftol = 1e-10`) rather than the full
-ladder. The command prints both resolutions and the coarse-to-fine changes —
+ladder. The command prints both resolutions and the coarse-to-fine changes.
 those changes are the declared target uncertainty.
 
 ## Free-boundary decks

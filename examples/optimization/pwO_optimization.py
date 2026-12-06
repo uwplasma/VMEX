@@ -24,7 +24,7 @@ from vmex.core.pwo import FreeMapProblem, MappedPwOResidual
 
 # Number of field periods, and the seed deck the boundary is shaped from:
 NFP = 3
-print(f"pwO optimization, NFP = {NFP}")
+print(f"pwO optimization, NFP = {NFP}", flush=True)
 INPUT_FILE = Path(__file__).resolve().parents[1] / "data" / f"input.minimal_seed_nfp{NFP}"
 
 # Rotating-ellipse amplitude added to the circular seed. The exactly circular
@@ -185,6 +185,7 @@ monitor = opt.OptimizationMonitor()
 ### Run the optimization ######################################################
 
 seed_input = inp
+print("Running the equilibrium solve", flush=True)
 equilibrium = opt.solve_equilibrium(inp)
 report("seed", equilibrium)
 # Stages that share a boundary resolution and objective share ONE problem, as in
@@ -197,7 +198,7 @@ group_max_mode = {
 gamma_c_term = (opt.GammaC(GAMMA_C_SURFACES), 0.0, GAMMA_C_WEIGHT)
 problem, group = None, None
 for max_mode, max_nfev, stage_ftol in zip(MAX_MODES, MAX_NFEV, STAGE_FTOL):
-    print(f"\n===== pwO stage, max_mode = {max_mode} =====")
+    print(f"\n===== pwO stage, max_mode = {max_mode} =====", flush=True)
     if group_of[max_mode] != group:
         group = group_of[max_mode]
         mpol, gamma_c, dkx = group
@@ -217,7 +218,7 @@ for max_mode, max_nfev, stage_ftol in zip(MAX_MODES, MAX_NFEV, STAGE_FTOL):
         if not ci_smoke:
             problem.compile_residual_and_jacobian()
     stage = problem.subproblem(max_mode=max_mode, x=x)
-    print(f"dof_names = {stage.dof_names}")
+    print(f"dof_names = {stage.dof_names}", flush=True)
     joint = FreeMapProblem(stage, pwo, equilibrium, MAP_PARAMETERS, FREE_MAP, weight=PWO_WEIGHT,
                            band_weight=BOOTSTRAP_WEIGHT if BOOTSTRAP_TERM == "band" else 0.)
     # Map variables are sigmoid-scaled, so a unit step spans their bounds.
@@ -230,7 +231,7 @@ for max_mode, max_nfev, stage_ftol in zip(MAX_MODES, MAX_NFEV, STAGE_FTOL):
     x = stage.embed(result.x[:joint.nx])
     MAP_PARAMETERS = joint.values(result.x)
     pwo.options.update(MAP_PARAMETERS)
-    print(f"map = {MAP_PARAMETERS}")
+    print(f"map = {MAP_PARAMETERS}", flush=True)
     inp = problem.input_from_x(x)
     equilibrium = problem.equilibrium_from_x(x)
     report(f"mode {max_mode}", equilibrium)
@@ -243,11 +244,13 @@ final_resolution = dict(ftol_array=np.array([FINAL_FTOL]), niter_array=np.array(
 final_equilibrium = equilibrium
 for ns in FINAL_NS:
     final_input = replace(inp, ns_array=np.array([ns]), **final_resolution)
+    print("Running the equilibrium solve", flush=True)
     final_equilibrium = opt.solve_equilibrium(
         final_input, initial_state=final_equilibrium.solution,
         verbose=not ci_smoke, raise_on_max_iterations=True)
 
 # Matched NEO: the seed on the same radial grid, the same half-mesh surfaces.
+print("Running the equilibrium solve", flush=True)
 seed_equilibrium = opt.solve_equilibrium(
     replace(seed_input, ns_array=np.array([FINAL_NS[-1]]), **final_resolution),
     verbose=False, raise_on_max_iterations=True)
@@ -255,19 +258,19 @@ half_mesh = (np.arange(FINAL_NS[-1] - 1) + 0.5) / (FINAL_NS[-1] - 1)
 neo_surfaces = half_mesh[np.abs(half_mesh[:, None] - SURFACES).argmin(axis=0)]
 seed_Q = screen_transport(seed_equilibrium.wout, neo_surfaces)
 final_Q = screen_transport(final_equilibrium.wout, neo_surfaces)
-print(f"epsilon_eff^(3/2) at s = {neo_surfaces}: seed {seed_Q}, final {final_Q}")
+print(f"epsilon_eff^(3/2) at s = {neo_surfaces}: seed {seed_Q}, final {final_Q}", flush=True)
 
 ### Print, plot and save ######################################################
 
 final_total = report("final", final_equilibrium)["pwO total"]
 opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOOR,
                    well_floor=MAGNETIC_WELL_TARGET or None)
-print(f"\npwO total {final_total:.3e}")
+print(f"\npwO total {final_total:.3e}", flush=True)
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}")
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

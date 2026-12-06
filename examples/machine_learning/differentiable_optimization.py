@@ -77,10 +77,11 @@ value_and_grad = jax.value_and_grad(loss)
 value, gradient = value_and_grad(x0)
 direction = np.asarray(gradient) / np.linalg.norm(gradient)
 ad = float(np.asarray(gradient) @ direction)
+print(f"Running the equilibrium solve on {jax.default_backend()}", flush=True)
 plus, minus = (float(physical_loss(eq.state, eq.runtime))
                for eq in (solve(s * FD_STEP * direction) for s in (+1, -1)))
 fd = (plus - minus) / (2 * FD_STEP)
-print(f"Directional derivative: adjoint {ad:.6e}, central difference {fd:.6e}")
+print(f"Directional derivative: adjoint {ad:.6e}, central difference {fd:.6e}", flush=True)
 np.testing.assert_allclose(fd, ad, rtol=1e-3)
 
 history = [np.asarray(x0)]
@@ -88,19 +89,20 @@ result = minimize(lambda x: tuple(np.asarray(v, float) for v in value_and_grad(j
                   history[0], jac=True, method="L-BFGS-B", bounds=[(-1, 1)] * len(x0),
                   callback=lambda x: history.append(np.copy(x)),
                   options=dict(maxiter=MAXITER, maxls=12, ftol=1e-10, gtol=1e-6))
-print(f"L-BFGS-B: {result.message}; {result.nfev} gradient evaluations")
+print(f"L-BFGS-B: {result.message}; {result.nfev} gradient evaluations", flush=True)
 x_final = result.x
 
 # Independent re-solves of both endpoints on the design grid and a finer one.
 for ns in (NS, NS_FINE):
     before, after = [], []
     for label, x, record in (("seed", history[0], before), ("final", x_final, after)):
+        print(f"Running the equilibrium solve on {jax.default_backend()}", flush=True)
         eq = solve(x, ns)
         record.append(float(physical_loss(eq.state, eq.runtime)))
         print(f"ns={ns} {label}: loss {record[0]:.4e}, "
               f"iota {float(opt.mean_iota(eq.state, eq.runtime)):.4f}, "
               f"aspect {float(opt.aspect_ratio(eq.state, eq.runtime)):.4f}, "
-              f"QA residual {float(qa.total_state(eq.state, eq.runtime)):.4e}")
+              f"QA residual {float(qa.total_state(eq.state, eq.runtime)):.4e}", flush=True)
     assert after[0] < before[0], f"loss did not decrease at ns={ns}"
 
 losses = [float(loss(jnp.asarray(x))) for x in history]
@@ -112,6 +114,7 @@ axes[0].semilogy(losses, "o-")
 axes[0].set(xlabel="L-BFGS-B iteration", ylabel="Loss", title="Target loss")
 for ax, fraction in zip(axes[1:], (0, 0.5)):
     for x, style, label in ((history[0], "-", "Seed"), (x_final, "--", "Final")):
+        print(f"Running the equilibrium solve on {jax.default_backend()}", flush=True)
         wout = solve(x).wout
         r, z = surface_rz(wout, s_index=wout.ns - 1, theta=np.linspace(0, 2 * np.pi, 200),
                           phi=np.array([fraction * 2 * np.pi / wout.nfp]))
@@ -119,4 +122,4 @@ for ax, fraction in zip(axes[1:], (0, 0.5)):
     ax.set(xlabel="R [m]", ylabel="Z [m]", aspect="equal", title=f"Boundary at {fraction:g} field periods")
     ax.legend(frameon=False)
 fig.savefig(OUTPUT_DIR / "differentiation.png", dpi=150)
-print(f"Wrote {OUTPUT_DIR.resolve()}")
+print(f"Wrote {OUTPUT_DIR.resolve()}", flush=True)

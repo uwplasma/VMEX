@@ -84,7 +84,7 @@ def field_table(dbz):
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 shutil.copy(DECK_FILE, OUTPUT_DIR / DECK_FILE.name)
 write_mgrid(OUTPUT_DIR / "mgrid_d3d_vertical_deficit.nc", field_table(-0.040))
-print(f"Wrote {OUTPUT_DIR / DECK_FILE.name} and its mgrid (a 40 mT vertical-field deficit)")
+print(f"Wrote {OUTPUT_DIR / DECK_FILE.name} and its mgrid (a 40 mT vertical-field deficit)", flush=True)
 
 inp = vj.VmecInput.from_file(INPUT_FILE)
 rbs, zbc = np.asarray(inp.rbs).copy(), np.asarray(inp.zbc).copy()
@@ -108,34 +108,35 @@ def solve(dbz, control):
                bz=res.position_control.vertical_field, history=res.position_control.history)
     print(f"  {1e3 * dbz:+6.1f} mT, {'controlled  ' if control.gain else 'uncontrolled'}: "
           f"{'converged' if out['conv'] else 'NOT converged'} after {out['iters']} iterations, "
-          f"axis R = {out['axis']:.4f} m, {time.perf_counter() - t0:.0f} s")
+          f"axis R = {out['axis']:.4f} m, {time.perf_counter() - t0:.0f} s", flush=True)
     return out
 
 
 start = time.perf_counter()
 off = vj.PositionControl(gain=0.0, integral_gain=0.0, derivative_gain=0.0, interval=INTERVAL)
+print("Running the equilibrium solve", flush=True)
 target = solve(0.0, off)["axis"]
-print(f"nominal coils: axis R = {target:.4f} m, the target of every controlled run")
+print(f"nominal coils: axis R = {target:.4f} m (target for each controlled run)", flush=True)
 rows = [(solve(dbz, off), solve(dbz, vj.PositionControl(target=target, interval=INTERVAL)))
         for dbz in OFFSETS]
 
 ### Report ####################################################################
 
-print(f"\n{'B_Z offset':>10s} | {'uncontrolled':^30s} | {'controlled':^44s}")
+print(f"\n{'B_Z offset':>10s} | {'uncontrolled':^30s} | {'controlled':^44s}", flush=True)
 print(f"{'[mT]':>10s} | {'conv':>4s} {'iters':>5s} {'fsq':>8s} {'dR[cm]':>8s} | "
-      f"{'conv':>4s} {'iters':>5s} {'fsq':>8s} {'dR[cm]':>8s} {'B_Z ctrl [mT]':>13s}")
+      f"{'conv':>4s} {'iters':>5s} {'fsq':>8s} {'dR[cm]':>8s} {'B_Z ctrl [mT]':>13s}", flush=True)
 for free, held in rows:
     print(f"{1e3 * free['dbz']:10.1f} | {'yes' if free['conv'] else 'NO':>4s} {free['iters']:5d} "
           f"{free['fsq']:8.1e} {100 * (free['axis'] - target):8.1f} | "
           f"{'yes' if held['conv'] else 'NO':>4s} {held['iters']:5d} {held['fsq']:8.1e} "
-          f"{100 * (held['axis'] - target):8.2f} {1e3 * held['bz']:13.2f}")
+          f"{100 * (held['axis'] - target):8.2f} {1e3 * held['bz']:13.2f}", flush=True)
 worst = max(abs(h["axis"] - target) for _, h in rows)
 recovered = max(abs(h["bz"] + h["dbz"]) for _, h in rows)
 print(f"\nuncontrolled: {sum(not f['conv'] for f, _ in rows)}/{len(rows)} fail to converge, "
-      f"axis moves up to {100 * max(abs(f['axis'] - target) for f, _ in rows):.0f} cm")
+      f"axis moves up to {100 * max(abs(f['axis'] - target) for f, _ in rows):.0f} cm", flush=True)
 print(f"controlled:   {sum(h['conv'] for _, h in rows)}/{len(rows)} converge, axis within "
-      f"{1e3 * worst:.1f} mm of target, B_Z^ctrl matches the offset to {1e3 * recovered:.2f} mT")
-print(f"total {time.perf_counter() - start:.0f} s")
+      f"{1e3 * worst:.1f} mm of target, B_Z^ctrl matches the offset to {1e3 * recovered:.2f} mT", flush=True)
+print(f"total {time.perf_counter() - start:.0f} s", flush=True)
 
 ### Plot ######################################################################
 
@@ -167,7 +168,7 @@ fig.tight_layout()
 fig.canvas.draw()  # 32-color lossless WebP keeps the docs copy small
 Image.fromarray(np.asarray(fig.canvas.buffer_rgba())).convert("RGB").quantize(32).save(
     FIGURE, lossless=True, method=6)
-print(f"Wrote {FIGURE}")
+print(f"Wrote {FIGURE}", flush=True)
 
 # The 40 mT deficit (the deck's case) against iteration:
 free, held = rows[OFFSETS.index(-0.04)]
@@ -191,4 +192,4 @@ fig.tight_layout()
 fig.canvas.draw()
 Image.fromarray(np.asarray(fig.canvas.buffer_rgba())).convert("RGB").quantize(32).save(
     DECK_FIGURE, lossless=True, method=6)
-print(f"Wrote {DECK_FIGURE}")
+print(f"Wrote {DECK_FIGURE}", flush=True)

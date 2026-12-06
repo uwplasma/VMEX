@@ -1,35 +1,35 @@
 """Run setup: radial grids, 1D flux/profile arrays, boundary processing, and
-the initial interior guess — everything a fixed-boundary solve needs before
+the initial interior guess. Everything a fixed-boundary solve needs before
 the first iteration.
 
 VMEC2000 counterparts
 ---------------------
-- ``Sources/Initialization_Cleanup/profil1d.f`` — radial grids (``hs``,
+- ``Sources/Initialization_Cleanup/profil1d.f``, radial grids (``hs``,
   ``sqrts``, ``shalf``, ``sm/sp``) and the 1D profiles ``phips/chips``,
   ``phipf/chipf``, ``iotas/iotaf``, ``icurv``, ``mass``, ``lamscale``:
   :func:`radial_grids`, :func:`flux_profiles`.
-- ``Sources/Initialization_Cleanup/magnetic_fluxes.f`` — ``torflux``/
+- ``Sources/Initialization_Cleanup/magnetic_fluxes.f``, ``torflux``/
   ``torflux_deriv`` from the ``APHI`` polynomial and ``polflux_deriv =
   piota(tf) * torflux_deriv``.
-- ``Sources/Input_Output/readin.f`` — boundary-coefficient processing: the
+- ``Sources/Input_Output/readin.f``, boundary-coefficient processing: the
   ``lasym`` ``delta`` rotation, conversion to the internal ``rbcc/rbss/...``
   blocks, the Jacobian-sign check ``lflip = (rtest*ztest < 0)`` with
   ``signgs = -1``, and the ``lconm1`` m = 1 constraint:
   :func:`boundary_from_input`.
-- ``Sources/Initialization_Cleanup/init_geometry.f90`` — ``flip_theta``
+- ``Sources/Initialization_Cleanup/init_geometry.f90``, ``flip_theta``
   (``theta -> pi - theta`` sign factors ``(-1)**m``).
-- ``Sources/Initialization_Cleanup/profil3d.f`` — odd/even ``scalxc`` factors
+- ``Sources/Initialization_Cleanup/profil3d.f``, odd/even ``scalxc`` factors
   and the interior interpolation of boundary + axis into the volume:
   :func:`interior_guess`, :func:`run_setup`.
-- ``Sources/Initialization_Cleanup/guess_axis.f`` — the axis re-guess grid
+- ``Sources/Initialization_Cleanup/guess_axis.f``, the axis re-guess grid
   search used after a first bad-Jacobian start: :func:`guess_axis`.
 
 Representation conventions (parity-critical)
 --------------------------------------------
 All spectral outputs are in the signed-(m, n) helical packing of
 :func:`vmex.core.fourier.mode_table`, in VMEC *internal* normalization
-(divided by ``mscale(m)*nscale(|n|)``) and — for the boundary and the initial
-state — in the m = 1 *constrained* basis evolved by the solver
+(divided by ``mscale(m)*nscale(|n|)``) and, for the boundary and the initial
+state, in the m = 1 *constrained* basis evolved by the solver
 (``residue.f90`` / ``readin.f`` ``lconm1``).  Geometry synthesis
 (:func:`vmex.core.geometry.real_space_geometry`) consumes the *physical*
 basis; ``_geometry_state_arrays`` performs the conversion
@@ -38,7 +38,7 @@ axis closure).
 
 Boundary/axis parsing and the ``guess_axis`` grid search are one-time host
 NumPy code (data-dependent argmax); every produced array is a ``jnp`` array
-and :func:`interior_guess` — the state-producing path — is jit-compatible.
+and :func:`interior_guess` (the state-producing path) is jit-compatible.
 Ported from the parity-proven legacy implementation
 (``vmex.init_guess``, ``vmex.boundary``, ``vmex.energy``,
 ``vmex.solvers.fixed_boundary.profiles``); equivalence is enforced in
@@ -98,16 +98,16 @@ class RadialGrids:
 
     With ``hs = 1/(ns-1)`` and 1-based Fortran index ``i``:
 
-    - ``s_full(i) = hs*(i-1)`` — full mesh, ``s in [0, 1]``;
-    - ``s_half(i) = hs*|i-1.5|`` — half mesh; the axis slot repeats the first
+    - ``s_full(i) = hs*(i-1)``, full mesh, ``s in [0, 1]``;
+    - ``s_half(i) = hs*|i-1.5|``, half mesh; the axis slot repeats the first
       interior value (``s_half(1) = s_half(2) = hs/2``, matching
       :func:`vmex.core.geometry.sqrt_s_half_mesh`);
     - ``sqrts = sqrt(s_full)`` with ``sqrts(ns) = 1`` exactly (round-off
       guard); ``shalf = sqrt(s_half)``;
     - ``sm(i) = shalf(i)/sqrts(i)``, ``sp(i) = shalf(i+1)/sqrts(i)`` with
-      ``sm(1) = 0``, ``sp(1) = sm(2)`` and ``shalf(ns+1) = 1`` — the odd-m
+      ``sm(1) = 0``, ``sp(1) = sm(2)`` and ``shalf(ns+1) = 1``, the odd-m
       half-mesh interpolation weights used by ``lamcal``/``precondn``;
-    - ``hs`` — the uniform radial step (0-d array).
+    - ``hs``, the uniform radial step (0-d array).
     """
 
     s_full: Array
@@ -147,13 +147,13 @@ class RunSetup:
     """Everything a fixed-boundary solve needs before iterating.
 
     Radial grids (``profil1d.f``; see :class:`RadialGrids` for definitions):
-    ``s_full, s_half, sqrts, shalf, sm, sp, hs`` plus ``scalxc`` — the odd-m
+    ``s_full, s_half, sqrts, shalf, sm, sp, hs`` plus ``scalxc``, the odd-m
     ``1/sqrt(s)`` factors, shape ``(ns, mpol)`` (``profil3d.f``; equals
     :func:`vmex.core.transforms.odd_m_sqrt_s_scaling`).
 
     1D profiles (``profil1d.f``, half mesh unless noted; index 0 = axis slot
     is zeroed exactly as in Fortran): ``phips/chips/iotas/icurv/mass``, the
-    full-mesh companions ``phipf/chipf/iotaf`` and ``lamscale`` — formulas
+    full-mesh companions ``phipf/chipf/iotaf`` and ``lamscale``, formulas
     and flip/clamp conventions in :func:`flux_profiles`.  ``icurv`` is
     computed unconditionally; ``add_fluxes`` consumes it only when
     ``ncurr = 1``.
@@ -166,8 +166,8 @@ class RunSetup:
     input axis was all-zero and ``infer_axis_if_missing``).
 
     Initial state (``profil3d.f``): ``R_cos/R_sin/Z_cos/Z_sin`` shape
-    ``(ns, mnmax)`` — internal-normalized, m = 1-*constrained* spectral
-    coefficients (the solver's evolution basis) — and ``lambda_cos/
+    ``(ns, mnmax)``, internal-normalized, m = 1-*constrained* spectral
+    coefficients (the solver's evolution basis), and ``lambda_cos/
     lambda_sin`` (zero; ``profil1d.f`` zeroes the lambda block of ``xc``).
     ``_geometry_state_arrays`` gives the physical-basis inputs of
     :func:`vmex.core.geometry.real_space_geometry`.
@@ -469,7 +469,7 @@ def boundary_from_input(
 ) -> ProcessedBoundary:
     """Process INDATA boundary coefficients into the solver representation.
 
-    VMEC2000: ``readin.f`` — lasym ``delta`` rotation, internal-block
+    VMEC2000: ``readin.f``, lasym ``delta`` rotation, internal-block
     accumulation, theta flip / ``signgs = -1`` determination, the ``lconm1``
     m = 1 constraint, and the ``mscale*nscale`` internal normalization
     applied by ``profil3d.f`` (``t1 = 1/(mscale(m)*nscale(n))``).
@@ -541,7 +541,7 @@ def _torflux_sign_reversal(aphi: np.ndarray) -> tuple[float, float] | None:
     ``Phi`` strictly one-signed-monotonic on the plasma volume, so ``Phi'``
     may touch zero (tangential extremum, boundary zeros at ``s = 0``/``1``)
     but must never change sign inside ``[0, 1]``.  Returns ``None`` when the
-    map is valid (including the identically-zero derivative — that is the
+    map is valid (including the identically-zero derivative. That is the
     separate zero-effective-flux diagnosis), otherwise ``(lo, hi)``: the
     first maximal subinterval whose sign is opposite to the sign of ``Phi'``
     on the edge-adjacent subinterval (the edge side orients ``PHIEDGE``).
@@ -597,7 +597,7 @@ def validate_torflux_monotone(aphi: np.ndarray) -> None:
     surface, the profile argument ``tf = MIN(1, torflux(s))`` becomes
     non-injective (pressure/iota/current evaluated at folded flux values),
     and the ``profil3d.f``-style interior guess is invalid at every multigrid
-    rung — no axis recovery can repair it.
+    rung. No axis recovery can repair it.
 
     VMEC2000 accepts such decks and marches to a written WOUT with no
     diagnosis; see :doc:`/reference/vmec2000-compatibility` for the measured
@@ -626,7 +626,7 @@ def validate_torflux_monotone(aphi: np.ndarray) -> None:
 def _torflux_functions(aphi: np.ndarray):
     """Return ``(torflux, torflux_deriv)`` from the ``APHI`` polynomial.
 
-    VMEC2000: ``magnetic_fluxes.f`` — ``torflux_deriv(x) = sum_i i*aphi(i)*
+    VMEC2000: ``magnetic_fluxes.f``, ``torflux_deriv(x) = sum_i i*aphi(i)*
     x**(i-1)`` and ``torflux(x)`` its 101-point trapezoid integral on
     ``[0, x]``.  The default ``aphi = [1, 0, ...]`` short-circuits to the
     identity map (``profil1d.f`` behavior, exact in floating point).
@@ -665,7 +665,7 @@ def flux_profiles(
 ) -> dict[str, Array]:
     """Evaluate the profil1d.f 1D profile arrays on the radial meshes.
 
-    VMEC2000: ``profil1d.f`` — with ``torflux_edge = signgs*phiedge/(2*pi)``
+    VMEC2000: ``profil1d.f``, with ``torflux_edge = signgs*phiedge/(2*pi)``
     (divided by ``torflux(1)`` when nonzero) and ``tf = min(torflux(s), 1)``:
 
     - half mesh (index 0 zeroed): ``phips = torflux_edge*torflux_deriv``,
@@ -678,7 +678,7 @@ def flux_profiles(
     - flux coordinate: ``psi_half = torflux_edge*torflux(s_half)`` and
       ``psi_edge = signgs*phiedge/(2*pi)``;
     - ``lamscale = sqrt(hs*sum(phips(2:)**2))``;
-    - ``lflip`` negates ``iotas`` and ``chips`` (only — profil1d.f leaves the
+    - ``lflip`` negates ``iotas`` and ``chips`` (only, profil1d.f leaves the
       full-mesh arrays unflipped).
 
     ``lrfp`` (RFP mode) is not supported.  Returns a dict of ``jnp`` arrays
@@ -795,16 +795,16 @@ def interior_guess(
 ) -> tuple[Array, Array, Array, Array, Array, Array]:
     """profil3d.f interior interpolation of boundary + axis into the volume.
 
-    VMEC2000: ``profil3d.f`` (``lreset``) — starting from ``xc = 0``:
+    VMEC2000: ``profil3d.f`` (``lreset``), starting from ``xc = 0``:
 
     - ``m > 0``:  ``coeff(js) = coeff_bdy * sqrts(js)**m``  (``facj``);
     - ``m = 0``:  ``coeff(js) = s(js)*coeff_bdy + (1 - s(js))*axis`` where the
       axis coefficients enter internally scaled (``rax1*t1``); in the signed
       helical packing the net mapping is ``R_cos <- raxis_c/nscale``,
       ``R_sin <- raxis_s/nscale``, ``Z_cos <- zaxis_c/nscale``,
-      ``Z_sin <- zaxis_s/nscale`` (the two profil3d.f minus signs — the
+      ``Z_sin <- zaxis_s/nscale`` (the two profil3d.f minus signs, the
       internal ``zcs/rcs`` storage and the ``sin(m*u - n*v)`` helical basis at
-      ``m = 0`` — cancel);
+      ``m = 0``, cancel);
     - lambda: zero (``profil1d.f`` zeroes the lambda block of ``xc``).
 
     Boundary coefficients must already be processed by
@@ -864,7 +864,7 @@ def _axis_inference_state(
     Legacy ``vmex.init_guess`` convention (the parity-proven inference
     lane): ``m > 0`` modes scale like ``sqrt(s)**m`` (profil3d.f ``facj``),
     the ``m = 0`` cos rows stay at the boundary value and the ``m = 0`` sin
-    rows scale linearly in ``s`` — i.e. the profil3d.f interpolation before
+    rows scale linearly in ``s``, i.e. the profil3d.f interpolation before
     any axis information is blended in.
     """
     s = jnp.asarray(s)
@@ -900,7 +900,7 @@ def guess_axis(
 ) -> tuple[Array, Array, Array, Array]:
     """Re-guess the magnetic axis after a bad-Jacobian start (``guess_axis.f``).
 
-    VMEC2000: ``Sources/Initialization_Cleanup/guess_axis.f`` — in each zeta
+    VMEC2000: ``Sources/Initialization_Cleanup/guess_axis.f``, in each zeta
     plane, scan a ``limpts x limpts`` (R, Z) grid over the LCFS bounding box
     for the axis position maximizing the *minimum* over theta of the Jacobian
     proxy
@@ -915,7 +915,7 @@ def guess_axis(
     ``nscale``-normalized zeta tables (halving ``n = 0`` and ``n = nzeta/2``).
 
     ``geometry`` supplies the ``totzsps`` channels (``r1/z1`` even/odd with the
-    internal odd representation, and the theta derivatives for ``ru0/zu0``) —
+    internal odd representation, and the theta derivatives for ``ru0/zu0``).
     exactly the inputs of the Fortran routine.  Host NumPy code (data-dependent
     grid search; runs once after a failed start), ported verbatim from the
     parity-proven ``vmex.init_guess._recompute_axis_from_state_vmec``.

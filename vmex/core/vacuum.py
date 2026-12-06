@@ -7,27 +7,27 @@ normal component of the external field, following P. Merkel
 fouri,scalpot,vacuum}.f``).
 
 The math is ported from the legacy parity-proven implementation
-(``vmex.solvers.free_boundary.jax_nestor_operator`` — host table
-builders — and ``...free_boundary.adjoint.vmec_nestor`` — the JAX
+(``vmex.solvers.free_boundary.jax_nestor_operator``, host table
+builders (and ``...free_boundary.adjoint.vmec_nestor``) the JAX
 assembly), cleaned into one module:
 
-- :func:`vacuum_basis` — all geometry-independent tables (VMEC ``precal.f``:
+- :func:`vacuum_basis`, all geometry-independent tables (VMEC ``precal.f``:
   mode tables, weighted sin/cos projection bases, ``cmns`` analytic-integral
   coefficients, tan tables, per-period trig tables, ``fourp`` index maps).
   Host NumPy, cached per resolution.
-- :func:`make_vacuum_solver` — jit-compiled closures over a basis:
+- :func:`make_vacuum_solver`, jit-compiled closures over a basis:
 
   * ``full(boundary, bexni)``: the complete NESTOR update
     (``ivacskip == 0``): non-singular Green-function source/kernel
     (``greenf`` + ``fourp``), analytic singular terms (``analyt``), mode
     projection (``fouri``) and the dense ``mnpd2 x mnpd2`` solve
-    (``solver``) — returns ``potvac`` plus the cached pieces
+    (``solver``), returns ``potvac`` plus the cached pieces
     (``mode_matrix`` = ``amatsav``, ``bvec_nonsing`` = ``bvecsav``).
   * ``skip(boundary, bexni, bvec_nonsing, mode_matrix)``: the incremental
     update (``ivacskip != 0``): only the analytic source is recomputed and
     the cached matrix is reused (``scalpot.f`` skip branch).
 
-- :func:`vacuum_channels` — surface field from ``potvac``:
+- :func:`vacuum_channels`, surface field from ``potvac``:
   ``B_u = bexu + d(pot)/du`` etc., contravariant components through the
   boundary metric, and ``bsqvac = |B|^2/2`` (``vacuum.f`` tail).
 
@@ -349,8 +349,8 @@ def _full_grid_from_active(b: VacuumBoundary, basis: VacuumBasis) -> tuple[Array
     non-singular Green block needs all ``nu_full`` rows, rebuilt through
     stellarator symmetry ``(u, v) -> (-u, -v)``: ``R(-u,-v) = R(u,v)``,
     ``Z(-u,-v) = -Z(u,v)`` etc.  For ``lasym`` runs the active grid *is* the
-    full grid.  (Second derivatives are only consumed on the primed —
-    active — rows, so their mirrored rows stay zero, as in the legacy port.)
+    full grid.  (Second derivatives are only consumed on the primed.
+    active, rows, so their mirrored rows stay zero, as in the legacy port.)
     """
     ntheta3, nv = int(basis.ntheta3), int(basis.nzeta)
     nu_full = int(basis.nu_full)
@@ -575,7 +575,7 @@ def _tl_backward_tail(lmax: int) -> int:
 
     The zero-seed contamination decays like ``(B/A)^(-tail/2)`` and is worst
     at the switch ratio ``B/A = exp(threshold / lmax)``, giving
-    ``exp(-1.75 * threshold) ~ 3e-13`` for ``tail = 3.5 * lmax`` — vmecpp's
+    ``exp(-1.75 * threshold) ~ 3e-13`` for ``tail = 3.5 * lmax``, vmecpp's
     fixed 50 is enough only for ``lmax`` up to ~20.
     """
     return max(50, -(-7 * lmax // 2))  # ceil(3.5 * lmax)
@@ -658,7 +658,7 @@ def _tl_stable(
     unstable whenever ``B > A``: rounding excites the homogeneous modes
     (complex-conjugate roots of ``A r^2 + 2 cma r + B = 0``, modulus
     ``sqrt(B/A)``), which grow like ``(B/A)^{l/2}`` and destroy double
-    precision once ``(mf + nf) * ln(B/A)`` exceeds ``ln(1e10)`` — the
+    precision once ``(mf + nf) * ln(B/A)`` exceeds ``ln(1e10)``, the
     free-boundary onset sits around ``mpol``/``ntor`` ~ 12.  Following
     vmecpp (``free_boundary/singular_integrals/singular_integrals.cc``,
     commit f5dbf76), each evaluation point selects between the forward
@@ -876,9 +876,9 @@ class VacuumSolver:
     """Jitted NESTOR update closures over one :class:`VacuumBasis`.
 
     ``assemble`` returns the unsolved ``(mode_matrix, rhs, ...)`` equation.
-    ``full``: complete update — returns ``(potvac, mode_matrix,
+    ``full``: complete update, returns ``(potvac, mode_matrix,
     bvec_nonsing, rhs, gsource, grpmn)``.  ``skip``: incremental update with
-    the cached ``(bvec_nonsing, mode_matrix)`` — returns ``(potvac, rhs)``.
+    the cached ``(bvec_nonsing, mode_matrix)``, returns ``(potvac, rhs)``.
     """
 
     basis: VacuumBasis

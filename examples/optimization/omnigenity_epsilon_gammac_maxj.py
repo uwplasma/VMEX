@@ -108,6 +108,7 @@ if ci_smoke:
 ### Set up the equilibrium ####################################################
 
 inp = replace(vj.VmecInput.from_file(INPUT_FILE), **STAGE_OVERRIDES)
+print("Running the equilibrium solve", flush=True)
 equilibrium = opt.solve_equilibrium(inp)
 state0, rt0 = equilibrium.solution, equilibrium.solver_context
 
@@ -175,7 +176,7 @@ def print_terms(label, eq):
     print(f"[{label}] w_eps*QS/QS0 = {W_EPS * eps_proxy:.4f}, "
           f"w_gc*GammaC/G0 = {W_GC * gc_term:.4f}, "
           f"w_maxj*maxJ/J0 = {W_MAXJ * mj_term:.4f}, "
-          f"constraints = {0.5 * float(rows @ rows):.4e}")
+          f"constraints = {0.5 * float(rows @ rows):.4e}", flush=True)
 
 
 def hard_confinement(eq):
@@ -205,7 +206,7 @@ problem = opt.VmecProblem.from_loss(
     inp, loss, max_mode=MAX_MODE, use_ess=True, ess_alpha=ESS_ALPHA,
     restart_from=equilibrium,
     forward_max_iterations=STAGE_MAX_ITERATIONS, progress=True, evaluation_progress=True)
-print(f"dof_names = {problem.dof_names}")
+print(f"dof_names = {problem.dof_names}", flush=True)
 monitor.problem = problem
 problem.compile_value_and_gradient()
 
@@ -224,6 +225,7 @@ def monitor_y(intermediate_result):
 
 
 evaluation_costs = []
+print("Starting optimization", flush=True)
 result = minimize(
     value_and_gradient, np.zeros_like(x0), jac=True, method="L-BFGS-B",
     bounds=[(-MAX_PARAMETER_CHANGE, MAX_PARAMETER_CHANGE)] * x0.size,
@@ -236,7 +238,7 @@ result = minimize(
 # W_EPS + W_GC + W_MAXJ; every quoted physics number below comes from the
 # materialized equilibria, whose before/after lineage is one hot-restart
 # chain from the seed.
-print(f"optimizer scalar cost: {evaluation_costs[0]:.16e} -> {float(result.fun):.16e}")
+print(f"optimizer scalar cost: {evaluation_costs[0]:.16e} -> {float(result.fun):.16e}", flush=True)
 
 x_final = x0 + step * result.x
 final_input = problem.input_from_x(x_final)
@@ -249,13 +251,13 @@ print_terms("final", final_equilibrium)
 # Hard before/after table, at the same radial and sampling resolution.
 after = hard_confinement(final_equilibrium)
 gc_before, gc_after = before["gamma_c"].mean(), after["gamma_c"].mean()
-print(f"\nhard confinement, before -> after (s = {list(GC_SURFACES)}):")
+print(f"\nhard confinement, before -> after (s = {list(GC_SURFACES)}):", flush=True)
 print(f"hard Gamma_c per surface = {np.array2string(before['gamma_c'], precision=4)} -> "
-      f"{np.array2string(after['gamma_c'], precision=4)}")
-print(f"hard Gamma_c mean = {gc_before:.4e} -> {gc_after:.4e}")
+      f"{np.array2string(after['gamma_c'], precision=4)}", flush=True)
+print(f"hard Gamma_c mean = {gc_before:.4e} -> {gc_after:.4e}", flush=True)
 print(f"maximum-J residual = {before['maxj_total']:.4e} -> {after['maxj_total']:.4e}, "
-      f"maximum-J fraction = {before['maxj_fraction']:.1%} -> {after['maxj_fraction']:.1%}")
-print(f"QS ratio total = {before['qs_total']:.4e} -> {after['qs_total']:.4e}")
+      f"maximum-J fraction = {before['maxj_fraction']:.1%} -> {after['maxj_fraction']:.1%}", flush=True)
+print(f"QS ratio total = {before['qs_total']:.4e} -> {after['qs_total']:.4e}", flush=True)
 opt.report_targets(final_equilibrium,
                    extra=[("hard Gamma_c mean", gc_after, gc_before, "max"),
                           ("QS ratio total", after["qs_total"], before["qs_total"], "max")])
@@ -264,8 +266,8 @@ opt.report_targets(final_equilibrium,
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}")
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 for path in vj.plot_wout(wout_path, ".", j_pitch=float(pitch[0])).values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

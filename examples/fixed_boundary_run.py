@@ -44,36 +44,37 @@ if ci_smoke:
 
 inp = replace(vj.VmecInput.from_file(INPUT_FILE), **INPUT_OVERRIDES)
 case = INPUT_FILE.name.removeprefix("input.")
-print(f"input: {INPUT_FILE.name}")
-print(f"  nfp={inp.nfp}  mpol={inp.mpol}  ntor={inp.ntor}  lasym={inp.lasym}")
+print(f"input: {INPUT_FILE.name}", flush=True)
+print(f"  nfp={inp.nfp}  mpol={inp.mpol}  ntor={inp.ntor}  lasym={inp.lasym}", flush=True)
 print(f"  ns_array={list(map(int, inp.ns_array))}  "
-      f"ftol_array={[f'{f:.0e}' for f in inp.ftol_array]}")
+      f"ftol_array={[f'{f:.0e}' for f in inp.ftol_array]}", flush=True)
 print(f"  major radius RBC(0,0) = {inp.rbc[inp.ntor, 0]:.3f} m, "
-      f"phiedge = {inp.phiedge:.3f} Wb")
+      f"phiedge = {inp.phiedge:.3f} Wb", flush=True)
 
 ### Solve the equilibrium #####################################################
 
 # verbose=True prints the VMEC2000-format iteration tables.
+print("Running the multigrid equilibrium solve", flush=True)
 result = vj.solve_multigrid(inp, verbose=True)
 print(f"\nconverged = {result.converged} after {int(result.iterations)} "
       f"iterations; fsqr = {float(result.fsqr):.3e}, "
-      f"fsqz = {float(result.fsqz):.3e}, fsql = {float(result.fsql):.3e}")
+      f"fsqz = {float(result.fsqz):.3e}, fsql = {float(result.fsql):.3e}", flush=True)
 
 ### Print, plot and save ######################################################
 
 wout = vj.wout_from_result(inp, result)
 print(f"\nwout scalars: aspect = {float(wout.aspect):.4f}, "
       f"volume = {float(wout.volume_p):.4f} m^3, "
-      f"B0 = {float(wout.b0):.4f} T, betatotal = {float(wout.betatotal):.3e}")
+      f"B0 = {float(wout.b0):.4f} T, betatotal = {float(wout.betatotal):.3e}", flush=True)
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 wout_path = vj.write_wout(OUTPUT_DIR / f"wout_{case}.nc", wout)
-print(f"Wrote {wout_path}")
+print(f"Wrote {wout_path}", flush=True)
 # plot_wout writes the summary, surfaces, |B|, stability and 3-D figures.
 for path in vj.plot_wout(wout_path, OUTPUT_DIR).values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)
 
 if RUN_BOOZER:
     boozmn_path = vj.run_booz_xform(wout_path, outdir=OUTPUT_DIR)
     for path in vj.plot_boozmn(boozmn_path, OUTPUT_DIR).values():
-        print(f"Wrote {path}")
+        print(f"Wrote {path}", flush=True)

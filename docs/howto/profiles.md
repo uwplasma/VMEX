@@ -24,7 +24,7 @@ or as a spline:
 ```
 
 `PRES_SCALE` multiplies either representation, so profile *shape* and
-*amplitude* stay separate — beta scans ramp `PRES_SCALE` and keep `AM`
+*amplitude* stay separate, beta scans ramp `PRES_SCALE` and keep `AM`
 fixed (`examples/finite_beta_scan.py`).
 
 ## Current or iota (`NCURR`)
@@ -58,9 +58,9 @@ spline profiles and shows they agree:
 
 ## Pitfalls
 
-- **`SPRES_PED`** — pressure is held constant for `s > SPRES_PED`. The
+- **`SPRES_PED`**. Pressure is held constant for `s > SPRES_PED`. The
   default 1.0 disables it; a stale value silently flattens the edge pressure.
-- **`BLOAT`** — rescales where the pressure and current profiles are
+- **`BLOAT`**. Rescales where the pressure and current profiles are
   evaluated (`x = min(|s BLOAT|, 1)`; iota is not affected, as in VMEC2000).
   Leave it at 1.0 unless you are matching a VMEC2000 run that used it.
 - **Ascending coefficients.** `AM/AC/AI` are ascending powers of `s`
@@ -69,7 +69,7 @@ spline profiles and shows they agree:
 - **Spline knots trim at the first non-increasing entry.** Following
   VMEC2000 `profile_functions.f`, the `*_AUX_S` vector is cut to its
   strictly increasing leading segment (unset entries default to -1), so a
-  mis-ordered knot silently shortens the profile — check the parsed
+  mis-ordered knot silently shortens the profile, check the parsed
   {class}`~vmex.core.input.VmecInput` if a spline looks truncated.
 
 `sum_atan` is available for `PCURR_TYPE` and `PIOTA_TYPE` (VMEC2000 offers it

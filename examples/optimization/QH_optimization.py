@@ -127,6 +127,7 @@ monitor = opt.OptimizationMonitor()
 
 ### Run the optimization ######################################################
 
+print("Running the equilibrium solve", flush=True)
 equilibrium = opt.solve_equilibrium(inp)
 # Consecutive stages that share a boundary resolution and a term list share ONE
 # problem: problem.subproblem() frees that stage's boundary harmonics and
@@ -139,7 +140,7 @@ equilibrium = opt.solve_equilibrium(inp)
 resolution_of = {max_mode: max(max_mode + 2, MINIMUM_MPOL) for max_mode in MAX_MODES}
 problem, mpol, built_terms = None, None, None
 for stage, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
-    print(f"\n===== QH stage, max_mode = {max_mode} =====")
+    print(f"\n===== QH stage, max_mode = {max_mode} =====", flush=True)
     stage_terms = objective_function_terms
     if USE_TRIAL_STABILITY and stage > 0:
         # Normalize each dimensional row at the established QH seed, so the
@@ -151,7 +152,7 @@ for stage, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
         stage_terms = [*objective_function_terms,
             (trial_dmerc, 0.0, stability_weights), (trial_dr, 0.0, stability_weights)]
         print(f"Adding trial-pressure stability on s >= {STABILITY_MIN_S:.1f}; "
-              "weights rise smoothly toward the edge.")
+              "weights rise smoothly toward the edge.", flush=True)
     if resolution_of[max_mode] != mpol or stage_terms is not built_terms:
         mpol, built_terms = resolution_of[max_mode], stage_terms
         group = max_mode  # this group runs while the resolution holds -- and,
@@ -174,7 +175,7 @@ for stage, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
         if not ci_smoke:
             problem.compile_residual_and_jacobian()
     stage_problem = problem.subproblem(max_mode=max_mode, x=x)
-    print(f"dof_names = {stage_problem.dof_names}")
+    print(f"dof_names = {stage_problem.dof_names}", flush=True)
     step = PARAMETER_STEP * stage_problem.scales
     result = least_squares(
         stage_problem.residual, stage_problem.x0, jac=stage_problem.residual_jac,
@@ -194,6 +195,7 @@ for stage, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve", flush=True)
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
@@ -203,7 +205,7 @@ final_equilibrium = opt.solve_equilibrium(
 final_total = report("final", final_equilibrium)["QS total"]
 opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOOR,
                    well_floor=MAGNETIC_WELL_TARGET)
-print(f"\nQS total {final_total:.3e}")
+print(f"\nQS total {final_total:.3e}", flush=True)
 if USE_TRIAL_STABILITY:
     final_s = np.linspace(0.0, 1.0, int(final_input.ns_array[-1]))[2:-1]
     keep = final_s >= STABILITY_MIN_S
@@ -213,12 +215,12 @@ if USE_TRIAL_STABILITY:
         final_equilibrium.solution, final_equilibrium.solver_context, beta=TRIAL_BETA,
         shear_epsilon=1.0e-8))[2:-1]
     print(f"Trial-pressure proxy on s >= {STABILITY_MIN_S:.1f}: "
-          f"min DMerc = {final_dmerc[keep].min():.3e}, max DR = {final_dr[keep].max():.3e}")
+          f"min DMerc = {final_dmerc[keep].min():.3e}, max DR = {final_dr[keep].max():.3e}", flush=True)
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}")
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

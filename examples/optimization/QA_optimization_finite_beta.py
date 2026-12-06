@@ -152,16 +152,18 @@ am = np.zeros(21)
 am[:2] = [1.0, -1.0]  # p(s) = PRES_SCALE * (1 - s)
 inp = replace(inp, rbc=rbc, zbs=zbs, pmass_type="power_series", am=am,
               pres_scale=PRES_SCALE, phiedge=closed_form_phiedge)
+print("Running the equilibrium solve", flush=True)
 equilibrium = opt.solve_equilibrium(inp)
 closed_form_beta = float(equilibrium.wout.betatotal)
 inp = replace(inp, phiedge=closed_form_phiedge * np.sqrt(closed_form_beta / TARGET_BETA))
 # Hold the seed's plasma volume at fixed major radius (TVOLUME with
 # LVOLUME_RFIX), so the optimizer cannot change the plasma size:
 inp = replace(inp, tvolume=vj.boundary_volume(inp), lvolume_rfix=True)
+print("Running the equilibrium solve", flush=True)
 equilibrium = opt.solve_equilibrium(inp, initial_state=equilibrium.solution)
 print(f"PHIEDGE: closed form {closed_form_phiedge:.6f} Wb gives beta "
       f"{closed_form_beta:.4%}; corrected {inp.phiedge:.6f} Wb gives beta "
-      f"{float(equilibrium.wout.betatotal):.4%}")
+      f"{float(equilibrium.wout.betatotal):.4%}", flush=True)
 
 ### Set up the objective ######################################################
 
@@ -223,7 +225,7 @@ stages = list(zip(MAX_MODES, MAX_NFEV, STABILITY_SCALE))
 resolution_of = {max_mode: max(max_mode + 2, MINIMUM_MPOL) for max_mode in MAX_MODES}
 problem, key = None, None
 for index, (max_mode, max_nfev, weight_scale) in enumerate(stages):
-    print(f"\n===== finite-beta {FAMILY} stage, max_mode = {max_mode}, stability weight x {weight_scale} =====")
+    print(f"\n===== finite-beta {FAMILY} stage, max_mode = {max_mode}, stability weight x {weight_scale} =====", flush=True)
     if (resolution_of[max_mode], weight_scale) != key:
         key = (resolution_of[max_mode], weight_scale)
         group = max(m for m, _, _ in takewhile(
@@ -241,7 +243,7 @@ for index, (max_mode, max_nfev, weight_scale) in enumerate(stages):
         if not ci_smoke:
             problem.compile_residual_and_jacobian()
     stage = problem.subproblem(max_mode=max_mode, x=x)
-    print(f"dof_names = {stage.dof_names}")
+    print(f"dof_names = {stage.dof_names}", flush=True)
     step = PARAMETER_STEP * stage.scales
     result = least_squares(
         stage.residual, stage.x0, jac=stage.residual_jac,
@@ -261,6 +263,7 @@ for index, (max_mode, max_nfev, weight_scale) in enumerate(stages):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve", flush=True)
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
@@ -275,12 +278,12 @@ opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOO
                    mirror_limit=MIRROR_LIMIT, elongation_limit=ELONGATION_LIMIT,
                    extra=[("beta", final_beta, 0.9 * TARGET_BETA, "min"),
                           ("beta", final_beta, 1.1 * TARGET_BETA, "max")])
-print(f"\nQS total {final_total:.3e}")
+print(f"\nQS total {final_total:.3e}", flush=True)
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}")
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

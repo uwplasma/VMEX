@@ -2,7 +2,7 @@
 """Convert an &INDATA deck to structured JSON, read it back, and solve both.
 
 VMEX reads the classic Fortran ``&INDATA`` namelist and its structured JSON
-schema, and writes the JSON form, so it is a drop-in for either ecosystem:
+schema. VMEX can also write the JSON form.
 ``vmex input.json`` and ``vmex input.circular_tokamak`` both work.
 
 The steps: read an INDATA deck, write JSON with ``inp.to_json``, read that back
@@ -54,23 +54,25 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 case = INPUT_FILE.name.removeprefix("input.")
 inp_indata = vj.VmecInput.from_file(INPUT_FILE)
 json_path = inp_indata.to_json(OUTPUT_DIR / f"{case}.json")
-print(f"read {INPUT_FILE.name} (&INDATA) -> wrote {json_path} (structured JSON)")
+print(f"read {INPUT_FILE.name} (&INDATA) -> wrote {json_path} (structured JSON)", flush=True)
 
 # from_file dispatches on the .json suffix (or a leading '{') to the JSON parser.
 inp_json = vj.VmecInput.from_file(json_path)
 print(f"read {json_path.name} back: nfp={inp_json.nfp} mpol={inp_json.mpol} "
-      f"ntor={inp_json.ntor} lasym={inp_json.lasym}")
+      f"ntor={inp_json.ntor} lasym={inp_json.lasym}", flush=True)
 
 ### Solve both representations ################################################
 
+print("Running the equilibrium solve", flush=True)
 wout_indata = solve(inp_indata)
+print("Running the equilibrium solve", flush=True)
 wout_json = solve(inp_json)
 d_aspect = abs(float(wout_indata.aspect) - float(wout_json.aspect))
 print(f"aspect: INDATA={float(wout_indata.aspect):.6f}  "
-      f"JSON={float(wout_json.aspect):.6f}  |diff|={d_aspect:.2e}")
+      f"JSON={float(wout_json.aspect):.6f}  |diff|={d_aspect:.2e}", flush=True)
 
 ### Print, plot and save ######################################################
 
 wout_path = vj.write_wout(OUTPUT_DIR / f"wout_{case}.nc", wout_json)
 print(f"Wrote {wout_path} from the JSON input "
-      "(the two input formats describe one equilibrium)")
+      "(the two input formats describe one equilibrium)", flush=True)

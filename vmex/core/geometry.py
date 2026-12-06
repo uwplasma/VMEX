@@ -2,11 +2,11 @@
 
 VMEC2000 counterparts
 ---------------------
-- ``Sources/General/totzsp_mod.f`` (``totzsps``/``totzspa``) — synthesis of the
+- ``Sources/General/totzsp_mod.f`` (``totzsps``/``totzspa``), synthesis of the
   even-m / odd-m real-space geometry channels (``r1, ru, rv, z1, zu, zv, lu,
   lv`` with ``mparity`` planes) including the ``jmin1`` axis rules:
   :func:`real_space_geometry`, :func:`apply_lambda_axis_closure`.
-- ``Sources/General/jacobian.f`` — half-mesh quantities ``r12, rs, zs, ru12,
+- ``Sources/General/jacobian.f``, half-mesh quantities ``r12, rs, zs, ru12,
   zu12``, the Jacobian factor ``tau = sqrt(g)/R`` and ``sqrt(g) = r12 * tau``,
   plus the Jacobian sign-change check (``taumax * taumin < 0`` -> ``irst = 2``):
   :func:`half_mesh_jacobian`.
@@ -73,7 +73,7 @@ def _safe_divide(x: Array, y: Array, *, eps: float = 1e-14) -> Array:
 def sqrt_s_half_mesh(s: Array) -> Array:
     """``sqrt(s)`` on the VMEC radial half mesh (VMEC: ``pshalf/shalf``).
 
-    VMEC2000: ``profil3d.f`` — ``shalf(js) = sqrt(hs * (js - 1.5))``.  The axis
+    VMEC2000: ``profil3d.f``, ``shalf(js) = sqrt(hs * (js - 1.5))``.  The axis
     slot repeats the first interior half-mesh value (VMEC's arrays are simply
     never read there, but legacy kernels fill it this way and downstream
     formulas rely on it).  Shape ``(ns,)`` in, ``(ns,)`` out.
@@ -194,7 +194,7 @@ class HalfMeshJacobian:
     - ``ru12`` (``ru12``), ``zu12`` (``zu12``): poloidal derivatives averaged
       to the half mesh.
     - ``tau`` (``tau``): ``sqrt(g)/R = ru12*zs - rs*zu12 + (odd-m d(sqrt s)/ds
-      corrections)`` — eq. (10) of Hirshman & Whitson with the discrete
+      corrections)``, eq. (10) of Hirshman & Whitson with the discrete
       half-mesh corrections of ``jacobian.f``.
     - ``sqrt_g`` (``gsqrt``): the coordinate Jacobian ``r12 * tau``.
     - ``jacobian_sign_changed``: scalar bool, True when ``tau`` changes sign
@@ -233,7 +233,7 @@ def real_space_geometry(
 ) -> RealSpaceGeometry:
     """Synthesize the VMEC even-m/odd-m geometry channels from coefficients.
 
-    VMEC2000: ``totzsp_mod.f`` — ``totzsps`` (+ ``totzspa`` content in the
+    VMEC2000: ``totzsp_mod.f``, ``totzsps`` (+ ``totzspa`` content in the
     signed-(m, n) packing) producing ``r1, ru, rv, z1, zu, zv, lu, lv`` split
     by poloidal-mode parity, with the ``profil3d.f`` ``scalxc`` odd-m
     ``1/sqrt(s)`` scaling and the ``jmin1`` axis rules applied.
@@ -291,7 +291,7 @@ def real_space_geometry(
     def odd_internal(plane: Array, field: int) -> Array:
         """Combine m=1 and m>=3 odd channels with the jmin1 axis rules.
 
-        VMEC2000: ``totzsp_mod.f`` — the axis row keeps only the m=1 content,
+        VMEC2000: ``totzsp_mod.f``. The axis row keeps only the m=1 content,
         origin-extrapolated from the first interior surface (``jmin1(1)=1``);
         odd modes with m >= 3 vanish on axis (``jmin1(m>=2)=2``).
         """
@@ -325,7 +325,7 @@ def real_space_geometry(
 def half_mesh_jacobian(geometry: RealSpaceGeometry, *, s: Array) -> HalfMeshJacobian:
     """Half-mesh Jacobian from the even/odd geometry channels.
 
-    VMEC2000: ``Sources/General/jacobian.f`` — with ``X = X_even + sqrt(s) *
+    VMEC2000: ``Sources/General/jacobian.f``, with ``X = X_even + sqrt(s) *
     X_odd`` on the full mesh, builds (half-mesh index ``js``; Fortran
     ``js = 2..ns``):
 
@@ -339,7 +339,7 @@ def half_mesh_jacobian(geometry: RealSpaceGeometry, *, s: Array) -> HalfMeshJaco
     The axis row of each half-mesh array copies the first interior surface
     (VMEC serial convention).  ``jacobian_sign_changed`` reproduces the
     ``jacobian.f`` check ``taumax*taumin < 0`` (over ``js = 2..ns``) that sets
-    ``irst = 2`` (``bad_jacobian_flag``); it is returned as a traced boolean —
+    ``irst = 2`` (``bad_jacobian_flag``); it is returned as a traced boolean.
     reacting to it is the solver's job (no host branching here).
     """
     s = jnp.asarray(s)

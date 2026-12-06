@@ -157,9 +157,10 @@ monitor = opt.OptimizationMonitor()
 ### Run the optimization ######################################################
 
 # Optimize for QA first, then add the pressure-stability proxy locally.
+print("Running the equilibrium solve", flush=True)
 equilibrium = opt.solve_equilibrium(inp)
 for stage, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
-    print(f"\n===== QA stage, max_mode = {max_mode} =====")
+    print(f"\n===== QA stage, max_mode = {max_mode} =====", flush=True)
     mpol = max(max_mode + 2, MINIMUM_MPOL)
     inp = replace(inp, delt=0.5).change_resolution(
         mpol=mpol, ntor=mpol, ntheta=2 * mpol + 6, nzeta=2 * mpol + 4)
@@ -177,17 +178,18 @@ for stage, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
             (trial_dr, 0.0, stability_weights)
         ]
         print(f"Adding trial-pressure stability on s >= {STABILITY_MIN_S:.1f}; "
-              f"weights rise smoothly toward the edge (cost scale {stage_cost:g}).")
+              f"weights rise smoothly toward the edge (cost scale {stage_cost:g}).", flush=True)
     # A RuntimeWarning about uncertified Jacobian columns is expected once the
     # optimizer leaves the seed and needs no action; see examples/README.md.
     problem = opt.VmecProblem.from_tuples(inp, stage_terms, max_mode=max_mode,
         vary_major_radius=VARY_MAJOR_RADIUS, use_ess=True, ess_alpha=ESS_ALPHA,
         restart_from=equilibrium, progress=True)
-    print(f"dof_names = {problem.dof_names}")
+    print(f"dof_names = {problem.dof_names}", flush=True)
     monitor.problem = problem
     if not ci_smoke:
         problem.compile_residual_and_jacobian()
     step = PARAMETER_STEP * problem.scales
+    print("Starting least-squares optimization", flush=True)
     result = least_squares(
         problem.residual, problem.x0, jac=problem.residual_jac,
         x_scale=step, bounds=(problem.x0 - MAX_PARAMETER_CHANGE * step,
@@ -205,11 +207,12 @@ for stage, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
 final_input = replace(inp,
     ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve", flush=True)
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
 final_total = report("final", final_equilibrium)["QS total"]
-print(f"\nQS total {final_total:.3e}")
+print(f"\nQS total {final_total:.3e}", flush=True)
 if USE_TRIAL_STABILITY:
     final_s = np.linspace(0.0, 1.0, int(final_input.ns_array[-1]))[2:-1]
     keep = final_s >= STABILITY_MIN_S
@@ -219,7 +222,7 @@ if USE_TRIAL_STABILITY:
         final_equilibrium.solution, final_equilibrium.solver_context, beta=TRIAL_BETA,
         shear_epsilon=SHEAR_EPSILON))[2:-1]
     print(f"Trial-pressure proxy on s >= {STABILITY_MIN_S:.1f}: "
-          f"min DMerc = {final_dmerc[keep].min():.3e}, max DR = {final_dr[keep].max():.3e}")
+          f"min DMerc = {final_dmerc[keep].min():.3e}, max DR = {final_dr[keep].max():.3e}", flush=True)
 
 ### Print, plot and save ######################################################
 
@@ -228,7 +231,7 @@ if USE_TRIAL_STABILITY:
 # plotted DMerc and DR carry their finite-pressure meaning.
 vacuum_input_path = final_input.to_indata(f"input.{VACUUM_NAME}")
 vacuum_wout_path = vj.write_wout(f"wout_{VACUUM_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {vacuum_input_path}\nWrote {vacuum_wout_path}")
+print(f"Wrote {vacuum_input_path}\nWrote {vacuum_wout_path}", flush=True)
 
 # A vacuum DMerc is only the formal zero-pressure limit.  Add TRIAL_BETA of
 # pressure, then polish the actual finite-beta DMerc and DR from coarse to
@@ -242,15 +245,18 @@ if not ci_smoke:
         pres_scale=CALIBRATION_PRES_SCALE,
         ns_array=np.array([CERTIFICATE_RESOLUTIONS[0]]),
         ftol_array=np.array([1.0e-12]), niter_array=np.array([8000]))
+    print("Running the equilibrium solve", flush=True)
     certificate = opt.solve_equilibrium(calibration_input, initial_state=equilibrium.solution)
     pressure_scale = calibration_input.pres_scale * TRIAL_BETA / float(certificate.wout.betatotal)
     for fraction in CONTINUATION_FRACTIONS:
         continuation_input = replace(calibration_input, pres_scale=fraction * pressure_scale)
+        print("Running the equilibrium solve", flush=True)
         certificate = opt.solve_equilibrium(continuation_input, initial_state=certificate.solution)
     for ns, max_nfev in zip(CERTIFICATE_RESOLUTIONS, CERTIFICATE_MAX_NFEV):
         certificate_input = replace(inp, pmass_type="power_series", am=am,
             pres_scale=pressure_scale, ns_array=np.array([ns]), ftol_array=np.array([1e-12]),
             niter_array=np.array([16000]))
+        print("Running the equilibrium solve", flush=True)
         certificate = opt.solve_equilibrium(certificate_input, initial_state=certificate.solution,
             raise_on_max_iterations=True)
         s = np.linspace(0.0, 1.0, ns)[2:-1]
@@ -276,7 +282,7 @@ if not ci_smoke:
                 smoothing=CERTIFICATE_SMOOTHING)
 
         print(f"Polishing the physical 0.1%-beta stability certificate at NS={ns}; "
-              f"the core s < {STABILITY_MIN_S:.1f} is excluded and edge weights increase smoothly.")
+              f"the core s < {STABILITY_MIN_S:.1f} is excluded and edge weights increase smoothly.", flush=True)
         certificate_terms = [*objective_function_terms,
             (finite_beta_dmerc, 0.0, CERTIFICATE_WEIGHT * shape / scale**2),
             (finite_beta_dr, 0.0, CERTIFICATE_WEIGHT * shape / scale**2)]
@@ -284,6 +290,7 @@ if not ci_smoke:
             max_mode=MAX_MODES[-1], use_ess=True, ess_alpha=ESS_ALPHA,
             restart_from=certificate, progress=True, evaluation_progress=True)
         step = CERTIFICATE_STEP * certificate_problem.scales
+        print("Starting least-squares optimization", flush=True)
         certificate_result = least_squares(certificate_problem.residual, certificate_problem.x0,
             jac=certificate_problem.residual_jac, x_scale=step,
             bounds=(certificate_problem.x0 - CERTIFICATE_MAX_CHANGE * step,
@@ -292,6 +299,7 @@ if not ci_smoke:
         certificate_input = certificate_problem.input_from_x(certificate_result.x)
         certificate = certificate_problem.equilibrium_from_x(certificate_result.x)
     certificate_input = replace(certificate_input, ftol_array=np.array([1e-14]))
+    print("Running the equilibrium solve", flush=True)
     certificate = opt.solve_equilibrium(certificate_input, initial_state=certificate.solution,
         verbose=True, raise_on_max_iterations=True)
     certificate_input_path = certificate_input.to_indata(f"input.{CERTIFICATE_NAME}")
@@ -304,18 +312,18 @@ if not ci_smoke:
         shear_epsilon=SHEAR_EPSILON))[2:-1]
     print(f"0.1%-beta certificate: beta={certificate.wout.betatotal:.4e}, "
           f"min DMerc={certificate_dmerc[keep].min():.3e}, "
-          f"max DR={certificate_dr[keep].max():.3e} on s >= {STABILITY_MIN_S:.1f}")
-    print(f"Wrote {certificate_input_path}\nWrote {certificate_wout_path}")
+          f"max DR={certificate_dr[keep].max():.3e} on s >= {STABILITY_MIN_S:.1f}", flush=True)
+    print(f"Wrote {certificate_input_path}\nWrote {certificate_wout_path}", flush=True)
     certificate_rows = [("certificate min DMerc", certificate_dmerc[keep].min(), 0.0, "min"),
                         ("certificate max DR", certificate_dr[keep].max(), 0.0, "max")]
 
 opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOOR,
                    well_floor=MAGNETIC_WELL_TARGET, extra=certificate_rows)
 
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 for path in vj.plot_wout(vacuum_wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)
 if certificate_wout_path is not None:
     for path in vj.plot_wout(certificate_wout_path, ".").values():
-        print(f"Wrote {path}")
+        print(f"Wrote {path}", flush=True)

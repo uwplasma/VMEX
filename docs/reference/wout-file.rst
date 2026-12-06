@@ -10,7 +10,7 @@ wout files
 
 :mod:`vmex.core.wout` writes the VMEC2000 netCDF schema with the names,
 dimensions, dtypes and units expected by simsopt, booz_xform and other
-VMEC-ecosystem tools.  A declared variable may be fill-valued where its
+tools that read VMEC output.  A declared variable may be fill-valued where its
 producer is not implemented; see :doc:`vmec2000-compatibility`.
 
 Build a wout from a solve in one call, then write it:

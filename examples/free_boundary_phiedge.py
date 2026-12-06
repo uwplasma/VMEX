@@ -30,7 +30,7 @@ COILS_FILE = DATA_DIR / "ESSOS_biot_savart_LandremanPaulQA.json"
 INPUT_FILE = DATA_DIR / "input.LandremanPaul2021_QA_lowres"
 
 # What the LCFS must match.  METRIC is one of
-#   "volume"      plasma volume [m^3]; an integral, robust to the solve history
+#   "volume"      plasma volume [m^3]; an integral independent of solve history
 #   "r_outboard"  LCFS R at theta = phi = 0 [m]; follows the soft m=1 shift, so
 #                 near the edge of the reachable window (about 1.277-1.308 m on
 #                 these coils) it can depend on warm vs cold starts
@@ -91,7 +91,7 @@ iterates = []
 def recorded_metric(trial, result):
     value = evaluate(trial, result)
     iterates.append((trial.phiedge, value, vj.wout_from_result(trial, result)))
-    print(f"  PHIEDGE = {trial.phiedge:.6f} Wb  ->  {value:.6f}")
+    print(f"  PHIEDGE = {trial.phiedge:.6f} Wb  ->  {value:.6f}", flush=True)
     return value
 
 
@@ -103,7 +103,7 @@ elapsed = time.perf_counter() - start
 
 ### Print, plot and save ######################################################
 
-print(f"PHIEDGE = {solved.phiedge:.6f} Wb after {len(iterates)} solves, {elapsed:.1f} s")
+print(f"PHIEDGE = {solved.phiedge:.6f} Wb after {len(iterates)} solves, {elapsed:.1f} s", flush=True)
 # The cold check climbs a radial ladder, as a cold VMEC start should: straight
 # onto ns = 31 it needs ~10k iterations on macOS arm64 and exceeds NITER on
 # Linux x86; the ladder converges in under a thousand.  Warm and cold states
@@ -111,13 +111,14 @@ print(f"PHIEDGE = {solved.phiedge:.6f} Wb after {len(iterates)} solves, {elapsed
 # which bounds how closely the cold check can reproduce the target.
 cold_input = replace(solved, ns_array=[NS // 3, 2 * NS // 3, NS],
                      ftol_array=[100 * FTOL, 10 * FTOL, FTOL], niter_array=[NITER] * 3)
+print("Running the free-boundary multigrid solve", flush=True)
 cold = evaluate(cold_input, vj.solve_free_boundary_multigrid(cold_input, external_field=coil_field))
-print(f"cold re-solve: {METRIC} = {cold:.6f} (relative error {abs(cold / TARGET - 1):.1e})")
+print(f"cold re-solve: {METRIC} = {cold:.6f} (relative error {abs(cold / TARGET - 1):.1e})", flush=True)
 wout = vj.wout_from_result(solved, result)
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 wout_path = vj.write_wout(OUTPUT_DIR / "wout_LandremanPaul_QA_phiedge.nc", wout)
-print(f"Wrote {wout_path}")
+print(f"Wrote {wout_path}", flush=True)
 
 if MAKE_PLOTS:
     import matplotlib
@@ -151,4 +152,4 @@ if MAKE_PLOTS:
     fig.canvas.draw()  # 32-color lossless WebP keeps the docs copy small
     Image.fromarray(np.asarray(fig.canvas.buffer_rgba())).convert("RGB").quantize(32).save(
         FIGURE, lossless=True, method=6)
-    print(f"Wrote {FIGURE}")
+    print(f"Wrote {FIGURE}", flush=True)

@@ -187,7 +187,7 @@ radial-axis diagnostics use the central 80% of the axial coordinate and
 ``end_collar`` the outer 20% nearest the two fixed cuts; the all-volume norm
 retains both. Constrained-data regions -- the frozen end cuts and the
 regularized axis -- are therefore visible next to the unconstrained bulk.
-Promotion additionally requires refinement evidence:
+Promotion requires refinement evidence:
 :func:`vmex.mirror.forces.refinement_convergence` reports per-step ratios and
 monotonicity for residuals from two or more resolutions; promotion combines
 the absolute gate (``0.05`` in the examples and tests) on the finest rung with
@@ -541,7 +541,7 @@ with VMEC. A straight segment can use cylindrical angle :math:`\phi` wherever
 :math:`d\phi/du=(x y'-y x')/R^2` is nonzero. For example,
 :math:`(x,y,z)=(R_0,u,0)` gives :math:`\phi=\arctan(u/R_0)` and
 :math:`R=R_0/\cos\phi`; straightness alone does not make the coordinate
-degenerate. A global VMEC representation additionally needs a single-valued
+degenerate. A global VMEC representation needs a single-valued
 :math:`R(\phi),Z(\phi)` around the circuit. Even when that condition holds,
 a finite Fourier basis approximates the leg/return junction, whereas the
 arc-length B-spline basis can preserve exactly collinear interior spans.

@@ -80,7 +80,7 @@ coils = Coils.from_json(str(COILS_FILE))
 currents = np.asarray(coils.currents)  # symmetry-expanded physical currents [A]
 mean_current = float(np.mean(np.abs(currents)))
 print(f"ESSOS coils: {currents.shape[0]} filaments after nfp={coils.nfp}/stellsym "
-      f"expansion, I ~ {mean_current:,.0f} A")
+      f"expansion, I ~ {mean_current:,.0f} A", flush=True)
 
 # Tabulate the coil field once onto a cylindrical grid bracketing the plasma
 # (R in [0.45, 1.55], Z in [-0.6, 0.6]), directly into an in-memory
@@ -128,12 +128,13 @@ def warm_boundary(inp_i, wout):
 ### Run the calibrated ramp ###################################################
 
 print(f"\n{'nominal':>8s} {'PRES_SCALE':>11s} {'actual beta':>12s} {'iters':>6s} "
-      f"{'fsq':>9s} {'aspect':>7s} {'axis R':>8s}")
+      f"{'fsq':>9s} {'aspect':>7s} {'axis R':>8s}", flush=True)
 rows, current = [], base
 for target in TARGET_BETAS:
     ps = target / SLOPE
     for attempt in range(CALIBRATION_ATTEMPTS):  # solve, read beta, rescale
         inp_i = replace(current, pres_scale=ps)
+        print("Running the free-boundary equilibrium solve", flush=True)
         res = vj.solve_free_boundary(inp_i, external_field=coil_field,
                                      error_on_no_convergence=False)
         wout = vj.wout_from_state(
@@ -147,7 +148,7 @@ for target in TARGET_BETAS:
     fsq = float(res.fsqr) + float(res.fsqz) + float(res.fsql)
     axis_r = float(np.sum(np.asarray(wout.raxis_cc)))  # axis R at phi = 0
     print(f"{target:7.1f}% {inp_i.pres_scale:11.1f} {beta:11.3f}% {int(res.iterations):6d} "
-          f"{fsq:9.1e} {float(wout.aspect):7.3f} {axis_r:8.4f}")
+          f"{fsq:9.1e} {float(wout.aspect):7.3f} {axis_r:8.4f}", flush=True)
     rows.append((target, inp_i.pres_scale, beta, axis_r, wout))
     current = warm_boundary(current, wout)  # ramp continuation
 
@@ -155,10 +156,10 @@ for target in TARGET_BETAS:
 
 dev = max(abs(beta / target - 1.0) for target, _ps, beta, _ar, _w in rows if target)
 print(f"\nactual betatotal within {100 * dev:.2f}% (relative) of every nominal target "
-      f"(tolerance {100 * BETA_RTOL:g}%): {'met' if dev <= BETA_RTOL else 'NOT met'}")
+      f"(tolerance {100 * BETA_RTOL:g}%): {'met' if dev <= BETA_RTOL else 'NOT met'}", flush=True)
 if len(rows) > 1:
     shift = rows[-1][3] - rows[0][3]
-    print(f"magnetic axis Shafranov-shifted {shift * 100:+.2f} cm at fixed coil currents")
+    print(f"magnetic axis Shafranov-shifted {shift * 100:+.2f} cm at fixed coil currents", flush=True)
 
 if MAKE_FIGURE:
     import matplotlib
@@ -187,4 +188,4 @@ if MAKE_FIGURE:
     fig.suptitle("Free-boundary LP-QA from ESSOS coils (tabulated to an in-memory mgrid)")
     fig.tight_layout()
     fig.savefig(FIGURE_PATH, pil_kwargs={"lossless": True})
-    print(f"Wrote {FIGURE_PATH}")
+    print(f"Wrote {FIGURE_PATH}", flush=True)

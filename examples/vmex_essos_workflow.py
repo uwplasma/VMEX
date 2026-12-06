@@ -10,8 +10,8 @@ The seams are directional, and this script walks both of them once:
    ``d(theta)/d(phi)`` is the rotational transform, compared against the wout
    ``iotaf`` vmex computed independently.
 2. **ESSOS -> vmex.**  ``vj.MgridField.from_coils`` tabulates an ESSOS coil
-   set's Biot-Savart field onto a cylindrical grid, giving the external field
-   a free-boundary solve consumes.  We measure the tabulation error against
+   set's Biot-Savart field onto the cylindrical grid a free-boundary solve
+   uses as its external field.  We measure the tabulation error against
    direct Biot-Savart, then solve a vacuum free boundary with it -- the LCFS
    is found by the coils rather than prescribed.
 
@@ -121,29 +121,29 @@ def report_handoff(wout, label):
                                 np.asarray(wout.iotaf)))
 
     turns = float(np.abs(traj[0, -1, 2] - traj[0, 0, 2]) / (2.0 * np.pi))
-    print(f"  {label}: LCFS transfer error {lcfs_error:.2e} m")
-    print(f"  {label}: {N_LINES} field lines x {turns:.1f} toroidal turns at s={S_TRACE}")
+    print(f"  {label}: LCFS transfer error {lcfs_error:.2e} m", flush=True)
+    print(f"  {label}: {N_LINES} field lines x {turns:.1f} toroidal turns at s={S_TRACE}", flush=True)
     print(f"  {label}: iota traced {iota_traced.mean():.6f} +- {iota_traced.std():.1e}"
-          f"  vs wout {iota_wout:.6f}  (rel. {abs(iota_traced.mean() / iota_wout - 1):.1e})")
+          f"  vs wout {iota_wout:.6f}  (rel. {abs(iota_traced.mean() / iota_wout - 1):.1e})", flush=True)
     return traj
 
 
 # --------------------------- 1. vmex -> ESSOS -------------------------------
-print("1. vmex fixed-boundary solve -> essos.fields.Vmec")
+print("1. vmex fixed-boundary solve -> essos.fields.Vmec", flush=True)
 inp = dataclasses.replace(
     vj.VmecInput.from_file(INPUT_FILE).change_resolution(mpol=MPOL, ntor=NTOR),
     ns_array=NS_LADDER, niter_array=[4000] * len(NS_LADDER), ftol_array=FTOL)
 fixed, res = solve_and_export(inp)
 print(f"  converged = {bool(res.converged)}, ns = {int(fixed.ns)}, "
-      f"aspect = {float(fixed.aspect):.3f}")
+      f"aspect = {float(fixed.aspect):.3f}", flush=True)
 traj_fixed = report_handoff(fixed, "fixed")
 
 # --------------------------- 2. ESSOS -> vmex -------------------------------
-print("\n2. essos.coils.Coils -> vj.MgridField -> vmex free boundary")
+print("\n2. essos.coils.Coils -> vj.MgridField -> vmex free boundary", flush=True)
 coils = Coils.from_json(str(COILS_JSON))
 coil_field = vj.MgridField.from_coils(coils, **GRID)
 print(f"  {np.asarray(coils.currents).size} filaments tabulated onto "
-      f"{GRID['ir']}x{GRID['kp']}x{GRID['jz']} (R, phi, Z)")
+      f"{GRID['ir']}x{GRID['kp']}x{GRID['jz']} (R, phi, Z)", flush=True)
 
 # The free-boundary deck reuses the fixed-boundary shape only as an initial
 # guess; PHIEDGE is the flux these coil currents actually hold, and NZETA is
@@ -153,7 +153,7 @@ free_inp = dataclasses.replace(
     phiedge=PHIEDGE_FREE)
 free, res = solve_and_export(free_inp, external_field=coil_field)
 print(f"  converged = {bool(res.converged)}, ns = {int(free.ns)}, "
-      f"aspect = {float(free.aspect):.3f}, LCFS solved for by NESTOR")
+      f"aspect = {float(free.aspect):.3f}, LCFS solved for by NESTOR", flush=True)
 
 # What did the tabulation cost in accuracy?  NESTOR only ever evaluates the
 # external field on the plasma boundary, so compare the interpolated field
@@ -178,7 +178,7 @@ b_grid = np.stack([np.asarray(c) for c in coil_field.b_cyl(
 tab_error = (np.linalg.norm(b_grid - b_direct, axis=1)
              / np.linalg.norm(b_direct, axis=1))
 print(f"  tabulation vs direct Biot-Savart on the LCFS: "
-      f"{np.median(tab_error):.2e} median, {tab_error.max():.2e} max (relative)")
+      f"{np.median(tab_error):.2e} median, {tab_error.max():.2e} max (relative)", flush=True)
 
 # These coils were optimized for this boundary, so the shape the solver finds
 # should be the shape it was handed -- at a different field scale, since
@@ -187,10 +187,10 @@ R_f, Z_f = surface_rz(fixed, s_index=-1, theta=theta_s, phi=phi_s)
 shape_gap = float(np.max(np.hypot(R_s - R_f, Z_s - Z_f)))
 print(f"  free LCFS sits {100.0 * shape_gap:.1f} cm from the prescribed one "
       f"({100.0 * shape_gap / float(free.Aminor_p):.0f}% of the minor radius); "
-      f"|B| on axis {abs(float(free.b0)):.3f} T against {abs(float(fixed.b0)):.3f} T")
+      f"|B| on axis {abs(float(free.b0)):.3f} T against {abs(float(fixed.b0)):.3f} T", flush=True)
 
 # --------------------------- 3. loop closed ---------------------------------
-print("\n3. the coil-held equilibrium goes back across the same seam")
+print("\n3. the coil-held equilibrium goes back across the same seam", flush=True)
 traj_free = report_handoff(free, "free")
 
 # --------------------------- figure (skipped in CI) -------------------------
@@ -229,4 +229,4 @@ if not CI:
     fig.tight_layout()
     fig_path = OUT_DIR / "vmex_essos_workflow.png"
     fig.savefig(fig_path)
-    print(f"\nwrote {fig_path}")
+    print(f"\nwrote {fig_path}", flush=True)

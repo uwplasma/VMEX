@@ -188,8 +188,10 @@ inp = replace(inp, ns_array=np.array([STAGE_NS]), ftol_array=np.array([STAGE_FTO
               am=am, pres_scale=2 * ELEMENTARY_CHARGE * n0 * T0, ncurr=1,
               pcurr_type="power_series", ac=ac, curtor=0.0)
 # The limits below come from the vacuum design.
+print("Running the equilibrium solve", flush=True)
 vacuum = opt.solve_equilibrium(replace(inp, pres_scale=0.0))
 seed_state, seed_context = vacuum.solution, vacuum.solver_context
+print("Running the equilibrium solve", flush=True)
 equilibrium = opt.solve_equilibrium(inp)
 if ASPECT_TARGET is None:
     ASPECT_TARGET = float(opt.aspect_ratio(seed_state, seed_context))
@@ -198,7 +200,7 @@ if IOTA_FLOOR is None:
 if MIRROR_LIMIT is None:
     MIRROR_LIMIT = float(opt.mirror_ratio(seed_state, seed_context))
 print(f"holding aspect {ASPECT_TARGET:.3f}, min |iota| >= {IOTA_FLOOR:.3f}, "
-      f"mirror <= {MIRROR_LIMIT:.3f}")
+      f"mirror <= {MIRROR_LIMIT:.3f}", flush=True)
 
 ### Set up the objective ######################################################
 
@@ -258,7 +260,7 @@ monitor = opt.OptimizationMonitor()
 ### Run the optimization ######################################################
 
 for stage, (beta, max_mode, max_nfev, n_spline) in enumerate(STAGES):
-    print(f"\n===== QI stage {stage}: beta = {beta:.1%}, max_mode = {max_mode} =====")
+    print(f"\n===== QI stage {stage}: beta = {beta:.1%}, max_mode = {max_mode} =====", flush=True)
     # Recalibrate the pressure to this stage's beta: at fixed flux beta is
     # proportional to the pressure, and n0 T0 carries it.
     scale = beta / float(equilibrium.wout.betatotal)
@@ -271,6 +273,7 @@ for stage, (beta, max_mode, max_nfev, n_spline) in enumerate(STAGES):
     # Solve at the new pressure before anything reads the equilibrium: a
     # stage's hot start from the old pressure is not a converged state, and the
     # Redl current of an unconverged state is wrong.
+    print("Running the equilibrium solve", flush=True)
     equilibrium = opt.solve_equilibrium(inp, initial_state=equilibrium.solution)
     use_dkx = BOOTSTRAP == "dkx" and stage >= len(STAGES) - DKX_FINAL_STAGES
     if BOOTSTRAP != "none" and not (use_dkx and stage > 0):
@@ -330,6 +333,7 @@ for stage, (beta, max_mode, max_nfev, n_spline) in enumerate(STAGES):
     current_dofs = 0
     if BOOTSTRAP != "none":
         inp = opt.resample_current_profile(inp, n_spline)
+        print("Running the equilibrium solve", flush=True)
         equilibrium = opt.solve_equilibrium(inp, initial_state=equilibrium.solution)
         current_dofs = n_spline - 1
     # A RuntimeWarning about uncertified Jacobian columns is expected once the
@@ -338,11 +342,12 @@ for stage, (beta, max_mode, max_nfev, n_spline) in enumerate(STAGES):
         inp, terms, max_mode=max_mode, current_dofs=current_dofs,
         vary_major_radius=VARY_MAJOR_RADIUS, use_ess=True, restart_from=equilibrium,
         progress=not ci_smoke, evaluation_progress=not ci_smoke)
-    print(f"dof_names = {problem.dof_names}")
+    print(f"dof_names = {problem.dof_names}", flush=True)
     monitor.problem = problem
     step = PARAMETER_STEP * problem.scales
     if BOOTSTRAP != "none":
         step[-n_spline:] = CURRENT_PARAMETER_STEP  # n-1 spline shapes plus CURTOR
+    print("Starting least-squares optimization", flush=True)
     result = least_squares(
         problem.residual, problem.x0, jac=problem.residual_jac, x_scale=step,
         bounds=(problem.x0 - MAX_PARAMETER_CHANGE * step,
@@ -357,26 +362,27 @@ for stage, (beta, max_mode, max_nfev, n_spline) in enumerate(STAGES):
     # tolerance, and save it so each beta of the ladder has its own deck.
     final_input = replace(inp, ns_array=np.array([FINAL_NS]),
         ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+    print("Running the equilibrium solve", flush=True)
     final_equilibrium = opt.solve_equilibrium(
         final_input, initial_state=equilibrium.solution, verbose=not ci_smoke,
         raise_on_max_iterations=False)
     # A stage with a current can stall above FINAL_FTOL (the NFP 3 deck at 5 %
     # reaches 4e-12 in 30000 iterations), so the residual is reported, not required.
     print(f"verification solve: ns = {FINAL_NS}, fsq = {float(final_equilibrium.wout.fsqr):.1e}, "
-          f"ftol = {FINAL_FTOL:.0e}")
+          f"ftol = {FINAL_FTOL:.0e}", flush=True)
     report("final" if stage == len(STAGES) - 1 else f"stage {stage} final", final_equilibrium)
     name = f"{OUTPUT_NAME}_stage{stage}"
-    print(f"Wrote {final_input.to_indata(f'input.{name}')}")
-    print(f"Wrote {vj.write_wout(f'wout_{name}.nc', final_equilibrium.wout)}")
+    print(f"Wrote {final_input.to_indata(f'input.{name}')}", flush=True)
+    print(f"Wrote {vj.write_wout(f'wout_{name}.nc', final_equilibrium.wout)}", flush=True)
 
 ### Print, plot and save ######################################################
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}")
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 vj.plot_bootstrap_current(CURRENT_FIGURE, final_equilibrium, bootstrap)
-print(f"Wrote {CURRENT_FIGURE}")
+print(f"Wrote {CURRENT_FIGURE}", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

@@ -101,25 +101,26 @@ X = np.vstack((np.zeros(len(DOF_NAMES)),
 Y = np.array([measure(x) for x in X])
 train = np.ones(len(X), bool)
 train[1 + np.random.default_rng(SEED).permutation(len(X) - 1)[:(len(X) - 1) // 4]] = False
-print(f"{len(X)} samples, {np.isfinite(Y).all(axis=1).sum()} solved")
+print(f"{len(X)} samples, {np.isfinite(Y).all(axis=1).sum()} solved", flush=True)
 weights = fit()
 test = np.flatnonzero(~train & np.isfinite(Y).all(axis=1))
 rmse = np.sqrt(np.mean((features(X[test]) @ weights - Y[test]) ** 2, axis=0))
 baseline = np.sqrt(np.mean((Y[train & np.isfinite(Y).all(axis=1)].mean(axis=0) - Y[test]) ** 2, axis=0))
 for name, error, reference in zip(LABELS, rmse, baseline):
-    print(f"{name}: held-out RMSE {error:.3g} (training-mean baseline {reference:.3g})")
+    print(f"{name}: held-out RMSE {error:.3g} (training-mean baseline {reference:.3g})", flush=True)
 predictions = features(X[test]) @ weights
 
 # Active steps: screen a Sobol pool, polish the best points inside the box, verify the winner.
 for step in range(ACTIVE_STEPS):
     pool = 2 * qmc.Sobol(len(DOF_NAMES), seed=SEED + 1 + step).random_base2(11) - 1
     starts = pool[np.argsort(surrogate_loss(pool))[:8]]
+    print("Starting optimization", flush=True)
     polished = [minimize(lambda x: surrogate_loss(x)[0], s, method="L-BFGS-B",
                          bounds=[(-1, 1)] * len(DOF_NAMES)).x for s in starts]
     x = min(polished, key=lambda s: surrogate_loss(s)[0])
     y = measure(x)
     print(f"active {step + 1}/{ACTIVE_STEPS}: predicted loss {surrogate_loss(x)[0]:.4g}, "
-          f"verified loss {design_loss(*y[:2]):.4g}")
+          f"verified loss {design_loss(*y[:2]):.4g}", flush=True)
     X, Y, train = np.vstack((X, x)), np.vstack((Y, y)), np.append(train, True)
     weights = fit()
 
@@ -127,7 +128,7 @@ losses = design_loss(Y[:, 0], Y[:, 1])               # NaN where a solve failed
 proposals = losses[len(X) - ACTIVE_STEPS:]
 best = len(X) - ACTIVE_STEPS + int(np.argmin(np.where(np.isfinite(proposals), proposals, np.inf)))
 selected = X[best] if losses[best] < losses[0] else X[0]
-print(f"Verified loss: seed {losses[0]:.4g}, selected {min(losses[best], losses[0]):.4g}")
+print(f"Verified loss: seed {losses[0]:.4g}, selected {min(losses[best], losses[0]):.4g}", flush=True)
 input_from_x(selected).to_indata(OUTPUT_DIR / "input.database_selected")
 np.savez_compressed(OUTPUT_DIR / "database.npz", X=X, Y=Y, train=train, labels=LABELS,
                     weights=weights, rmse=rmse, baseline=baseline, selected=selected)
@@ -140,6 +141,7 @@ axes[0].set(xlabel="Held-out aspect ratio", ylabel="Surrogate", title="Held-out 
 axes[1].semilogy(np.minimum.accumulate(proposals), "o-")
 axes[1].set(xlabel="Active step", ylabel="Best verified loss", title="Verified proposals")
 for x, style, label in ((X[0], "-", "Seed"), (selected, "--", "Selected")):
+    print("Running the equilibrium solve", flush=True)
     wout = opt.solve_equilibrium(input_from_x(x), raise_on_max_iterations=True).wout
     r, z = surface_rz(wout, s_index=wout.ns - 1, theta=np.linspace(0, 2 * np.pi, 200),
                       phi=np.array([0.18 * 2 * np.pi / wout.nfp]))
@@ -148,4 +150,4 @@ axes[2].set(xlabel="R [m]", ylabel="Z [m]", aspect="equal", title="Boundary at 0
 axes[2].legend(frameon=False)
 fig.tight_layout()
 fig.savefig(OUTPUT_DIR / "database.png", dpi=150)
-print(f"Wrote {OUTPUT_DIR.resolve()}")
+print(f"Wrote {OUTPUT_DIR.resolve()}", flush=True)

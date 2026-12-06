@@ -41,7 +41,7 @@ period) with VMEC's symmetry-reduced theta extent. The analysis transform
 :doc:`variational-problem`, built from precomputed trig tables
 (``fixaray.f``) in :mod:`vmex.core.fourier`; the transforms
 (``totzsps/totzspa`` synthesis, ``tomnsps/tomnspa`` analysis) are batched
-``dot_general`` matmuls in :mod:`vmex.core.transforms` — GEMM-friendly
+``dot_general`` matmuls in :mod:`vmex.core.transforms`, GEMM-friendly
 and XLA-fusable while matching VMEC2000 normalization exactly.
 
 Geometry pipeline

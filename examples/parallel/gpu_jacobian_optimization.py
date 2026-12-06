@@ -82,14 +82,15 @@ for name, problem in (("exact, " + JACOBIAN_DEVICE, exact), ("finite differences
     residual, jacobian = problem.residual_and_jac(x1)
     gradients.append(jacobian.T @ residual)  # gradient of the cost 0.5 |r|^2
     print(f"{name:>20}: {time.perf_counter() - started:6.2f} s for {x0.size} columns, "
-          f"cost {0.5 * residual @ residual:.6e}")
+          f"cost {0.5 * residual @ residual:.6e}", flush=True)
 error = np.linalg.norm(gradients[1] - gradients[0]) / np.linalg.norm(gradients[0])
-print(f"relative difference of the two cost gradients: {error:.1e}")
+print(f"relative difference of the two cost gradients: {error:.1e}", flush=True)
 
 ### Optimize with the exact Jacobian ##########################################
 
 started = time.perf_counter()
+print("Starting least-squares optimization", flush=True)
 fit = least_squares(exact.residual, x0, jac=exact.residual_jac, max_nfev=MAX_NFEV, x_scale="jac")
 print(f"cost {0.5 * np.dot(exact.residual(x0), exact.residual(x0)):.4e} -> {fit.cost:.4e} "
-      f"in {fit.nfev} evaluations, {time.perf_counter() - started:.1f} s")
+      f"in {fit.nfev} evaluations, {time.perf_counter() - started:.1f} s", flush=True)
 np.save(f"{OUTPUT_NAME}_x.npy", fit.x)

@@ -67,7 +67,7 @@ if ci_smoke:
 ###############################################################################
 
 if importlib.util.find_spec("mrx") is None:
-    print(f"MRX is not installed; install its source revision (Python >= 3.11): {MRX_INSTALL}")
+    print(f"MRX is not installed; install its source revision (Python >= 3.11): {MRX_INSTALL}", flush=True)
     sys.exit(0)
 
 MU0 = 4e-7 * np.pi
@@ -78,12 +78,12 @@ mrx_path = OUTPUT_DIR / f"mrx_field_{MRX_REVISION[:8]}_ns{NS_ARRAY[-1]}.npz"
 ### VMEX ######################################################################
 
 if REUSE_OUTPUTS and wout_path.exists():
-    print(f"Reusing {wout_path}")
+    print(f"Reusing {wout_path}", flush=True)
 else:
     inp = replace(vj.VmecInput.from_file(INPUT_FILE), ns_array=np.array(NS_ARRAY),
                   ftol_array=np.array(FTOL_ARRAY), niter_array=np.array(NITER_ARRAY))
     result = vj.solve_multigrid(inp, verbose=not ci_smoke)
-    print(f"VMEX ns={NS_ARRAY[-1]}: converged = {result.converged}, fsqr = {float(result.fsqr):.2e}")
+    print(f"VMEX ns={NS_ARRAY[-1]}: converged = {result.converged}, fsqr = {float(result.fsqr):.2e}", flush=True)
     vj.write_wout(wout_path, vj.wout_from_result(inp, result))
 wout = vj.read_wout(wout_path)
 ns, nfp = int(wout.ns), int(wout.nfp)
@@ -106,7 +106,7 @@ def vmex_modB(s, theta, phi):
 
 vmex_I = 2 * np.pi * np.abs(wout.bsubumnc[1:, 0]) / MU0     # Ampere: I(s) = 2 pi <B_u> / mu0
 print(f"VMEX: iota axis/edge = {abs(wout.iotaf[0]):.4f}/{abs(wout.iotaf[-1]):.4f}, "
-      f"beta = {float(wout.betatotal):.4f}, I(edge) = {vmex_I[-1] / 1e3:.1f} kA")
+      f"beta = {float(wout.betatotal):.4f}, I(edge) = {vmex_I[-1] / 1e3:.1f} kA", flush=True)
 
 ### MRX #######################################################################
 
@@ -135,7 +135,7 @@ seq = cfg.geometry.build()
 compute_nullspaces(seq)
 B0, _ = initial_field(seq)
 if REUSE_OUTPUTS and mrx_path.exists():
-    print(f"Reusing {mrx_path}")
+    print(f"Reusing {mrx_path}", flush=True)
     saved = np.load(mrx_path)
     B, summary = jnp.asarray(saved["B"]), {k: float(saved[k]) for k in saved.files if k != "B"}
 else:
@@ -154,7 +154,7 @@ _, _, J, _ = compute_force(B, seq)
 p_w = weak_pressure(J, B, seq)
 summary["beta"] = float(beta_vol(B, p_w, seq))
 print(f"MRX: force residual {summary['resid']:.1e}, |div B| {summary['div']:.0e}, "
-      f"helicity drift {summary['dH']:+.0e}, beta_vol {summary['beta0']:.4f} -> {summary['beta']:.4f}")
+      f"helicity drift {summary['dH']:+.0e}, beta_vol {summary['beta0']:.4f} -> {summary['beta']:.4f}", flush=True)
 
 # The amplitude: the toroidal flux through zeta = 0 is the integral of the
 # logical component B^zeta over (r, theta) in [0, 1]^2.
@@ -256,7 +256,7 @@ fig.suptitle(f"QA, 2.5% beta with bootstrap current: VMEX (ns={ns}) and MRX "
              "for ns = 65, 129, 257; continuum limit unresolved", fontsize=11)
 figure_path = OUTPUT_DIR / "vmex_mrx_comparison.png"
 fig.savefig(figure_path, dpi=150)
-print(f"Wrote {figure_path}")
+print(f"Wrote {figure_path}", flush=True)
 if not ci_smoke:
     # The docs copy: docs/_static/figures/readme_vmex_mrx_comparison.webp.
     fig.savefig(OUTPUT_DIR / "readme_vmex_mrx_comparison.webp", dpi=90,
@@ -265,8 +265,8 @@ if not ci_smoke:
 core = rho >= 0.3
 print(f"MRX: iota at seed r = {rho_mrx.min():.2f}/{rho_mrx.max():.2f}: "
       f"{iota_mrx[inner]:.4f}/{iota_mrx[rho_mrx.argmax()]:.4f}" if inner is not None
-      else "MRX: no regular field line")
+      else "MRX: no regular field line", flush=True)
 print(f"MRX: I(r = {rho[-1]:.2f}) = {mrx_I[-1] / 1e3:.1f} kA, "
-      f"VMEX: I(rho = {rho[-1]:.2f}) = {np.interp(rho[-1]**2, s_half, vmex_I) / 1e3:.1f} kA")
+      f"VMEX: I(rho = {rho[-1]:.2f}) = {np.interp(rho[-1]**2, s_half, vmex_I) / 1e3:.1f} kA", flush=True)
 print(f"|B| difference MRX vs VMEX at phi = 0: rms {np.sqrt(np.mean(dB[core]**2)):.1e}, "
-      f"max {dB[core].max():.1e} for rho >= 0.3; max {dB[~core].max():.1e} for rho < 0.3")
+      f"max {dB[core].max():.1e} for rho >= 0.3; max {dB[~core].max():.1e} for rho < 0.3", flush=True)

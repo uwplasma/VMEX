@@ -1,7 +1,7 @@
 Confinement physics: quasisymmetry, omnigenity, stability
 =========================================================
 
-The pages :doc:`variational-problem` and :doc:`iteration` derive the *solver* physics —
+The pages :doc:`variational-problem` and :doc:`iteration` derive the *solver* physics.
 the energy functional whose stationary point is an equilibrium, and the
 numerics that find it. This page derives the **target functionals** that a
 stellarator-design campaign puts in front of that equilibrium: the confinement
@@ -98,7 +98,7 @@ the angle bracket being the surface average over the original
 :math:`(\theta,\zeta)` grid. These are the ``bmnc_b`` coefficients (physical
 mode numbers ``xm_b``, ``xn_b``) consumed by every metric below.
 
-One transform implementation — ``booz_xform_jax``'s — executes these
+One transform implementation (``booz_xform_jax``'s) executes these
 equations; vmex only feeds it. The host driver
 :func:`vmex.core.boozer.run_booz_xform` calls it on a ``wout_*.nc`` file and
 writes a standard ``boozmn_*.nc`` (used by ``vmex --booz`` and by
@@ -106,7 +106,7 @@ writes a standard ``boozmn_*.nc`` (used by ``vmex --booz`` and by
 traceable :func:`~vmex.core.omnigenity.boozer_spectrum_state` calls the same
 jittable kernel in memory on wout-convention tables built from the solver's
 internal state (:func:`~vmex.core.boozer_tables.boozer_input_tables`), so
-the Boozer spectrum — and any metric built on it — carries exact implicit
+the Boozer spectrum (and any metric built on it) carries exact implicit
 gradients. The two routes differ only through the table construction (the
 wout file stores half-mesh finite-difference averages of some families) and
 agree on the bundled QI deck to a measured :math:`1.7\times10^{-6}\,B_{00}`
@@ -198,13 +198,13 @@ invariant
    \mathcal J_\parallel(s,\alpha;B^*) = \oint v_\parallel\,d\ell,
    \qquad v_\parallel \propto \sqrt{1 - B/B^*},
 
-is a flux function — independent of the field-line label :math:`\alpha` at every
+is a flux function, independent of the field-line label :math:`\alpha` at every
 trapping level :math:`B^*`. Every quasisymmetric field is omnigenous; the
 converse is not true, which leaves omnigenity the larger (and for
 poloidally-closed contours, bootstrap-suppressing) design space. A **quasi-
 isodynamic** (QI) field is an omnigenous field whose :math:`|B|` contours close
 **poloidally** (:math:`M=0`), so that the trapped-particle precession is purely
-poloidal and the bootstrap current is small by construction — the target of the
+poloidal and the bootstrap current is small by construction. This is the target of the
 nfp1–nfp4 decks in ``examples/data/``.
 
 .. _confinement-mapped-pwo:
@@ -369,7 +369,7 @@ surrogate distilled from level-set conditions used by the
 *constructed-QI-target* method of Goodman *et al.* (2023). On each surface,
 :math:`|B|` is sampled along Boozer field lines
 :math:`\theta_B=\alpha+\iota\phi_B` over one field period, and three families of
-residual — each an **exact zero of an exactly QI field** — are stacked:
+residual (each an **exact zero of an exactly QI field**) are stacked:
 
 * **Bounce-distance uniformity** (``well_weight``). For every trapping level
   :math:`B^*`, the distance :math:`\delta(\alpha,B^*)` between the two monotone
@@ -380,12 +380,12 @@ residual — each an **exact zero of an exactly QI field** — are stacked:
   differentiable.
 
 * **Extremum alignment** (``extremum_weight``). The per-field-line
-  :math:`B_{\min}` and :math:`B_{\max}` minus their field-line averages —
+  :math:`B_{\min}` and :math:`B_{\max}` minus their field-line averages.
   poloidal closure of the extremal :math:`|B|` contours (Goodman's "align the
   maxima" step; also the flat-:math:`B_{\max}` condition of Dudt *et al.* 2024).
 
 * **Single-well monotonicity** (``squash_weight``). The pointwise distance
-  between :math:`|B|` and its monotone branch envelopes — Goodman's "squash"
+  between :math:`|B|` and its monotone branch envelopes, Goodman's "squash"
   distance, which penalizes side wells (more than one magnetic well per period).
 
 Every operation (sigmoid occupancies, running maxima, level-space quadrature) is
@@ -458,7 +458,7 @@ radial-pitch blocks excluded by topology guards. Fractions are uniform over
 the supplied pitch samples by default; ``pitch_weights`` accepts user
 quadrature weights. These values are not the bounce-time-weighted Maxwellian
 phase-space fraction :math:`f_J` defined by Rodríguez and Plunk. That
-diagnostic additionally requires radial and pitch integration weighted by the
+diagnostic requires radial and pitch integration weighted by the
 normalized bounce time.
 
 VMEX carries the VMEC sign convention through the intermediate derivative:
@@ -549,8 +549,8 @@ non-omnigenous result; the five-minute default runs the middle stage alone at
 the seed's pitch. The script raises if the incoming wells cannot be resolved
 at that pitch.
 The final ``plot_wout(..., j_pitch=pitch)`` call passes that same pitch to the
-polar :math:`J(\alpha,s)` panel, providing a visual diagnostic of :math:`J`
-on the sampled pitch, surfaces, and field-line labels.
+polar :math:`J(\alpha,s)` panel. The panel shows :math:`J` on the sampled
+pitch, surfaces, and field-line labels.
 
 .. _confinement-qi-fidelity:
 
@@ -576,7 +576,7 @@ Mercier criterion
 ~~~~~~~~~~~~~~~~~~
 
 The Mercier criterion is the ideal-MHD stability condition for localized
-interchange modes resonant on a rational surface — the toroidal generalization
+interchange modes resonant on a rational surface, the toroidal generalization
 of the Suydam criterion. Following Glasser–Greene–Johnson, the surface is
 Mercier-**stable** where
 
@@ -722,8 +722,8 @@ asymmetric :math:`D_R` values inherit the corresponding sensitivity.
 Magnetic well
 ~~~~~~~~~~~~~~
 
-The dominant stabilizing ingredient of :math:`D_{\mathrm{well}}` — the sign of
-:math:`V''(s)` — is also useful on its own as a cheap, fully traceable proxy.
+The dominant stabilizing ingredient of :math:`D_{\mathrm{well}}` (the sign of
+:math:`V''(s)`) is also useful on its own as a cheap, fully traceable proxy.
 The ``--plot`` summary shows this dimensional derivative directly, labeled
 :math:`V''(s)` (magnetic well), and aligns its zero with the stability-index
 axis. Negative values denote a well and positive values a hill.
@@ -758,7 +758,7 @@ vacuum-well measure
 
 with :math:`V'=dV/ds` extrapolated from the half-mesh differential volume
 :math:`vp` (VMEC ``bcovar.f``). Positive :math:`W` means :math:`V'` decreases
-outward — a magnetic well, favorable for interchange stability — matching
+outward (a magnetic well, favorable for interchange stability) matching
 simsopt's ``vacuum_well``. Being a pure
 ``(equilibrium_state, solver_context)`` function it carries
 exact implicit gradients and is a cheaper Mercier-adjacent target. Near-axis

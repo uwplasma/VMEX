@@ -1,7 +1,7 @@
 # Run a free-boundary equilibrium
 
-Set `LFREEB = T` and supply the external field — a MAKEGRID `mgrid` file
-with `EXTCUR` currents, or ESSOS coils directly — and VMEC finds the plasma
+Set `LFREEB = T` and supply the external field, a MAKEGRID `mgrid` file
+with `EXTCUR` currents, or ESSOS coils directly, and VMEC finds the plasma
 boundary that balances against it: the last closed flux surface is an
 output, not an input.
 
@@ -44,7 +44,7 @@ vmex input.case --coils coils.json
 
 The coils' Biot-Savart field is tabulated once into an in-memory
 {class}`~vmex.core.mgrid.MgridField` via
-{meth}`~vmex.core.mgrid.MgridField.from_coils` — no temporary mgrid file.
+{meth}`~vmex.core.mgrid.MgridField.from_coils`, no temporary mgrid file.
 In Python the same call takes an `essos.coils.Coils` object directly
 ({doc}`use-essos-fields-and-coils`). The underlying
 {meth}`~vmex.core.mgrid.MgridField.from_cartesian_field` adapter also accepts
@@ -96,17 +96,17 @@ table, as VMEC2000 does in every `mgrid_mode`.
 
 ## Key knobs
 
-- `EXTCUR` — coil-group currents scaling the mgrid field. Entries missing
+- `EXTCUR`, coil-group currents scaling the mgrid field. Entries missing
   for the mgrid's coil groups count as zero, as in VMEC2000; a nonzero entry
   beyond them (a deck written for another mgrid) stops the run, where
   VMEC2000 would silently ignore it. When the first NESTOR update finds the
   vacuum field's circulation differing from the toroidal current by more than
   1 % of R*BTOR (VMEC++'s `I_TOR` check), VMEX warns: the boundary may enclose
   a coil, or the table is not a pure vacuum field.
-- `NVACSKIP` — iterations between full NESTOR solves; between them, cheap
+- `NVACSKIP`, iterations between full NESTOR solves; between them, cheap
   incremental updates reuse the factored potential matrix, and the cadence
   adapts toward convergence ({doc}`/explanation/nestor-vacuum`).
-- `--jacobian-retries` — free-boundary recovery after the 75-reset condition
+- `--jacobian-retries`, free-boundary recovery after the 75-reset condition
   rebuilds the axis filament and NESTOR structures before continuing
   ({doc}`troubleshoot`).
 

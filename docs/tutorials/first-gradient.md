@@ -1,7 +1,7 @@
 # Differentiate an equilibrium
 
-In this lesson you compute an exact derivative of a converged equilibrium —
-`d(aspect ratio)/d(boundary coefficient)` — with `jax.grad`, and check it
+In this lesson you compute an exact derivative of a converged equilibrium.
+`d(aspect ratio)/d(boundary coefficient)`, with `jax.grad`, and check it
 against finite differences.
 
 ## The three lines that matter

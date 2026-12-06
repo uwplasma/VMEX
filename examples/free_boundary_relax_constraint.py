@@ -94,13 +94,14 @@ def b_error(res):
     return errors
 
 
+print(f"Running the free-boundary equilibrium solve on {jax.default_backend()}", flush=True)
 converged = vj.solve_free_boundary(inp, external_field=field, error_on_no_convergence=False, verbose=True)
 relaxed = vj.relax_free_boundary_constraint(inp, converged, external_field=field,
                                             iterations=RELAX_ITERATIONS, verbose=True)
 
-print(f"\nmax |B|/|B_coils| - 1 (MPOL = {MPOL}, NTOR = {NTOR}, NS = {NS})")
-print(f"{'':>10s} {'fsq':>8s} " + " ".join(f"{'s = ' + format(s, 'g'):>10s}" for s in SURFACES))
+print(f"\nmax |B|/|B_coils| - 1 (MPOL = {MPOL}, NTOR = {NTOR}, NS = {NS})", flush=True)
+print(f"{'':>10s} {'fsq':>8s} " + " ".join(f"{'s = ' + format(s, 'g'):>10s}" for s in SURFACES), flush=True)
 for label, res in (("converged", converged), ("relaxed", relaxed)):
     fsq = float(res.fsqr) + float(res.fsqz) + float(res.fsql)
-    print(f"{label:>10s} {fsq:8.1e} " + " ".join(f"{e:10.1e}" for e in b_error(res)))
-print(f"\nrelaxation kept iteration {relaxed.iterations} of {RELAX_ITERATIONS}")
+    print(f"{label:>10s} {fsq:8.1e} " + " ".join(f"{e:10.1e}" for e in b_error(res)), flush=True)
+print(f"\nrelaxation kept iteration {relaxed.iterations} of {RELAX_ITERATIONS}", flush=True)

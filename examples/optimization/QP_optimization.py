@@ -131,9 +131,9 @@ if not ci_smoke:
     problem.compile_residual_and_jacobian()
 x = problem.x0
 for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
-    print(f"\n===== QP stage, max_mode = {max_mode} =====")
+    print(f"\n===== QP stage, max_mode = {max_mode} =====", flush=True)
     stage = problem.subproblem(max_mode=max_mode, x=x)
-    print(f"dof_names = {stage.dof_names}")
+    print(f"dof_names = {stage.dof_names}", flush=True)
     result = least_squares(
         stage.residual, stage.x0, jac=stage.residual_jac,
         x_scale=stage.scales, max_nfev=max_nfev, ftol=1e-6, xtol=1e-10,
@@ -151,6 +151,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve", flush=True)
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.state,
     verbose=not ci_smoke, raise_on_max_iterations=True)
@@ -160,13 +161,13 @@ final_equilibrium = opt.solve_equilibrium(
 final_total = report("final", final_equilibrium)["QS total"]
 opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOOR,
                    mirror_limit=MIRROR_LIMIT, elongation_limit=ELONGATION_LIMIT)
-print(f"\nQS total {final_total:.3e}")
+print(f"\nQS total {final_total:.3e}", flush=True)
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}")
-print(f"Wrote {wout_path}")
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {input_path}", flush=True)
+print(f"Wrote {wout_path}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

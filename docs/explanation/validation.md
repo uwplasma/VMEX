@@ -6,7 +6,7 @@ the artifact behind the number. It also names what is *not* validated, which
 is the part a reader checking a solver actually needs.
 
 Two rules run through the whole page. Where a number appears here it is a
-tolerance some test asserts or a value some committed artifact records — not
+tolerance some test asserts or a value some committed artifact records, not
 a remembered result. And where the honest answer is "this is a record, not a
 gate", the page says so instead of implying coverage.
 
@@ -25,7 +25,7 @@ question; none alone establishes accuracy for every supported model.
    analytic and native cross-code tests provide complementary checks.
 3. **Reference-code parity.** VMEC2000 is the reference implementation; VMEX
    reproduces its trajectory and its output file. This is the largest tier by
-   test count, and its weakness is structural — it can only show that VMEX
+   test count, and its weakness is structural. It can only show that VMEX
    agrees with VMEC2000, never that either is right.
 4. **Internal consistency.** Adjoint against finite difference, forward
    against transpose, CPU against accelerator, one lane against another.
@@ -47,11 +47,11 @@ python -c "import json,collections; print(collections.Counter(
 Parity is checked at four different resolutions of detail. Each tier is a
 separate suite with its own gate.
 
-### Trajectory: the same iterations, not just the same answer
+### Agreement across solver iterations
 
-`tests/test_parity_breadth.py` runs six decks — `DSHAPE`,
+`tests/test_parity_breadth.py` runs six decks, `DSHAPE`,
 `circular_tokamak`, `li383_low_res`, `LandremanPaul2021_QA_lowres`,
-`nfp4_QH_warm_start`, `up_down_asymmetric_tokamak` — against stored VMEC2000
+`nfp4_QH_warm_start`, `up_down_asymmetric_tokamak`, against stored VMEC2000
 goldens and asserts:
 
 | quantity | gate |
@@ -65,7 +65,7 @@ goldens and asserts:
 
 The iteration window is the one to read carefully. Iteration counts are the
 parity quantity that legitimately moves with the floating-point path, so the
-enforced gate is `+-25%`, not equality — even though the counts observed on
+enforced gate is `+-25%`, not equality, even though the counts observed on
 the recorded runs match exactly on most decks. Anywhere this documentation
 prints an iteration table, it is reporting what a run did, not what CI
 requires.
@@ -78,7 +78,7 @@ every checked harmonic. Two decks are deliberately absent:
 `NuhrenbergZille_1988_QHS` (over the 120 s budget, no golden in the bundle)
 and `cth_like_free_bdy_lasym_small` (free boundary).
 
-These tests need no VMEC2000 binary — they read a stored, sha256-verified
+These tests need no VMEC2000 binary, they read a stored, sha256-verified
 golden bundle, resolved from `VMEX_GOLDEN_DIR`, then `~/vmex_notes/golden`,
 then a verified download. Tests that do need a live binary are marked
 `vmec2000_live` and run only under `--run-vmec2000`.
@@ -158,7 +158,7 @@ commit `c2ea63e2` (`fresh_decks_vs_vmec2000_2026-09-02.json`);
 `vmex.core.strong_force` evaluates Cartesian `J × B − ∇p` independently of
 VMEC's discrete force residual. Its current/field tests include analytic
 fields and a native DESC reference. The closed-form finite-pressure Solov'ev
-state in `tests/test_strong_force_solovev.py` additionally verifies radial
+state in `tests/test_strong_force_solovev.py` verifies radial
 and Fourier convergence: this tests representation and differentiation of a
 known equilibrium, not convergence of a VMEX solve to that equilibrium.
 
@@ -291,8 +291,8 @@ every returned state satisfies both conditions. The ordinary refinement
 fallback and polished nonlinear stationarity gate remain under review.
 
 **Fixed boundary** (`tests/test_implicit_grad.py`, `tests/test_implicit_grad_fd.py`). Four adjoint gradients on
-`solovev` — `d(wb)/d(RBC)`, `d(aspect)/d(RBC)`, `d(wb)/d(phiedge)`,
-`d(wp)/d(pres_scale)` — must match central finite differences to
+`solovev`, `d(wb)/d(RBC)`, `d(aspect)/d(RBC)`, `d(wb)/d(phiedge)`,
+`d(wp)/d(pres_scale)`, must match central finite differences to
 `rel <= 1e-6`. The 3-D `li383_low_res` boundary gradient is checked at
 `rtol=2e-4` against a finite difference whose own noise floor is about
 `3e-5`. The adjoint preconditioner has its own certificate: the
@@ -313,7 +313,7 @@ example prints its adjoint-versus-finite-difference agreement and the test
 fails above `1e-4`. Documentation quotes that gate rather than a particular
 run's number.
 
-For solver-sensitive outputs — `iota`, `DMerc`, `jdotb`, `D_R` — an
+For solver-sensitive outputs (`iota`, `DMerc`, `jdotb`, `D_R`) an
 insufficiently converged re-solving finite difference can be dominated by
 solver noise. The frozen-path checks in
 {doc}`/explanation/adjoint-gradients` isolate linearization consistency; they
@@ -362,7 +362,7 @@ rotating-ellipse construction at `2e-15`, and the endpoint quarter-turn to
 
 Two gates are genuinely physical rather than round-off. The straight-field-line
 mirror's ellipticity and its flux-area-times-axis-field product are checked at
-`rtol=5e-4` — that is the paraxial truncation error at the chosen aspect
+`rtol=5e-4`. That is the paraxial truncation error at the chosen aspect
 ratio, not a numerical tolerance. And
 `tests/mirror/test_boundary_conditions.py` checks long-thin pressure balance
 with an *aspect-ratio-scaled* bound: the deviation of $p + B^2/2\mu_0$ across
@@ -389,7 +389,7 @@ core lane. A green core run is not evidence that they passed.
 ## Device and lane consistency
 
 Float64 is required and enforced at solver import. Across devices the
-contract is numerical equivalence, not bit-identity — the batched tridiagonal
+contract is numerical equivalence, not bit-identity, the batched tridiagonal
 solver on an accelerator is a different algorithm from the CPU Thomas sweep.
 
 `tests/test_gpu_ci.py` (marked `gpu`, skipped without a real device) pins
@@ -402,8 +402,8 @@ backend really is the GPU, so a silently-CPU run cannot pass as a GPU lane.
 `tools/device_parity.py` is the standalone audit; its default tolerance
 is `rtol=1e-7`, recorded in every output JSON it writes.
 
-Lane consistency — jit against eager, and the traced against the stepped
-lane — is checked where it matters rather than in one suite: the Boozer
+Lane consistency (jit against eager, and the traced against the stepped
+lane) is checked where it matters rather than in one suite: the Boozer
 tables, the setup and geometry chains, the mgrid path and the bootstrap
 state-versus-wout lanes each carry their own comparison. The test session runs
 jitted, as users do; those comparisons turn jit off locally for the eager side.
@@ -477,7 +477,7 @@ Four pytest markers gate the slower evidence: `full` (needs `RUN_FULL=1`),
 real device; pull requests run the short `pr-gpu-ci` subset on self-hosted runners and the weekly workflow runs the whole `gpu-smoke` lane there with `RUN_FULL=1`) and
 `vmec2000_live` (needs `--run-vmec2000` and a local `xvmec2000`). There is no `nightly`, `slow` or `live` marker. Passing
 `--vmex-report PATH` writes a machine-readable record of what ran, what was
-slowest, and — importantly for reading a green run — every test that skipped
+slowest, and (importantly for reading a green run) every test that skipped
 and why.
 
 Regenerating the artifacts this page cites:
@@ -494,7 +494,7 @@ python tools/device_parity.py --devices cpu,gpu --output parity.json
 ```
 
 Figures carry their own provenance in
-`docs/_static/figures/figures.json` — generator, inputs, date, hardware, and
+`docs/_static/figures/figures.json`, generator, inputs, date, hardware, and
 two separate honesty fields: `reproducible` says what it takes to rebuild the
 figure, and `bytes_verified` says whether the committed pixels were actually
 re-derived and compared. A `command` figure with `bytes_verified` false can

@@ -742,7 +742,7 @@ def solve_free_boundary_implicit(
     field_parameters:
         Second differentiable argument, passed through
         ``cfg.field_from_parameters`` to build the external field.  With the
-        default identity map this *is* the external-field pytree — an
+        default identity map this *is* the external-field pytree, an
         :class:`~vmex.core.mgrid.MgridField` (differentiable in its
         ``extcur`` currents, A) or a coil field closing over its own dofs.
         Pass a ``field_from_parameters`` to
@@ -759,7 +759,7 @@ def solve_free_boundary_implicit(
 
     Returns
     -------
-    The converged :class:`~vmex.core.solver.SpectralState` — the spectral
+    The converged :class:`~vmex.core.solver.SpectralState`, the spectral
     coefficient arrays of the equilibrium, differentiable with respect to
     both ``params`` and ``field_parameters``.
 

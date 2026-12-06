@@ -112,7 +112,7 @@ if METHOD == "L-BFGS-B":
 ### Run the optimization ######################################################
 
 for max_mode in MAX_MODES:
-    print(f"\n===== QI stage, max_mode = {max_mode} =====")
+    print(f"\n===== QI stage, max_mode = {max_mode} =====", flush=True)
     mpol = max(max_mode + 2, MINIMUM_MPOL)
     inp = replace(inp, delt=0.5).change_resolution(
         mpol=mpol, ntor=mpol, ntheta=2 * mpol + 6, nzeta=2 * mpol + 4)
@@ -121,7 +121,7 @@ for max_mode in MAX_MODES:
         evaluation_progress=not ci_smoke,
         vary_major_radius=VARY_MAJOR_RADIUS,
     )
-    print(f"dof_names = {problem.dof_names}")
+    print(f"dof_names = {problem.dof_names}", flush=True)
     if not ci_smoke:
         problem.compile_value_and_gradient()
     x0, scales = problem.x0, BOUNDARY_STEP * problem.scales
@@ -131,6 +131,7 @@ for max_mode in MAX_MODES:
         monitor({"x": x_from_y(intermediate_result.x), "fun": intermediate_result.fun,
                  "jac": gradient(intermediate_result.x)})
 
+    print("Starting optimization", flush=True)
     result = minimize(cost, np.zeros_like(x0), jac=gradient, method=METHOD,
         bounds=[(-PARAMETER_BOUND, PARAMETER_BOUND)] * x0.size if METHOD == "L-BFGS-B" else None,
         callback=monitor_y, options=options)
@@ -146,23 +147,24 @@ final_input = replace(inp,
     ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve", flush=True)
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
 qi_final = report("final", final_equilibrium)["constructed QI"]
-print(f"\n{METHOD}: final cost = {float(result.fun):.12e}, QI total = {qi_final:.3e}")
+print(f"\n{METHOD}: final cost = {float(result.fun):.12e}, QI total = {qi_final:.3e}", flush=True)
 qi_validation = ConstructedQIResidual(SURFACES, **VALIDATION_OPTIONS)
 print(f"\nQI total {qi_final:.3e}; independent fine-grid validation "
-      f"{float(qi_validation.total(final_equilibrium)):.3e}")
+      f"{float(qi_validation.total(final_equilibrium)):.3e}", flush=True)
 
 ### Print, plot and save ######################################################
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}")
-print(f"Wrote {wout_path}")
+print(f"Wrote {input_path}", flush=True)
+print(f"Wrote {wout_path}", flush=True)
 
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

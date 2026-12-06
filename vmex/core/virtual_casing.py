@@ -32,12 +32,12 @@ Key structural fact that makes this cheap and well-posed: for a **fixed trial
 boundary** the plasma's own field on that boundary does not depend on the coil
 dofs, so it is precomputed **once** via the accurate on-surface virtual-casing
 integral and frozen as a constant.  The residual is then a smooth JAX function of
-the external-field dofs alone — an ``MgridField``'s ``extcur``, or the dofs of a
-callable coil field (e.g. an ESSOS ``Coils``' Fourier dofs / currents) — and
+the external-field dofs alone, an ``MgridField``'s ``extcur``, or the dofs of a
+callable coil field (e.g. an ESSOS ``Coils``' Fourier dofs / currents), and
 FD-validates to ~1e-9 (see ``tests/test_virtual_casing_physics.py``).
 
-The full single-stage piece — letting the boundary *shape* dofs vary, so the
-plasma field itself depends on them through a re-solve — is now supported:
+The full single-stage piece (letting the boundary *shape* dofs vary, so the
+plasma field itself depends on them through a re-solve) is now supported:
 :func:`surface_field_data_from_state` rebuilds the virtual-casing surface field
 traceably from a live equilibrium state, so ``jax.grad`` threads through the
 implicit adjoint (boundary) and virtual casing (coils) at once.  See
@@ -190,7 +190,7 @@ def surface_field_data_from_wout(
 
     The wout may be a converged :class:`~vmex.core.wout.WoutData` (from
     :func:`~vmex.core.wout.read_wout` or
-    :func:`~vmex.core.wout.wout_from_state` — i.e. a *trial* boundary too).
+    :func:`~vmex.core.wout.wout_from_state`, i.e. a *trial* boundary too).
     The boundary (last full-mesh surface, ``s_index=-1``) is synthesised on a
     single field period ``theta in [0, 2pi)``, ``phi in [0, 2pi/nfp)``:
 
@@ -204,7 +204,7 @@ def surface_field_data_from_wout(
     The construction is validated by ``|B_total . n| / |B|`` ~ 1e-16 on a
     converged equilibrium (the VMEC free-boundary condition), see the module test.
 
-    Pure vmex numerics — usable without ``virtual_casing_jax``.  ``wout`` is
+    Pure vmex numerics. Usable without ``virtual_casing_jax``.  ``wout`` is
     a :class:`~vmex.core.wout.WoutData` or a path to one.
     """
     from .wout import read_wout
@@ -578,7 +578,7 @@ def surface_field_data_from_high_order(
     Parameters
     ----------
     state:
-        A :class:`~vmex.core.strong_force.HighOrderEquilibriumState` — the
+        A :class:`~vmex.core.strong_force.HighOrderEquilibriumState`, the
         axis-regular continuous reconstruction produced by the force-balance
         polishing lane, not a solver ``SpectralState``.  Its ``nfp`` sets the
         toroidal period and its ``jacobian_sign`` becomes ``signgs``.
@@ -597,7 +597,7 @@ def surface_field_data_from_high_order(
     Returns
     -------
     A :class:`~virtual_casing_jax.VmecSurfaceFieldData` (the duck-typed
-    stand-in when ``virtual_casing_jax`` is not installed — this function is
+    stand-in when ``virtual_casing_jax`` is not installed. This function is
     pure VMEX numerics and needs no optional dependency) holding, in the
     package's structure-of-arrays layout ``(3, nphi, ntheta)``: ``gamma``,
     the Cartesian boundary points ``(R cos phi, R sin phi, Z)`` in metres;
@@ -647,7 +647,7 @@ def plan_vc_precision(
     Returns a :class:`virtual_casing_jax.PrecisionPlan` (quadrature grid sizes +
     singular-patch indices).  Pass it to :func:`plasma_field_on_boundary` or
     :meth:`FreeBoundaryDiffProblem.from_surface_data` via ``precision=`` so the
-    plasma field stays differentiable in the boundary geometry — the adaptive
+    plasma field stays differentiable in the boundary geometry, the adaptive
     precision selection (which concretizes surface-derived values) then runs
     here, outside the traced region, on the current concrete boundary.
     """
@@ -677,7 +677,7 @@ def plasma_field_on_boundary(
 
     Uses the accurate singular-quadrature on-surface integral
     ``VirtualCasingJAX.compute_internal_B`` (the same routine the package's parity
-    tests exercise), which is well-behaved on the source surface — unlike the
+    tests exercise), which is well-behaved on the source surface, unlike the
     off-surface schedule, which is near-singular there.  Returns ``(3, nphi,
     ntheta)`` in the same layout as ``surface_data.B_total``.
 
@@ -892,7 +892,7 @@ class PlasmaVacuumInterface:
         Per-toroidal-plane physical angle ``(nphi,)`` (for the mgrid path).
     Bn_plasma:
         Plasma's own normal field ``B_plasma . n`` on the boundary ``(nphi,
-        ntheta)`` — constant w.r.t. the coil dofs.
+        ntheta)``, constant w.r.t. the coil dofs.
     B_plasma:
         Plasma's own Cartesian field on the boundary ``(3, nphi, ntheta)``.
     Bin_mag2:

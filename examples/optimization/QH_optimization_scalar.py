@@ -95,6 +95,7 @@ report = opt.EquilibriumReporter(
     ("mean iota", opt.mean_iota, ".4f"),
     ("magnetic well", opt.magnetic_well, ".4f"))
 monitor = opt.OptimizationMonitor()
+print("Running the equilibrium solve", flush=True)
 equilibrium = opt.solve_equilibrium(inp)
 
 ### Run the optimization ######################################################
@@ -109,7 +110,7 @@ for stage, (max_mode, maxiter) in enumerate(zip(MAX_MODES, MAXITER)):
         stage_terms = [*objective_terms,
                        (trial_dmerc, 0.0, weights), (trial_dr, 0.0, weights)]
 
-    print(f"\n===== scalar QH stage, max_mode = {max_mode} =====")
+    print(f"\n===== scalar QH stage, max_mode = {max_mode} =====", flush=True)
     mpol = max(max_mode + 2, MINIMUM_MPOL)
     inp = replace(inp, delt=0.5).change_resolution(
         mpol=mpol, ntor=mpol, ntheta=2 * mpol + 6, nzeta=2 * mpol + 4)
@@ -123,7 +124,7 @@ for stage, (max_mode, maxiter) in enumerate(zip(MAX_MODES, MAXITER)):
         inp, loss, max_mode=max_mode, vary_major_radius=VARY_MAJOR_RADIUS,
         use_ess=True, ess_alpha=ESS_ALPHA, restart_from=equilibrium,
         progress=False, evaluation_progress=False)
-    print(f"dof_names = {problem.dof_names}")
+    print(f"dof_names = {problem.dof_names}", flush=True)
     monitor.problem = problem
     if not ci_smoke:
         problem.compile_value_and_gradient()
@@ -143,13 +144,14 @@ for stage, (max_mode, maxiter) in enumerate(zip(MAX_MODES, MAXITER)):
         monitor({"x": x0 + step * intermediate_result.x, "fun": intermediate_result.fun})
 
     initial_value = float(value_and_gradient(np.zeros_like(x0))[0])
+    print("Starting optimization", flush=True)
     result = minimize(
         value_and_gradient, np.zeros_like(x0), jac=True, method="L-BFGS-B",
         bounds=[(-MAX_PARAMETER_CHANGE, MAX_PARAMETER_CHANGE)] * x0.size,
         callback=record,
         options={"maxiter": maxiter, "gtol": 1e-6, "ftol": 1e-12,
                  "maxls": 20, "maxcor": 20})
-    print(f"scalar cost: {initial_value:.12e} -> {float(result.fun):.12e}")
+    print(f"scalar cost: {initial_value:.12e} -> {float(result.fun):.12e}", flush=True)
     x = x0 + step * result.x
     inp = problem.input_from_x(x)
     equilibrium = problem.equilibrium_from_x(x)
@@ -162,6 +164,7 @@ for stage, (max_mode, maxiter) in enumerate(zip(MAX_MODES, MAXITER)):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve", flush=True)
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
@@ -171,8 +174,8 @@ report("final", final_equilibrium)
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}")
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

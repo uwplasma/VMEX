@@ -1,4 +1,4 @@
-# Ecosystem
+# Related software
 
 VMEX is one of several uwplasma JAX codes. Each capability has one owner;
 the others import it.

@@ -55,6 +55,7 @@ case = INPUT_FILE.name.removeprefix("input.")
 
 ### Solve the equilibrium #####################################################
 
+print("Running the multigrid equilibrium solve", flush=True)
 result = vj.solve_multigrid(inp, verbose=not ci_smoke)
 wout = vj.wout_from_result(inp, result)
 
@@ -62,15 +63,15 @@ wout = vj.wout_from_result(inp, result)
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 wout_path = vj.write_wout(OUTPUT_DIR / f"wout_{case}.nc", wout)
-print(f"converged = {result.converged}; wrote {wout_path}")
+print(f"converged = {result.converged}; wrote {wout_path}", flush=True)
 
 # plot_wout accepts a WoutData or a path and returns {key: written_png_path}.
 figures = vj.plot_wout(wout_path, OUTPUT_DIR, which=FIGURES)
 for key, path in figures.items():
-    print(f"  [{key:9s}] {path}")
+    print(f"  [{key:9s}] {path}", flush=True)
 
 if RUN_BOOZER:
     boozmn_path = vj.run_booz_xform(wout_path, outdir=OUTPUT_DIR)
-    print(f"Wrote {boozmn_path}")
+    print(f"Wrote {boozmn_path}", flush=True)
     for key, path in vj.plot_boozmn(boozmn_path, OUTPUT_DIR).items():
-        print(f"  [booz:{key:9s}] {path}")
+        print(f"  [booz:{key:9s}] {path}", flush=True)

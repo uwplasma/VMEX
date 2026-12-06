@@ -122,13 +122,15 @@ am[:2] = [1.0, -1.0]  # p(s) = PRES_SCALE * (1 - s)
 inp = replace(inp, lasym=True, rbc=rbc, zbs=zbs, rbs=rbs, zbc=zbc,
     pmass_type="power_series", am=am, pres_scale=PRES_SCALE,
     phiedge=closed_form_phiedge)
+print("Running the equilibrium solve", flush=True)
 equilibrium = opt.solve_equilibrium(inp)
 closed_form_beta = float(equilibrium.wout.betatotal)
 inp = replace(inp, phiedge=closed_form_phiedge * np.sqrt(closed_form_beta / TARGET_BETA))
+print("Running the equilibrium solve", flush=True)
 equilibrium = opt.solve_equilibrium(inp, initial_state=equilibrium.solution)
 print(f"PHIEDGE: closed form {closed_form_phiedge:.6f} Wb gives beta "
       f"{closed_form_beta:.4%}; corrected {inp.phiedge:.6f} Wb gives beta "
-      f"{float(equilibrium.wout.betatotal):.4%}")
+      f"{float(equilibrium.wout.betatotal):.4%}", flush=True)
 
 ### Set up the objective ######################################################
 
@@ -150,14 +152,14 @@ monitor = opt.OptimizationMonitor()
 # A RuntimeWarning about uncertified Jacobian columns is expected once the
 # optimizer leaves the seed and needs no action; see examples/README.md.
 for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
-    print(f"\n===== LASYM finite-beta QI stage, max_mode = {max_mode} =====")
+    print(f"\n===== LASYM finite-beta QI stage, max_mode = {max_mode} =====", flush=True)
     mpol = max(max_mode + 2, MINIMUM_MPOL)
     inp = replace(inp, delt=0.5).change_resolution(
         mpol=mpol, ntor=mpol, ntheta=2 * mpol + 6, nzeta=2 * mpol + 4)
     problem = opt.VmecProblem.from_tuples(inp, objective_function_terms, max_mode=max_mode,
         use_ess=True, ess_alpha=ESS_ALPHA, restart_from=equilibrium, progress=True, evaluation_progress=True,
         forward_max_iterations=100 if ci_smoke else 3000)
-    print(f"dof_names = {problem.dof_names}")
+    print(f"dof_names = {problem.dof_names}", flush=True)
     problem.compile_residual_and_jacobian()
     monitor.problem = problem
     step = PARAMETER_STEP * problem.scales
@@ -175,13 +177,14 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 # on a finer radial grid to a tighter tolerance and quote that.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve", flush=True)
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution, verbose=not ci_smoke,
     raise_on_max_iterations=True)
 ### Print, plot and save ######################################################
 
 print(f"asymmetric boundary norm = "
-      f"{np.linalg.norm(final_input.rbs) + np.linalg.norm(final_input.zbc):.6e}")
+      f"{np.linalg.norm(final_input.rbs) + np.linalg.norm(final_input.zbc):.6e}", flush=True)
 report("final", final_equilibrium)
 final_beta = float(final_equilibrium.wout.betatotal)
 opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOOR,
@@ -191,8 +194,8 @@ opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOO
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}")
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

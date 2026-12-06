@@ -648,7 +648,7 @@ def _wout_field_state_lane(state, s_full, phips, phipf, chips, mass, icurv,
 
     Module-level ``jax.jit`` (the ``solver._while_lane`` idiom): eager, this
     totzsps/jacobian/bcovar chain on the Nyquist-extended trig tables
-    dispatches hundreds of single-op XLA programs — the largest remaining
+    dispatches hundreds of single-op XLA programs, the largest remaining
     eager block (~1-3 s) of every cold CLI run that writes a WOUT file.
     ``res`` is the solver :class:`~vmex.core.fourier.Resolution` (hashable
     static key); the mode table and the grid-Nyquist trig extension are
@@ -739,7 +739,7 @@ def wout_from_state(
 
     ``inp`` is the parsed :class:`vmex.core.input.VmecInput` deck and
     ``state`` the converged :class:`vmex.core.solver.SpectralState`
-    (internal normalization, m = 1-constrained, odd-m without ``scalxc``) —
+    (internal normalization, m = 1-constrained, odd-m without ``scalxc``).
     the exact representation the core solver evolves.  The geometry/field
     state is re-evaluated on the Nyquist-extended internal grid with the core
     pipeline (:mod:`~vmex.core.geometry` / :mod:`~vmex.core.fields`),
@@ -758,7 +758,7 @@ def wout_from_state(
     ``extcur`` is the input EXTCUR array in Amperes, as ``wrout.f`` writes
     it).  Pass the public ``result.vacuum`` as ``vacuum_output`` to populate
     NESTOR ``potsin``/``xmpot``/``xnpot`` and ``*_sur`` tables.  LASYM runs
-    additionally populate ``potcos`` and the four sine ``*_sur`` partners.
+    populate ``potcos`` and the four sine ``*_sur`` partners.
     """
     from . import nyquist as _nyq
     from .setup import run_setup

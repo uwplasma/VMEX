@@ -88,7 +88,7 @@ def bounce_action(
     the ``drift_*`` kernels.  Near a separatrix the exact bounce time
     diverges logarithmically in the reflecting level, so its derivative with
     respect to any parameter the barrier top depends on is ``1/distance`` on
-    a pitch node that lands close — the branch-noise term of hard
+    a pitch node that lands close, the branch-noise term of hard
     discretizations.  The floor caps that curvature at scale ``delta`` in
     ``1 - pitch B`` while leaving kernels at depth ``>> delta`` untouched.
     It also removes the birth/death jump of well topology events: a newborn

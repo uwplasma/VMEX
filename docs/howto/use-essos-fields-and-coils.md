@@ -58,8 +58,8 @@ defaults to the coil set's own period count; the CLI equivalent is
 `vmex input.case --coils coils.json` ({doc}`free-boundary`). Pass `rmin`/`rmax`/`zmin`/`zmax`
 to bracket the plasma more tightly than the coils do, and `ir`/`jz`/`kp` to
 set the grid (96, 96, 32 by default). The result is the same in-memory
-{class}`~vmex.core.mgrid.MgridField` the mgrid-file lane produces — no
-temporary file — and it is reused across every radial stage and hot restart.
+{class}`~vmex.core.mgrid.MgridField` the mgrid-file lane produces, no
+temporary file, and it is reused across every radial stage and hot restart.
 `NZETA` must divide `kp`, which is VMEC2000's `mgrid_mod` pairing rule.
 
 Judge the grid where NESTOR uses it, on the plasma boundary:
@@ -72,8 +72,8 @@ Tabulation is host-side and keeps no derivative with respect to coil shape.
 For coil-shape gradients use
 {meth}`~vmex.core.mgrid.MgridField.from_parameterized_cartesian_field`, which
 stays inside JAX, or the virtual-casing residual
-({doc}`free-boundary`). The reverse of this seam — recovering coils from a
-field grid — is a coil-design inverse problem and belongs in ESSOS, not
+({doc}`free-boundary`). The reverse of this seam (recovering coils from a
+field grid) is a coil-design inverse problem and belongs in ESSOS, not
 here.
 
 ## Fields inside and outside the plasma

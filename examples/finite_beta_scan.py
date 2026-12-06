@@ -55,13 +55,14 @@ pres_scale = float(base.pres_scale)
 ### Run the scan ##############################################################
 
 print(f"{'pres_scale':>11s} {'beta_tot':>10s} {'R_axis(m)':>10s} "
-      f"{'Shafranov':>10s} {'min DMerc':>11s}")
-print(f"{'-'*11} {'-'*10} {'-'*10} {'-'*10} {'-'*11}")
+      f"{'Shafranov':>10s} {'min DMerc':>11s}", flush=True)
+print(f"{'-'*11} {'-'*10} {'-'*10} {'-'*10} {'-'*11}", flush=True)
 
 state = None
 axis_radius_vacuum = None
 for multiplier in PRES_MULTIPLIERS:
     inp = replace(base, pres_scale=pres_scale * multiplier)
+    print("Running the multigrid equilibrium solve", flush=True)
     result = vj.solve_multigrid(inp, initial_state=state, verbose=False)
     state = result.state  # hot restart for the next, higher-pressure point
     wout = vj.wout_from_state(
@@ -76,9 +77,9 @@ for multiplier in PRES_MULTIPLIERS:
     shafranov_shift = axis_radius - axis_radius_vacuum
     minimum_dmerc = float(np.min(np.asarray(wout.DMerc)[2:-1]))  # interior surfaces only
     print(f"{pres_scale * multiplier:11.3e} {beta:10.3e} {axis_radius:10.4f} "
-          f"{shafranov_shift:+10.4f} {minimum_dmerc:+11.3e}")
+          f"{shafranov_shift:+10.4f} {minimum_dmerc:+11.3e}", flush=True)
 
 ### Print, plot and save ######################################################
 
 print("\nAs pressure rises: beta grows, the magnetic axis shifts outward "
-      "(Shafranov), and DMerc (>0 stable) tracks Mercier stability.")
+      "(Shafranov), and DMerc (>0 stable) tracks Mercier stability.", flush=True)
