@@ -555,6 +555,23 @@ Fourier side of the comparison is the axis-representation accuracy above.
 Implicit gradients
 ------------------
 
+The implicit derivatives hold at the root of the residual, and their error is
+proportional to the residual left at the linearization point; a state that
+only meets ``ftol`` can sit off the root along the stiff stream-function
+directions. ``spline_fixed_boundary_adjoint``, ``spline_fixed_boundary_tangent``
+and ``free_boundary_adjoint`` therefore Newton-refine the state they are given
+(at most three preconditioned Newton steps on ``grad E / |E|`` or the coupled
+residual) until ``max|F|`` is below ``refine_tol`` (default ``1e-10``, as in
+the toroidal lane), and raise ``VmecConvergenceError`` when it stays above;
+``refine_tol=inf`` differentiates the unrefined state. On a nonaxisymmetric
+spline mirror the adjoint gains about ``1e-4`` at ``ftol = 1e-8`` (``|F|``
+``3.8e-9``) and little at ``ftol = 1e-12``. The forward solvers do not refine
+by default; finite-difference checks of these derivatives must pass a finite
+``refine_tol`` to ``solve_fixed_boundary`` or ``solve_free_boundary`` (or use a
+very tight ``ftol``): re-solves stopped at ``ftol = 1e-12`` scatter by
+``1.5e-5`` in ``d(radius)/d(flux)``, refined ones agree with the adjoint to
+``2e-9`` (``tests/mirror/test_implicit.py``).
+
 Fixed boundary
 ~~~~~~~~~~~~~~
 
