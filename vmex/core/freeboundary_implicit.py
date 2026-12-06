@@ -286,10 +286,13 @@ def _edge_response(cfg: FreeBoundaryImplicitConfig, params, field_parameters,
     def kernel(vector):
         return cfg.vacuum_program.bsq_edge(*unflatten(vector), field)
 
-    # One primal, then the tangents a chunk at a time: a full-width vmap holds
-    # every intermediate of Biot-Savart and NESTOR's assembly once per input.
-    value, tangent_map = jax.linearize(kernel, flat)
-    jacobian = _map_columns(tangent_map, jnp.eye(flat.size, dtype=flat.dtype))
+    # Tangents a chunk at a time: a full-width vmap holds every intermediate
+    # of Biot-Savart and NESTOR's assembly once per input.  Forward mode, not
+    # ``jax.linearize``: on JAX 0.11 GPU builds the linearized program returns
+    # a primal 1 % and tangents 9 % off this map's own value and JVP.
+    value = kernel(flat)
+    jacobian = _map_columns(lambda tangent: jax.jvp(kernel, (flat,), (tangent,))[1],
+                            jnp.eye(flat.size, dtype=flat.dtype))
     return jax.lax.stop_gradient((value, jacobian, flat))
 
 

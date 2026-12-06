@@ -893,6 +893,36 @@ def test_block_response_cpu_gpu_parity():
         )
 
 
+@pytest.mark.full
+@_requires_gpu
+def test_free_boundary_edge_response_cpu_gpu_parity():
+    """NESTOR's dense edge response is the same on the CPU and the GPU.
+
+    The response needs no equilibrium, so the initial guess serves.  Built
+    with ``jax.linearize`` on JAX 0.11 GPU builds, it is 5 % off here.
+    """
+    from vmex.core import freeboundary_implicit as fbi
+
+    inp = dataclasses.replace(
+        lasym_free_input(DATA_DIR).change_resolution(mpol=3, ntor=0, ntheta=10, nzeta=1),
+        ns_array=np.array([5]))
+    field = lasym_free_field()
+    params = im.params_from_input(inp)
+    responses = []
+    for device in (jax.devices("cpu")[0], _gpu()):
+        cfg = fbi.make_free_boundary_config(
+            inp, field, ns=5, device=device,
+            field_from_parameters=lambda c: dataclasses.replace(field, extcur=c))
+        with jax.default_device(device):
+            rt = im.runtime_from_params(params, cfg.implicit)
+            state = solver._initial_state(rt.setup)
+            responses.append(fbi._edge_response(
+                cfg, params, jnp.asarray(field.extcur), state, rt.rcon0, rt.zcon0))
+    for cpu, gpu in zip(*responses, strict=True):
+        cpu, gpu = np.asarray(cpu), np.asarray(gpu)
+        np.testing.assert_allclose(gpu, cpu, rtol=0.0, atol=1.0e-10 * np.abs(cpu).max())
+
+
 @_requires_gpu
 def test_implicit_grad_on_explicit_gpu_does_not_deadlock():
     """A GPU compile inside a GPU-dispatched callback hangs; the gradient must match CPU."""
