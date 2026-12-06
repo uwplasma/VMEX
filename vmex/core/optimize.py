@@ -112,6 +112,8 @@ from .statephysics import (
     _as_1d,
     _field_chain,
     _full_surface_values,
+    _hard_max,
+    _hard_min,
     _half_grid,
     _interp_half_grid,
     _half_mesh_profiles,
@@ -939,13 +941,14 @@ def mirror_ratio(state: SpectralState, rt: SolverRuntime, *, s_index: int = -1) 
     ``|B|`` is evaluated on the solver's internal angular grid from the
     half-mesh field state (``|B|^2 = 2 (bsq - p)``, ``bcovar.f``); ``s_index``
     selects the half-mesh surface (default: outermost).  Hard max/min — smooth
-    almost everywhere, adequate for finite-difference least squares.
+    almost everywhere; at an exact tie the derivative is one valid subgradient
+    (:func:`~vmex.core.statephysics._hard_max`).
     """
     _, _, _, fields, _ = _field_chain(state, rt)
     bsq = jnp.asarray(fields.total_pressure) - jnp.asarray(fields.pressure)[:, None, None]
     bmag = jnp.sqrt(jnp.maximum(2.0 * bsq[s_index],
                                 jnp.asarray(jnp.finfo(bsq.dtype).tiny, dtype=bsq.dtype)))
-    bmax, bmin = jnp.max(bmag), jnp.min(bmag)
+    bmax, bmin = _hard_max(bmag), _hard_min(bmag)
     return (bmax - bmin) / (bmax + bmin)
 
 
@@ -1033,7 +1036,7 @@ def l_grad_b(eq, *, s_index: int = -1, ntheta: int = 24, nphi: int = 24) -> Arra
         ns=int(wout.ns), nfp=int(wout.nfp),
         s_index=s_index, ntheta=ntheta, nphi=nphi,
     )
-    return jnp.min(grid)
+    return _hard_min(grid)
 
 
 def l_grad_b_state(
@@ -1057,7 +1060,8 @@ def l_grad_b_state(
 
     ``softmin_k`` selects the reduction: ``None`` (default) is the hard
     ``min`` — exact, differentiable almost everywhere, but its gradient
-    jumps when the minimizing gridpoint switches.  A float ``k`` [1/m]
+    jumps when the minimizing gridpoint switches (at an exact tie it is one
+    valid subgradient, :func:`~vmex.core.statephysics._hard_max`).  A float ``k`` [1/m]
     returns the smooth soft minimum ``-logsumexp(-k * L) / k``, a lower
     bound on the hard minimum within ``log(ntheta * nphi) / k`` (about
     ``6.4 / k`` m at the default 24x24 grid; ``k = 50`` biases a ~1 m scale
@@ -1066,7 +1070,7 @@ def l_grad_b_state(
     tables = _lgradb_state_tables(state, rt)
     grid = _lgradb_grid(s_index=s_index, ntheta=ntheta, nphi=nphi, **tables)
     if softmin_k is None:
-        return jnp.min(grid)
+        return _hard_min(grid)
     k = jnp.asarray(float(softmin_k), dtype=grid.dtype)
     return -jax.scipy.special.logsumexp(-k * grid) / k
 

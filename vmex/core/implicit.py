@@ -556,14 +556,18 @@ def _device_pin(cfg: ImplicitConfig, tree):
     staging, so pinning the pytrees at each transformation boundary
     (custom-VJP forward/backward entries, multi-RHS pullback, cached
     template) forces the staged computation onto the carried device
-    regardless of any caller context.  A cheap no-op for leaves already home
-    or when no device is carried.
+    regardless of any caller context.  A no-op when no device is carried, and
+    for concrete arrays already home: under a trace ``device_put`` would turn
+    p-independent constants (the radial grids) into tracers, which consumers
+    that read them on the host (DKX's bootstrap rows) cannot take.
     """
     if cfg.device is None:
         return tree
+    home = lambda a: isinstance(a, jax.Array) and not isinstance(a, jax.core.Tracer) \
+        and a.devices() == {cfg.device}  # noqa: E731
     return jax.tree.map(
         lambda a: jax.device_put(a, cfg.device)
-        if isinstance(a, (jax.Array, np.ndarray)) else a,
+        if isinstance(a, (jax.Array, np.ndarray)) and not home(a) else a,
         tree,
     )
 
@@ -1593,7 +1597,7 @@ def _rung_probe(reference: np.ndarray):
     at = max(1, int(_RUNG_PROBE_FRACTION * reference.size))
 
     def stop(carry) -> bool:
-        if int(carry.iteration) < at or carry.trajectory.shape[0] != reference.size:
+        if int(carry.iteration) < at or carry.trajectory.shape[0] < reference.size:
             return False
         best = np.asarray(carry.trajectory)[:at, 1:4].sum(axis=1).min()
         return not best * _RUNG_PROBE_GAIN < reference[at - 1]
@@ -2479,8 +2483,12 @@ def _callback_solve(params: ImplicitParams, cfg: ImplicitConfig):
     instead — see the module docstring.
     """
     try:
-        return _host_call(cfg, _host_callable(_host_solve_and_mask, cfg),
-                          (_state_struct(cfg), _state_struct(cfg)), params)
+        out = _host_call(cfg, _host_callable(_host_solve_and_mask, cfg),
+                         (_state_struct(cfg), _state_struct(cfg)), params)
+        if not any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves(out)):
+            # A GPU dispatches asynchronously: the host solve fails here, not on first use.
+            jax.block_until_ready(out)
+        return out
     except Exception:
         if _HOST_ERROR:
             raise _HOST_ERROR.pop() from None
@@ -3652,9 +3660,28 @@ def _solve_implicit_bwd(cfg, res, gbar):
     with _device_context(cfg), _timed(cfg, "adjoint"):
         res = _device_pin(cfg, res)
         gbar = _device_pin(cfg, gbar)
+        if cfg.device is None:  # no carried device: one placement, the parameters'
+            res, gbar = _on_params_device(res, gbar)
         tol = res[3] if len(res) > 3 else jnp.asarray(cfg.adjoint_tol)
         return _device_pin(cfg, _solve_implicit_bwd_impl(
             cfg, res[:3], gbar, tol=tol)) + (jnp.zeros_like(tol),)
+
+
+def _on_params_device(res, gbar):
+    """``(res, gbar)`` on the parameters' device when their concrete leaves span several.
+
+    The adjoint's Krylov fallback otherwise mixes them silently: a cotangent on
+    another device than the parameters gave a gradient error of 3.7e14 against
+    a norm of 16.5 on a GPU host, while the block path stayed right.
+    """
+    leaves = [a for a in jax.tree.leaves((res, gbar))
+              if isinstance(a, jax.Array) and not isinstance(a, jax.core.Tracer)]
+    devices = {d for a in leaves for d in a.devices()}
+    home = [a for a in jax.tree.leaves(res[0])
+            if isinstance(a, jax.Array) and not isinstance(a, jax.core.Tracer)]
+    if len(devices) < 2 or not home:
+        return res, gbar
+    return jax.device_put((res, gbar), next(iter(home[0].devices())))
 
 
 def _solve_implicit_bwd_impl(cfg, res, gbar, tol=None):
@@ -4282,9 +4309,12 @@ def frozen_path_directional_fd(
         p_h = jax.tree.map(lambda a, d: a + sign * h * d, params, tangent)
         z = z_star
         r0 = max(_norm(F(z, p_h)), 1.0)
-        for _ in range(newton_steps):
+        for step in range(newton_steps):
             fz = F(z, p_h)
-            if _norm(fz) <= newton_rtol * r0:
+            # At least one step: for a small ``h`` the perturbed residual is
+            # already below the absolute floor, and stopping there would
+            # difference the unmoved state.
+            if step and _norm(fz) <= newton_rtol * r0:
                 break
             # Newton step (dF/dz) delta = F(z, p_h), matrix-free forward solve.
             _, jvp = jax.linearize(lambda zz: F(zz, p_h), z)

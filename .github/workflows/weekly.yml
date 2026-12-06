@@ -236,3 +236,26 @@ jobs:
           path: test-report-full-${{ matrix.lane }}.json
           if-no-files-found: warn
           retention-days: 14
+
+  report:
+    # A failed or timed-out scheduled run opens one tracking issue, or comments
+    # on it while it stays open, so a red weekly run does not go unnoticed.
+    needs: [install, campaign, full-lanes]
+    if: >-
+      always() && github.event_name == 'schedule' &&
+      github.repository == 'uwplasma/VMEX' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="Weekly high resolution run fails on main"
+          N="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number')"
+          if [ -n "$N" ]; then gh issue comment "$N" --body "Failed again: $RUN_URL"
+          else gh issue create --title "$TITLE" --body "Scheduled run failed: $RUN_URL"; fi
