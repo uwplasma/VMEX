@@ -152,17 +152,20 @@ def test_lasym_free_boundary_under_the_implicit_hold_keeps_the_vmec2000_root():
     np.testing.assert_allclose(got, vmec2000, rtol=0, atol=1.0e-11)
 
 
-def test_fixed_boundary_implicit_solve_ignores_lfreeb():
-    """A fixed-boundary implicit solve of a deck with ``LFREEB = T`` keeps the held n = 0 entry."""
-    inp = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]))
-    states = []
-    for lfreeb in (True, False):
-        deck = dataclasses.replace(inp, lfreeb=lfreeb)
-        cfg = im.make_config(deck, ftol=1.0e-11, max_iterations=3000)
-        state = im.solve_implicit(im.params_from_input(deck), cfg)
-        states.append(np.concatenate([np.asarray(getattr(state, f)).ravel()
-                                      for f in ("R_cos", "R_sin", "Z_cos", "Z_sin")]))
-    np.testing.assert_array_equal(states[0], states[1])
+def test_fixed_boundary_implicit_solve_holds_the_n0_entry_and_never_ignores_lfreeb():
+    """The lasym m = 1, n = 0 entry is released only in free-boundary runs: a fixed-boundary
+    implicit solve of the same deck (``LFREEB = F``) keeps it on the guess, where the
+    free-boundary run above moves it past 1e-6.  An ``LFREEB = T`` deck is never solved
+    as fixed boundary: without its mgrid the implicit solve raises with the remedies."""
+    from vmex.core.errors import VmecInputError
+
+    inp = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]), lfreeb=False)
+    state = im.solve_implicit(im.params_from_input(inp), im.make_config(inp, ftol=1.0e-11, max_iterations=3000))
+    assert np.max(np.abs(np.asarray(state.Z_cos)[:, 1])) < 1.0e-15
+    deck = dataclasses.replace(inp, lfreeb=True)
+    with pytest.raises(VmecInputError) as err:
+        im.solve_implicit(im.params_from_input(deck), im.make_config(deck, ftol=1.0e-11, max_iterations=3000))
+    assert "solve_free_boundary" in err.value.hint and "lfreeb=False" in err.value.hint
 
 
 def test_free_boundary_config_rejects_fixed_boundary_input():
@@ -543,7 +546,7 @@ def test_traced_adjoint_linearizes_inside_an_outer_jit(monkeypatch):
     monkeypatch.setattr(fbi, "_projected_residual", lambda *_args, **_kwargs: residual)
     monkeypatch.setattr(im, "_dof_projector", lambda *_args: (lambda tree: tree))
     monkeypatch.setattr(im, "runtime_from_params", lambda p, _cfg: p)
-    monkeypatch.setattr(im, "_held", lambda state, _p: state)
+    monkeypatch.setattr(im, "_held", lambda state, _p, **_: state)
     cfg = SimpleNamespace(
         implicit=SimpleNamespace(adjoint_tol=1e-12, adjoint_gcrot_m=2,
                                  adjoint_gcrot_k=1, adjoint_maxiter=10),
@@ -710,7 +713,7 @@ def test_traced_pullback_runs_the_host_schur_lane(monkeypatch):
     monkeypatch.setattr(fbi, "_host_boundary_schur_adjoint", schur)
     monkeypatch.setattr(im, "_dof_projector", lambda *_args: (lambda x: x.at[2].set(0.)))
     monkeypatch.setattr(im, "runtime_from_params", lambda p, _cfg: p)
-    monkeypatch.setattr(im, "_held", lambda state, p: state.at[2].set(p**2))
+    monkeypatch.setattr(im, "_held", lambda state, p, **_: state.at[2].set(p**2))
     saved = (jnp.asarray(0.5), jnp.asarray(0.25), jnp.asarray([2., 3., 0.25]),
              None, None, None)
     bar = jnp.asarray([1., -2., 3.])
@@ -1042,10 +1045,6 @@ def test_an_unanchored_solve_is_never_certified(monkeypatch):
                for leaf in jax.tree.leaves(cotangents))
 
 
-@pytest.mark.xfail(
-    "jax.default_backend() == 'gpu'", strict=False,
-    reason="open: on an A100 the NESTOR edge response differs from the CPU's by 1.2% (value) and "
-           "8.7% (Jacobian) while the bulk blocks agree to 4e-14, and GMRES takes 8 iterations")
 def test_anchor_linear_solve_is_a_newton_correction_of_the_coupled_residual():
     """The staged anchor solve inverts the exact coupled Jacobian at ``z``.
 
