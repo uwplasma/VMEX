@@ -36,19 +36,19 @@ def _res(ns: int, mpol: int, ntor: int, nfp: int = 1) -> Resolution:
 def test_recommendation_follows_the_measured_crossover():
     """Cases the A100 measurements decide clearly (warm and filled-cache first solves, 16 host threads).
 
-    CPU: 3-D at ns = 16 with 72 modes (1.4x faster there), 3-D at ns = 501 with
-    32 modes (1.6x) and axisymmetric at ns = 501 (3x and more).  GPU: 3-D at
-    ns = 51 with 128 modes (2.5x), at ns = 16 with 512 modes (2.4x) and
-    axisymmetric at ns = 201 with 24 modes (1.2-2x).
+    CPU: 3-D at ns = 16 with 72 modes (1.4x faster there) and axisymmetric at
+    ns = 51 with 24 modes (1.5x).  GPU: 3-D at ns = 51 with 128 modes (2.5x), at
+    ns = 16 with 512 modes (2.4x) and at ns = 501 with 32 modes (5x), and
+    axisymmetric at ns = 201 and 501 with 24 modes (1.2-3.6x).
     """
-    for ns, mpol, ntor in ((16, 6, 6), (501, 4, 4), (501, 24, 0)):
+    for ns, mpol, ntor in ((16, 6, 6), (51, 24, 0)):
         assert dev.recommended_device(_res(ns=ns, mpol=mpol, ntor=ntor)) == "cpu"
-    for ns, mpol, ntor in ((51, 8, 8), (16, 16, 16), (201, 24, 0)):
+    for ns, mpol, ntor in ((51, 8, 8), (16, 16, 16), (501, 4, 4), (201, 24, 0), (501, 24, 0)):
         assert dev.recommended_device(_res(ns=ns, mpol=mpol, ntor=ntor)) == "gpu"
 
 
 def test_auto_reruns_on_the_cpu_when_the_gpu_is_full(monkeypatch):
-    """A GPU held by another process fails at allocation; ``auto`` then solves on the CPU, once."""
+    """A GPU held by another process fails at allocation; ``auto`` reruns on the CPU and keeps it."""
     calls = []
 
     def solve(inp, device="auto"):
@@ -59,12 +59,28 @@ def test_auto_reruns_on_the_cpu_when_the_gpu_is_full(monkeypatch):
 
     monkeypatch.setattr(dev.jax, "default_backend", lambda: "gpu")
     monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
-    with pytest.warns(RuntimeWarning, match="reruns on the CPU. Pass device='gpu'"):
-        assert dev.cpu_if_gpu_full(solve)("deck") == "cpu"
-    assert calls == ["auto", "cpu"]
-    for device, error in (("gpu", "cuFFT"), ("auto", "bad input")):
+    monkeypatch.setattr(dev, "_GPU_FULL_SEEN", [])
+    monkeypatch.setattr(errors, "_NOTICED", set())
+    placed = dev.cpu_if_gpu_full(solve)
+    with pytest.warns(RuntimeWarning, match="every later device='auto' solve in this process run on the CPU"):
+        assert placed("deck") == "cpu"
+    assert placed("deck") == "cpu" and calls == ["auto", "cpu", "cpu"]  # the GPU is not retried
+    outer = dev.cpu_if_gpu_full(lambda inp, device="auto": placed(inp, device=device))
+    monkeypatch.setattr(dev, "_GPU_FULL_SEEN", [])
+    calls.clear()
+    assert outer("deck") == "cpu" and calls == ["auto", "cpu"]  # one rerun level
+    for device, error in (("gpu", "RESOURCE_EXHAUSTED"), ("auto", "cuFFT error: invalid value")):
+        monkeypatch.setattr(dev, "_GPU_FULL_SEEN", [])
         with pytest.raises(RuntimeError):
             dev.cpu_if_gpu_full(lambda inp, device: (_ for _ in ()).throw(RuntimeError(error)))("d", device=device)
+
+    def both(inp, device="auto"):
+        raise RuntimeError("RESOURCE_EXHAUSTED: gpu" if device == "auto" else "cpu failed")
+
+    monkeypatch.setattr(dev, "_GPU_FULL_SEEN", [])
+    with pytest.raises(RuntimeError, match="cpu failed") as raised:
+        dev.cpu_if_gpu_full(both)("deck")
+    assert "RESOURCE_EXHAUSTED" in str(raised.value.__cause__)
 
 
 @pytest.mark.parametrize("key", ["jax_platforms", "jax_platform_name"])

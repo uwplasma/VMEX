@@ -14,9 +14,9 @@ JAX 0.11 GPU builds return wrong `jax.linearize` values for some programs; use J
 
 | What | Automatic behaviour | Change it with |
 | --- | --- | --- |
-| CPU or GPU for a solve stage | `auto`: GPU for 32 to 256 surfaces from `ns * mnmax * nznt` = 100 000, and for fewer surfaces from 500 000; CPU otherwise; said once per process with the reason. A call whose GPU runs out of memory reruns on the CPU with a warning ({ref}`gpu-auto-rule`) | `device="cpu"` / `"gpu"` / a `jax.Device`; `--device`; `JAX_PLATFORMS=cpu` or `jax.default_device(...)` turn `auto` off |
+| CPU or GPU for a solve stage | `auto`, by surfaces and work ({ref}`gpu-auto-rule`); said once per process with the reason; a call whose GPU runs out of memory reruns on the CPU, and later `auto` solves stay there | `device="cpu"` / `"gpu"` / a `jax.Device`; `--device`; `JAX_PLATFORMS=cpu` or `jax.default_device(...)` turn `auto` off |
 | Which GPU | the process's first local GPU | `device=jax.local_devices(backend="gpu")[i]`, `CUDA_VISIBLE_DEVICES` |
-| Ensembles with several GPUs | `solve_ensemble` deals the members over the process's GPUs when it sees two or more, the first member is GPU-sized, and no other task of the Slurm step sees the same GPUs without `jax.distributed`; every result comes back on the first device | `devices=[...]`; `device=` (no spreading) |
+| Ensembles with several GPUs | `solve_ensemble` deals the members over the process's GPUs when it sees two or more, the first member is GPU-sized, and no other task of the Slurm step sees the same GPUs without `jax.distributed`; every stage of a member runs on its GPU; every result comes back on the first device | `devices=[...]`; `device=` (no spreading) |
 | Several processes (`jax.distributed`) | each process uses only its own devices; one equilibrium is never split over devices | one task per GPU (`srun --gpus-per-task=1`) |
 | XLA threads in one CPU solve | the CPUs the process may use (affinity, cgroup, Slurm/PBS/LSF), at most 16 | `NPROC`, set before Python starts |
 | Ensemble and finite-difference workers | one thread per available CPU, at most one per member | `workers=` |

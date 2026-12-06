@@ -543,7 +543,7 @@ def test_traced_adjoint_linearizes_inside_an_outer_jit(monkeypatch):
     monkeypatch.setattr(fbi, "_projected_residual", lambda *_args, **_kwargs: residual)
     monkeypatch.setattr(im, "_dof_projector", lambda *_args: (lambda tree: tree))
     monkeypatch.setattr(im, "runtime_from_params", lambda p, _cfg: p)
-    monkeypatch.setattr(im, "_held", lambda state, _p: state)
+    monkeypatch.setattr(im, "_held", lambda state, _p, **_k: state)
     cfg = SimpleNamespace(
         implicit=SimpleNamespace(adjoint_tol=1e-12, adjoint_gcrot_m=2,
                                  adjoint_gcrot_k=1, adjoint_maxiter=10),
@@ -710,7 +710,7 @@ def test_traced_pullback_runs_the_host_schur_lane(monkeypatch):
     monkeypatch.setattr(fbi, "_host_boundary_schur_adjoint", schur)
     monkeypatch.setattr(im, "_dof_projector", lambda *_args: (lambda x: x.at[2].set(0.)))
     monkeypatch.setattr(im, "runtime_from_params", lambda p, _cfg: p)
-    monkeypatch.setattr(im, "_held", lambda state, p: state.at[2].set(p**2))
+    monkeypatch.setattr(im, "_held", lambda state, p, **_k: state.at[2].set(p**2))
     saved = (jnp.asarray(0.5), jnp.asarray(0.25), jnp.asarray([2., 3., 0.25]),
              None, None, None)
     bar = jnp.asarray([1., -2., 3.])
@@ -757,7 +757,7 @@ def test_unplaced_config_on_an_accelerator_names_the_default_device(monkeypatch)
     inp = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]))
     field = lasym_free_field()
     monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
-    monkeypatch.setattr(fbi, "resolve_implicit_device", lambda *_a: None)
+    monkeypatch.setattr(fbi, "free_boundary_devices", lambda *_a: (None, None))
     for device in (None, "auto"):
         cfg = make_free_boundary_config(inp, field, ns=8, device=device)
         assert cfg.implicit.device == next(iter(jnp.zeros(()).devices()))

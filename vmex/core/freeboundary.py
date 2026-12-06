@@ -424,6 +424,12 @@ def free_boundary_resolution(
             hint="regenerate the mgrid with at least "
                  f"{floor} planes per period (kp a multiple works best)",
         )
+    if compatible[0] != floor:
+        from .errors import notice_once
+
+        notice_once(f"nzeta-{kp}-{floor}", (
+            f"NZETA = 0 with a {kp}-plane mgrid: VMEX solves with NZETA = {compatible[0]}, the smallest "
+            f"divisor of the table's planes at or above 2*NTOR + 4 = {floor}. Set NZETA to choose."))
     return replace(resolution, nzeta=int(compatible[0]))
 
 
@@ -893,6 +899,11 @@ def _vacuum_executables(resolution, *, mf: int, nf: int, signgs: int, wint,
     if cached is not None:
         _assert_static_filament_topology(cached[0], axis_r0, axis_z0)
         return cached
+    if solve_device is not None:
+        from .errors import notice_once
+
+        notice_once("nestor-cpu", "the plasma runs on the GPU and NESTOR's dense vacuum solve on the CPU; "
+                    "no argument changes this placement.")
     basis = vacuum_basis(
         mf=int(mf), nf=int(nf), ntheta3=int(resolution.ntheta3),
         nzeta=int(resolution.nzeta), nfp=int(resolution.nfp),

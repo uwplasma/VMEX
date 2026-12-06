@@ -169,8 +169,9 @@ def _device_lines() -> list[str]:
         kind, why = policy._recommendation(res)
         place = ((jax.config.jax_default_device or jax.local_devices()[0]) if user or kind == "gpu" or jax.default_backend() == "cpu"
                  else jax.local_devices(backend="cpu")[0])
-        lines.append(f"auto, {label} solve (ns {ns}, {res.mnmax} modes): {place}; "
-                     + ("JAX placement chosen by the user" if user else why))
+        lines.append(f"auto, {label} solve (ns {ns}, {res.mnmax} modes): {place}; " + (
+            "JAX placement chosen by the user" if user else "no accelerator" if jax.default_backend() == "cpu"
+            else why))
     return lines
 
 
