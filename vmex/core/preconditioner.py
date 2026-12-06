@@ -87,7 +87,6 @@ import jax
 import jax.numpy as jnp
 
 from solvax import (
-    TridiagonalFactors as _sx_TridiagonalFactors,
     tridiagonal_factor as _sx_tridiagonal_factor,
     tridiagonal_solve_checked as _sx_tridiagonal_solve_checked,
     tridiagonal_solve_factored_checked as _sx_tridiagonal_solve_factored_checked,
@@ -681,18 +680,8 @@ def _radial_bands(matrices: TridiagonalMatrices, jmax: int):
 
 
 def scalfor_factors(matrices: TridiagonalMatrices, *, jmax: int):
-    """Thomas factors of :func:`scalfor`'s system, for reuse until the matrices change.
-
-    Only CPU solves read the elimination; elsewhere the factors carry the
-    bands, with zeros in place of the unused elimination arrays.
-    """
-    def bands_only(lower, diag, upper):
-        zero = jnp.zeros_like(diag)
-        return _sx_TridiagonalFactors(*(jnp.broadcast_to(x, diag.shape).astype(diag.dtype)
-                                         for x in (lower, diag, upper)), zero, zero, zero)
-
-    return jax.lax.platform_dependent(*_radial_bands(matrices, int(jmax)),
-                                      cpu=_sx_tridiagonal_factor, default=bands_only)
+    """Thomas factors of :func:`scalfor`'s system, for reuse until the matrices change."""
+    return _sx_tridiagonal_factor(*_radial_bands(matrices, int(jmax)))
 
 
 def scalfor(
