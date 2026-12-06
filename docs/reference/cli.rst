@@ -204,8 +204,26 @@ Exit codes (zero-crash policy)
 
 Every failure maps to a typed :class:`vmex.core.errors.VmecError`; the
 CLI prints the VMEC2000 ``werror`` message plus a one-line hint and exits
-with the matching ``ier_flag`` code (0 on success, 2 for "MORE ITERATIONS
-REQUIRED", etc.). There are no raw tracebacks in normal operation.
+with the matching ``ier_flag`` code. There are no raw tracebacks in normal
+operation.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 90
+
+   * - exit
+     - meaning
+   * - 0
+     - converged (or the requested plot, Boozer or post-processing run finished)
+   * - 2
+     - ``MORE ITERATIONS REQUIRED``: NITER exhausted; the unconverged wout is written
+   * - 5
+     - input error, including command-line mistakes, a missing or outdated optional
+       package, an unreadable file and an unavailable ``--device``
+   * - 141
+     - the reader of the output closed early (``vmex ... | head``)
+   * - other
+     - the VMEC2000 ``ier_flag`` of a fatal solver error; no wout is written
 
 An NITER-exhausted run still writes the unconverged WOUT, the equilibrium
 summary and the ``MORE ITERATIONS REQUIRED`` block (``fileout.f``

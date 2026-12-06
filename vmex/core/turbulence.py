@@ -132,24 +132,16 @@ TURBULENCE_OBJECTIVE_NAMES = (
 
 
 def _gkx():
-    """Import the optional GKX dependency with a helpful error.
+    """Import GKX, or raise ImportError naming the install command.
 
-    Needs ``gkx`` >= 2.6.0: the objective wrappers import
-    ``gkx.objectives`` submodules directly.
+    The geometry adapter :func:`gk_fieldline_geometry` works without it.
     """
     from .._compat import require_optional
 
     require_optional("gkx", "the turbulence objectives")
-    try:
-        import gkx
+    import gkx
 
-        return gkx
-    except ImportError as err:  # pragma: no cover - exercised via message test
-        raise ImportError(
-            "the turbulence objectives need the optional dependency "
-            "gkx >= 2.6.0 (github.com/uwplasma/GKX): pip install 'vmex[turbulence]' "
-            "or pip install 'gkx>=2.6.0'.  The geometry adapter "
-            "gk_fieldline_geometry works without it.") from err
+    return gkx
 
 
 # ---------------------------------------------------------------------------

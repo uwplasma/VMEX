@@ -151,9 +151,28 @@ def _restart_source(args, inp, input_path: Path) -> Path | None:
 # ---------------------------------------------------------------------------
 
 
+def _positive(kind, *, zero: bool = False):
+    """argparse type: a ``kind`` (int or float) greater than zero, or at least zero with ``zero``."""
+    def parse(text: str):
+        value = kind(text)
+        if not (value >= 0 if zero else value > 0):
+            raise argparse.ArgumentTypeError(f"must be {'at least' if zero else 'greater than'} zero, got {text}")
+        return value
+
+    return parse
+
+
+class _Parser(argparse.ArgumentParser):
+    """Command-line mistakes exit 5 like every other input error; 2 stays "more iterations required"."""
+
+    def error(self, message: str):
+        self.print_usage(sys.stderr)
+        self.exit(INPUT_ERROR_FLAG, f"{self.prog}: error: {message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the command-line parser for the ``vmex`` executable (``vmec`` alias)."""
-    p = argparse.ArgumentParser(
+    p = _Parser(
         prog="vmex",
         description=(
             "vmex equilibrium solver (fixed- and free-boundary core).\n\n"
@@ -235,8 +254,8 @@ def build_parser() -> argparse.ArgumentParser:
             "wout_*.nc file, and write boozmn_*.nc."
         ),
     )
-    p.add_argument("--mbooz", type=int, default=32, help="Boozer poloidal resolution (default: 32).")
-    p.add_argument("--nbooz", type=int, default=32, help="Boozer toroidal resolution (default: 32).")
+    p.add_argument("--mbooz", type=_positive(int), default=32, help="Boozer poloidal resolution (default: 32).")
+    p.add_argument("--nbooz", type=_positive(int), default=32, help="Boozer toroidal resolution (default: 32).")
     p.add_argument(
         "--booz-surfaces",
         type=str,
@@ -256,11 +275,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument(
-        "--trace-tmax", type=float, default=1e-2,
+        "--trace-tmax", type=_positive(float), default=1e-2,
         help="Tracing horizon in seconds (default: 1e-2; cost is linear in it).",
     )
     p.add_argument(
-        "--trace-particles", type=int, default=500,
+        "--trace-particles", type=_positive(int), default=500,
         help="Number of particles (default: 500; cost is linear, sigma ~ 1/sqrt(N)).",
     )
     p.add_argument("--trace-energy-eV", type=float, default=None, help="Kinetic energy [eV]; default fusion-alpha energy.")
@@ -288,7 +307,7 @@ def build_parser() -> argparse.ArgumentParser:
              "rk4, dopri5 and dopri8 take fixed steps of --trace-timestep).",
     )
     p.add_argument(
-        "--trace-tolerance", type=float, default=None,
+        "--trace-tolerance", type=_positive(float), default=None,
         help="Embedded-error tolerance of the adaptive integrators (default: 3e-7).",
     )
     p.add_argument(
@@ -296,14 +315,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Compact early losses when supported (default: on; --no-trace-compact disables it).",
     )
     p.add_argument(
-        "--trace-timestep", type=float, default=None,
+        "--trace-timestep", type=_positive(float), default=None,
         help=(
             "Fixed-step methods: the orbit step in seconds (default: 1.25e-7 times "
             "Aminor_p/1.7044 m). Adaptive methods: only the first trial step."
         ),
     )
     p.add_argument(
-        "--trace-times", type=int, default=1000,
+        "--trace-times", type=_positive(int), default=1000,
         help="Samples of the loss-fraction curve (default: 1000).",
     )
     p.add_argument(
@@ -326,11 +345,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument(
-        "--trace-ne0", type=float, default=4e20,
+        "--trace-ne0", type=_positive(float), default=4e20,
         help="On-axis electron density [m^-3] for --collisional and volume births (default: 4e20).",
     )
     p.add_argument(
-        "--trace-te0", type=float, default=12.0,
+        "--trace-te0", type=_positive(float), default=12.0,
         help="On-axis temperature [keV] for --collisional and volume births (default: 12).",
     )
     p.add_argument(
@@ -351,7 +370,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="a/L_T and a/L_n of every species (default: 3 1).")
     p.add_argument("--turbulence-kinetic-electrons", action="store_true",
                    help="Kinetic electrons (m_e/m_i = 1/3670) on a coarse 16x16 grid instead of adiabatic ones; slower.")
-    p.add_argument("--turbulence-tmax", type=float, default=None,
+    p.add_argument("--turbulence-tmax", type=_positive(float), default=None,
                    help="Cap on the nonlinear run in a/v_ti; GKX stops earlier once the heat flux saturates (default: 800).")
     p.add_argument("--outdir", type=str, default=None, help="Directory for wout/boozmn/figure output (default: alongside the input).")
     p.add_argument("--quiet", action="store_true", help="Silence the VMEC-style stdout.")
@@ -408,8 +427,8 @@ def build_parser() -> argparse.ArgumentParser:
             "state (fallback), or return it with a warning (warn)."
         ),
     )
-    p.add_argument("--ftol", type=float, default=None, help="Override the final-stage FTOL_ARRAY tolerance.")
-    p.add_argument("--max-iter", type=int, default=None, help="Override the final-stage NITER_ARRAY iteration cap.")
+    p.add_argument("--ftol", type=_positive(float, zero=True), default=None, help="Override the final-stage FTOL_ARRAY tolerance.")
+    p.add_argument("--max-iter", type=_positive(int), default=None, help="Override the final-stage NITER_ARRAY iteration cap.")
     p.add_argument(
         "--restart",
         metavar="WOUT",
@@ -491,9 +510,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--alfven-config", metavar="TOML", default=None,
                    help="--alfven harmonics, grid and plasma from an `alfvex run` case file (unknown keys are rejected).")
-    p.add_argument("--alfven-density", type=float, default=None, metavar="M3",
+    p.add_argument("--alfven-density", type=_positive(float), default=None, metavar="M3",
                    help="--alfven ion number density [m^-3] (default: 1e19).")
-    p.add_argument("--alfven-ion-mass", type=float, default=None, metavar="AMU",
+    p.add_argument("--alfven-ion-mass", type=_positive(float), default=None, metavar="AMU",
                    help="--alfven ion mass [amu] (default: 2).")
     p.add_argument(
         "--doctor",
@@ -678,11 +697,8 @@ def _coils_mgrid_field(path: Path, *, nr: int = 96, nphi: int = 32,
 
     from .._compat import require_optional
 
-    try:
-        require_optional("essos", "--coils")
-        from essos.coils import Coils, Curves
-    except ImportError as exc:
-        raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
+    require_optional("essos", "--coils")
+    from essos.coils import Coils, Curves
 
     from .mgrid import MgridField
 
@@ -760,7 +776,8 @@ def _free_boundary_plan(args, inp, input_path: Path, *, emit):
     if not mgrid.exists():
         raise VmecInputError(
             WERROR_MESSAGES[INPUT_ERROR_FLAG],
-            hint=f"mgrid file not found: {mgrid}",
+            hint=(f"mgrid file not found: {mgrid}; set MGRID_FILE to an existing mgrid file, "
+                  "or set MGRID_FILE = 'DIRECT_COILS' and pass --coils with an ESSOS coils file"),
         )
 
     from .mgrid import deck_extcur, read_mgrid
@@ -1101,14 +1118,11 @@ def _run_neoclassical(wout_path: Path, args, outdir: Path, *, emit, quiet: bool)
     own split of the pressure, and VMEX's Redl ``<j.B>`` on the same profiles
     is drawn beside DKX's.
     """
-    from .._compat import OPTIONAL_MINIMUMS
+    from .._compat import require_optional
 
-    pin = f'"dkx>={OPTIONAL_MINIMUMS["dkx"]}"'
-    try:
-        from dkx.representative import run_representative
-    except ImportError as exc:
-        raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY",
-                             hint=f"--neoclassical needs {pin}; run: pip install {pin}") from exc
+    require_optional("dkx", "vmex --neoclassical")
+    from dkx.representative import run_representative
+
     extra: dict[str, object] = {} if args.nc_er is None else {"er": float(args.nc_er)}
     if args.nc_profiles:
         import json
@@ -1227,11 +1241,6 @@ def _run_trace(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> Non
             energy_eV=args.trace_energy_eV, mass=args.trace_mass_kg, charge=args.trace_charge_coulomb,
             check_resolution=False,
         )
-    except ImportError as exc:
-        raise VmecInputError(
-            "MISSING OR OUTDATED OPTIONAL DEPENDENCY",
-            hint=str(exc),
-        ) from exc
     except ValueError as exc:  # e.g. lasym equilibria
         raise VmecInputError(
             WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=str(exc)
@@ -1287,10 +1296,7 @@ def _run_turbulence(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -
         tprim=float(args.turbulence_gradients[0]), fprim=float(args.turbulence_gradients[1]),
         kinetic_electrons=bool(args.turbulence_kinetic_electrons), **extra,
     )
-    try:
-        run_turbulence(wout_path, outdir, cfg, emit=(lambda *a, **k: None) if quiet else emit)
-    except ImportError as exc:
-        raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
+    run_turbulence(wout_path, outdir, cfg, emit=(lambda *a, **k: None) if quiet else emit)
 
 
 def _run_alfven(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> None:
@@ -1300,10 +1306,11 @@ def _run_alfven(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> No
     try:
         run_alfven(wout_path, outdir, config=args.alfven_config, density=args.alfven_density,
                    ion_mass=args.alfven_ion_mass, emit=(lambda *a, **k: None) if quiet else emit)
-    except ImportError as exc:
-        raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
-    except ValueError as exc:  # a case file with unknown keys
-        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=f"--alfven-config: {exc}") from exc
+    except ValueError as exc:  # a case file with unknown keys, or a grid ALFVEX rejects
+        grid = re.search(r"\b(ntheta|nzeta)\b", str(exc)) and not args.alfven_config
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+            f"{exc}; set it in the [run] table of an --alfven-config case file" if grid
+            else f"--alfven-config: {exc}" if args.alfven_config else str(exc))) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -1667,6 +1674,33 @@ def _split_host_devices() -> None:
         pass
 
 
+#: Optional package each post-solve flag needs, checked before the solve (--coils is checked at setup).
+_FLAG_PACKAGES = {"trace": ("essos", "alpha-particle tracing"),
+                  "turbulence": ("gkx", "vmex --turbulence"), "neoclassical": ("dkx", "vmex --neoclassical"),
+                  "alfven": ("alfvex", "vmex --alfven")}
+
+#: Options that act only with the flag they belong to (dest prefixes).
+_OPTION_GROUPS = {"trace": ("trace_", "collisional"), "turbulence": ("turbulence_",),
+                  "neoclassical": ("nc_",), "alfven": ("alfven_",), "booz": ("booz_",)}
+
+
+def _check_device(device: str) -> None:
+    """Refuse an explicit accelerator that JAX cannot see, before any work."""
+    if device not in ("gpu", "cuda", "rocm", "tpu"):
+        return
+    import jax
+
+    try:
+        jax.local_devices(backend="tpu" if device == "tpu" else "gpu")
+    except RuntimeError:
+        found = ", ".join(sorted({d.platform for d in jax.devices()}))
+        raise VmecInputError(
+            f"NO {device.upper()} DEVICE",
+            hint=(f"--device {device}: JAX sees only {found} devices. Install a JAX build for the "
+                  "accelerator (https://docs.jax.dev/en/latest/installation.html), or use "
+                  "--device auto, which runs on the CPU when there is no accelerator")) from None
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the ``vmec`` command-line entry point (zero-crash).
 
@@ -1684,12 +1718,17 @@ def main(argv: list[str] | None = None) -> int:
 
     configure()  # the command's JAX settings: float64, cache, sync CPU dispatch
     parser = build_parser()
-    args = parser.parse_args(argv)
-    if (args.collisional or args.trace_birth != "surface"
-            or args.trace_mode_cut is not None or args.trace_tolerance is not None
-            or args.trace_angle_grid is not None
-            or any(v is not None for v in (args.trace_energy_eV, args.trace_mass_kg, args.trace_charge_coulomb))) and not args.trace:
-        parser.error("these tracing options require --trace")
+    args, unknown = parser.parse_known_args(argv)
+    if unknown:
+        import difflib
+
+        close = difflib.get_close_matches(unknown[0].split("=")[0], parser._option_string_actions, n=1)
+        parser.error(f"unrecognized arguments: {' '.join(unknown)}"
+                     + (f" (did you mean {close[0]}?)" if close else ""))
+    for flag, prefixes in _OPTION_GROUPS.items():
+        used = [d for d in vars(args) if d.startswith(prefixes) and getattr(args, d) != parser.get_default(d)]
+        if used and not getattr(args, flag):
+            parser.error(f"--{used[0].replace('_', '-')} applies only with --{flag}")
     if bool(args.trace):
         _split_host_devices()
     # Flushing sink: with stdout redirected to a file (cluster batch logs),
@@ -1697,14 +1736,28 @@ def main(argv: list[str] | None = None) -> int:
     # compile notices; every CLI line must reach the file immediately.
     from .printing import emit_flushed as emit
 
+    from .._compat import OptionalDependencyError, require_optional
+
     try:
+        _check_device(args.device)
+        for flag, (package, feature) in _FLAG_PACKAGES.items():  # before any solve
+            if getattr(args, flag):
+                require_optional(package, feature)
         return _dispatch(args, parser, emit=emit)
-    except VmecError as err:
-        emit(f"\n {err.message}\n")
-        if err.hint:
-            emit(f" HINT : {err.hint}")
-        code = int(err.ier_flag)
-        return code if code != 0 else 1
+    except OptionalDependencyError as exc:
+        err = VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc))
+    except BrokenPipeError:  # the reader closed early (vmex ... | head): stop quietly
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 141
+    except OSError as exc:  # unreadable, missing or non-netCDF file, permissions, full disk
+        err = VmecInputError("CANNOT READ OR WRITE A FILE", hint=f"{type(exc).__name__}: {exc}")
+    except VmecError as exc:
+        err = exc
+    emit(f"\n {err.message}\n")
+    if err.hint:
+        emit(f" HINT : {err.hint}")
+    code = int(err.ier_flag)
+    return code if code != 0 else 1
 
 
 if __name__ == "__main__":  # pragma: no cover
