@@ -12,7 +12,8 @@ with the untransformed run to solver round-off:
   alone and combined with the mirror image, on the deck's nonzero current profile;
 - free-boundary coil-current rescaling;
 - mirror image at finite beta: Mercier and ballooning on the mapped field line;
-- coarse-to-fine continuation vs the direct solve at the same final ``ns``.
+- coarse-to-fine continuation vs the direct solve at the same final ``ns``;
+- a 3-D finite-beta deck rotated toroidally and solved with ``lasym``.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ def _solve(inp):
     w = vj.wout_from_state(
         inp=inp, state=r.state, fsqr=float(r.fsqr), fsqz=float(r.fsqz),
         fsql=float(r.fsql), niter=int(r.iterations), converged=bool(r.converged))
-    return dict(wb=float(w.wb), vol=float(w.volume_p), aspect=float(w.aspect),
+    return dict(wb=float(w.wb), vol=float(w.volume_p), aspect=float(w.aspect), beta=float(w.betatotal),
                 iota=np.asarray(w.iotaf), iters=int(r.iterations))
 
 
@@ -151,3 +152,28 @@ def test_mirror_image_keeps_stability_on_the_mapped_field_line():
     np.testing.assert_allclose(
         ballooning_lambda(b.state, b.runtime, alphas=np.pi - alphas, **options),
         ballooning_lambda(a.state, a.runtime, alphas=alphas, **options), rtol=1e-6)
+
+
+def test_toroidal_rotation_through_the_asymmetric_lane():
+    """Rotating a 3-D stellarator-symmetric boundary by ``phi -> phi + 0.35`` gives
+    ``rbs = rbc sin(n nfp dphi)`` and ``zbc = -zbs sin(n nfp dphi)``: a
+    non-symmetric deck whose equilibrium is the symmetric one, rotated.  Its
+    ``lasym`` solve exercises every antisymmetric force channel and must
+    return the symmetric solve's invariants.  Measured differences: ``wb``
+    6e-11, ``betatotal`` 1.7e-7, ``iotaf`` 1.0e-6 (the theta origin of the
+    asymmetric run differs, so the angular discretization error differs).  A
+    3 % error in the antisymmetric force split moves them to 7e-5, 2.4e-3 and
+    8.7e-3."""
+    inp = vj.VmecInput.from_file(DATA / "input.nfp2_QA_finite_beta")
+    m, n = 4, 2
+    inp = replace(inp, mpol=m, ntor=n, rbc=inp.rbc[5 - n:6 + n, :m], zbs=inp.zbs[5 - n:6 + n, :m],
+                  rbs=None, zbc=None, raxis_c=np.zeros(n + 1), zaxis_s=np.zeros(n + 1), ns_array=np.array([9]),
+                  ftol_array=np.array([1e-13]), niter_array=np.array([6000]))
+    phase = inp.nfp * 0.35 * np.arange(-n, n + 1)[:, None]
+    rotated = replace(inp, lasym=True, rbc=inp.rbc * np.cos(phase), rbs=inp.rbc * np.sin(phase),
+                      zbs=inp.zbs * np.cos(phase), zbc=-inp.zbs * np.sin(phase))
+    ref, got = _solve(inp), _solve(rotated)
+    assert got["vol"] == pytest.approx(ref["vol"], rel=1e-12)
+    assert got["wb"] == pytest.approx(ref["wb"], rel=1e-9)
+    assert got["beta"] == pytest.approx(ref["beta"], rel=2e-6)
+    np.testing.assert_allclose(got["iota"], ref["iota"], rtol=0.0, atol=1e-5)
