@@ -65,7 +65,7 @@ def test_defaults_deck_and_settings_block(tmp_path):
     # jtwist = round(2 * 0.8 * 0.5 / 2) = 0 -> 1; the box follows GKX's rule x0 = y0 jtwist / factor
     for needle in ("s = 0.5 (rho = 0.707)", "alpha = 0", "q = 1.400", "s_hat = 0.800", "a/LT = 3", "a/Ln = 1",
                    "96 x 96 x 144 (48 points per turn x 3 turns)", "(Nl, Nm) = (4, 8)", "y0 = 10", "jtwist = 1 (GKX default rule)",
-                   "t_max = 800", "SEM <= 10%", "t = 300", "adiabatic", "nu_i = 0.01", "D = 0.05", "float32",
+                   "t_max = 800 a/v_ti (--turbulence-tmax)", "SEM <= 10%", "t = 300", "adiabatic", "nu_i = 0.01", "D = 0.05", "float32",
                    "uncertainty", "seed", str(out)):
         assert needle in text, needle
 

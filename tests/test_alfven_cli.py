@@ -66,6 +66,9 @@ def test_alfven_cli_smoke(tmp_path, capsys, monkeypatch):
     assert main(argv) == 0  # Boozer on the half-mesh surfaces themselves; alfven_harmonics picks n = 1, 2
     assert {n for _, n in json.loads((tmp_path / "smoke_alfven.json").read_text())["harmonics"]} == {1, 2}
     assert len(json.loads((tmp_path / "smoke_alfven.json").read_text())["density_m3"]) == 7  # ns = 8
+    # Default grid on n = 0: its cos and sin sectors hold m = -8..8, which ntheta = 32 aliases (it needs > 2 * 16)
+    case.write_text('[geometry]\nmboz = 4\nnboz = 4\nsurfaces = [0.2, 0.4, 0.6, 0.8]\n[modes]\nn = [0]\nm_max = 8\n[run]\ncount = 1\n')
+    assert main(argv) == 0
     case.write_text("[bogus]\nx = 1\n")
     assert main(argv) != 0
     assert "unknown table or key in [bogus]" in capsys.readouterr().out
