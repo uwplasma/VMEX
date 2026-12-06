@@ -87,9 +87,11 @@ gradient agrees with that reference to rel 5.4e-07 when they do, against
 4.2e-03 at the host stopping point and 5.7e-03 with the linearization alone
 refined.
 
-Nearby optimization trials reuse the previous Newton displacement as a guess.
-VMEX evaluates the new frozen residual before accepting that guess; if it does
-not reach `refine_tol`, VMEX discards it and replays the original refinement.
+Nearby optimization trials start the Newton refinement from the previous
+trial's displacement and continue it to the residual floor, so the anchored
+state does not depend on which trial came before. If the refinement from that
+guess does not reach `refine_tol`, VMEX discards it and replays the original
+refinement.
 
 A single refinement pass can stall above `refine_tol` when its first Newton
 step is accurate but too long: the residual rises, and the pass keeps the best

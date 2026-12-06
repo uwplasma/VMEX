@@ -1489,6 +1489,38 @@ def test_cached_template_residual_does_not_depend_on_hold_m1(case):
         np.testing.assert_allclose(np.asarray(a), np.asarray(b), rtol=0.0, atol=1e-12)
 
 
+def test_nearby_re_solves_difference_to_the_adjoint():
+    """Consecutive nearby solves anchor at the residual floor, not just under ``refine_tol``.
+
+    Each solve seeds its Newton refinement with the previous one's
+    correction. Accepted as soon as it met ``refine_tol``, that seed left the
+    state where the previous trial put it, so a central difference of
+    re-solves read the magnetic well's ``phiedge`` derivative 4.9e-5 off the
+    adjoint at every step from 1e-3 to 1e-5. Refined to the floor, the
+    difference converges to the adjoint as ``h**2`` (2e-6 at 1e-3).
+    """
+    from vmex import optimize as opt
+
+    inp = VmecInput.from_file(str(DATA_DIR / "input.solovev"))
+    inp = dataclasses.replace(
+        inp.change_resolution(mpol=3, ntor=0, ntheta=12, nzeta=4),
+        ns_array=np.asarray([5]), ftol_array=np.asarray([1e-12]),
+        niter_array=np.asarray([4000]))
+    cfg = im.make_config(inp, ftol=1e-12, max_iterations=4000)
+    p0 = im.params_from_input(inp)
+    tangent = dataclasses.replace(
+        jax.tree.map(jnp.zeros_like, p0), phiedge=p0.phiedge)
+
+    def well(p):
+        return opt.magnetic_well(im.solve_implicit(p, cfg), im.runtime_from_params(p, cfg))
+
+    adjoint = float(jax.grad(well)(p0).phiedge * p0.phiedge)
+    h = 1e-4
+    values = [float(well(jax.tree.map(lambda a, b: a + s * h * b, p0, tangent)))
+              for s in (1.0, -1.0)]
+    assert (values[0] - values[1]) / (2 * h) == pytest.approx(adjoint, rel=2e-6)
+
+
 def test_frozen_path_fd_resolves_a_step_below_the_newton_floor():
     """The frozen-path difference moves the state even for a tiny step.
 
