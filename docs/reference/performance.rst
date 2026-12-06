@@ -44,7 +44,7 @@ absolute in the boundary harmonics (W7-X).  Warm, VMEX took 0.50x (HSX) to
 1.34x (ITER model) the Fortran wall time.  The cold gap is XLA compilation:
 on the ITER model the compile census counts 12.65 s across 650 programs, six
 of them ``_block_lane`` compiles (one per ``NS_ARRAY`` level), against a
-12.0 s cold-minus-warm difference.  That cost is paid once per machine and
+12.0 s cold-minus-warm difference.  That cost is paid once per CPU type and
 JAX version.
 
 Numerical reproducibility
@@ -290,9 +290,13 @@ Each loads onto the one device its arguments use.  A first free-boundary
 value and gradient in a new process still traces and lowers its adjoint
 programs even when every one hits the cache: they take the user's field
 function as a static argument, which no file can be keyed on.
-The defaults need no change.  Point ``VMEX_COMPILATION_CACHE_DIR`` at
-node-local disk when the home filesystem is slow or shared by many concurrent
-jobs, and set ``VMEX_COMPILATION_CACHE=0`` only when disk is scarce.
+The cache lives in ``$XDG_CACHE_HOME/vmex/jax_cache`` (``~/.cache`` when
+unset), in one subdirectory per CPU model, feature set, Python and jaxlib
+build.  Nodes of a cluster with the same CPU therefore share it: a job on a
+new node loads what an earlier job compiled.  On an HPC system whose home
+quota is small, point ``XDG_CACHE_HOME`` or ``VMEX_COMPILATION_CACHE_DIR``
+at a scratch file system; a full quota leaves every run cold.  Set
+``VMEX_COMPILATION_CACHE=0`` only when disk is scarce.
 
 High-mode FFT synthesis (commit ``ecfbe31d``, 2026-07-28)
 ---------------------------------------------------------

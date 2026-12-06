@@ -1708,7 +1708,7 @@ def main(argv: list[str] | None = None) -> int:
     built on a background thread while rung k iterates — see
     :func:`vmex.core.multigrid.solve_multigrid`).  SECONDARY to that, the
     persistent XLA compilation cache — enabled package-wide on import in
-    the machine-fingerprinted ``~/.cache/vmex/jax_cache/<fingerprint>``
+    the CPU-fingerprinted ``$XDG_CACHE_HOME/vmex/jax_cache/<fingerprint>``
     directory (``vmex._compat``, knobs ``VMEX_COMPILATION_CACHE*`` /
     ``JAX_COMPILATION_CACHE_DIR``) — makes repeat processes of the same
     configuration skip compilation entirely.

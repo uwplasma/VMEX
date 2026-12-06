@@ -39,6 +39,7 @@ _CACHE_SIZE_CEILING = 20 << 30       # 20 GiB
 _CACHE_DISK_FRACTION = 0.10
 _CACHE_ENTRY_SUFFIX = "-cache"       # jax._src.lru_cache naming
 _CACHE_ATIME_SUFFIX = "-atime"
+_CPUINFO_FILE = "/proc/cpuinfo"
 
 
 def _default_cache_max_size(path: str | None = None) -> int:
@@ -271,39 +272,38 @@ def _jaxlib_backend_identity() -> list[str]:
     return parts
 
 
-def _host_identity() -> str:
-    """Stable name of this physical machine (one cache per machine).
-
-    Linux and Windows: the hostname, which on a cluster names the node.
-    macOS: the hardware UUID (``gethostuuid``), because a laptop's hostname
-    follows the network it joins; the hostname is the fallback.
-    """
-    if platform.system() == "Darwin":
-        import ctypes
-        import uuid
-
-        buf = ctypes.create_string_buffer(16)
-        with contextlib.suppress(Exception):
-            if ctypes.CDLL(None).gethostuuid(buf, (ctypes.c_long * 2)()) == 0:
-                return str(uuid.UUID(bytes=buf.raw))
-    return platform.node()
+@functools.lru_cache(maxsize=None)
+def _sysctl_cpu() -> tuple[str, ...]:
+    """macOS CPU description, read once per process (four ``sysctl`` calls)."""
+    out: list[str] = []
+    try:
+        import subprocess
+        for key in ("machdep.cpu.brand_string", "machdep.cpu.features",
+                    "hw.optional.arm.FEAT_SME", "hw.cpufamily"):
+            run = subprocess.run(["sysctl", "-n", key], capture_output=True,
+                                 text=True, timeout=2)
+            if run.returncode == 0 and run.stdout.strip():
+                out.append(f"{key}={run.stdout.strip()}")
+    except Exception:
+        pass
+    return tuple(out)
 
 
 def _cache_machine_fingerprint() -> str:
     """Return the per-machine subdirectory name of the compilation cache.
 
-    Persistent-cache entries are native XLA:CPU executables.  JAX keys them
-    on the host CPU it detects, but a cache on a shared home filesystem is
-    read by every node of a heterogeneous cluster, and a loader that meets
-    an entry built for other CPU features only logs "Target machine feature
-    ... is not supported on the host machine" and runs it anyway.  So one
-    directory per machine: the host identity (:func:`_host_identity`) never
-    lets two machines share an entry, and the OS, architecture, CPU model
-    and flags, Python and jaxlib build identity
-    (:func:`_jaxlib_backend_identity`) move the cache whenever the machine
-    or the compiler under it changes.  The price is one cold compile per
-    cluster node (and per container, whose hostname is new each run); a
-    workstation or laptop keeps one warm cache.
+    Persistent-cache entries are native executables.  JAX's key and the
+    serialized-executable key (:mod:`vmex.core.aot`) both hold the compile
+    target (CPU name and features), so an entry built for another CPU is a
+    miss; the directory keeps those apart on disk as well, keyed on OS,
+    architecture, every distinct per-core CPU model, family, stepping,
+    variant, revision and feature value (``/proc/cpuinfo``, or ``sysctl``
+    on macOS), Python, and the jaxlib build
+    (:func:`_jaxlib_backend_identity`).  Identical nodes of a cluster and
+    successive containers on one machine share a directory, so a job on a
+    new node reuses what an earlier job compiled; any CPU or compiler
+    difference moves it.  Where no CPU description is readable the hostname
+    stands in for it.
     """
 
     parts = [
@@ -311,7 +311,6 @@ def _cache_machine_fingerprint() -> str:
         platform.system(),
         platform.machine(),
         platform.processor(),
-        f"host={_host_identity()}",
         f"python={sys.version_info.major}.{sys.version_info.minor}",
     ]
     for package in ("jax", "jaxlib"):
@@ -320,31 +319,19 @@ def _cache_machine_fingerprint() -> str:
         except Exception:
             pass
     parts.extend(_jaxlib_backend_identity())
+    cpu: list[str] = []
     try:
-        if os.path.exists("/proc/cpuinfo"):
-            wanted = ("model name", "cpu family", "model", "stepping", "flags", "Features")
-            seen: set[str] = set()
-            with open("/proc/cpuinfo", encoding="utf-8", errors="ignore") as fh:
-                for line in fh:
-                    if ":" not in line:
-                        continue
-                    key, value = (part.strip() for part in line.split(":", 1))
-                    if key in wanted and key not in seen:
-                        parts.append(f"{key}={value}")
-                        seen.add(key)
-    except Exception:
+        wanted = ("model name", "cpu family", "model", "stepping", "flags", "Features",
+                  "CPU implementer", "CPU variant", "CPU part", "CPU revision")
+        with open(_CPUINFO_FILE, encoding="utf-8", errors="ignore") as fh:
+            cpu = sorted({f"{key}={value}" for key, _, value in
+                          (map(str.strip, line.partition(":")) for line in fh)
+                          if key in wanted})
+    except OSError:
         pass
     if platform.system() == "Darwin":
-        try:
-            import subprocess
-            for key in ("machdep.cpu.brand_string", "hw.optional.arm.FEAT_SME",
-                        "hw.cpufamily"):
-                out = subprocess.run(["sysctl", "-n", key], capture_output=True,
-                                     text=True, timeout=2)
-                if out.returncode == 0 and out.stdout.strip():
-                    parts.append(f"{key}={out.stdout.strip()}")
-        except Exception:
-            pass
+        cpu.extend(_sysctl_cpu())
+    parts.extend(cpu or [f"host={platform.node()}"])
     digest = hashlib.sha256("|".join(parts).encode("utf-8", errors="ignore")).hexdigest()[:16]
     system = platform.system().lower() or "unknown"
     machine = platform.machine().lower() or "unknown"
@@ -377,8 +364,9 @@ _ON = ("1", "true", "yes", "on", "enabled")
 def _default_compilation_cache_dir() -> str | None:
     """Return this machine's persistent-cache directory, or None for no cache.
 
-    Zero configuration gives ``~/.cache/vmex/jax_cache/<fingerprint>``
-    (:func:`_cache_machine_fingerprint`); a repeated run then reuses compiled
+    Zero configuration gives ``$XDG_CACHE_HOME/vmex/jax_cache/<fingerprint>``
+    (``~/.cache`` when ``XDG_CACHE_HOME`` is unset;
+    :func:`_cache_machine_fingerprint`); a repeated run then reuses compiled
     kernels instead of recompiling (a solovev CLI rerun drops 4.3 s -> 1.2 s).
     In order of precedence:
 
@@ -404,8 +392,9 @@ def _default_compilation_cache_dir() -> str | None:
         return None
     import pathlib
 
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip() or "~/.cache"
     parent = vmex_dir or (jax_dir or "").strip() or str(
-        pathlib.Path("~/.cache/vmex/jax_cache").expanduser())
+        pathlib.Path(xdg, "vmex", "jax_cache").expanduser())
     return _machine_scoped(parent)
 
 
@@ -460,10 +449,41 @@ def _reset_jax_cache() -> None:
         compilation_cache.reset_cache()
 
 
+def _drop_unreadable_entries() -> None:
+    """Delete a cache entry that fails to load, so the next compile rewrites it.
+
+    JAX warns and recompiles on an unreadable entry (truncated by a job killed
+    mid-write, say) but never replaces it, because its writer skips keys whose
+    file exists: every later run on every node sharing the directory would
+    miss again.  Wraps JAX's reader once per process.
+    """
+    from jax._src import compilation_cache
+
+    read = getattr(compilation_cache, "get_executable_and_time", None)
+    if read is None or getattr(read, "_vmex_drops_unreadable", False):
+        return
+
+    @functools.wraps(read)
+    def get_executable_and_time(cache_key, *args, **kwargs):
+        try:
+            return read(cache_key, *args, **kwargs)
+        except Exception:
+            import jax
+            directory = jax.config.jax_compilation_cache_dir
+            if directory:
+                with contextlib.suppress(OSError):
+                    os.remove(os.path.join(directory, cache_key + _CACHE_ENTRY_SUFFIX))
+            raise
+
+    get_executable_and_time._vmex_drops_unreadable = True
+    compilation_cache.get_executable_and_time = get_executable_and_time
+
+
 def _configure_compilation_cache(jax_module: Any, cache_dir: str | None) -> None:
     """Apply vmex's persistent-cache defaults to an imported JAX module."""
     if cache_dir is None:
         return
+    _drop_unreadable_entries()
     try:
         # Keep the directory small before anything writes to it: every write
         # re-scans it (see _prune_cache_entries).  0 disables the bound.
