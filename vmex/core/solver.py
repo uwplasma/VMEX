@@ -1838,6 +1838,7 @@ def _make_body(
                 xcdot_r=xcdot_r,
             )
 
+        defer = jnp.asarray(False)
         if evaluation_synthesis is not None:
             # Hoisted-synthesis seam (free-boundary steady lane): the first
             # pass consumes the precomputed synthesis, the restart
