@@ -104,7 +104,7 @@
     ["tests/test_repo_consistency.py", "infrastructure", "unit", "fast", "cpu", "none", "none", ["pr-fast", "pr-parity-c2", "full-core-n-s"]],
     ["tests/test_restart.py", "equilibrium", "integration", "medium", "cpu-gpu", "golden", "vmec2000", ["pr-parity-a2", "full-core-n-s"]],
     ["tests/test_refine_staging.py", "ad", "unit", "fast", "cpu", "none", "analytic", ["pr-parity-c5", "full-core-n-s"]],
-    ["tests/test_runtime_recompile_keys.py", "equilibrium", "unit", "fast", "cpu", "none", "analytic", ["pr-parity-c2", "pr-fast", "full-core-n-s"]],
+    ["tests/test_runtime_recompile_keys.py", "equilibrium", "unit", "fast", "cpu", "none", "analytic", ["pr-parity-c2", "pr-fast", "gpu-smoke", "full-core-n-s"]],
     ["tests/test_scaling.py", "equilibrium", "oracle", "slow", "cpu-gpu", "reference-nc", "analytic", ["pr-parity-c5", "full-core-n-s"]],
     ["tests/test_setup.py", "equilibrium", "unit", "fast", "cpu-gpu", "none", "analytic", ["pr-parity-c2", "pr-fast", "full-core-n-s"]],
     ["tests/test_setup_extras.py", "equilibrium", "unit", "fast", "cpu", "none", "analytic", ["pr-parity-c2", "full-core-n-s"]],
@@ -134,12 +134,6 @@
   "excluded": {
     "tests/test_lasym_free_case.py": "fixture helper; no collected tests",
     "tests/test_qi_free_boundary_case.py": "fixture helper; no collected tests"
-  },
-  "local_only": {
-    "gpu-smoke": {
-      "reason": "the full GPU suite needs an NVIDIA GPU and minutes of compilation; CI runs only the short pr-gpu-ci subset on the self-hosted GPU runners",
-      "command": "pytest -q $(python tools/test_manifest.py select gpu-smoke)"
-    }
   },
   "selectors": {
     "pr-gpu-ci": [

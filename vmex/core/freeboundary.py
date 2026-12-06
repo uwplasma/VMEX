@@ -424,6 +424,12 @@ def free_boundary_resolution(
             hint="regenerate the mgrid with at least "
                  f"{floor} planes per period (kp a multiple works best)",
         )
+    if compatible[0] != floor:
+        from .errors import notice_once
+
+        notice_once(f"nzeta-{kp}-{floor}", (
+            f"NZETA = 0 with a {kp}-plane mgrid: VMEX solves with NZETA = {compatible[0]}, the smallest "
+            f"divisor of the table's planes at or above 2*NTOR + 4 = {floor}. Set NZETA to choose."))
     return replace(resolution, nzeta=int(compatible[0]))
 
 
@@ -893,6 +899,11 @@ def _vacuum_executables(resolution, *, mf: int, nf: int, signgs: int, wint,
     if cached is not None:
         _assert_static_filament_topology(cached[0], axis_r0, axis_z0)
         return cached
+    if solve_device is not None:
+        from .errors import notice_once
+
+        notice_once("nestor-cpu", "the plasma runs on the GPU and NESTOR's dense vacuum solve on the CPU; "
+                    "no argument changes this placement.")
     basis = vacuum_basis(
         mf=int(mf), nf=int(nf), ntheta3=int(resolution.ntheta3),
         nzeta=int(resolution.nzeta), nfp=int(resolution.nfp),
@@ -1100,7 +1111,7 @@ def _presf_ns_scale_traceable(params, inp: VmecInput, ns: int):
 # leaf-avals)`` where the tag carries the lane name plus — for the
 # per-basis NESTOR closures — the owning ``_VACUUM_EXECUTABLE_CACHE`` key,
 # so same-shaped programs with different baked constants can never be
-# confused.  Consumption (:func:`_call_lane`) falls back silently to the
+# confused.  Consumption (:func:`_call_lane`) warns and falls back to the
 # ordinary jitted lane on any mismatch.  This is cache warming only: a
 # prefetched executable is XLA output for the IDENTICAL lowering, so every
 # iteration is bit-for-bit the on-demand result.  Standalone executables

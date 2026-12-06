@@ -14,9 +14,14 @@ jax.config.update("jax_enable_x64", True)
 
 import jax.numpy as jnp  # noqa: E402
 
-pytest.importorskip("neo_jax.fastion")
-
-from neo_jax.fastion import FastIonBudget  # noqa: E402
+# A module-level importorskip would leave this manifest-owned module with no
+# collected tests; without neo-jax every test collects and skips instead.
+try:
+    from neo_jax.fastion import FastIonBudget
+except ImportError:
+    FastIonBudget = None
+pytestmark = pytest.mark.skipif(
+    FastIonBudget is None, reason='needs neo-jax with neo_jax.fastion (pip install "vmex[neoclassical]")')
 
 from vmex.core import fastion  # noqa: E402
 from vmex.core import implicit as im  # noqa: E402
@@ -24,7 +29,8 @@ from vmex.core import optimize as opt  # noqa: E402
 from vmex.core.input import VmecInput  # noqa: E402
 
 DATA = Path(__file__).resolve().parents[1] / "examples" / "data"
-FAST = FastIonBudget(n_lines=8, n_transits=2, nodes_per_period=16, n_panel=16, n_level=24, n_well=24, n_dense=48)
+FAST = FastIonBudget and FastIonBudget(
+    n_lines=8, n_transits=2, nodes_per_period=16, n_panel=16, n_level=24, n_well=24, n_dense=48)
 
 
 @pytest.fixture(scope="module")
@@ -44,7 +50,7 @@ def test_adapter_values_ordering_and_bounds(li383):
     assert np.all(np.asarray(out["gamma_alpha"]) <= np.asarray(out["f_trapped"]) + 1e-9)
 
 
-@pytest.mark.full  # 7 min and 12 GB at peak: too large for a shared PR runner
+@pytest.mark.full  # several minutes and 5 to 7 GB at peak: too large for a shared PR runner
 @pytest.mark.parametrize("proxy, tolerance", [("gamma_c", 0.01), ("gamma_alpha", 0.05)])
 def test_gradient_through_the_solve_matches_converged_finite_differences(proxy, tolerance):
     """Reverse mode vs central differences of the re-solved value on nfp4_QH_warm_start (ns = 31, iota -1.05).

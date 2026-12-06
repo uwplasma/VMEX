@@ -26,6 +26,7 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from vmex.core import implicit as im
 from vmex.core.errors import VmecError
@@ -582,6 +583,23 @@ def test_anchor_that_misses_refine_tol_gives_nan_tangents(monkeypatch) -> None:
         assert all(np.all(np.isnan(np.asarray(leaf))) for leaf in jax.tree.leaves(pulled))
     finally:
         im._SOLVE_STATS.pop(cfg, None)
+
+
+def test_refused_start_names_the_anchor_residual(monkeypatch) -> None:
+    """An optimizer start whose anchor misses ``refine_tol`` is refused by name.
+
+    Same zeroed refinement budgets as above: the solve converges, the anchor
+    stays above ``refine_tol``, and the error states both numbers.
+    """
+    from vmex.core import optimize as opt
+    from vmex.core.errors import VmecConvergenceError
+
+    for name in ("_REFINE_BLOCK_MAX_STEPS", "_REFINE_MAX_STEPS", "_REFINE_RESTARTS"):
+        monkeypatch.setattr(im, name, 0)
+    inp, _, _ = _small_solovev_setup()
+    problem = opt.VmecProblem.from_tuples(inp, [(opt.aspect_ratio, 3.0, 1.0)], max_mode=1)
+    with pytest.raises(VmecConvergenceError, match=r"\|F\| = .* above refine_tol"):
+        problem.value_and_grad(problem.x0)
 
 
 def test_certified_anchor_gradient_is_the_plain_adjoint(monkeypatch) -> None:

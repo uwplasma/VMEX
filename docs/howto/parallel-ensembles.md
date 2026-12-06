@@ -86,3 +86,10 @@ Advanced settings, for when the default is not the best choice:
   for a large increase in CPU time.
 - Small cases: `NPROC=8 OPENBLAS_NUM_THREADS=8` uses less CPU for about the same
   wall time.
+- Small and medium solves from Python on a node with several L3 cache domains
+  (AMD EPYC: one per 8 cores): call `vmex.configure(cpu_cache_domain=True)`
+  before the first solve (or set `VMEX_CPU_CACHE_DOMAIN=1`, applied at the
+  first solve), or run the script inside one domain, for example
+  `taskset -c 0-7 python run.py`. On 32 cores of an EPYC 7763 this made the
+  iterations 22-47% faster up to 512 modes at ns = 99, and 19% slower at
+  1152 modes, ns = 201.

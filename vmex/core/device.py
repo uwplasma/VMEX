@@ -2,15 +2,10 @@
 
 ``device="auto"`` places each solve stage by its radial surfaces ``ns`` and its
 per-iteration work ``ns * mnmax * nznt`` (surfaces x spectral modes x angular
-grid points).  A GPU pays a fixed cost per kernel launch and per solve, and
-its radial sweeps are sequential, so it gains only when each surface carries
-enough work and the radial grid is neither short nor very long:
-
-- a stage with more than :data:`GPU_MAX_SURFACES` surfaces stays on the CPU;
-- otherwise it goes to the GPU from :data:`GPU_MIN_ITERATION_WORK` with at
-  least :data:`GPU_MIN_SURFACES` surfaces, and from
-  :data:`GPU_SHORT_GRID_WORK` below that;
-- everything else runs on the CPU.
+grid points).  A stage goes to the GPU from :data:`GPU_MIN_ITERATION_WORK`
+with at least :data:`GPU_MIN_SURFACES` surfaces and from
+:data:`GPU_SHORT_GRID_WORK` below that; everything else runs on the CPU, which
+was faster on such stages in the A100 measurements.
 
 The rule and its measurements (warm solves, and first solves with an empty
 and with a filled compilation cache) are in ``docs/howto/run-on-gpu.md``.
@@ -28,7 +23,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import warnings
+import threading
 from typing import Any
 
 import jax
@@ -39,7 +34,6 @@ __all__ = [
     "GPU_MIN_ITERATION_WORK",
     "GPU_MIN_SURFACES",
     "GPU_SHORT_GRID_WORK",
-    "GPU_MAX_SURFACES",
     "FFT_SYNTHESIS_MODES",
     "iteration_work",
     "recommended_device",
@@ -61,8 +55,6 @@ GPU_MIN_ITERATION_WORK = 100_000
 #: Below this many surfaces a stage needs :data:`GPU_SHORT_GRID_WORK`.
 GPU_MIN_SURFACES = 32
 GPU_SHORT_GRID_WORK = 500_000
-#: Above this many surfaces a stage stays on the CPU.
-GPU_MAX_SURFACES = 256
 
 #: Above this many active Fourier modes the solver synthesizes with separable
 #: FFTs on accelerators and ARM CPUs (``solve(use_fft=None)``).
@@ -85,13 +77,10 @@ def recommended_device(resolution: Any) -> str:
 def _recommendation(resolution: Any) -> tuple[str, str]:
     """``(kind, reason)`` of :func:`recommended_device`; the reason is said to the user."""
     work, ns = iteration_work(resolution), int(resolution.ns)
-    if ns > GPU_MAX_SURFACES:
-        return "cpu", (f"its {ns} surfaces exceed {GPU_MAX_SURFACES}, where the GPU's sequential "
-                       "radial sweeps are slower than the CPU")
     floor = GPU_MIN_ITERATION_WORK if ns >= GPU_MIN_SURFACES else GPU_SHORT_GRID_WORK
     if work < floor:
         return "cpu", (f"its work ns*mnmax*nznt = {work} is below {floor}, where the GPU's "
-                       "fixed per-solve cost outweighs its speed")
+                       "measured CPU solves were faster")
     return "gpu", f"its work ns*mnmax*nznt = {work} is at least {floor}"
 
 
@@ -99,33 +88,55 @@ def _announce(kind: str, why: str, what: str = "this solve stage") -> None:
     """Say once per process and choice where ``device="auto"`` put ``what``, why, and how to override."""
     from .errors import notice_once
 
-    notice_once(f"auto-{what}-{kind}-{why.split(' = ')[0]}", (
+    notice_once(f"auto-{what}-{kind}", (
         f"device='auto' runs {what} on the {kind.upper()}: {why}. Pass device='cpu' or "
         "device='gpu' (vmex --device) to choose; said once per process."))
 
 
+#: GPU allocation failures: XLA's out-of-memory status and cuFFT's plan allocation.
+_GPU_FULL = ("RESOURCE_EXHAUSTED", "out of memory", "Failed to create cuFFT batched plan")
+_gpu_state = threading.local()  # .depth: wrapped calls running in this thread
+
+
 def cpu_if_gpu_full(solve):
-    """Rerun ``device="auto"`` solves on the CPU when the GPU runs out of memory, with a warning.
+    """Rerun ``device="auto"`` calls on the CPU when the GPU runs out of memory, and keep the CPU after.
 
     JAX sees only its own process's memory, so a GPU shared with another
-    process can fail at allocation or FFT-plan creation.
+    process can fail at allocation or FFT-plan creation.  The first failure
+    is announced once; later ``auto`` calls in the process go straight to the
+    CPU.  Only the outermost wrapped call reruns.
     """
     @functools.wraps(solve)
     def placed(*args, device: Any = AUTO, **kwargs):
+        outer = not getattr(_gpu_state, "depth", 0)
+        rerun = (outer and isinstance(device, str) and device == AUTO and not _user_selected_placement()
+                 and jax.default_backend() != "cpu")
+        if rerun and _GPU_FULL_SEEN:
+            return solve(*args, device="cpu", **kwargs)
+        _gpu_state.depth = getattr(_gpu_state, "depth", 0) + 1
         try:
             return solve(*args, device=device, **kwargs)
         except Exception as error:
-            full = any(word in str(error) for word in ("RESOURCE_EXHAUSTED", "cuFFT", "out of memory"))
-            if not full or device != AUTO or _user_selected_placement() or jax.default_backend() == "cpu":
+            if not (rerun and any(word in str(error) for word in _GPU_FULL)):
                 raise
-            first = str(error).strip().splitlines()[0][:200]
-        from .errors import caller_level
+            gpu_error = error
+        finally:
+            _gpu_state.depth -= 1
+        from .errors import notice_once
 
-        warnings.warn(f"device='auto': the GPU failed ({first}); the whole {solve.__name__} call reruns "
-                      "on the CPU. Pass device='gpu' to stop on this error or device='cpu' to skip "
-                      "the GPU.", RuntimeWarning, stacklevel=caller_level())
-        return solve(*args, device="cpu", **kwargs)
+        _GPU_FULL_SEEN.append(True)
+        notice_once("gpu-full", (
+            f"device='auto': the GPU ran out of memory ({str(gpu_error).strip().splitlines()[0][:160]}); this "
+            "call and every later device='auto' solve in this process run on the CPU. Pass device='gpu' "
+            "to stop on the error or device='cpu' to skip the GPU."))
+        try:
+            return solve(*args, device="cpu", **kwargs)
+        except Exception as cpu_error:
+            raise cpu_error from gpu_error
     return placed
+
+
+_GPU_FULL_SEEN: list[bool] = []
 
 
 def _user_selected_placement() -> bool:
@@ -223,7 +234,7 @@ def resolve_implicit_device(device: Any = AUTO, resolution: Any = None, *,
     if block_jacobian and jax.default_backend() == "gpu":
         _announce("gpu", "the block Jacobian is one factorization and batched solves", "the exact Jacobian")
         return jax.local_devices(backend="gpu")[0]
-    _announce("cpu", "per-parameter GMRES solves are launch-bound on a GPU", "implicit derivatives")
+    _announce("cpu", "per-parameter GMRES solves measured slower on a GPU", "implicit derivatives")
     return jax.local_devices(backend="cpu")[0]
 
 
@@ -365,7 +376,7 @@ def commit_to_single_device(tree: Any) -> Any:
     JAX keys a compiled executable on array commitment as well as on shapes
     and dtypes, so arguments that mix committed and uncommitted arrays on the
     same device compile a second executable.  When every JAX-array leaf has
-    the same ``SingleDeviceSharding``, put them all there: values and device
+    the same one-device sharding, put them all there: values and device
     are unchanged, only the commitment flag becomes uniform.  A tree with no
     array leaves, a tracer, or any other layout is returned unchanged, and
     non-array leaves always pass through untouched.
@@ -377,7 +388,7 @@ def commit_to_single_device(tree: Any) -> Any:
     if not arrays:
         return tree
     sharding = leaves[arrays[0]].sharding
-    if not isinstance(sharding, jax.sharding.SingleDeviceSharding) or any(
+    if len(sharding.device_set) != 1 or any(
         leaves[index].sharding != sharding for index in arrays
     ):
         return tree

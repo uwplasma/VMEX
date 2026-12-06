@@ -636,18 +636,19 @@ in [`examples/parallel`](examples/parallel): CPU threads, a scan over the GPUs o
 farm over nodes, and an optimization with the exact Jacobian on the GPU; Slurm settings are in
 [running on an HPC system](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html#running-on-an-hpc-system).
 
-VMEX chooses these for you and says so once per process, naming the switch:
+VMEX chooses these for you; the device choices are printed once per process with the switch
+that overrides them:
 
 | Choice | Automatic | Override |
 | --- | --- | --- |
-| CPU or GPU, per solve stage | GPU for 32 to 256 surfaces from `ns * mnmax * nznt` = 100 000, and for fewer surfaces from 500 000; CPU otherwise | `device=`, `vmex --device` |
+| CPU or GPU, per solve stage | by surfaces and work ([the rule and its measurements](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html#gpu-auto-rule)) | `device=`, `vmex --device` |
 | A GPU that runs out of memory | the call reruns on the CPU with a warning | `device="gpu"` |
 | Ensembles on a node with several GPUs | members dealt over the process's GPUs | `devices=[...]`, `device=` |
 | XLA threads of a CPU solve | the CPUs of the allocation, at most 16 | `NPROC` |
 | Compilation cache | on, in `$XDG_CACHE_HOME/vmex/jax_cache` | `VMEX_COMPILATION_CACHE_DIR` |
 
-The measurements behind the device rule and the other defaults for CPU, GPU and whole nodes are in
-[running on CPU, GPU and whole nodes](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html#gpu-auto-defaults).
+The other defaults for CPU, GPU and whole nodes are in
+[what VMEX does automatically](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html#gpu-auto-defaults).
 
 ## Running the examples
 

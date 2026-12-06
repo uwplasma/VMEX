@@ -50,7 +50,7 @@ import jax.numpy as jnp
 from .device import AUTO, _placement_device, cpu_if_gpu_full, _put_numeric_leaves, device_context
 from .errors import (
     BAD_JACOBIAN_FLAG, INPUT_ERROR_FLAG, MORE_ITER_FLAG, SUCCESSFUL_TERM_FLAG,
-    WERROR_MESSAGES, VmecInputError, VmecJacobianError, caller_level, notice_compile_fallback,
+    WERROR_MESSAGES, VmecInputError, VmecJacobianError, caller_level, notice_compile_fallback, notice_once,
 )
 from .fourier import ModeTable, mode_table
 from .input import VmecInput, _vmec_ns_prefix
@@ -217,6 +217,25 @@ def _interpolate_state_lane(
 _PREFETCH_ATTEMPTED: set = set()
 
 
+def _resolve_prefetch(prefetch_compile: bool | None) -> bool:
+    """``prefetch_compile=None``: on with at least eight CPUs in the main thread, said once."""
+    if prefetch_compile is not None:
+        return bool(prefetch_compile)
+    if threading.current_thread() is not threading.main_thread():
+        return False     # threaded ensembles: one prefetch per worker would multiply memory
+    from solvax import available_cpus
+
+    cpus = available_cpus()
+    if cpus < 8:
+        return False
+    notice_once(
+        "prefetch-default",
+        f"VMEX compiles the next radial grid in a background thread while the current one "
+        f"iterates ({cpus} CPUs; on from 8, about +5% peak memory); prefetch_compile=False "
+        "turns it off")
+    return True
+
+
 def _launch_lane_prefetch(
     inp: VmecInput, *, ns_next: int, ftol_next: float, niter_next: int,
     lconm1: bool, time_step, tcon0, gamma, nstep, precon_type,
@@ -345,6 +364,12 @@ def free_boundary_route(inp: VmecInput, caller: str, solver: str) -> Path:
     return found
 
 
+def _notice_coarse_retry() -> None:
+    notice_once("coarse-grid-retry", (
+        "the first stage's magnetic axis gave a bad Jacobian, so the ladder reruns once with an "
+        "ns = 3, ftol = 1e-4 stage in front. Pass coarse_grid_retry=False to stop on the error instead."))
+
+
 @cpu_if_gpu_full
 def solve_multigrid(
     inp: VmecInput,
@@ -369,7 +394,7 @@ def solve_multigrid(
     raise_on_max_iterations: bool = True,
     use_fft: bool | None = None,
     release_stage_cache: bool = False,
-    prefetch_compile: bool = False,
+    prefetch_compile: bool | None = None,
     polish_force_balance: bool | str = False,
     polish_config: Any = None,
     lambda_m0_floor: float | None = None,
@@ -460,14 +485,16 @@ def solve_multigrid(
     It is false by default so repeated library solves retain warm executables;
     the standalone CLI enables it.
 
-    ``prefetch_compile=True`` (False by default: a library call must not
-    spawn background compile threads implicitly — concurrent prefetching
-    workers can exhaust CI-runner memory; the standalone CLI enables it)
-    overlaps compilation with iteration on cold runs: while rung k
+    ``prefetch_compile=True`` overlaps compilation with iteration on cold
+    runs.  ``None`` (default) turns it on, with a one-time notice, when the
+    process may use at least eight CPUs and the call runs on the main thread
+    (not inside a threaded ensemble): on four CPUs it raised the peak memory
+    of a QA solve by 44%, on sixteen by 5% for a 1.5-2 s gain.  The overlap
+    works as follows: while rung k
     iterates, a background thread AOT-compiles rung k+1's block-lane
     executable (the ladder is known up front).  Cache
-    warming only — results are bit-identical, and any prefetch failure falls
-    back silently to on-demand compilation.  The prefetch thread is joined
+    warming only — results are bit-identical, and any prefetch failure is
+    reported with a warning and falls back to on-demand compilation.  The prefetch thread is joined
     *before* the ``release_stage_cache`` point, and the prefetched
     executable is held as a standalone object, so releasing rung k's caches
     cannot evict rung k+1's just-built executable.  Only the ``mode="cli"``
@@ -507,6 +534,7 @@ def solve_multigrid(
     polish = _resolve_force_balance_polish(
         inp, None, polish_force_balance
     )
+    prefetch_compile = _resolve_prefetch(prefetch_compile)
     ns_arr, ftol_arr, niter_arr, initial_state = _stage_ladder(
         inp, ns_array, ftol_array, niter_array, restart_from, initial_state)
     n_stages = int(ns_arr.size)
@@ -564,6 +592,7 @@ def solve_multigrid(
         if (
             prefetch_compile
             and mode == "cli"
+            and (verbose or (_placement_device(device, resolution) or jax.devices()[0]).platform == "cpu")
             and igrid + 1 < n_stages
             and not jax.config.jax_disable_jit
             and (
@@ -594,25 +623,27 @@ def solve_multigrid(
                     lambda_m0_floor=lambda_m0_floor, hold_m1=hold_m1,
                     finest=ns_next == int(ns_arr.max()),
                 )
-        with device_context(device, resolution):
-            carry = _solve_stage(
-                rt, state, mode=mode, verbose=verbose, emit=emit,
-                time_step0=time_step0, nstep=nstep_cadence,
-                # initialize_radial.f resets ijacob at every NS stage, so
-                # both bad-Jacobian and LMOVE_AXIS first-force retries remain
-                # available after interpolation and on hot starts.
-                try_axis_reguess=True,
-                jacobian_retries=jacobian_retries,
-                residual_continuation=residual_continuation,
-                use_fft=stage_use_fft,
-                emit_legend=first_executed,
-            )
-        # Join the prefetch before any cache release below: a mid-compile
-        # jax.clear_caches() on another thread is the one interaction the
-        # overlap must never have.
-        if prefetch_thread is not None:
-            prefetch_thread.join()
-            prefetch_thread = None
+        try:
+            with device_context(device, resolution):
+                carry = _solve_stage(
+                    rt, state, mode=mode, verbose=verbose, emit=emit,
+                    time_step0=time_step0, nstep=nstep_cadence,
+                    # initialize_radial.f resets ijacob at every NS stage, so
+                    # both bad-Jacobian and LMOVE_AXIS first-force retries remain
+                    # available after interpolation and on hot starts.
+                    try_axis_reguess=True,
+                    jacobian_retries=jacobian_retries,
+                    residual_continuation=residual_continuation,
+                    use_fft=stage_use_fft,
+                    emit_legend=first_executed,
+                )
+        finally:
+            # Join the prefetch before any cache release (or exception) below: a
+            # mid-compile jax.clear_caches() on another thread is the one
+            # interaction the overlap must never have.
+            if prefetch_thread is not None:
+                prefetch_thread.join()
+                prefetch_thread = None
         first_executed = False
         ier = int(carry.ier)
         if (
@@ -625,6 +656,7 @@ def solve_multigrid(
                 emit(
                     " INITIAL AXIS REMAINS INVALID; RETRYING THROUGH NS = 3"
                 )
+            _notice_coarse_retry()
             return solve_multigrid(
                 inp,
                 ns_array=np.concatenate(
@@ -744,7 +776,7 @@ def solve_free_boundary_multigrid(
     coarse_grid_retry: bool = True,
     use_fft: bool | None = None,
     release_stage_cache: bool = False,
-    prefetch_compile: bool = False,
+    prefetch_compile: bool | None = None,
     position_control: Any = None,
 ) -> SolveResult:
     """Free-boundary solve over the VMEC2000 ``NS_ARRAY`` ladder.
@@ -797,10 +829,8 @@ def solve_free_boundary_multigrid(
     that holds the plasma at a target radius; the control state carries across
     rungs and the final correction is ``result.position_control``.
 
-    ``prefetch_compile=True`` (False by default, exactly like
-    :func:`solve_multigrid`: a library call must not spawn background
-    compile threads implicitly) overlaps compilation with iteration on cold
-    runs.  A free-boundary rung selects among several lanes (first force
+    ``prefetch_compile`` and its default are those of :func:`solve_multigrid`;
+    it overlaps compilation with iteration on cold runs.  A free-boundary rung selects among several lanes (first force
     pass, pre-activation loop, fused NESTOR update, turn-on pass, batched
     steady-state vacuum loop) and only the activation *iteration* is
     runtime-dependent — every lane *structure* is known once the rung's
@@ -809,7 +839,7 @@ def solve_free_boundary_multigrid(
     post-entry lanes compile in the background while the entry lanes
     compile/iterate on the main thread; across rungs, the next rung's whole
     lane set compiles while the current rung iterates.  Cache warming only —
-    results are bit-identical, any prefetch failure falls back silently to
+    results are bit-identical, any prefetch failure warns and falls back to
     on-demand compilation, and background threads are joined before the
     ``release_stage_cache`` point exactly like the fixed-boundary ladder.
     """
@@ -818,6 +848,7 @@ def solve_free_boundary_multigrid(
     from .position_control import resolve_position_control
     position_control = resolve_position_control(position_control, inp)
 
+    prefetch_compile = _resolve_prefetch(prefetch_compile)
     ns_arr, ftol_arr, niter_arr, initial_state = _stage_ladder(
         inp, ns_array, ftol_array, niter_array, restart_from, initial_state)
     n_stages = int(ns_arr.size)
@@ -988,6 +1019,7 @@ def solve_free_boundary_multigrid(
                         " INITIAL AXIS REMAINS INVALID; "
                         "RETRYING THROUGH NS = 3"
                     )
+                _notice_coarse_retry()
                 return solve_free_boundary_multigrid(
                     inp,
                     ns_array=np.concatenate(
