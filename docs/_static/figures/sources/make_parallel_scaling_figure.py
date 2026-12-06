@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw ``readme_parallel_scaling.webp`` from ``benchmarks/parallel_scaling.json``.
+"""Draw ``readme_parallel_scaling.webp`` from the measured times below.
 
 Panels: a 16-member scan on one GPU and spread over the four GPUs of a node,
 one solve's warm time against the number of Fourier modes on a datacenter GPU
@@ -7,10 +7,14 @@ and its host CPU, and one least-squares Jacobian, exact on the GPU and the
 CPU against finite differences on CPU threads.  Each bar or point is the
 fastest of the recorded rounds.
 
+Measured on HPC nodes, NVIDIA JAX container (JAX 0.11.2), float64, warm
+(compile cache filled).  Ensemble: one node with 4 A100 80 GB; single solve
+and Jacobian: one A100 40 GB and 16 threads of its 64-core host CPU (32 for
+finite differences).  ``runs`` lists every alternated round.
+
     python docs/_static/figures/sources/make_parallel_scaling_figure.py
 """
 
-import json
 from pathlib import Path
 
 import matplotlib
@@ -19,7 +23,20 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 REPO = Path(__file__).resolve().parents[4]
-DATA = json.loads((REPO / "benchmarks" / "parallel_scaling.json").read_text())
+DATA = {
+    "one_node_ensemble": {"case": "16 QA members (ns 16/51/101, mpol = ntor = 8), one node", "rows": [
+        {"label": '1 GPU (device="gpu")', "device": "GPU", "runs": [48.38, 48.74]},
+        {"label": "4 GPUs, default", "device": "GPU", "runs": [16.43, 16.54]}]},
+    "single_solve": {"case": "One QA solve, ns = 51", "labels": {"GPU": "A100", "CPU": "16 host threads"}, "rows": [
+        {"device": device, "mnmax": mnmax, "runs": runs} for mnmax, device, runs in (
+            (18, "GPU", [1.03, 1.03]), (18, "CPU", [0.96, 0.89]), (32, "GPU", [1.3, 1.32]),
+            (32, "CPU", [1.26, 1.26]), (50, "GPU", [1.23, 1.23]), (50, "CPU", [1.86, 1.76]),
+            (1152, "GPU", [1.66, 1.63]), (1152, "CPU", [14.94, 15.07]))]},
+    "jacobian": {"case": "QA least squares, 24 coefficients", "rows": [
+        {"label": "exact, A100", "device": "GPU", "runs": [1.683, 0.681, 0.635]},
+        {"label": "exact, 16 host threads", "device": "CPU", "runs": [4.516, 3.982, 3.982]},
+        {"label": "finite differences, 32 threads", "device": "CPU", "runs": [36.064, 35.9, 35.659]}]},
+}
 OUT = REPO / "docs" / "_static" / "figures" / "readme_parallel_scaling.webp"
 INK, INK2, MUTED, GRID = "#0b0b0b", "#52514e", "#898781", "#e1e0d9"
 COLORS = {"GPU": "#4a3aa7", "CPU": "#e34948"}

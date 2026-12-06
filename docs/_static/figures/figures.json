@@ -892,10 +892,7 @@
       "bytes": 19468,
       "generator": "docs/_static/figures/sources/make_parallel_scaling_figure.py",
       "command": "python docs/_static/figures/sources/make_parallel_scaling_figure.py",
-      "inputs": [
-        "benchmarks/parallel_scaling.json"
-      ],
-      "record": "benchmarks/parallel_scaling.json",
+      "inputs": [],
       "generated": "2026-12-04",
       "hardware": "HPC nodes with 4 A100 GPUs and one 64-core CPU, float64",
       "reproducible": "command",
