@@ -630,6 +630,19 @@ def _after_compile(event: str, *_: Any, **__: Any) -> None:
         _relieve_map_pressure(sys.modules["jax"])
 
 
+_JAX_011_GPU = ("JAX 0.11 on a GPU returns wrong jax.linearize values for jitted programs and, on GPUs "
+                "older than Hopper, stops the free-boundary gradient with a Pallas kernel error; "
+                'pip install -U "jax[cuda13]>=0.12.1" (or jax[cuda12]) fixes both')
+
+
+def _jax_011_gpu_notice(event: str, *_: Any, **__: Any) -> None:
+    """JAX monitoring listener (JAX 0.11 only): :data:`_JAX_011_GPU`, once, at the first GPU compile."""
+    if event == "/jax/core/compile/backend_compile_duration" and sys.modules["jax"].default_backend() == "gpu":
+        from .core.errors import notice_once
+
+        notice_once("jax-0.11-gpu", _JAX_011_GPU)
+
+
 def _configure_jax_environment() -> None:
     """Set JAX/XLA environment defaults, then import + configure JAX.
 
@@ -767,6 +780,10 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
         jax.config.update("jax_logging_level", level.strip().upper())
     _CONFIGURED["compilation_cache"] = bool(compilation_cache)
     _apply_compilation_cache_policy(jax)
+    if jax.__version__.startswith("0.11.") and not _MAP_STATE.get("gpu-notice"):
+        # Read at the first compile: asking for the backend here would start it.
+        jax.monitoring.register_event_duration_secs_listener(_jax_011_gpu_notice)
+        _MAP_STATE["gpu-notice"] = True
     _CONFIGURED["x64"] = bool(x64)
 
 

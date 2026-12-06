@@ -1000,3 +1000,32 @@ def test_unreadable_cache_entry_is_replaced(tmp_path):
         for k, v in saved.items():
             jax.config.update(k, v)
         compilation_cache.reset_cache()
+
+
+def test_jax_011_notice_fires_once_on_a_gpu_compile_only(monkeypatch):
+    """JAX 0.11.x: configure() arms a compile listener that warns on a GPU backend, never on the CPU."""
+    import warnings
+
+    import jax
+
+    from vmex.core import errors
+
+    listeners = []
+    monkeypatch.setattr(jax.monitoring, "register_event_duration_secs_listener", listeners.append)
+    monkeypatch.setitem(_compat._MAP_STATE, "gpu-notice", False)
+    monkeypatch.setattr(errors, "_NOTICED", set())
+    monkeypatch.setattr(jax, "__version__", "0.12.1")
+    _compat.configure(x64=jax.config.jax_enable_x64)
+    assert listeners == []
+    monkeypatch.setattr(jax, "__version__", "0.11.1")
+    _compat.configure(x64=jax.config.jax_enable_x64)
+    assert listeners == [_compat._jax_011_gpu_notice]
+    compiled = "/jax/core/compile/backend_compile_duration"
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _compat._jax_011_gpu_notice(compiled, 0.1)  # this process: CPU
+        monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
+        for _ in range(2):
+            _compat._jax_011_gpu_notice(compiled, 0.1)
+    assert [str(w.message) for w in caught] == [_compat._JAX_011_GPU]
+    assert caught[0].category is RuntimeWarning and 'jax[cuda13]>=0.12.1' in _compat._JAX_011_GPU
