@@ -1996,3 +1996,56 @@ def test_anchor_factor_backends_invert_the_scaled_bulk_bands(block_factor):
         np.testing.assert_allclose(
             np.asarray(got).ravel(), np.linalg.solve(matrix, rhs.ravel()),
             rtol=1.0e-10, atol=1.0e-12)
+
+
+def test_auto_gpu_gradient_returns_input_cotangents_on_the_config_device():
+    """Inputs used beside the solved state get one cotangent device.
+
+    The GPU sibling's adjoint returns cotangents on the GPU; an objective that
+    also uses the coil parameters with the returned CPU state adds a CPU
+    cotangent to them, which failed with "incompatible devices" in the
+    free-boundary single-stage examples on a GPU host.  A second host device
+    stands in for the GPU.
+    """
+    home, *others = jax.devices("cpu")
+    gpu = ([d for d in jax.devices() if d.platform == "gpu"] or others or [None])[0]
+    if gpu is None:
+        pytest.skip("needs a GPU or two host devices (--xla_force_host_platform_device_count=2)")
+
+    @jax.custom_vjp
+    def solve(u):
+        return jax.device_put(2.0 * u, gpu)
+
+    solve.defvjp(lambda u: (solve(u), None), lambda _, ct: (jax.device_put(2.0 * ct, gpu),))
+    sibling = SimpleNamespace(concrete=None, implicit=SimpleNamespace(device=gpu))
+    cfg = type("Auto", (), {"concrete": sibling, "implicit": SimpleNamespace(device=home)})()
+    placed = fbi._auto_placed(lambda u, _field, c: solve(u))
+    runtime = jax.device_put(jnp.ones(3), home)
+    value, grad = jax.value_and_grad(
+        lambda u: jnp.sum(jax.jit(jnp.multiply)(placed(u, None, cfg), runtime) + u))(jnp.ones(3))
+    assert value == 9.0 and list(grad.devices()) == [home]
+    np.testing.assert_array_equal(grad, 3.0)
+
+
+def test_host_solve_runs_on_the_config_device():
+    """The forward solve meets the pinned field on ``cfg.implicit.device``.
+
+    On a GPU host the forward solve's own ``auto`` choice is the GPU while the
+    field is pinned to the configuration's CPU; an outer context on a second
+    host device stands in for that choice.
+    """
+    cpus = jax.devices("cpu")
+    if len(cpus) < 2:
+        pytest.skip("needs two host devices (--xla_force_host_platform_device_count=2)")
+    inp = dataclasses.replace(
+        lasym_free_input(DATA).change_resolution(mpol=3, ntor=0, ntheta=10, nzeta=1),
+        ns_array=np.array([5]), ftol_array=np.array([1.0e-6]), niter_array=np.array([400]))
+    field = lasym_free_field()
+    cfg = make_free_boundary_config(
+        inp, field, ns=5, ftol=1.0e-6, max_iterations=400, refine_tol=np.inf,
+        field_from_parameters=lambda current: dataclasses.replace(field, extcur=current),
+        device=cpus[0])
+    with jax.default_device(cpus[1]):
+        state, *_ = fbi._host_solve_and_mask_impl(
+            cfg, jax.tree.map(np.asarray, im.params_from_input(inp)), np.asarray(field.extcur))
+    assert np.all(np.isfinite(state.R_cos))

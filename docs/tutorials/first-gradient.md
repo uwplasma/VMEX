@@ -33,10 +33,9 @@ d(aspect)/d(RBC(0,1))  AD=-1.5182532271e+00  FD=-1.5182532279e+00  rel=5.58e-10
 d(wb)/d(phiedge)       AD=+1.2910254037e-01  FD=+1.2910254037e-01  rel=1.64e-12
 ```
 
-That is one run of the script on VMEX 0.11.0; the last digits of the finite
-difference move between machines, and `tests/test_examples.py` fails the
-example only above `1e-4`. The agreement is at the finite-difference noise
-floor, and the adjoint side has no step size at all.
+That is one run of the script on VMEX 0.11.0; the last finite-difference
+digits move between machines, and the nightly `tests/test_examples.py` fails
+the example above `1e-4`.
 
 ```{literalinclude} ../../examples/take_fixed_boundary_gradients.py
 :language: python
@@ -46,19 +45,14 @@ floor, and the adjoint side has no step size at all.
 
 The gradient does not difference two solves and does not backpropagate
 through the iteration. It applies the implicit function theorem at the
-converged fixed point: one linear (adjoint) solve per scalar output, O(1)
-memory no matter how many iterations the forward solve took
-({doc}`/explanation/adjoint-gradients`). Two consequences you get for free:
+converged fixed point: one linear (adjoint) solve per scalar output, with
+memory independent of the forward iteration count
+({doc}`/explanation/adjoint-gradients`). Its cost does not grow with the
+number of parameters, and there is no truncation/round-off trade-off.
 
-- cost is independent of the number of parameters — the gradient above has
-  one entry per boundary coefficient at the price of one adjoint solve;
-- there is no finite-difference truncation/roundoff trade-off, which is
-  exactly what the agreement printed above shows.
-
-One caveat worth knowing before you rely on FD checks yourself: for
-solver-sensitive outputs (iota, mirror ratio, magnetic well) a naive
-re-solving finite difference is not a valid reference — the frozen-path
-check in {doc}`/explanation/adjoint-gradients` is.
+For solver-sensitive outputs (iota, mirror ratio, magnetic well) a
+re-solving finite difference is not a valid reference; use the frozen-path
+check in {doc}`/explanation/adjoint-gradients`.
 
 ## Model and references
 

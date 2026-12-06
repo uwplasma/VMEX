@@ -427,7 +427,15 @@ def _apply_compilation_cache_policy(jax_module: Any) -> str | None:
     if cache_dir is not None and (current != cache_dir or not enabled):
         try:
             os.makedirs(cache_dir, exist_ok=True)
-        except OSError:  # unwritable: no cache rather than JAX's raw path
+            if not os.access(cache_dir, os.W_OK):
+                raise PermissionError(f"{cache_dir} is not writable")
+        except OSError as error:  # unwritable: no cache rather than JAX's raw path
+            from .core.errors import notice_once
+
+            notice_once("cache-dir", (
+                f"VMEX could not create its compile cache in {cache_dir} ({type(error).__name__}: {error}); "
+                "solves still run but compile again in each new process. Set VMEX_COMPILATION_CACHE_DIR to a "
+                "writable directory, or VMEX_COMPILATION_CACHE=0 to turn the cache off"))
             cache_dir = None
         else:
             _configure_compilation_cache(jax_module, cache_dir)
@@ -771,15 +779,45 @@ OPTIONAL_MINIMUMS = {"essos": "0.22.0", "virtual-casing-jax": "0.0.18",
                      "dkx": "2.14.0", "alfvex": "2.0.0"}
 
 
+class OptionalDependencyError(ImportError):
+    """An optional package is missing or below its floor; the message names the install command."""
+
+
+def _module_version(name: str) -> str | None:
+    """``__version__`` ("" if unset) of the module that distribution ``name`` installs; None if not importable."""
+    import importlib
+    import importlib.util
+
+    module = name.replace("-", "_")
+    if module in sys.modules:
+        if sys.modules[module] is None:
+            return None
+    elif importlib.util.find_spec(module) is None:
+        return None
+    return str(getattr(importlib.import_module(module), "__version__", ""))
+
+
 def require_optional(name: str, feature: str) -> None:
-    """Raise ImportError naming the fix if ``name`` is missing or below its floor."""
+    """Raise :class:`OptionalDependencyError` naming the fix if ``name`` is missing or below its floor.
+
+    A package importable without distribution metadata (a source checkout on ``PYTHONPATH``) is
+    judged by its ``__version__``, or accepted with a warning when it has none.
+    """
+    import warnings
+
     from packaging.version import Version
 
-    minimum = OPTIONAL_MINIMUMS[name]
+    minimum = OPTIONAL_MINIMUMS.get(name)  # None: no floor applies
+    pin = f"{name}>={minimum}" if minimum else name
     try:
         found = importlib_metadata.version(name)
     except importlib_metadata.PackageNotFoundError:
-        raise ImportError(f'{feature} needs {name}>={minimum}; run: pip install "{name}>={minimum}"') from None
-    if Version(found) < Version(minimum):
-        raise ImportError(f'{feature} needs {name}>={minimum} (found {found}); '
-                          f'run: pip install -U "{name}>={minimum}"')
+        found = _module_version(name)
+        if found is None:
+            raise OptionalDependencyError(f'{feature} needs {pin}; run: pip install "{pin}"') from None
+        if not found:
+            warnings.warn(f"{feature} needs {pin}; the importable {name} has no version to check",
+                          RuntimeWarning, stacklevel=2)
+            return
+    if minimum and Version(found) < Version(minimum):
+        raise OptionalDependencyError(f'{feature} needs {pin} (found {found}); run: pip install -U "{pin}"')

@@ -34,9 +34,6 @@ from vmex.core.strong_force import lift_high_order_state
 
 INPUT_FILE = Path(__file__).parent / "data" / "input.LandremanPaul2021_QA_beta0p5_bootstrap"
 OUTPUT_DIR = Path("output_prescribed_current_polishing")
-FIGURES = Path(__file__).resolve().parents[1] / "docs" / "_static" / "figures"
-if os.environ.get("VMEX_EXAMPLES_CI") == "1":
-    FIGURES = OUTPUT_DIR
 # Laptop defaults.  The research settings are
 #   MPOL, NTOR, NTHETA, NZETA = 9, 6, 80, 32
 #   NS, SPANS, STEPS = 241, 8, 3000
@@ -119,7 +116,7 @@ for label, samples in (("VMEC solve", before), ("polished", after)):
     gradient = np.sum(weights * np.asarray(samples.grad_pressure_norm)**2, axis=(1, 2))
     profiles[label] = (rho, np.sqrt(force / gradient))
 names = [f"{name}\n$s\\in[{lo},{hi}]$" for name, lo, hi in regions]
-figure_path = FIGURES / ("prescribed_current_polishing.webp" if FIGURES == OUTPUT_DIR else "readme_polish_stellarator.webp")
+figure_path = OUTPUT_DIR / "readme_polish_stellarator.webp"  # the docs copy: docs/_static/figures
 ratio_label = r"RMS $|\mathbf{J}\times\mathbf{B}-\nabla p|$ / RMS $|\nabla p|$"
 polish_figure(figure_path, profiles, {"VMEC solve": ratios[0], "polished": ratios[1]}, names,
               ratio_label, ratio_label, bar_format="%.2g", headroom=4.0)

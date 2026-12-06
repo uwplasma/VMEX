@@ -52,8 +52,8 @@ def run_alfven(wout_path, outdir, *, config=None, density=None, ion_mass=None, n
         harmonics = np.array([h for h in np.asarray(alfvex.mode_family(tuple(case["modes"]["n"]), m_max, pick("modes", "m_min", 0))) if h.any()])
     else:  # the resonant branches of every distinct family, both signs of n (alfvex.alfven_harmonics)
         harmonics = alfvex.alfven_harmonics(geo, m_max)
-    dm, dn = np.ptp(harmonics[:, 0]), np.ptp(harmonics[:, 1])
-    grid = dict(ntheta=pick("run", "ntheta", max(32, 2 * int(dm) + 2)), nzeta=pick("run", "nzeta", max(32, 2 * int(dn) + 2)))
+    # ALFVEX sizes an unset grid per block: a stellarator-symmetric block holds (m, n) and (-m, -n), twice the span of the list
+    grid = {k: case["run"][k] for k in ("ntheta", "nzeta") if k in raw.get("run", {})}
     options = dict(**grid, count=pick("run", "count", 8))
     density = density or pick("plasma", "density", 1e19)
     ion_mass = ion_mass or pick("plasma", "ion_mass", 2.0)

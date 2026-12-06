@@ -1,4 +1,4 @@
-# Run a quick gyrokinetic turbulence simulation
+# Run a gyrokinetic turbulence simulation
 
 `vmex --turbulence` solves an input (or reads a `wout_*.nc`), samples one flux tube and runs
 [GKX](https://github.com/uwplasma/GKX), uwplasma's JAX gyrokinetic code, on it. It needs the
@@ -10,12 +10,15 @@ vmex input.my_case --turbulence
 vmex wout_my_case.nc --turbulence --outdir turb
 ```
 
-Three GKX runs follow the equilibrium, each printed with its elapsed time and an estimate of the time left:
+Three GKX runs follow the equilibrium, each printed with its elapsed time:
 
 1. a linear `k_y` scan: the growth rate `γ(k_y)` and real frequency `ω(k_y)` of the dominant mode;
 2. one linear run at the fastest-growing `k_y`, for the eigenfunction `φ(θ)`;
 3. a nonlinear simulation. GKX stops it when the heat-flux window statistics converge
-   (`run_to = "saturation"`) or at `t_max`, whichever comes first.
+   (`run_to = "saturation"`) or at `t_max`, whichever comes first. It sets the cost and prints its progress with
+   an estimate of the time left: at the defaults it took about 25 minutes on one A100 GPU (one Landreman-Paul QA
+   run), and on 32 CPU cores its first chunk (`t = 15`) took over 6 minutes. `--turbulence-tmax` caps it; below `t = 300`, the earliest start of the saturation window, the mean is
+   indicative only.
 
 GKX chooses the solvers. Linear runs integrate in time and fall back to a Krylov eigensolve when the fit
 is not a clean growing mode. Nonlinear runs use the adaptive CFL-controlled RK4 step.
@@ -58,7 +61,7 @@ shaped tokamak, the circular tokamak and the Landreman-Paul QA stellarator:
 | `(N_l, N_m)` | `(4, 8)` is adequate; `(6, 12)` lowers `Q` by a further 8 to 14%. |
 | `N_z` per turn | 48 at least; stellarators 16 per field period (`nfp > 1`), tokamaks `8 ceil(4 abs(ŝ))`. Stellarators (two tokamaks and three stellarators, nfp 2 to 6): the linear growth rate moves by 1% or less from 48 to 96 points per turn, by 1 to 5% at 24, and the nfp 3 and 6 cases leave the physical branch below 16 to 32. Tokamaks (γ(k_y) at k_y = 0.1 to 1 within 2% of 96): at `q` 1.4 to 5 and `ŝ` ≤ 1.1, 24 to 32 points whatever `q`; `ŝ` = 1.8, 32; `ŝ` = 2.7, about 80 (48 is 6% off). |
 | `D_hyper`, precision | 0.05 and `float32` were adequate. |
-| Saturation window | starting no earlier than `t = 300` instead of 800 saves 22 to 33% of the run time with the same mean. |
+| Saturation window | starting no earlier than `t = 300` instead of 800 shortens the run with the same mean. |
 | Random seed | about 10% spread of `Q` on tokamaks, the largest single error. |
 
 The printed `±` is the statistical error of one run and does not include the seed spread or the moment
@@ -92,8 +95,7 @@ the stella W7-X study of González-Jerez et al. (2022, *J. Plasma Phys.*).
 
 ## Cost
 
-On an RTX A4000 in `float32` the default 96 x 96 run saturated after `t ≈ 540` to `620` in the study; at 96 x 96 a run to `t = 400` took 1 to 1.3 hours
-on a shared GPU, so expect one to two hours. On a CPU one step at this resolution costs seconds and the CFL step is near 0.03, so the run takes many
-hours. Kinetic electrons add 48 Hermite moments for the electrons, so they run on GKX's 16 x 16 example grid: a
-32 x 32 grid exhausted host memory while compiling the IMEX stepper. The linear scan and the nonlinear run take
-hours on a GPU, and the result is a coarse survey, not a converged flux.
+The default run is a GPU job: on an RTX A4000 in `float32` it saturated after `t ≈ 540` to `620` in the study,
+and on a CPU it takes many hours. Kinetic electrons add 48 Hermite moments for the electrons, so they run on
+GKX's 16 x 16 example grid: a 32 x 32 grid exhausted host memory while compiling the IMEX stepper. The result
+is a coarse survey, not a converged flux.
