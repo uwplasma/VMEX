@@ -160,7 +160,7 @@ def _draw_pwo(output):
     for axis in (profile, iota):
         axis.tick_params(labelsize=7); axis.spines[["top", "right"]].set_visible(False)
     figure.savefig(output, dpi=PLOT_DPI, bbox_inches="tight", pad_inches=0.05)
-    plt.close(figure); print(f"wrote {output}")
+    plt.close(figure); print(f"wrote {output}", flush=True)
 
 
 def _draw_pwo_bootstrap(output):
@@ -191,7 +191,7 @@ def _draw_pwo_bootstrap(output):
         axis.legend(fontsize=6.5, loc=corner, framealpha=0.9, edgecolor="none"); axis.tick_params(labelsize=7)
         axis.spines[["top", "right"]].set_visible(False)
     figure.savefig(output, dpi=PLOT_DPI, bbox_inches="tight", pad_inches=0.05, pil_kwargs={"quality": 70})
-    plt.close(figure); print(f"wrote {output}")
+    plt.close(figure); print(f"wrote {output}", flush=True)
 
 
 def _find_qs_input(directory, tag):
@@ -225,7 +225,7 @@ def _draw(cases, output, *, qi=False):
         if column == 0:
             boozer.set_ylabel(r"Boozer poloidal angle / $2\pi$", fontsize=8)
     figure.savefig(output, dpi=PLOT_DPI, bbox_inches="tight", pad_inches=0.05, pil_kwargs={"quality": 55})
-    plt.close(figure); print(f"wrote {output}")
+    plt.close(figure); print(f"wrote {output}", flush=True)
 
 
 if PLOT_ONLY not in ("all", "qs", "qi", "pwo", "pwo_bootstrap"):

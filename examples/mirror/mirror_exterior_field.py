@@ -163,7 +163,7 @@ summary = {
     "coil_field_inside_change_from_vacuum_relative_to_center_field": coil_change,
     "field_line_end_radii_m": [float(np.hypot(line[-1, 0], line[-1, 1])) for line in lines],
 }
-print(json.dumps(summary, indent=2))
+print(json.dumps(summary, indent=2), flush=True)
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 fig, ax = plt.subplots(figsize=(7.0, 3.6))
@@ -179,7 +179,7 @@ ax.legend()
 fig.tight_layout()
 figure_path = OUTPUT_DIR / "mirror_exterior_field_lines.png"
 fig.savefig(figure_path, dpi=150)
-print(f"Wrote {figure_path}")
+print(f"Wrote {figure_path}", flush=True)
 summary_path = OUTPUT_DIR / "summary.json"
 summary_path.write_text(json.dumps(summary, indent=2) + "\n")
-print(f"Wrote {summary_path}")
+print(f"Wrote {summary_path}", flush=True)

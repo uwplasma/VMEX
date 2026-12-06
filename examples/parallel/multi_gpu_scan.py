@@ -49,7 +49,7 @@ inp = replace(inp, ns_array=NS_ARRAY, ftol_array=[1e-6] * (len(NS_ARRAY) - 1) + 
               niter_array=[20000] * len(NS_ARRAY))
 members = [replace(inp, phiedge=inp.phiedge * (1 + 0.02 * (k / max(SCAN_SIZE - 1, 1) - 0.5)))
            for k in range(SCAN_SIZE)]
-print("devices:", jax.local_devices())
+print("devices:", jax.local_devices(), flush=True)
 
 ### Solve the scan ############################################################
 
@@ -62,7 +62,7 @@ seconds = time.perf_counter() - started
 ### Report ####################################################################
 
 homes = {str(device) for r in results for device in r.state.R_cos.devices()}
-print(f"{SCAN_SIZE} members in {seconds:.1f} s, results on {sorted(homes)}")
-print("stacked R_cos:", jnp.stack([r.state.R_cos for r in results]).shape)
+print(f"{SCAN_SIZE} members in {seconds:.1f} s, results on {sorted(homes)}", flush=True)
+print("stacked R_cos:", jnp.stack([r.state.R_cos for r in results]).shape, flush=True)
 for k, r in enumerate(results):
-    print(f"  phiedge {members[k].phiedge:.5f}  wb {r.wb:.6e}  iterations {r.iterations}")
+    print(f"  phiedge {members[k].phiedge:.5f}  wb {r.wb:.6e}  iterations {r.iterations}", flush=True)

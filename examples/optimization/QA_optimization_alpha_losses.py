@@ -123,7 +123,7 @@ problem = opt.VmecProblem.from_tuples(
     max_mode=max(MAX_MODES), use_ess=True, restart_from=seed_equilibrium)
 x = problem.x0
 for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
-    print(f"\n===== Stage 1: quasi-axisymmetry, max_mode = {max_mode} =====")
+    print(f"\n===== Stage 1: quasi-axisymmetry, max_mode = {max_mode} =====", flush=True)
     stage = problem.subproblem(max_mode=max_mode, x=x)
     step = PARAMETER_STEP * stage.scales
     result = least_squares(
@@ -133,7 +133,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
     x = stage.embed(result.x)
 qa_input = problem.input_from_x(x)
 qa_equilibrium = problem.equilibrium_from_x(x)
-print(f"QS total {float(qs.total_state(qa_equilibrium.state, qa_equilibrium.runtime)):.3e}")
+print(f"QS total {float(qs.total_state(qa_equilibrium.state, qa_equilibrium.runtime)):.3e}", flush=True)
 
 ### Stage 2: alpha losses #####################################################
 
@@ -167,7 +167,7 @@ def objective(x):
     try:
         cost, terms, _, _ = evaluate(x)
     except Exception as error:     # an unsolvable boundary: steer away from it
-        print(f"[{len(history) + 1:3d}] solve failed ({type(error).__name__}); cost 10")
+        print(f"[{len(history) + 1:3d}] solve failed ({type(error).__name__}); cost 10", flush=True)
         history.append(dict(cost=10.0))
         return 10.0
     history.append(dict(cost=cost, **terms))
@@ -177,7 +177,7 @@ def objective(x):
     return cost
 
 
-print(f"\n===== Stage 2: alpha losses, RBC and ZBS at (m, n) = {LOSS_MODES} =====")
+print(f"\n===== Stage 2: alpha losses, RBC and ZBS at (m, n) = {LOSS_MODES} =====", flush=True)
 x0 = np.array([qa_input.rbc[n + qa_input.ntor, m] for m, n in LOSS_MODES]
               + [qa_input.zbs[n + qa_input.ntor, m] for m, n in LOSS_MODES])
 result = minimize(objective, x0, method="COBYQA",
@@ -200,13 +200,13 @@ for label, case in (("seed", seed_input), ("QA stage", qa_input), ("alpha stage"
           f"{100 * alphas.loss_fraction:.1f} % +- {100 * alphas.loss_fraction_sigma:.1f} %, "
           f"aspect {float(opt.aspect_ratio(equilibrium.state, equilibrium.runtime)):.3f}, "
           f"min|iota| {float(opt.min_abs_iota(equilibrium.state, equilibrium.runtime)):.3f}, "
-          f"QS total {float(qs.total_state(equilibrium.state, equilibrium.runtime)):.2e}")
+          f"QS total {float(qs.total_state(equilibrium.state, equilibrium.runtime)):.2e}", flush=True)
 
 ### Print, plot and save ######################################################
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", checks["alpha stage"][1].wout)
-print(f"Wrote {input_path}\nWrote {wout_path}")
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
 
 import matplotlib  # noqa: E402
 
@@ -227,8 +227,8 @@ ax_cost.semilogy(np.arange(1, len(costs) + 1), np.minimum.accumulate(costs), "-"
 ax_cost.set(xlabel="stage-2 evaluation", ylabel="cost", title="alpha-loss stage")
 ax_cost.legend(frameon=False)
 fig.savefig(f"{OUTPUT_NAME}_losses.png", dpi=150)
-print(f"Wrote {OUTPUT_NAME}_losses.png")
+print(f"Wrote {OUTPUT_NAME}_losses.png", flush=True)
 for path in vj.plot_tracing(checks["alpha stage"][0], ".", name=OUTPUT_NAME).values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

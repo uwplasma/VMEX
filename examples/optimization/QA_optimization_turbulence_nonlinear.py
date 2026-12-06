@@ -255,7 +255,7 @@ objective_terms = [
 ]
 
 for max_mode, maxiter in zip(MAX_MODES, MAXITER):
-    print(f"\n===== QA + nonlinear heat flux stage, max_mode = {max_mode} =====")
+    print(f"\n===== QA + nonlinear heat flux stage, max_mode = {max_mode} =====", flush=True)
 
     # Defined per stage: a new function is traced afresh, so it sees this
     # stage's saturated states rather than a compiled copy of the last ones.
@@ -292,9 +292,9 @@ for max_mode, maxiter in zip(MAX_MODES, MAXITER):
         bounds=[(-MAX_PARAMETER_CHANGE, MAX_PARAMETER_CHANGE)] * x0.size,
         callback=record, options={"maxiter": maxiter, "maxls": 10,
                                   "maxfun": 3 * maxiter})  # research runs stay under this
-    print(f"optimizer scalar cost: {initial_value:.12e} -> {float(result.fun):.12e}")
+    print(f"optimizer scalar cost: {initial_value:.12e} -> {float(result.fun):.12e}", flush=True)
     print(f"stage wall time {time.perf_counter() - start:.0f} s for "
-          f"{result.nfev + 1} value-and-gradient evaluations")
+          f"{result.nfev + 1} value-and-gradient evaluations", flush=True)
     x = x0 + step * result.x
     inp = problem.input_from_x(x)
     equilibrium = problem.equilibrium_from_x(x)
@@ -309,17 +309,17 @@ final_flux = report("final", equilibrium)["heat flux"]
 opt.report_targets(equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOOR,
                    extra=[("heat flux", final_flux, seed_flux, "max")])
 print(f"\nwindow heat flux {seed_flux:.5e} -> {final_flux:.5e} "
-      "(one differentiated window each, a noisy estimate)")
+      "(one differentiated window each, a noisy estimate)", flush=True)
 # Report the gate verdict with each estimate, including rejected CI windows.
 for label, _, _, decision in saturation_traces:
     print(f"Q [{label}] = {decision.get('mean')} +- {decision.get('sem')} "
-          f"(gate accepted={decision['saturated']})")
+          f"(gate accepted={decision['saturated']})", flush=True)
 
 input_path = inp.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}")
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 figure, axis = plt.subplots(figsize=(7, 4))
 for label, times, fluxes, _ in saturation_traces:
     axis.plot(times, fluxes, label=label)
@@ -327,6 +327,6 @@ axis.set(xlabel="time (a / v_thi, from each restart)", ylabel="ion heat flux Q",
          title="Saturation runs, one per tube and stage")
 axis.legend(fontsize=8)
 figure.savefig(f"{OUTPUT_NAME}_saturation.png", dpi=120, bbox_inches="tight")
-print(f"Wrote {OUTPUT_NAME}_saturation.png")
+print(f"Wrote {OUTPUT_NAME}_saturation.png", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)

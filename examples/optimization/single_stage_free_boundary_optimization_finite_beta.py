@@ -231,7 +231,7 @@ def coil_fit_objective(u):
     return jnp.sum(coil_costs(coils, surface_seed)) + hinge(normal_field[None])
 
 
-print("Running single_stage_free_boundary_optimization_finite_beta.py")
+print("Running single_stage_free_boundary_optimization_finite_beta.py", flush=True)
 coil_fit_value_and_grad = jax.jit(jax.value_and_grad(coil_fit_objective))
 coil_fit = minimize(
     lambda u: tuple(map(np.asarray, coil_fit_value_and_grad(jnp.asarray(u)))),
@@ -241,7 +241,7 @@ coil_fit = minimize(
 x0 = x_circular + scales * coil_fit.x
 coils0 = coils_from_x(jnp.asarray(x0))
 print(f"[coil fit] {coil_fit.nit} L-BFGS-B iterations, no equilibrium solves: B.n/B RMS "
-      f"= {100 * float(normal_field_rms(coils0, surface_seed)):.3f}% on the seed")
+      f"= {100 * float(normal_field_rms(coils0, surface_seed)):.3f}% on the seed", flush=True)
 
 ###############################################################################
 ### Check that the fitted coils confine the seed ##############################
@@ -280,7 +280,7 @@ inp = replace(inp, pres_scale=TARGET_BETA / beta_at_unit_pressure, lfreeb=True,
               mgrid_file="direct ESSOS field", ns_array=np.array([NS]),
               ftol_array=np.array([FTOL]), niter_array=np.array([NITER]))
 print(f"[flux] PHIEDGE = {inp.phiedge:.6f} Wb from the fitted coils; "
-      f"PRES_SCALE = {inp.pres_scale:.1f} Pa for beta {100 * TARGET_BETA:.2f}%")
+      f"PRES_SCALE = {inp.pres_scale:.1f} Pa for beta {100 * TARGET_BETA:.2f}%", flush=True)
 
 
 def field_from_u(u):
@@ -345,7 +345,7 @@ free_seed = boundary_surface(state0)
 boundary_shift = float(jnp.max(jnp.linalg.norm(free_seed.gamma - surface_seed.gamma, axis=-1)))
 seed_values = plasma_values(state0)
 print("[seed] " + ", ".join(f"{k} = {v:.4g}" for k, v in seed_values.items())
-      + f"; free boundary within {boundary_shift:.4f} m of the fitted seed")
+      + f"; free boundary within {boundary_shift:.4f} m of the fitted seed", flush=True)
 
 ###############################################################################
 ### Set up the objective ######################################################
@@ -419,7 +419,7 @@ def value_and_grad(u):
 
 print(f"True NESTOR free boundary + ESSOS at beta {100 * TARGET_BETA:.2f}%: "
       f"{x0.size} coil variables, "
-      "no boundary variables and no mgrid file")
+      "no boundary variables and no mgrid file", flush=True)
 free_problem = vj.FunctionProblem.from_functions(
     np.zeros_like(x0), value_and_grad=value_and_grad, evaluation_progress=not ci_smoke)
 first = free_problem.compile_value_and_gradient(progress=not ci_smoke, report_interval=10.0)
@@ -498,22 +498,23 @@ final_beta = final_values["beta"]
 ### Print, plot and save ######################################################
 ###############################################################################
 
-print("[final] " + ", ".join(f"{k} = {v:.4g}" for k, v in final_values.items()))
+print("[final] " + ", ".join(f"{k} = {v:.4g}" for k, v in final_values.items()), flush=True)
 print(f"\nObjective: {initial_value:.6e} -> {final_value:.6e} after "
-      f"{result.nit} L-BFGS-B iterations and {counts['trials']} trials")
-print(f"Coil lengths = {np.asarray(coils_final.length[:N_COILS])}")
+      f"{result.nit} L-BFGS-B iterations and {counts['trials']} trials", flush=True)
+print(f"Coil lengths = {np.asarray(coils_final.length[:N_COILS])}", flush=True)
 print(f"Minimum coil-surface distance = {coil_surface_distance:.4f} m "
-      f"(target >= {COIL_SURFACE_DISTANCE_LIMIT:.4f} m)")
+      f"(target >= {COIL_SURFACE_DISTANCE_LIMIT:.4f} m)", flush=True)
 print(f"Minimum coil-coil distance = {coil_distance:.4f} m "
-      f"(target >= {COIL_DISTANCE_LIMIT:.4f} m)")
+      f"(target >= {COIL_DISTANCE_LIMIT:.4f} m)", flush=True)
 print(f"Maximum curvature = {maximum_curvature:.4f} 1/m "
-      f"(target <= {CURVATURE_LIMIT:.4f} 1/m)")
+      f"(target <= {CURVATURE_LIMIT:.4f} 1/m)", flush=True)
 print(f"Peak |B| on the wall shell = {peak_wall_field:.4f} T (target <= {WALL_FIELD_LIMIT:.4f} T); "
-      f"shell is {wall_boundary_distance:.3f} m from the free boundary and {wall_coil_distance:.3f} m from the coils")
-print(f"Minimum |iota| = {minimum_iota:.4f} (target >= {IOTA_FLOOR:.4f})")
-print(f"Aspect ratio = {final_aspect:.4f} (target <= {ASPECT_LIMIT:.4f})")
+      f"shell is {wall_boundary_distance:.3f} m from the free boundary "
+      f"and {wall_coil_distance:.3f} m from the coils", flush=True)
+print(f"Minimum |iota| = {minimum_iota:.4f} (target >= {IOTA_FLOOR:.4f})", flush=True)
+print(f"Aspect ratio = {final_aspect:.4f} (target <= {ASPECT_LIMIT:.4f})", flush=True)
 print(f"Volume-average beta = {100 * final_beta:.4f}% (target {100 * TARGET_BETA:.2f}% "
-      f"within {100 * BETA_TOLERANCE:.0f}%)")
+      f"within {100 * BETA_TOLERANCE:.0f}%)", flush=True)
 
 checks = (
     ("minimum |iota|", minimum_iota, IOTA_FLOOR, "below"),
@@ -531,11 +532,11 @@ unmet = [f"{name} {value:.4g} {side} the {limit:.4g} limit"
 if not final_converged:
     unmet.append("the verification free-boundary solve did not converge")
 if unmet:
-    print("\nThis run did NOT meet its stated targets: " + "; ".join(unmet) + ".")
+    print("\nThis run did NOT meet its stated targets: " + "; ".join(unmet) + ".", flush=True)
     if ci_smoke:
-        print("Smoke mode caps the budget far below what the targets need; exit status 0.")
+        print("Smoke mode caps the budget far below what the targets need; exit status 0.", flush=True)
 else:
-    print("\nAll stated targets met.")
+    print("\nAll stated targets met.", flush=True)
 
 summary = {
     "example": "single_stage_free_boundary_optimization_finite_beta.py", "smoke": ci_smoke,
@@ -575,15 +576,15 @@ surface_initial.to_vtk("surface_single_stage_free_boundary_finite_beta_initial",
 coils0.to_vtk("coils_single_stage_free_boundary_finite_beta_initial")
 surface_final.to_vtk("surface_single_stage_free_boundary_finite_beta_optimized", field=field_final)
 coils_final.to_vtk("coils_single_stage_free_boundary_finite_beta_optimized")
-print(f"Wrote {input_path}\nWrote wout_single_stage_free_boundary_finite_beta_optimized.nc")
+print(f"Wrote {input_path}\nWrote wout_single_stage_free_boundary_finite_beta_optimized.nc", flush=True)
 
-print("Plotting results...")
+print("Plotting results...", flush=True)
 monitor.save("single_stage_free_boundary_finite_beta_objectives.csv")
 monitor.plot("single_stage_free_boundary_finite_beta_objectives.png",
              title="Finite-beta free-boundary single-stage objective terms")
 vj.plot_optimization_objects("single_stage_free_boundary_finite_beta_optimization.png",
                              ("Initial", surface_initial, coils0),
                              ("Optimized", surface_final, coils_final))
-print("Wrote single_stage_free_boundary_finite_beta_optimization.png and the objective history")
+print("Wrote single_stage_free_boundary_finite_beta_optimization.png and the objective history", flush=True)
 if unmet and not ci_smoke:
     raise SystemExit(1)

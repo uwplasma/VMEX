@@ -302,9 +302,9 @@ def residual_and_jacobian(u):
 ### Run the optimization ######################################################
 ###############################################################################
 
-print("Running single_stage_optimization_least_squares.py")
+print("Running single_stage_optimization_least_squares.py", flush=True)
 print(f"Fixed-boundary VMEX + ESSOS: {n_boundary} boundary and {x_coils0.size} coil "
-      f"variables, exact Jacobian with a structurally zero plasma-coil block")
+      f"variables, exact Jacobian with a structurally zero plasma-coil block", flush=True)
 report = opt.EquilibriumReporter(
     ("QA total", qs.total, ".6e"), ("aspect", opt.aspect_ratio, ".4f"),
     ("mean iota", opt.mean_iota, ".4f"), ("min |iota|", opt.min_abs_iota, ".4f"))
@@ -328,7 +328,7 @@ coil_fit = minimize(
     options={"maxiter": COIL_FIT_MAXITER, "maxcor": 20, "ftol": 1e-15, "gtol": 1e-10})
 surface_seed, coils_fit = objects_from_x(jnp.asarray(x0 + scales * coil_fit.x))
 print(f"[coil fit] {coil_fit.nit} L-BFGS-B iterations, no equilibrium solves: B.n/B RMS "
-      f"= {100 * float(normal_field_rms(coils_fit, surface_seed)):.3f}% on the seed")
+      f"= {100 * float(normal_field_rms(coils_fit, surface_seed)):.3f}% on the seed", flush=True)
 
 u = coil_fit.x
 initial_residual, _ = residual_and_jacobian(u)
@@ -389,19 +389,19 @@ final_converged = bool(np.all(np.asarray(final_equilibrium.result.converged)))
 
 final_values = report("final", final_equilibrium)
 print(f"\nObjective: {initial_value:.6e} -> {final_value:.6e} after "
-      f"{result.nfev} residual evaluations and {counts['trials']} trials")
-print(f"Coil lengths = {np.asarray(coils_final.length[:N_COILS])}")
+      f"{result.nfev} residual evaluations and {counts['trials']} trials", flush=True)
+print(f"Coil lengths = {np.asarray(coils_final.length[:N_COILS])}", flush=True)
 print(f"B.n/B: area-weighted RMS = {100 * normal_field_rms_final:.3f}%, "
       f"max = {100 * normal_field_max:.3f}% (target RMS <= "
-      f"{100 * NORMAL_FIELD_LIMIT:.1f}%; the maximum is reported, not optimized)")
+      f"{100 * NORMAL_FIELD_LIMIT:.1f}%; the maximum is reported, not optimized)", flush=True)
 print(f"Minimum coil-surface distance = {coil_surface_distance:.4f} m "
-      f"(target >= {COIL_SURFACE_DISTANCE_LIMIT:.4f} m)")
+      f"(target >= {COIL_SURFACE_DISTANCE_LIMIT:.4f} m)", flush=True)
 print(f"Minimum coil-coil distance = {coil_distance:.4f} m "
-      f"(target >= {COIL_DISTANCE_LIMIT:.4f} m)")
+      f"(target >= {COIL_DISTANCE_LIMIT:.4f} m)", flush=True)
 print(f"Maximum curvature = {maximum_curvature:.4f} 1/m "
-      f"(target <= {CURVATURE_LIMIT:.4f} 1/m)")
-print(f"Minimum |iota| = {minimum_iota:.4f} (target >= {IOTA_FLOOR:.4f})")
-print(f"Aspect ratio = {final_aspect:.4f} (target <= {ASPECT_LIMIT:.4f})")
+      f"(target <= {CURVATURE_LIMIT:.4f} 1/m)", flush=True)
+print(f"Minimum |iota| = {minimum_iota:.4f} (target >= {IOTA_FLOOR:.4f})", flush=True)
+print(f"Aspect ratio = {final_aspect:.4f} (target <= {ASPECT_LIMIT:.4f})", flush=True)
 
 checks = (
     ("minimum |iota|", minimum_iota, IOTA_FLOOR, "below"),
@@ -417,11 +417,11 @@ unmet = [f"{name} {value:.4g} {side} the {limit:.4g} limit"
 if not final_converged:
     unmet.append("the ns=101 verification solve did not converge")
 if unmet:
-    print("\nThis run did NOT meet its stated targets: " + "; ".join(unmet) + ".")
+    print("\nThis run did NOT meet its stated targets: " + "; ".join(unmet) + ".", flush=True)
     if ci_smoke:
-        print("Smoke mode caps the budget far below what the targets need; exit status 0.")
+        print("Smoke mode caps the budget far below what the targets need; exit status 0.", flush=True)
 else:
-    print("\nAll stated targets met.")
+    print("\nAll stated targets met.", flush=True)
 
 summary = {
     "example": "single_stage_optimization_least_squares.py", "smoke": ci_smoke,
@@ -454,26 +454,26 @@ surface_initial.to_vtk("surface_single_stage_least_squares_initial", field=BiotS
 coils0.to_vtk("coils_single_stage_least_squares_initial")
 surface_final.to_vtk("surface_single_stage_least_squares_optimized", field=BiotSavart(coils_final))
 coils_final.to_vtk("coils_single_stage_least_squares_optimized")
-print(f"Wrote {input_path}\nWrote {wout_path}")
-print("Wrote coils_single_stage_least_squares_optimized.json and single_stage_least_squares_summary.json")
-print("Wrote initial and optimized surface/coils VTK files")
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print("Wrote coils_single_stage_least_squares_optimized.json and single_stage_least_squares_summary.json", flush=True)
+print("Wrote initial and optimized surface/coils VTK files", flush=True)
 
-print("Plotting results...")
+print("Plotting results...", flush=True)
 vj.plot_optimization_objects("single_stage_least_squares_optimization.png",
                              ("Initial", surface_initial, coils0),
                              ("Optimized", surface_final, coils_final))
 monitor.save("single_stage_least_squares_objectives.csv")
 monitor.plot("single_stage_least_squares_objectives.png", title="Single-stage least-squares objective terms")
-print("Wrote single_stage_least_squares_optimization.png")
-print("Wrote single_stage_least_squares_objectives.csv and single_stage_least_squares_objectives.png")
+print("Wrote single_stage_least_squares_optimization.png", flush=True)
+print("Wrote single_stage_least_squares_objectives.csv and single_stage_least_squares_objectives.png", flush=True)
 if MAKE_MOVIE:
-    print("Making movie of accepted iterates...")
+    print("Making movie of accepted iterates...", flush=True)
     monitor.movie_surface_coils(
         "single_stage_least_squares_optimization.gif", objects_from_x, x0=x0, scales=scales,
         surface_color=MOVIE_SURFACE_COLOR, plasma_problem=plasma_problem,
         external_field=lambda objects: coil_field(objects[1]), nphi=NPHI, ntheta=NTHETA,
         cmap="jet")
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)
 if unmet and not ci_smoke:
     raise SystemExit(1)

@@ -106,4 +106,4 @@ ax.set(xlabel="Central beta [%]", ylabel=r"$B(\beta)/B_{vac}$", title="Pleiades 
 ax.grid(alpha=0.22)
 ax.legend()
 fig.savefig(OUTPUT_DIR / "pleiades_two_coil_beta_reference.png", dpi=180)
-print(data)
+print(data, flush=True)

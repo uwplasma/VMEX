@@ -108,7 +108,7 @@ problem = opt.VmecProblem.from_tuples(
     inp, objective_function_terms, max_mode=MAX_MODE,
     vary_major_radius=VARY_MAJOR_RADIUS, use_ess=True, ess_alpha=ESS_ALPHA,
     progress=True, evaluation_progress=True)
-print(f"dof_names = {problem.dof_names}")
+print(f"dof_names = {problem.dof_names}", flush=True)
 problem.compile_value_and_gradient()
 
 # SciPy works in dimensionless increments y, with x = x0 + scales * y, so every
@@ -141,7 +141,7 @@ def basin_report(y, value, accepted):
     monitor({"x": x_from_y(y), "fun": value, "jac": gradient})
     if np.isfinite(value) and value < best["value"]:
         best.update(y=np.asarray(y).copy(), value=float(value))
-    print(f"basin cost = {value:.6e}, accepted = {accepted}")
+    print(f"basin cost = {value:.6e}, accepted = {accepted}", flush=True)
 
 
 def short_lbfgsb(fun, x, jac=None, bounds=None, callback=None, **options):
@@ -194,8 +194,8 @@ opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOO
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}")
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
+print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}")
+    print(f"Wrote {path}", flush=True)
