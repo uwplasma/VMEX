@@ -5,7 +5,7 @@ directives in ``&INDATA`` text and a reserved ``_vmex`` section in structured
 JSON.  VMEC2000 treats the directive lines as comments and solves the ordinary
 input; a VMEC++-compatible JSON reader sees the physics schema once ``_vmex``
 is removed.  :class:`~vmex.core.input.VmecInput` stays a pure physics object.
-these options control *execution*, not equilibrium physics, so they never
+These options control execution, so they never
 become dataclass fields on it.
 
 Two directive spellings are accepted, both VMEC-safe comments::

@@ -1097,8 +1097,8 @@ def _dof_modes(inp: VmecInput, max_mode: int) -> list[tuple[int, int]]:
     """Canonical (m, n) list for the boundary dofs at ``max_mode``.
 
     ``m = 0`` keeps only ``n >= 1`` (negative-``n`` m=0 cosine modes are
-    redundant, the m=0 sine modes are their sign flips, and ``RBC(0, 0)``.
-    the major radius, is held fixed to remove the trivial scale direction,
+    redundant, the m=0 sine modes are their sign flips, and ``RBC(0, 0)`` (the major radius)
+    stays fixed to remove the trivial scale direction,
     exactly like the simsopt QS examples fix the major radius).
     """
     m_max = min(int(max_mode), int(inp.mpol) - 1)
@@ -1279,11 +1279,11 @@ def _current_dof_setup(inp: VmecInput, current_dofs: int | None) -> tuple[int, f
     its profile by the edge integral; freeing every ordinate as well as
     ``CURTOR`` would add an exact scale-null direction.
     ``current_scale`` is the maximum selected coefficient magnitude frozen
-    from the seed input (VMEC normalizes the profile by its edge integral, so
-    magnitude over the selected block, ampere-scale for the
-    Zenodo/self_consistent_bootstrap decks, O(1) for shape-normalized decks.
-    is the right trust-region unit; the
-    spec's ``|curtor|`` is the fallback when the seed AC block is all zero).
+    from the seed input. VMEC normalizes the profile by its edge integral,
+    so the magnitude over the selected block sets the trust-region unit.
+    This is ampere-scale for the Zenodo/self_consistent_bootstrap decks and
+    O(1) for shape-normalized decks. The spec's ``|curtor|`` is the fallback
+    when the seed AC block is all zero.
     """
     if not current_dofs:
         return 0, 1.0

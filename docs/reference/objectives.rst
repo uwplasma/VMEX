@@ -45,7 +45,7 @@ gradient modes).  Terms that evaluate wout tables on host NumPy
 (:func:`~vmex.core.optimize.d_merc`,
 :func:`~vmex.core.optimize.l_grad_b`, the wout-lane QI residual) work
 with ``jac=None`` only.
-use :func:`~vmex.core.optimize.mercier_stability_residual` for Mercier and
+Use :func:`~vmex.core.optimize.mercier_stability_residual` for Mercier and
 :func:`~vmex.core.optimize.l_grad_b_state` for ``L_grad_B`` with
 ``jac="implicit"``.
 

@@ -529,7 +529,7 @@ def edge_iota(state: SpectralState, rt: SolverRuntime) -> Array:
 
     Naming note: ``optimize.edge_iota`` and
     :func:`vmex.core.implicit.iota_edge` are the same physical scalar.
-    identical for ``ncurr = 1`` (both reconstruct iota from the converged
+    The two agree for ``ncurr = 1`` (both reconstruct iota from the converged
     ``chips``); at ``ncurr = 0`` this wout-parity version extrapolates the
     prescribed half-mesh ``iotas`` while the implicit variant evaluates the
     prescribed full-mesh ``iotaf`` endpoint directly.  ``iota_edge`` is

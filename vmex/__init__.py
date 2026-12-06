@@ -141,7 +141,7 @@ links to the module that documents it.
   :func:`~vmex.core.virtual_casing.surface_field_data_from_state` /
   :func:`~vmex.core.virtual_casing.surface_field_data_from_high_order` /
   :func:`~vmex.core.virtual_casing.surface_field_data_from_wout`.
-  virtual-casing diagnostics on a prescribed plasma-vacuum interface
+  Provides virtual-casing diagnostics on a prescribed plasma-vacuum interface
 
 **Errors, diagnostics, and modules**
 

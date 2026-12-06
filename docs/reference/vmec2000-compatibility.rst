@@ -809,7 +809,7 @@ matched pair, not two independent corrections:
 
 Upstream retired **both** together.  STELLOPT ``v6.5.0-42-g9177f58c`` and
 PARVMEC ``master`` set ``dnorm = 1/(nzeta*(ntheta2-1))`` unconditionally.
-correct, because ``symforce.f`` gives the kernel a definite parity first, so
+That works because ``symforce.f`` gives the kernel a definite parity first, so
 the endpoint-half-weighted reduced integral already equals the full-grid
 average, and comment out the ``tcon`` halving in both ``bcovar`` routines.
 VMEC++ 0.5.3 independently implements the same convention

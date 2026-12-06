@@ -229,7 +229,7 @@ def scale_mgrid(
 
     - ``rmin``, ``rmax``, ``zmin``, ``zmax`` (m): ``r_scale``.  The grid
       *dimensions* ``ir``, ``jz``, ``kp`` and the sample count are unchanged.
-      the same samples simply sit at scaled cylindrical coordinates, so no
+      The same samples sit at scaled cylindrical coordinates, so no
       field is re-tabulated or interpolated.
     - ``raw_coil_cur``, the currents the file was computed with (A):
       ``b_scale * r_scale``, matching the ``extcur`` factor of
@@ -299,7 +299,7 @@ def scale_wout(
     ``b_scale**p * r_scale**q``; every field *not* named is passed through
     untouched.  Applying this to the wout of the original deck must give the
     same numbers as re-converging the deck scaled by :func:`scale_input`.
-    that commutation is the validation contract of the transform.
+    That equality is the validation contract of the transform.
 
     Scaled quantities, by power of ``(b_scale, r_scale)``:
 

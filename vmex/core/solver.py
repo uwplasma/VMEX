@@ -361,7 +361,7 @@ def _static_tables(resolution: Resolution):
     """Cached trace-time-static tables derived from a :class:`Resolution`.
 
     Returns ``(modes, trig, weights, gather_m, gather_n, cos_w, sin_w)``.
-    all host NumPy objects consumed *at trace time* (fancy-index tables,
+    These are the host NumPy objects consumed *at trace time* (fancy-index tables,
     trig-table matmuls inside :mod:`vmex.core.transforms`, angular
     weights).  The lru_cache guarantees that two runtimes built from the same
     ``Resolution`` share the *identical* table objects, so the runtime pytree
@@ -962,9 +962,9 @@ def runtime_with_baselines(
     :func:`prepare_runtime` carries baselines for the ``profil3d.f`` interior
     guess; callers that start from a different state (hot restart via
     ``solve(initial_state=...)``, multigrid stages starting from the
-    ``interp.f`` interpolant) must rebind them, or the constraint force.
-    and hence the converged equilibrium, is subtly wrong (observed as a
-    ~1e-8 relative ``wb`` shift on the nfp4_QH ladder).
+    ``interp.f`` interpolant) must rebind them to preserve the constraint force
+    and the converged equilibrium. Reusing the old baselines shifted ``wb``
+    by about 1e-8 relative on the nfp4_QH ladder.
     """
     rcon0, zcon0 = _constraint_baselines(state, rt, use_fft=use_fft)
     return replace(rt, rcon0=rcon0, zcon0=zcon0)
@@ -2914,7 +2914,7 @@ def solve(
     API sets it False internally so its equilibrium and Jacobian share one
     lower-memory real-contraction executable.
 
-    ``precon_type`` (``"NONE"`` default) with a finite ``prec2d_threshold``.
+    ``precon_type`` (``"NONE"`` default) with a finite ``prec2d_threshold``
     or an explicit ``prec2d``
     :class:`~vmex.core.preconditioner_2d.Prec2DConfig`, switches on the
     optional **2D block preconditioner** (VMEC2000 ``precon2d.f``): once

@@ -340,7 +340,7 @@ def half_mesh_jacobian(geometry: RealSpaceGeometry, *, s: Array) -> HalfMeshJaco
     (VMEC serial convention).  ``jacobian_sign_changed`` reproduces the
     ``jacobian.f`` check ``taumax*taumin < 0`` (over ``js = 2..ns``) that sets
     ``irst = 2`` (``bad_jacobian_flag``); it is returned as a traced boolean.
-    reacting to it is the solver's job (no host branching here).
+    The solver handles the flag.
     """
     s = jnp.asarray(s)
     ns = int(s.shape[0])

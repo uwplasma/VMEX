@@ -420,7 +420,7 @@ def make_config(
 
     ``device`` is the already-RESOLVED placement device (pass the result of
     :func:`vmex.core.device.resolve_implicit_device`, not a policy string).
-    see :class:`ImplicitConfig.device`.
+    See :class:`ImplicitConfig.device`.
     """
     if multigrid and ns is None:
         ns = int(np.max(np.asarray(inp.ns_array)))
@@ -686,8 +686,8 @@ def _boundary_pack_tables(cfg: ImplicitConfig):
     """Static index/coefficient tables for the vectorized boundary packing.
 
     Everything :func:`_boundary_from_params` needs that is a *structural*
-    function of the resolution and the (discrete) free-boundary mode filters.
-    the ``readin.f`` ``|n|``-accumulation matrices, the ``m > 0`` gate and the
+    function of the resolution and the (discrete) free-boundary mode filters,
+    including the ``readin.f`` ``|n|``-accumulation matrices, the ``m > 0`` gate and the
     signed-helical repacking coefficients, precomputed once (host-side numpy)
     so the traceable map is O(1) in graph structure instead of an unrolled
     ``mpol * (2 ntor + 1)`` double loop (whose parameter-VJP XLA compile blows
@@ -4042,7 +4042,7 @@ def iota_edge(state: SpectralState, rt: SolverRuntime) -> Array:
 
     Naming note: the same physical scalar as
     :func:`vmex.core.statephysics.edge_iota` (``optimize.edge_iota``).
-    identical for ``ncurr = 1``; at ``ncurr = 0`` this evaluates the
+    Both agree for ``ncurr = 1``. At ``ncurr = 0``, this evaluates the
     prescribed full-mesh ``iotaf`` endpoint while the wout-parity version
     extrapolates the half-mesh ``iotas``.  ``edge_iota`` is provided as an
     alias here so either spelling works in either module.
@@ -4142,8 +4142,7 @@ def run(
     The returned solution also carries the internally built
     :class:`~vmex.core.solver.SolverRuntime` as ``sol.runtime`` (a
     non-pytree convenience attribute, see :class:`ImplicitSolution`), so
-    objective code can evaluate additional ``(state, runtime)`` targets.
-    e.g. ``optimize.mean_iota(sol.state, sol.runtime)``, without repeating
+    objective code can evaluate additional ``(state, runtime)`` targets such as ``optimize.mean_iota(sol.state, sol.runtime)``, without repeating
     ``runtime_from_params(params, make_config(...))`` per evaluation.
     """
     inp = VmecInput.from_file(source) if isinstance(source, str) else source

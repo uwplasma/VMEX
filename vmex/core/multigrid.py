@@ -839,7 +839,7 @@ def solve_free_boundary_multigrid(
     post-entry lanes compile in the background while the entry lanes
     compile/iterate on the main thread; across rungs, the next rung's whole
     lane set compiles while the current rung iterates.  Cache warming only.
-    results are bit-identical, any prefetch failure warns and falls back to
+    Results are bit-identical. A prefetch failure emits a warning and falls back to
     on-demand compilation, and background threads are joined before the
     ``release_stage_cache`` point exactly like the fixed-boundary ladder.
     """

@@ -89,7 +89,7 @@ Background and canonical references for VMEC and related equilibrium methods:
     Physics* 91(3), E88 (2025), doi:10.1017/S0022377825000406, Appendix B.
 
 16. J. Schilling et al., “VMEC++: The Numerics of VMEC,” arXiv:2502.04374.
-    hot restart, JSON input schema, zero-crash policy, and the wout
+    Describes hot restart, the JSON input schema, the zero-crash policy, and the wout
     validation methodology adopted here.
 
 17. C. S. Skene and K. J. Burns, “Fast automated adjoints for spectral PDE
@@ -140,7 +140,7 @@ Confinement objectives and optimization:
     stellarators with self-consistent bootstrap current and energetic particle
     confinement,” *Physics of Plasmas* 29, 082501 (2022), arXiv:2205.02914,
     doi:10.1063/5.0098166.
-    the compact finite-beta optimization workflows are
+    The compact finite-beta optimization workflows are
     ``examples/optimization/*_optimization_bootstrap.py``.
 
 27. R. Jorge, A. Goodman, M. Landreman, J. Rodrigues, and F. Wechsung,
@@ -153,7 +153,7 @@ Confinement objectives and optimization:
 28. R. Jorge, A. Giuliani, and J. Loizu, “Simplified and flexible coils for
     stellarators using single-stage optimization,” *Physics of Plasmas* 31,
     112501 (2024), arXiv:2406.07830.
-    cold-start single-stage optimization with staged Fourier-mode release.
+    Describes cold-start single-stage optimization with staged Fourier-mode release.
 
 29. F. Wechsung et al., “Precise stellarator quasi-symmetry can be achieved
     with electromagnetic coils,” *PNAS* 119(13), e2202084119 (2022), coil

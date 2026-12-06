@@ -32,7 +32,7 @@ Two pieces:
    - **bounce-distance uniformity** (``well_weight``): for every trapping
      level ``B*``, the bounce distance ``delta(alpha, B*)`` between the two
      monotone branches of the magnetic well (smooth occupancy integrals of
-     the running-maximum branch envelopes) minus its field-line average.
+     the running-maximum branch envelopes) minus its field-line average, as required by
      the Cary–Shasharina omnigenity condition (Cary & Shasharina, PRL 78,
      674 (1997)) that Goodman's "shuffle" step enforces;
    - **extremum alignment** (``extremum_weight``): the per-field-line
@@ -459,7 +459,7 @@ def omnigenity_residual(
       ``alpha``-average, Cary–Shasharina bounce-distance omnigenity;
     - ``extremum``: per-line min/max of ``|B|`` minus their
       ``alpha``-averages, poloidally closed extremal contours;
-    - ``squash``: pointwise ``envelope - |B|`` monotonicity defect.
+    - ``squash``: pointwise ``envelope - |B|`` monotonicity defect for
       one magnetic well per field period.
 
     All three vanish on an exactly QI field.

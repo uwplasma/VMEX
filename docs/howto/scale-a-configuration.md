@@ -118,7 +118,7 @@ but the field depends
 on the converged internal field, so VMEX runs a bounded radial probe at
 `ns <= 9` and `ns <= 17` (final probe `ftol = 1e-10`) rather than the full
 ladder. The command prints both resolutions and the coarse-to-fine changes.
-those changes are the declared target uncertainty.
+Those changes are the declared target uncertainty.
 
 ## Free-boundary decks
 

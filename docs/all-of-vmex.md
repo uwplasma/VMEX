@@ -106,10 +106,10 @@ not ready for routine use. {doc}`explanation/adjoint-gradients` has the method.
 
 ## Where objectives plug in
 
-Objectives are plain functions of `(equilibrium_state, solver_context)`.
-the solved spectral coefficients and the grids/profile data used to evaluate
-them, including quasisymmetry,
-omnigenity/QI, aspect ratio, iota, Mercier, bootstrap, turbulence proxies
+Objectives take the solved spectral coefficients and the evaluation grids
+and profiles as `(equilibrium_state, solver_context)`. The available terms
+include quasisymmetry, omnigenity/QI, aspect ratio, iota, Mercier, bootstrap,
+and turbulence proxies
 ({doc}`reference/objectives`). The driver
 {func}`vmex.core.optimize.least_squares` takes simsopt-style
 `(function, target, weight)` terms over the boundary dofs with exact implicit

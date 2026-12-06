@@ -1,7 +1,6 @@
 """JAX environment defaults + persistent compilation-cache policy.
 
-The old JAX/NumPy backend shim is gone (the core is JAX-only); what remains.
-and is actually used, is:
+The old JAX/NumPy backend shim is gone (the core is JAX-only); the JAX backend uses the following helpers:
 
 - :func:`_configure_jax_environment` (run at import, i.e. before
   ``vmex/__init__`` does ``import jax``): environment defaults that must

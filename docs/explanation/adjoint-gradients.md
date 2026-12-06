@@ -72,8 +72,7 @@ singular values can amplify an apparently small residual. For example, a
 solve reported converged at `ftol = 1e-12` on the non-stellarator-symmetric
 `basic_non_stellsym_simsopt` deck returned with a residual of 2.7e-07; where
 $\partial F/\partial z$ carries a small singular value (the lasym $m = 1$
-families: 1.5e-04) that residual is a 1.8e-03 displacement of the state.
-enough to move a solver-sensitive metric by more than the derivative being
+families: 1.5e-04) that residual is a 1.8e-03 displacement of the state, enough to move a solver-sensitive metric by more than the derivative being
 measured.
 
 VMEX therefore attempts Newton refinement inside the host callback before

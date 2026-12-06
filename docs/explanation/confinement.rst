@@ -1,7 +1,7 @@
 Confinement physics: quasisymmetry, omnigenity, stability
 =========================================================
 
-The pages :doc:`variational-problem` and :doc:`iteration` derive the *solver* physics.
+The pages :doc:`variational-problem` and :doc:`iteration` derive the *solver* physics, including
 the energy functional whose stationary point is an equilibrium, and the
 numerics that find it. This page derives the **target functionals** that a
 stellarator-design campaign puts in front of that equilibrium: the confinement
@@ -380,7 +380,7 @@ residual (each an **exact zero of an exactly QI field**) are stacked:
   differentiable.
 
 * **Extremum alignment** (``extremum_weight``). The per-field-line
-  :math:`B_{\min}` and :math:`B_{\max}` minus their field-line averages.
+  :math:`B_{\min}` and :math:`B_{\max}` minus their field-line averages for
   poloidal closure of the extremal :math:`|B|` contours (Goodman's "align the
   maxima" step; also the flat-:math:`B_{\max}` condition of Dudt *et al.* 2024).
 

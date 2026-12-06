@@ -916,7 +916,7 @@ def guess_axis(
 
     ``geometry`` supplies the ``totzsps`` channels (``r1/z1`` even/odd with the
     internal odd representation, and the theta derivatives for ``ru0/zu0``).
-    exactly the inputs of the Fortran routine.  Host NumPy code (data-dependent
+    These match the inputs of the Fortran routine. Host NumPy code (data-dependent
     grid search; runs once after a failed start), ported verbatim from the
     parity-proven ``vmex.init_guess._recompute_axis_from_state_vmec``.
 

@@ -562,7 +562,7 @@ def scalfor_matrices(
     jmax:
         Number of evolved rows; defaults to ``ns-1`` (fixed boundary,
         VMEC ``jmax = ns1``).  Pass ``ns`` for free-boundary-style solves.
-        only then do the ``EDGE_PEDESTAL`` and ZC(0,0) edge terms activate.
+        This activates the ``EDGE_PEDESTAL`` and ZC(0,0) edge terms.
     stabilize_edge_zc00:
         Apply the ZC(0,0)(ns) ``fac = 0.25`` stabilization
         (``mult_fac = min(fac, fac*hs*15)``); VMEC applies it to the **Z**

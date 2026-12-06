@@ -1,7 +1,7 @@
 # Diagnose a failing run
 
 Work outward from the exit code: VMEX never crashes with a raw traceback.
-every failure maps to a typed {class}`vmex.core.errors.VmecError`, printed
+Every failure maps to a typed {class}`vmex.core.errors.VmecError`, printed
 as the VMEC2000 `werror` message plus a one-line hint, with the matching
 `ier_flag` as the exit code.
 

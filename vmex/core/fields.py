@@ -21,7 +21,7 @@ the helpers it calls):
 All functions are pure and jit-friendly (no host round-trips, no value-based
 Python branching).  The VMEC2000 recompute cadence (``ns4 = 25`` iterations for
 the preconditioner/norms/tcon refresh) is deliberately *not* implemented here.
-caching is the solver's job.
+The solver manages caching.
 
 The numerics are ported verbatim from the parity-proven legacy kernels
 ``vmex.kernels.bcovar``, ``vmex.kernels.residue``,

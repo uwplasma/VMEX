@@ -740,7 +740,7 @@ def wout_from_state(
     ``inp`` is the parsed :class:`vmex.core.input.VmecInput` deck and
     ``state`` the converged :class:`vmex.core.solver.SpectralState`
     (internal normalization, m = 1-constrained, odd-m without ``scalxc``).
-    the exact representation the core solver evolves.  The geometry/field
+    This is the representation the core solver evolves. The geometry/field
     state is re-evaluated on the Nyquist-extended internal grid with the core
     pipeline (:mod:`~vmex.core.geometry` / :mod:`~vmex.core.fields`),
     the Nyquist/jxbforce/Mercier tables come from

@@ -1991,7 +1991,7 @@ def plot_stability(
     """Write the two-panel Mercier and pressure-margin stability figure.
 
     Left panel: the WOUT Mercier decomposition against ``s = psi/psi_edge``.
-    the total ``DMerc`` in black plus its four contributions ``DShear``,
+    It shows the total ``DMerc`` in black plus its four contributions ``DShear``,
     ``DWell``, ``DCurr``, ``DGeod``, with a zero line.  Positive is
     interchange-stable in VMEC's sign convention.
 

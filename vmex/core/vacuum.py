@@ -349,8 +349,8 @@ def _full_grid_from_active(b: VacuumBoundary, basis: VacuumBasis) -> tuple[Array
     non-singular Green block needs all ``nu_full`` rows, rebuilt through
     stellarator symmetry ``(u, v) -> (-u, -v)``: ``R(-u,-v) = R(u,v)``,
     ``Z(-u,-v) = -Z(u,v)`` etc.  For ``lasym`` runs the active grid *is* the
-    full grid.  (Second derivatives are only consumed on the primed.
-    active, rows, so their mirrored rows stay zero, as in the legacy port.)
+    full grid.  (Second derivatives are only used on the primed (active)
+    rows, so their mirrored rows stay zero, as in the legacy port.)
     """
     ntheta3, nv = int(basis.ntheta3), int(basis.nzeta)
     nu_full = int(basis.nu_full)
