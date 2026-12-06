@@ -23,8 +23,9 @@ For anything that is not a plain solve, use the general primitive
 per-item function — e.g. a `jax.value_and_grad` of
 {func}`vmex.core.implicit.run` for an ensemble of differentiable objectives.
 
-The full pattern (a `phiedge` scan solved with 1, 2 and 4 workers, with
-timing output) is `examples/parallel_ensemble_scan.py`.
+The full pattern (one solve and a `phiedge` scan on a chosen number of
+workers and XLA threads, with timing output) is
+`examples/parallel/threaded_cpu_solve.py`.
 
 ## What to expect
 
@@ -37,8 +38,7 @@ on a solovev / circular-tokamak / li383 ensemble and on a `phiedge` scan.
 How much wall-clock you get back depends on your host — core count, how
 many of them XLA is already using inside a single solve, and what else is
 running — so this page quotes no speedup table. Measure your own with
-`examples/parallel_ensemble_scan.py`, which runs a balanced `nfp2_QA`
-`phiedge` scan at 1, 2 and 4 workers and prints the wall times. Expect
+`examples/parallel/threaded_cpu_solve.py`, changing `ENSEMBLE_WORKERS`. Expect
 efficiency to fall as workers rise: a single solve already uses XLA's
 internal threading, so workers and intra-solve threads compete for the same
 cores.

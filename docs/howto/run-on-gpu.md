@@ -29,7 +29,11 @@ JAX 0.11 GPU builds return wrong `jax.linearize` values for some programs; use J
 | Free-boundary gradients | eager solves of large problems on the GPU, back to the CPU if GPU memory runs out | `device=` |
 
 A value you set always wins. Environment variables take effect only when set
-before the JAX backend (or SciPy's BLAS) starts.
+before the JAX backend (or SciPy's BLAS) starts. `examples/parallel/` has one
+script per pattern: threads on a CPU (`threaded_cpu_solve.py`), a scan over the
+GPUs of one node (`multi_gpu_scan.py`), a Slurm task farm over nodes
+(`slurm_task_farm.py`), and an optimization with the exact Jacobian on the GPU
+against finite differences on CPU threads (`gpu_jacobian_optimization.py`).
 
 (gpu-auto-rule)=
 ## How `auto` chooses
@@ -99,8 +103,10 @@ of its node. With Slurm and 4 GPUs per node:
 #!/bin/bash
 #SBATCH -N 4 --ntasks-per-node=4 --gpus-per-task=1 -c 32 -t 00:30:00
 export VMEX_COMPILATION_CACHE_DIR=$SCRATCH/vmex-cache    # shared by every task
-srun --cpu-bind=cores python my_scan.py    # members[SLURM_PROCID::SLURM_NTASKS]
+srun --cpu-bind=cores python examples/parallel/slurm_task_farm.py
 ```
+
+Each task solves `members[SLURM_PROCID::SLURM_NTASKS]` and writes its own file.
 
 For one node, a single process with `solve_ensemble(members)` uses all its GPUs.
 Programs that shard the coil or virtual-casing kernels of the dependencies need
