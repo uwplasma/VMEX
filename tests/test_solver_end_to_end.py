@@ -82,13 +82,6 @@ def test_converges_with_golden_iteration_count(case):
     assert result.jacobian_resets == 0  # both golden runs report 0 resets
 
 
-def test_solovev_iteration_band(case):
-    name, _, result, _ = case
-    if name != "solovev":
-        pytest.skip("solovev-specific band")
-    assert 180 <= result.iterations <= 260
-
-
 # ---------------------------------------------------------------------------
 # wout parity (golden VMEC2000 wout files)
 # ---------------------------------------------------------------------------

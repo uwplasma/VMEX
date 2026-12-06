@@ -63,9 +63,7 @@ call. The host loop is a secant method:
 
 Changing `PHIEDGE` does not recompile the solver: after the first solve, each
 step costs only its iterations. On the DIII-D test deck (`ns = 16`), warm
-starts cut the iterations to tolerance from 2507 to 1302. On the
-Landreman-Paul QA example below, the extrapolation cap and the iteration cap
-avoid one diverging trial that otherwise took 49 s of a 63 s run.
+starts cut the iterations to tolerance from 2507 to 1302.
 
 The figure below comes from `examples/free_boundary_phiedge.py`
 (Landreman-Paul QA coils optimized in ESSOS, vacuum, `ns = 31`, target
@@ -116,10 +114,9 @@ deck, the derivative of the matched `PHIEDGE` with respect to `extcur`
 (15.8 Wb per unit current scale) agrees with a central difference of two
 re-solved roots to `1e-4` relative.
 
-The host loop keeps secant steps rather than Newton steps with this
-derivative: the secant reaches `rtol = 1e-4` in 4 to 6 solves of 1 to 3 s each
-after the first, while one adjoint gradient costs about 40 s, mostly
-compilation.
+The host loop takes secant steps rather than Newton steps with this
+derivative: the secant reaches `rtol = 1e-4` in 4 to 6 forward solves, each
+cheaper than one adjoint gradient and its compilation.
 
 ## Limitations
 

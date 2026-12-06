@@ -18,8 +18,8 @@ Reference facts (measured 2026-07-09, local xvmec2000 / PARVMEC 9.0):
   VMEC2000, needs ~300 iters from fsq ~ 4e-6); the test asserts <75%.
 
 Compile counting uses ``jax_log_compiles`` in cold subprocesses (rules out
-in-process cache pollution); converged states are pickle-cached under
-``/tmp/vmex_ladder_cache``.
+in-process cache pollution); converged states are pickle-cached
+(``conftest.result_cache``).
 """
 
 from __future__ import annotations
@@ -43,8 +43,9 @@ from vmex.core import multigrid, solver
 from vmex.core.errors import BAD_JACOBIAN_FLAG, VmecJacobianError
 from vmex.core.input import VmecInput
 
+from tests.conftest import result_cache
+
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
-CACHE_DIR = Path("/tmp/vmex_ladder_cache")
 
 #: xvmec2000 ladder results (see module docstring for provenance).
 VMEC2000_LADDER_WB = {
@@ -67,9 +68,8 @@ def _load_input(case: str) -> VmecInput:
 
 
 def _cached_direct(case: str, ftol: float) -> solver.SolveResult:
-    """Direct single-grid solve, memoized on disk (/tmp pickle)."""
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    path = CACHE_DIR / f"direct_{case}_{ftol:.0e}.pkl"
+    """Direct single-grid solve, memoized on disk."""
+    path = result_cache("multigrid_ladder") / f"direct_{case}_{ftol:.0e}.pkl"
     if path.exists():
         with open(path, "rb") as fh:
             return pickle.load(fh)
@@ -277,9 +277,10 @@ def test_ladder_forwards_explicit_2d_preconditioner(monkeypatch):
     monkeypatch.setattr(multigrid, "prepare_runtime", stop_after_prepare)
     with pytest.raises(RuntimeError, match="stop"):
         multigrid.solve_multigrid(
-            _load_input("cth_like_fixed_bdy"), ns_array=[5],
+            _load_input("cth_like_fixed_bdy"), ns_array=[5, 9],
             precon_type="NONE", prec2d_threshold=3e-7, prec2d=marker,
         )
+    assert seen[0]["finest"] is False  # evolve.f: 2-D blocks only at ns_maxval
     assert seen[0]["precon_type"] == "NONE"
     assert seen[0]["prec2d_threshold"] == 3e-7
     assert seen[0]["prec2d"] is marker
@@ -600,8 +601,7 @@ def test_hot_restart_cth_perturbed_boundary():
     assert hot.fsq_history[0, 0] < 1e-4           # measured ~4e-6 (cold: 3.8e-2)
 
     # and it solves the NEW problem: wb matches the cold perturbed solve
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    path = CACHE_DIR / "direct_cth_perturbed_1e-14.pkl"
+    path = result_cache("multigrid_ladder") / "direct_cth_perturbed_1e-14.pkl"
     if path.exists():
         with open(path, "rb") as fh:
             cold = pickle.load(fh)
@@ -672,12 +672,123 @@ def test_ladder_gives_up_with_more_iter_status_not_silently() -> None:
     assert VmecInput.from_indata_text("&INDATA\nLGIVEUP = T\nFGIVEUP = 3.0\n/\n").fgiveup == 3.0
 
 
+def _lasym_small(niter: int):
+    from dataclasses import replace
+    inp = VmecInput.from_file(str(DATA_DIR / "input.cth_like_free_bdy_lasym_small"))
+    return replace(inp, niter_array=np.array([niter]))
+
+
+def test_free_boundary_deck_routes_to_the_free_boundary_solver_and_says_so(monkeypatch):
+    """LFREEB = T with a readable mgrid: VMEC2000 solves it as free boundary
+    (NESTOR; Hirshman, van Rij and Merkel, Comput. Phys. Commun. 43, 143
+    (1986)).  The fixed-boundary entry point runs the free-boundary solver,
+    warns which one and why, and returns exactly what the explicit call does."""
+    monkeypatch.chdir(DATA_DIR)
+    inp = _lasym_small(60)
+    with pytest.warns(RuntimeWarning, match=r"LFREEB = T, so solve_free_boundary_multigrid runs with the mgrid"):
+        routed = multigrid.solve_multigrid(inp, raise_on_max_iterations=False)
+    explicit = multigrid.solve_free_boundary_multigrid(
+        inp, mgrid_path=DATA_DIR / inp.mgrid_file, raise_on_max_iterations=False)
+    assert type(routed) is type(explicit) and routed.vacuum is not None
+    for a, b in zip(jax.tree.leaves(routed.state), jax.tree.leaves(explicit.state)):
+        np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
+        assert a.devices() == b.devices()
+    with pytest.warns(RuntimeWarning, match="so solve_free_boundary runs"):
+        single = solver.solve(inp, max_iterations=20, raise_on_max_iterations=False)
+    from vmex.core.freeboundary import solve_free_boundary
+    direct = solve_free_boundary(inp, mgrid_path=DATA_DIR / inp.mgrid_file, max_iterations=20,
+                                 error_on_no_convergence=False)
+    assert single.fsqr == direct.fsqr and single.iterations == direct.iterations
+
+
+def test_free_boundary_deck_without_its_mgrid_raises_with_both_remedies(tmp_path, monkeypatch):
+    """A missing mgrid is an input error (the CLI stops with exit 5), never a
+    silent fixed-boundary solve of the initial boundary."""
+    from vmex.core.errors import VmecInputError
+    from vmex.core import implicit, optimize
+    monkeypatch.chdir(tmp_path)
+    from dataclasses import replace
+    inp = replace(_lasym_small(10), source_dir=None)   # no deck directory to fall back to
+    for call in (multigrid.solve_multigrid, solver.solve):
+        with pytest.raises(VmecInputError) as err:
+            call(inp)
+        text = f"{err.value} {err.value.hint}"
+        assert str(tmp_path / inp.mgrid_file) in text and str(DATA_DIR / inp.mgrid_file) not in text
+        assert "solve_free_boundary" in text and "lfreeb=False" in text
+    for call in (implicit.run, optimize.solve_equilibrium):
+        with pytest.raises(VmecInputError) as err:
+            call(inp)
+        assert "lfreeb=False" in err.value.hint
+
+
+def test_relative_mgrid_is_found_next_to_the_deck_and_the_notice_names_it(tmp_path, monkeypatch):
+    """VMEC2000 opens MGRID_FILE relative to the run directory; a deck read
+    from elsewhere also finds the mgrid beside it, and the notice says which
+    file was used.  ``source_dir`` takes no part in equality or the JSON form."""
+    import pickle
+    from dataclasses import replace
+    monkeypatch.chdir(tmp_path)
+    inp = _lasym_small(10)
+    assert inp.source_dir == DATA_DIR
+    assert replace(inp, source_dir=None) == inp
+    assert "source_dir" not in inp.to_json(tmp_path / "input.json").read_text()
+    assert pickle.loads(pickle.dumps(inp)).source_dir == DATA_DIR
+    with pytest.warns(RuntimeWarning, match=str(DATA_DIR / inp.mgrid_file)):
+        multigrid.free_boundary_route(inp, "solve_multigrid", "solve_free_boundary_multigrid")
+
+
+@pytest.mark.parametrize("change, call, needle", [
+    (dict(mgrid_file=""), multigrid.solve_multigrid, "MGRID_FILE is empty"),
+    (dict(mgrid_file="DIRECT_COILS"), multigrid.solve_multigrid, "'DIRECT_COILS' needs a coil field"),
+    (dict(), lambda inp: multigrid.solve_multigrid(inp, mode="jit"), "does not take mode; drop it,"),
+    (dict(), lambda inp: solver.solve(inp, mode="jit", hold_m1=True), "mode, hold_m1; drop them,"),
+])
+def test_free_boundary_route_refusals_say_what_is_wrong(change, call, needle, monkeypatch):
+    """Every refusal names its cause and the lfreeb=False remedy, before any solve."""
+    import warnings
+    from dataclasses import replace
+    from vmex.core.errors import VmecInputError
+    monkeypatch.chdir(DATA_DIR)
+    inp = replace(_lasym_small(10), **change)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        with pytest.raises(VmecInputError) as err:
+            call(inp)
+    assert needle in err.value.hint and "lfreeb=False" in err.value.hint
+
+
+def test_single_grid_entry_and_untoleranced_stages_are_named(monkeypatch):
+    """``solve`` on a ladder deck says which stage it runs; zero FTOL_ARRAY stages are named; results unchanged."""
+    import warnings
+
+    from vmex.core import freeboundary
+
+    inp = _load_input("circular_tokamak")  # NS_ARRAY = 10 17
+    with pytest.warns(RuntimeWarning, match=r"solve\(\) solves the first NS_ARRAY stage only \(ns = 10.*ns = 17 are "
+                                            r"not run\. solve_multigrid\(\) runs the whole ladder"):
+        warned = solver.solve(inp, max_iterations=5, raise_on_max_iterations=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        quiet = solver.solve(inp, solver.resolution_from_input(inp), max_iterations=5, raise_on_max_iterations=False)
+    assert float(warned.fsqr) == float(quiet.fsqr)
+    monkeypatch.setattr(freeboundary, "_external_field_from_input", lambda *a: (_ for _ in ()).throw(StopIteration))
+    with pytest.warns(RuntimeWarning, match="solve_free_boundary_multigrid"), pytest.raises(StopIteration):
+        freeboundary.solve_free_boundary(inp)
+    monkeypatch.setattr(freeboundary, "solve_free_boundary", lambda *a, **k: (_ for _ in ()).throw(StopIteration))
+    with pytest.warns(RuntimeWarning, match=r"solve_phiedge\(\) solves the first"), pytest.raises(StopIteration):
+        freeboundary.solve_phiedge(inp, phiedge0=1.0)
+    scalar = VmecInput.from_indata_text("&INDATA\n NS_ARRAY = 9 17 33\n FTOL = 1e-12\n/\n")
+    with pytest.warns(RuntimeWarning, match=r"the stage\(s\) ns = 17, 33 have no tolerance .*FTOL_ARRAY one value"):
+        _, ftol, _, _ = multigrid._stage_ladder(scalar, None, None, None, None, None)
+    assert ftol.tolist() == [1e-12, 0.0, 0.0]
+
+
 @pytest.mark.parametrize("cpus, on", [(4, False), (8, True)])
 def test_prefetch_default_follows_the_cpu_count_and_says_so(monkeypatch, recwarn, cpus, on):
     import threading
 
     monkeypatch.setattr("solvax.available_cpus", lambda: cpus)
-    monkeypatch.setattr(multigrid, "_PREFETCH_ANNOUNCED", [])
+    monkeypatch.setattr("vmex.core.errors._NOTICED", set())
     assert multigrid._resolve_prefetch(None) is on
     assert multigrid._resolve_prefetch(None) is on
     assert sum("prefetch_compile=False" in str(w.message) for w in recwarn) == int(on)
