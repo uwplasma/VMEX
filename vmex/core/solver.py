@@ -2472,7 +2472,8 @@ def _run_loop(state0: SpectralState, rt: SolverRuntime, *, mode: str,
         # unchanged.
         carry, rt = commit_to_single_device((carry, rt))
         carry = _distinct_buffers(carry)
-        return (_while_lane_fft if use_fft else _while_lane)(carry, rt)
+        with placement_neutral((carry, rt)):  # one executable in and out of a device context
+            return (_while_lane_fft if use_fft else _while_lane)(carry, rt)
 
     if mode != "cli":
         raise ValueError(f"unknown mode {mode!r}; expected 'cli' or 'jit'")
