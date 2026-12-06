@@ -66,6 +66,7 @@ from .errors import (
     VmecError,
     VmecInputError,
     WERROR_MESSAGES,
+    notice_compile_fallback,
 )
 from .fields import magnetic_fields, metric_elements
 from .fourier import ModeTable
@@ -90,7 +91,7 @@ from .solver import (
     _due_rows_pending,
     _finalize, _geometry, _initial_carry, _physical_coefficients, _select, _initial_state, _leaf_signature,
     _loop_driver_config, _make_body,
-    _result_from_carry, _trajectory_rows, _zero_cache, prepare_runtime, resolution_from_input,
+    _result_from_carry, _trajectory_rows, _zero_cache, prepare_runtime, resolution_from_input, warn_first_stage_only,
     reguess_initial_axis, runtime_with_baselines,
     _resolve_use_fft,
 )
@@ -1170,8 +1171,8 @@ def _call_lane(tag: Any, lane: Any, args: tuple,
     if executable is not None:
         try:
             return executable(*args)
-        except Exception:
-            pass
+        except Exception as error:
+            notice_compile_fallback(error)
     return lane(*args, **kwargs)
 
 
@@ -1336,8 +1337,8 @@ def _launch_free_lane_prefetch(
                 lmove_axis=lmove_axis, vacuum_on=vacuum_on,
                 entry_lanes=entry_lanes, cancel=cancel,
             )
-        except Exception:      # silent fallback: on-demand compilation
-            pass
+        except Exception as error:  # the stage compiles on demand when it starts
+            notice_compile_fallback(error)
 
     thread = threading.Thread(
         target=worker, name="vmex-fb-lane-prefetch", daemon=True)
@@ -2248,6 +2249,8 @@ def solve_free_boundary(
     ``result.position_control``.
     """
     if resolution is None:
+        if initial_state is None:
+            warn_first_stage_only(inp, "solve_free_boundary", "solve_free_boundary_multigrid")
         # The angular grid depends on the field table (VMEC2000's NZETA
         # divisibility rule), so the field must be loaded before the
         # resolution is minted; a supplied resolution is validated against
@@ -2387,6 +2390,8 @@ def solve_phiedge(
         No PHIEDGE met the target within ``max_iter`` solves, for example
         because the target is out of reach or no equilibrium exists there.
     """
+    if solve_kwargs.get("resolution") is None:  # said once for this call, not for each trial solve
+        warn_first_stage_only(inp, "solve_phiedge", "solve_free_boundary_multigrid")
     evaluate = _phiedge_metric(metric)
     x = float(inp.phiedge if phiedge0 is None else phiedge0)
     if x == 0.0:
@@ -2403,8 +2408,10 @@ def solve_phiedge(
             kwargs["max_iterations"] = min(2 * int(good[0][2].iterations), int(
                 solve_kwargs.get("max_iterations") or inp.niter_array[0]))
         try:
-            result = solve_free_boundary(trial, external_field=external_field,
-                                         initial_state=warm, **kwargs)
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", r"solve_free_boundary\(\) solves the first", RuntimeWarning)
+                result = solve_free_boundary(trial, external_field=external_field,
+                                             initial_state=warm, **kwargs)
         except VmecError as exc:
             if not good:
                 raise
