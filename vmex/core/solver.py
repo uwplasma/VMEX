@@ -183,7 +183,7 @@ Array = Any
 #: bcovar.f ``ns4``: preconditioner / force-norm / tcon refresh cadence.
 NS4 = 25
 
-#: Number of iterations per jitted CLI-lane scan block (§5.3).
+#: Loop trips per jitted CLI-lane scan block (§5.3); a restart iteration takes two.
 BLOCK_SIZE = 10
 
 #: Trajectory buffer columns:
@@ -343,6 +343,7 @@ class _LoopCarry:
     done: Array; ier: Array
     trajectory: Array
     newton: Any = None  # (built, block-Thomas factors) of the 2D Newton step
+    pending: Any = None  # a restart's re-evaluation is due on the next trip
 
 
 for _cls in (
@@ -1846,6 +1847,7 @@ def _make_body(
                 xcdot_r=xcdot_r,
             )
 
+        defer = jnp.asarray(False)
         if evaluation_synthesis is not None:
             # Hoisted-synthesis seam (free-boundary steady lane): the first
             # pass consumes the precomputed synthesis, the restart
@@ -1867,55 +1869,31 @@ def _make_body(
                  ctx["fsqr_c"] + ctx["fsqz_c"]),
             )
         else:
-            # Single traced funct3d per body: the chain dominates the lane's
-            # HLO, and the old two-site structure (unconditional e1 + restart
-            # e2 inside cond) traced it twice — roughly doubling every lane's
-            # compile time.  A two-trip scan runs one shared eval site: trip
-            # 0 always evaluates carry.state and computes the evolve.f
-            # decisions; trip 1 re-evaluates the restored state only when the
-            # TimeStepControl decided to restart, with exactly the argument
-            # values the old e2 call passed.  Runtime op sequence per trip is
-            # unchanged.
+            # One funct3d pass per trip.  When a pass calls for a restart
+            # (evolve.f re-evaluates at the restored state), the trip only stores
+            # state_r, xcdot_r, delt_r, iter1 = it, ... and sets ``pending``.  The
+            # next trip then evaluates with exactly the re-evaluation's arguments
+            # and takes the stored decisions instead of new ones; the iteration
+            # counter does not advance on the restart trip.
             def eval_lane(args):
                 return _eval_pass(args, rt, use_fft=use_fft)
 
             args0 = (state_e1, carry.cache, it, carry.iter1, carry.fsqz,
                      carry.fsqr + carry.fsqz)
-            e_zero = jax.tree.map(
-                lambda sd: jnp.zeros(sd.shape, sd.dtype),
-                jax.eval_shape(eval_lane, args0),
+            e_zero = jax.tree.map(lambda sd: jnp.zeros(sd.shape, sd.dtype),
+                                  jax.eval_shape(eval_lane, args0))
+            e1 = e2 = lax.cond(running, eval_lane, lambda _: e_zero, args0)
+            fresh = decide(e1)
+            held = dict(
+                restart=True, stepping=True, converged=False, bad_init=False,
+                axis_reguess=False, nonfinite1=False, fsqr_c=carry.fsqr,
+                fsqz_c=carry.fsqz, fsql_c=carry.fsql, fsq_prev=carry.fsq,
+                res0_n=carry.res0, res1_n=carry.res1, delt_r=carry.time_step,
+                ijacob_r=carry.ijacob, iter1_r=carry.iter1, xstore_n=carry.xstore,
+                state_r=carry.state, xcdot_r=carry.xcdot,
             )
-            ctx_zero = jax.tree.map(
-                lambda sd: jnp.zeros(sd.shape, sd.dtype),
-                jax.eval_shape(decide, e_zero),
-            )
-
-            def substep(sub, phase):
-                e_prev, do_eval, args, ctx_prev = sub
-                e = lax.cond(do_eval, eval_lane, lambda _: e_prev, args)
-
-                def on_first(_):
-                    c = decide(e)
-                    args1 = (c["state_r"], e.cache, it, it, c["fsqz_c"],
-                             c["fsqr_c"] + c["fsqz_c"])
-                    return c["restart"], args1, c
-
-                def on_second(_):
-                    return do_eval, args, ctx_prev
-
-                do_eval_n, args_n, ctx_n = lax.cond(
-                    phase == 0, on_first, on_second, None
-                )
-                return (e, do_eval_n, args_n, ctx_n), None
-
-            (e_final, _, _, ctx), _ = lax.scan(
-                substep,
-                (e_zero, running, args0, ctx_zero),
-                jnp.arange(2),
-            )
-            # When no restart happened trip 1 passed e1 through, so the
-            # e1/e2 merges below collapse correctly with both set to e_final.
-            e1 = e2 = e_final
+            ctx = {k: _select(carry.pending, held[k], v) for k, v in fresh.items()}
+            defer = fresh["restart"] & ~carry.pending
 
         (restart, stepping, converged, bad_init, axis_reguess, nonfinite1,
          fsqr_c, fsqz_c, fsql_c, fsq_prev, res0_n, res1_n, delt_r, ijacob_r,
@@ -2021,11 +1999,11 @@ def _make_body(
         ])
         idx = jnp.clip(it - 1, 0, max_iter - 1)
         old_row = lax.dynamic_slice_in_dim(carry.trajectory, idx, 1, axis=0)[0]
-        new_row = jnp.where(running, row, old_row)
+        new_row = jnp.where(running & ~defer, row, old_row)
         trajectory_n = lax.dynamic_update_slice_in_dim(carry.trajectory, new_row[None, :], idx, axis=0)
 
         gate = lambda mask, new, old: jnp.where(mask, new, old)  # noqa: E731
-        return _LoopCarry(
+        out = _LoopCarry(
             state=state_out, xcdot=xcdot_out,
             xstore=_select(stepping, xstore_n, carry.xstore),
             cache=_select(running, cache_f, carry.cache),
@@ -2044,9 +2022,16 @@ def _make_body(
             r00=gate(running, r00_f, carry.r00),
             iteration=iteration_n, iter1=gate(stepping, iter1_n, carry.iter1),
             ijacob=gate(stepping, ijacob_n, carry.ijacob),
-            done=done_n, ier=ier_n, trajectory=trajectory_n,
-            newton=newton_stored,
+            done=done_n, ier=ier_n, trajectory=None,
+            newton=newton_stored, pending=jnp.asarray(False),
         )
+        deferred = replace(
+            carry, state=state_r, xcdot=xcdot_r, xstore=xstore_n, cache=e1.cache,
+            time_step=delt_r, res0=res0_n, res1=res1_n, fsqr=fsqr_c, fsqz=fsqz_c,
+            fsql=fsql_c, iter1=iter1_r, ijacob=ijacob_r, trajectory=None,
+            pending=jnp.asarray(True),
+        )
+        return replace(_select(defer, deferred, out), trajectory=trajectory_n)
 
     return body
 
@@ -2110,7 +2095,7 @@ def _initial_carry(
         ijacob=int_(ijacob),
         done=_host_zeros((), bool), ier=int_(NORM_TERM_FLAG),
         trajectory=_host_zeros((_trajectory_rows(rt), _TRAJ_COLS), dtype),
-        newton=_newton_storage(rt, state),
+        newton=_newton_storage(rt, state), pending=_host_zeros((), bool),
     )
 
 
@@ -2303,7 +2288,7 @@ def _while_lane(carry: _LoopCarry, rt: SolverRuntime) -> _LoopCarry:
 
 @aot_lane(donate_argnums=(0,))
 def _block_lane(carry: _LoopCarry, rt: SolverRuntime) -> _LoopCarry:
-    """One ``BLOCK_SIZE``-iteration ``lax.scan`` block (CLI lane), structural.
+    """One ``BLOCK_SIZE``-trip ``lax.scan`` block (CLI lane), structural.
 
     ``donate_argnums=(0,)``: the CLI lane drives the solve as a Python loop
     ``carry = _block_lane(carry, rt)``, so the input carry is dead after each
@@ -2558,9 +2543,10 @@ def _run_loop(state0: SpectralState, rt: SolverRuntime, *, mode: str,
         else:
             carry = step(lane, carry)
         # One host transfer per block for the three loop scalars.
-        done, iteration, ier = (int(v) for v in jax.device_get(
-            (carry.done, carry.iteration, carry.ier)))
-        if not done and stop is not None and stop(carry):
+        done, iteration, ier, pending = (int(v) for v in jax.device_get(
+            (carry.done, carry.iteration, carry.ier, carry.pending)))
+        # A pending restart pass belongs to this iteration: stop after it.
+        if not done and not pending and stop is not None and stop(carry):
             carry = replace(carry, done=jnp.ones_like(carry.done),
                             ier=jnp.full_like(carry.ier, MORE_ITER_FLAG))
             done, ier = 1, int(MORE_ITER_FLAG)
@@ -2877,7 +2863,7 @@ def solve(
     resolution defaults to the first ``ns_array`` stage (``read_indata.f``
     grid rules).  Convergence requires ``fsqr, fsqz, fsql <= ftol``
     *simultaneously* (``evolve.f``).  ``mode="cli"`` runs a Python loop over
-    jitted 10-iteration blocks with host residual checks and VMEC2000-format
+    jitted 10-trip blocks with host residual checks and VMEC2000-format
     printing (``verbose=True``); ``mode="jit"`` runs one ``lax.while_loop``
     over the same traced body.
 
