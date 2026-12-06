@@ -893,6 +893,7 @@
       "generator": "docs/_static/figures/sources/make_parallel_scaling_figure.py",
       "command": "python docs/_static/figures/sources/make_parallel_scaling_figure.py",
       "inputs": [],
+      "record": null,
       "generated": "2026-12-04",
       "hardware": "HPC nodes with 4 A100 GPUs and one 64-core CPU, float64",
       "reproducible": "command",
