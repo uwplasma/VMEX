@@ -35,6 +35,8 @@ Public API
 ``plot_boozmn(path, outdir) -> dict[str, Path]``
 ``plot_tracing(result, outdir) -> dict[str, Path]`` — the alpha-tracing
 summary and 3-D loss figures for a :class:`~vmex.core.tracing.AlphaTracingResult`.
+``plot_coils(result, outdir) -> dict[str, Path]`` — the coil-optimization
+summary and 3-D figures for a :class:`~vmex.core.coils.CoilResult`.
 """
 
 from __future__ import annotations
@@ -2812,6 +2814,84 @@ def plot_tracing(result, outdir: str | Path, *, name: str = "trace") -> dict[str
         ax3.set_box_aspect((1, 1, 0.35))
         ax3.set_title(f"{name}: {int(lost.sum())} particle loss locations")
         path = outdir / f"{name}_trace_3d.png"
+        _save_figure(fig, path, dpi=_DPI)
+        plt.close(fig)
+        written["3d"] = path
+    return written
+
+
+def plot_coils(result, outdir: str | Path, *, name: str = "coils") -> dict[str, Path]:
+    """Write the ``--coils`` figure set for a :class:`~vmex.core.coils.CoilResult`.
+
+    ``<name>_coils.png`` has four panels: ``B.n/|B|`` on the boundary over one
+    field period; the terms of the objective against the L-BFGS-B iteration; the
+    length and largest curvature of each base coil against their limits; and a
+    top view of the boundary and the coils.  ``<name>_coils_3d.png`` shows the
+    coils over the boundary coloured by ``B.n/|B|``.
+    """
+    plt = _import_matplotlib()
+    outdir = _ensure_outdir(outdir)
+    s, bn, history = result.summary, np.asarray(result.bn), np.asarray(result.history)
+    nfp, st = s["nfp"], s["settings"]
+    gamma = np.asarray(result.coils.gamma)
+    surf = np.asarray(result.surface.gamma)  # (nphi, ntheta, 3), one full torus
+    nphi = bn.shape[0] // nfp
+    limit = max(float(np.max(np.abs(bn))), 1e-12)
+    written = {}
+    with _rc_context():
+        fig, ((a_bn, a_h), (a_c, a_top)) = plt.subplots(2, 2, figsize=(11, 8.4), layout="constrained")
+        h = a_bn.imshow(bn[:nphi].T, origin="lower", aspect="auto", cmap="RdBu_r", vmin=-limit, vmax=limit,
+                        extent=(0, 360 / nfp, 0, 360))
+        fig.colorbar(h, ax=a_bn, label=r"$B\cdot n/|B|$")
+        a_bn.set(xlabel=r"$\phi$ [deg] (one period)", ylabel=r"$\theta$ [deg]", title="normal field on the boundary")
+        a_h.semilogy(history.sum(axis=1), color="0.4", lw=3, alpha=0.5, label="total")
+        for k, term in enumerate(("normal field", "length", "curvature", "coil-coil distance", "coil-boundary distance")):
+            if history[:, k].max() > 0:
+                a_h.semilogy(np.where(history[:, k] > 0, history[:, k], np.nan), label=term)
+        a_h.set(xlabel="L-BFGS-B iteration", ylabel="objective term", title="optimization",
+                ylim=(max(history.sum(axis=1).min() * 1e-4, 1e-300), None))
+        a_h.legend(fontsize=9)
+        index = np.arange(len(s["lengths_m"]))
+        a_c.bar(index - 0.2, np.asarray(s["lengths_m"]) / st["max_length_m"], 0.4, label="length / limit")
+        a_c.bar(index + 0.2, np.asarray(s["max_curvatures_per_m"]) / st["max_curvature_per_m"], 0.4,
+                label="max curvature / limit")
+        a_c.axhline(1.0, color="k", lw=1, ls="--")
+        a_c.set(xlabel="coil", xticks=index, ylabel="ratio to the limit", ylim=(0, 1.35),
+                title=(f"min distance: coil-coil {s['min_coil_coil_distance_m']:.3g} m (limit {st['min_coil_distance_m']:.3g})\n"
+                       f"coil-boundary {s['min_coil_boundary_distance_m']:.3g} m (limit {st['min_surface_distance_m']:.3g})"))
+        a_c.legend(fontsize=9, ncol=2, loc="upper center")
+        a_top.plot(surf[..., 0].ravel(), surf[..., 1].ravel(), ",", color="0.75")
+        for c in gamma:
+            a_top.plot(*np.vstack([c, c[:1]])[:, :2].T, lw=1.2)
+        a_top.set(xlabel="x [m]", ylabel="y [m]", aspect="equal", title="top view")
+        fig.suptitle(f"{name}: {s['coils']} coils, mean |B.n|/|B| {s['mean_abs_B_dot_n_over_B']:.2g}, "
+                     f"max {s['max_abs_B_dot_n_over_B']:.2g}, {s['optimize_time_s']:.0f} s on {s['platform']}", fontsize=11)
+        path = outdir / f"{name}_coils.png"
+        _save_figure(fig, path, dpi=_DPI)
+        plt.close(fig)
+        written["figure"] = path
+
+        # mplot3d sorts whole artists by depth: the boundary in toroidal sectors and the coils in pieces let the
+        # parts behind the plasma stay hidden.
+        fig = plt.figure(figsize=(7, 6), layout="constrained")
+        ax3 = fig.add_subplot(projection="3d")
+        norm, cmap = plt.Normalize(-limit, limit), plt.get_cmap("RdBu_r")
+        for k in range(0, len(surf) - 1, 8):
+            part = slice(k, k + 9)
+            ax3.plot_surface(*surf[part].transpose(2, 0, 1), facecolors=cmap(norm(bn[part])), rcount=9,
+                             ccount=surf.shape[1], linewidth=0, antialiased=False, shade=False)
+        step = max(1, gamma.shape[1] // 16)
+        for c in gamma:
+            c = np.vstack([c, c[:1]])
+            for k in range(0, len(c) - 1, step):
+                ax3.plot(*c[k:k + step + 1].T, color="0.15", lw=1.3)
+        extent = np.ptp(gamma.reshape(-1, 3), axis=0)
+        ax3.set_box_aspect(extent / extent.max(), zoom=1.5)
+        ax3.view_init(elev=40, azim=-60)
+        ax3.set_axis_off()
+        fig.colorbar(plt.cm.ScalarMappable(norm, cmap), ax=ax3, shrink=0.6, label=r"$B\cdot n/|B|$ on the boundary")
+        ax3.set_title(f"{name}: {s['coils']} coils over the boundary")
+        path = outdir / f"{name}_coils_3d.png"
         _save_figure(fig, path, dpi=_DPI)
         plt.close(fig)
         written["3d"] = path

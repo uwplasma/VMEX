@@ -257,6 +257,7 @@ def _birth_field(orientation=1.0, B=1.0, G=1.0, current=0.2, *, cosine=0.2,
     profiles[:, 2, 2], profiles[:, 2, 3] = orientation * current, orientation * current * s[:-1]
     bs = np.zeros_like(b)
     bs[:, 1, 3] = B * sine
+    b, profiles, bs = (np.moveaxis(x, -1, 0) for x in (b, profiles, bs))  # ESSOS stores (4, intervals, ...)
     values = [r, b, s, profiles, [0, 0, 0] if toroidal else [0, 1, 2], [0, 4, 8]]
     return BoozerField(*map(jax.numpy.asarray, values), -1.0, 4,
                        None if sine == 0 else jax.numpy.asarray(bs))
@@ -379,11 +380,11 @@ def test_birth_bounds_include_axis_and_boundary_spline_extrapolation():
     from vmex.core.tracing import _birth_bounds
 
     field = _birth_field(cosine=0, second=0)
-    coefficient = np.zeros_like(field.b_coef)
+    coefficient = np.zeros(np.moveaxis(field.b_coef, 0, -1).shape)
     r0 = np.asarray(field.r_knots)[:-1]
     coefficient[:, 0, :] = np.stack([np.full(2, 0.2), 0.6 * r0, 0.6 * r0**2,
                                     0.5 + 0.2 * r0**3], axis=1)
-    field = dataclasses.replace(field, b_coef=jax.numpy.asarray(coefficient))
+    field = dataclasses.replace(field, b_coef=jax.numpy.asarray(np.moveaxis(coefficient, -1, 0)))
     lower, upper = _birth_bounds(field, 0.0, False)
     assert 0 < lower <= 0.5 and upper >= 1.0
     lower, upper = _birth_bounds(field, 1.0, False)
@@ -422,7 +423,7 @@ def test_birth_spline_bound_keeps_the_correct_adjacent_float_piece():
     coefficient = np.zeros((3, 1, 4))
     coefficient[:, 0, 3] = [2, 2, 3]
     coefficient[1, 0, 2] = 1 / (hi - lo)
-    bounds = _spline_range(knots, coefficient, np.array([lo]), np.array([hi]))
+    bounds = _spline_range(knots, np.moveaxis(coefficient, -1, 0), np.array([lo]), np.array([hi]))
     assert bounds[0, 0, 0] <= 2 and 3 <= bounds[0, 0, 1] < 4
 
 
@@ -442,14 +443,14 @@ def test_birth_sampling_preserves_float32_runtime_with_steep_radial_splines(monk
     try:
         surface = 0.3
         field = _birth_field(cosine=0.6, sine=0.4, second=0)
-        coefficient = np.asarray(field.b_coef).copy()
+        coefficient = np.moveaxis(np.asarray(field.b_coef), 0, -1).copy()
         coefficient[:, 1, 2] = 1e4
         coefficient[:, 1, 3] = 0.6 + 1e4 * (np.asarray(field.r_knots, float)[:-1] - np.sqrt(surface))
-        field = dataclasses.replace(field, b_coef=jax.numpy.asarray(coefficient))
+        field = dataclasses.replace(field, b_coef=jax.numpy.asarray(np.moveaxis(coefficient, -1, 0)))
         assert field.b_coef.dtype == jax.numpy.float32
         births = sample_births(field, 512, s=surface, seed=17)
         assert not jax.config.jax_enable_x64 and dtypes == {jax.numpy.dtype("float64")}
-        np.testing.assert_array_equal(field.b_coef, coefficient)
+        np.testing.assert_array_equal(np.moveaxis(field.b_coef, 0, -1), coefficient)
         phase = births[:, 1] - 4 * births[:, 2]
         assert np.isfinite(births).all() and births.shape == (512, 4)
         assert abs(np.cos(phase).mean() + 0.6 * np.sqrt(surface)) < 6 / np.sqrt(512)
@@ -480,10 +481,10 @@ def test_birth_sampling_rejects_invalid_fields_and_bounds(monkeypatch):
         tracing.sample_births(invalid, 1)
     with pytest.raises(ValueError, match="positive n/nfp"):
         tracing.sample_births(dataclasses.replace(field, nfp=0), 1)
-    negative = np.asarray(field.b_coef).copy()
+    negative = np.moveaxis(np.asarray(field.b_coef), 0, -1).copy()
     negative[:, 0, 3] = -1
     with pytest.raises(ValueError, match="positive Boozer"):
-        tracing.sample_births(dataclasses.replace(field, b_coef=jax.numpy.asarray(negative)), 1)
+        tracing.sample_births(dataclasses.replace(field, b_coef=jax.numpy.asarray(np.moveaxis(negative, -1, 0))), 1)
     zero = dataclasses.replace(field, profile_coef=jax.numpy.zeros_like(field.profile_coef))
     for birth in ("surface", "volume"):
         with pytest.raises(ValueError, match="positive support"):
@@ -545,7 +546,9 @@ def test_essos_field_handoff_is_differentiable(solovev_wout):
 
     wout = read_wout(solovev_wout)
     point = np.array([0.7, 2.2, 0.9])
-    grad = jax.grad(lambda scale: essos_vmec_field(replace(wout, bmnc=scale * wout.bmnc)).AbsB(point))(1.0)
+    # ESSOS evaluates B from the contravariant components, so scaling them scales |B|.
+    grad = jax.grad(lambda scale: essos_vmec_field(
+        replace(wout, bsupumnc=scale * wout.bsupumnc, bsupvmnc=scale * wout.bsupvmnc)).AbsB(point))(1.0)
     np.testing.assert_allclose(float(grad), float(essos_vmec_field(wout).AbsB(point)), rtol=1e-12)
 
 
@@ -708,7 +711,7 @@ def _catalog_birth_field(case, polarity=1):
                 ("s", "bmnc", "xm", "xn", "iota", "G", "I", "psi0", "nfp")]
     for k in (5, 6, 7):
         args[k] = polarity * args[k]
-    return BoozerField.from_booz(*args, mode_tolerance=0)
+    return BoozerField.from_booz(*args[:7], dpsi_ds=-args[7], nfp=args[8], mode_tolerance=0)
 
 
 @pytest.mark.parametrize("case", ["iter", "ncsx", "qhs46", "lhd"])
@@ -1078,7 +1081,7 @@ def test_angular_table_control_is_forwarded_and_saved(monkeypatch, angle_grid, t
     bx.read_wout_data = lambda *args, **kwargs: None
     bx.run_jax = lambda magnetic_only: {"bmnc_b": np.ones((1, 1)), "bvco_b": np.ones(1), "buco_b": np.ones(1)}
     monkeypatch.setattr(booz_xform_jax, "Booz_xform", Transform)
-    def construct(booz, psi0, mode_tolerance, *, angle_grid):
+    def construct(booz, *, dpsi_ds, mode_tolerance, angle_grid):
         calls["angle_grid"] = angle_grid
         return SimpleNamespace(xm=np.array([0]), table=None if angle_grid is None else np.zeros(1))
     monkeypatch.setattr(essos.boozer.BoozerField, "from_booz_xform", construct)

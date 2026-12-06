@@ -114,6 +114,10 @@ links to the module that documents it.
   :class:`~vmex.core.tracing.AlphaTracingResult` /
   :func:`~vmex.core.plotting.plot_tracing` — optional alpha-particle
   tracing in Boozer coordinates (ESSOS; also ``vmex --trace``)
+- :func:`~vmex.core.coils.optimize_coils` →
+  :class:`~vmex.core.coils.CoilResult` /
+  :func:`~vmex.core.plotting.plot_coils` — optional coil optimization for the
+  boundary of a wout (ESSOS; also ``vmex --coils``)
 - :func:`~vmex.core.plotting.plot_wout` / :func:`~vmex.core.plotting.plot_boozmn`
   / :func:`~vmex.core.plotting.plot_bootstrap_current`
   / :func:`~vmex.core.plotting.plot_optimization_movie`
@@ -268,6 +272,10 @@ _LAZY_ATTRS: dict[str, tuple[str, str | None]] = {
     "essos_tracing_fields": (".core.tracing", "essos_tracing_fields"),
     "trace_alphas": (".core.tracing", "trace_alphas"),
     "plot_tracing": (".core.plotting", "plot_tracing"),
+    # coil optimization (ESSOS)
+    "CoilResult": (".core.coils", "CoilResult"),
+    "optimize_coils": (".core.coils", "optimize_coils"),
+    "plot_coils": (".core.plotting", "plot_coils"),
     # optimizer-neutral problem callables
     "Evaluation": (".core.problem", "Evaluation"),
     "FunctionProblem": (".core.problem", "FunctionProblem"),

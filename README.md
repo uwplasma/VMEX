@@ -20,8 +20,8 @@ The goal is fast, differentiable and VMEC2000-compatible equilibria for stellara
   `--trace` alpha-particle losses and `--turbulence` gyrokinetic runs.
 - **Choose the hardware:** CPU or GPU solves and derivatives, reusable compilation and
   independent-case ensembles.
-- **Connect coils:** ESSOS coil fields, NESTOR free boundary from an MGRID table or coils, and the
-  virtual-casing exterior field of a finite-beta plasma.
+- **Connect coils:** ESSOS coil fields, NESTOR free boundary from an MGRID table or coils, coils
+  optimized for an equilibrium with [`vmex --coils`](https://vmex.readthedocs.io/en/latest/howto/optimize-coils.html), and the virtual-casing exterior field of a finite-beta plasma.
 
 ![VMEX equilibria and diagnostics](docs/_static/figures/readme_equilibrium_showcase.webp)
 
@@ -62,7 +62,7 @@ or pick what you need:
 
 | Install | Adds | Enables |
 |---|---|---|
-| `pip install "vmex[coils]"` | `essos` | ESSOS coil fields, `vmex --coils` free boundary, single-stage plasma and coil optimization, field-line and alpha-particle tracing |
+| `pip install "vmex[coils]"` | `essos` | ESSOS coil fields, `vmex --coils PATH` free boundary, `vmex --coils` coil design, single-stage plasma and coil optimization, field-line and alpha-particle tracing |
 | `pip install "vmex[freeb]"` | `virtual-casing-jax` | the virtual-casing exterior field of the plasma (`VmecExtender`) |
 | `pip install "vmex[neoclassical]"` | `neo-jax`, `dkx` | the differentiable effective ripple `vmex.epsilon_effective_3_2_from_state` (NEO_JAX bounce integrals), the NEO_JAX transport screen (`vmex.core.neoclassical.screen_transport`) and `vmex --neoclassical` |
 | `pip install "vmex[turbulence]"` | `gkx` (and the JAX that GKX requires) | gyrokinetic turbulence-proxy objectives (`vmex.core.turbulence`) and `vmex --turbulence` |

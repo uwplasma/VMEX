@@ -277,9 +277,9 @@ def boozer_field(wout, *, mboz: int = 32, nboz: int = 32, mode_tolerance: float 
     for name in ("bmnc_b", "bmns_b") if bx.asym else ("bmnc_b",):
         setattr(bx, name, np.asarray(out[name]).T)
     bx.Boozer_G, bx.Boozer_I, bx.s_b = np.asarray(out["bvco_b"]), np.asarray(out["buco_b"]), np.asarray(bx.s_in)
-    # Boozer guiding-centre equations use psi = -Phi_tor/(2 pi) for VMEC's phi.
-    psi0 = -float(np.asarray(wout.phi)[-1]) / (2 * np.pi)
-    return BoozerField.from_booz_xform(bx, psi0, mode_tolerance, angle_grid=angle_grid), bx
+    # ESSOS takes the signed flux factor Phi_edge/(2 pi); its psi = -dpsi_ds for left-handed (signgs = -1) files.
+    dpsi_ds = float(np.asarray(wout.phi)[-1]) / (2 * np.pi)
+    return BoozerField.from_booz_xform(bx, dpsi_ds=dpsi_ds, mode_tolerance=mode_tolerance, angle_grid=angle_grid), bx
 
 
 def truncation_message(truncation: float, silence: str) -> str:
@@ -328,6 +328,7 @@ def _spline_range(knots, coefficients, lo, hi, *, derivative=False):
     from math import comb
 
     knots, coefficients = np.asarray(knots, float), np.asarray(coefficients, float)
+    coefficients = np.moveaxis(coefficients, 0, -1) if coefficients.ndim == 3 else coefficients  # ESSOS: (4, intervals, ...)
     if (knots.ndim != 1 or len(knots) < 2 or np.any(np.diff(knots) <= 0)
             or coefficients.ndim != 3 or coefficients.shape[0] != len(knots) - 1
             or coefficients.shape[-1] != 4 or not np.isfinite(knots).all()
@@ -436,7 +437,8 @@ def _birth_bounds(field, s, volume):
             edges = np.sort(np.r_[edges, mid])
     else:
         raise ValueError("Cannot bound a finite positive Boozer |B|; inspect the field or radial resolution")
-    knots, coefficients = np.asarray(field.s_knots), np.asarray(field.profile_coef)
+    knots, stored = np.asarray(field.s_knots), np.asarray(field.profile_coef)
+    coefficients = np.moveaxis(stored, 0, -1)
     if not np.isfinite(coefficients).all():
         raise ValueError("Birth sampling requires finite weights with positive support")
     if volume:
@@ -446,7 +448,7 @@ def _birth_bounds(field, s, volume):
         lo, hi = edges[:-1], edges[1:]
     else:
         lo = hi = np.array([s])
-    profiles = _spline_range(knots, coefficients, lo, hi)
+    profiles = _spline_range(knots, stored, lo, hi)
     jacobian = _interval_sum(profiles[:, 1], _interval_product(profiles[:, 0], profiles[:, 2]))
     numerator = np.abs(jacobian).max()
     magnitude = np.abs(profiles[:, 1]).max() + np.abs(profiles[:, 0]).max() * np.abs(profiles[:, 2]).max()
@@ -489,8 +491,12 @@ def sample_births(field, n: int, *, s: float = 0.25, birth: str = "surface",
     """
     import jax
     import jax.numpy as jnp
+    try:
+        from jax import enable_x64
+    except ImportError:  # JAX < 0.7
+        from jax.experimental import enable_x64  # type: ignore[no-redef]
 
-    with jax.enable_x64(True):
+    with enable_x64(True):
         if (not isinstance(n, (int, np.integer)) or n < 1 or birth not in ("surface", "volume")
                 or not np.isfinite(s) or not 0 <= s <= 1 or not isinstance(field.nfp, (int, np.integer))
                 or field.nfp < 1):
