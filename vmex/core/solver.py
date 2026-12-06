@@ -420,6 +420,7 @@ class SolverRuntime:
     lforbal: bool = False               # tomnsp_mod.f m=1,n=0 force replacement
     lmove_axis: bool = True             # funct3d.f first-force irst=4 path
     hold_m1: bool = False               # never release the m=1 constrained Z (HOLD_M1)
+    release_m1_n0: bool = False         # ... except the lasym n = 0 entry (free boundary; lfreeb implies it)
 
     # -- free-boundary seam (core/freeboundary.py; funct3d.f/forces.f) ------
     # lfreeb=True selects the vacuum-coupled lane: the edge row is evolved
@@ -487,7 +488,7 @@ class SolverRuntime:
 
 _register(SolverRuntime, meta=(
     "resolution", "gamma", "tcon0",
-    "jmax", "lforbal", "lmove_axis", "hold_m1",
+    "jmax", "lforbal", "lmove_axis", "hold_m1", "release_m1_n0",
     "lfreeb", "prec2d", "trajectory_rows", "lambda_m0_floor",
 ))
 
@@ -1179,7 +1180,12 @@ def _force_pipeline(
     # -- residue.f90 chain ---------------------------------------------------
     rotated = m1_residue_rotation(spectral, lconm1=setup.lconm1)
     zero_gate = m1_zero_condition(fsqz_previous=fsqz_previous, iterations_since_restart=iteration)
-    released = zero_m1_z_force(rotated, jnp.asarray(True) if rt.hold_m1 else zero_gate)
+    gate = jnp.asarray(True) if rt.hold_m1 else zero_gate
+    if rt.hold_m1 and (rt.lfreeb or rt.release_m1_n0):
+        # A free-boundary run releases the lasym n = 0 entry as VMEC2000 does: held on
+        # the guess, its iteration can stall on an up-down asymmetric tokamak.
+        gate = (jnp.arange(int(rt.resolution.ntor) + 1) > 0) | zero_gate
+    released = zero_m1_z_force(rotated, gate)
     spectral_finite = (
         _all_finite((spectral, rotated, released)) if collect_health else passing
     )
@@ -2057,7 +2063,7 @@ def _initial_carry(
     """
     if rt.hold_m1:
         state = hold_m1_family(state, _initial_state(rt.setup), rt.modes,
-                               lasym=bool(rt.resolution.lasym))
+                               lasym=bool(rt.resolution.lasym), n0=not (rt.lfreeb or rt.release_m1_n0))
     dtype = rt.setup.s_full.dtype
     one = jnp.asarray(1.0, dtype=dtype)
     zeros = (

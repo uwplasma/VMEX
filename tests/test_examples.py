@@ -386,7 +386,7 @@ def _run_example(script: Path, cwd: Path, timeout: int = 2400,
         assert str(script.relative_to(REPO)) in EXECUTED_EXAMPLES, (
             f"{script.relative_to(REPO)} is run by a test but is not listed in "
             "EXECUTED_EXAMPLES")
-    env = dict(os.environ, VMEX_EXAMPLES_CI="1", **extra_env)
+    env = dict(os.environ, **{"VMEX_EXAMPLES_CI": "1", **extra_env})
     env.pop("JAX_DISABLE_JIT", None)
     proc = subprocess.run(
         [sys.executable, str(script), *args], cwd=cwd, env=env,
@@ -951,10 +951,12 @@ def test_free_boundary_relax_constraint(tmp_path):
     assert float(rows["relaxed"]) < 0.5 * float(rows["converged"]), out  # 3x at ns = 12
 
 
-@pytest.mark.full  # nightly: coarse free-boundary tokamak solve, one adjoint per observable and six re-solves
-def test_free_boundary_tokamak_pf_response(tmp_path):
+@pytest.mark.full  # weekly: free-boundary tokamak solve, one adjoint per observable and six re-solves
+@pytest.mark.parametrize("smoke", ["1", "0"], ids=["smoke", "shipped"])  # shipped: ns 16, mpol 8
+def test_free_boundary_tokamak_pf_response(tmp_path, smoke):
     pytest.importorskip("essos.fields")
-    out = _run_example(EXAMPLES / "free_boundary_tokamak_pf_response.py", tmp_path, timeout=1500)
+    out = _run_example(EXAMPLES / "free_boundary_tokamak_pf_response.py", tmp_path, timeout=1500,
+                       VMEX_EXAMPLES_CI=smoke)
     worst = float(re.search(r"relative to each row's largest entry: ([0-9.eE+-]+)", out).group(1))
     assert worst < 1e-3, out  # implicit derivative vs reconverged central differences
 
