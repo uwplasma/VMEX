@@ -66,32 +66,19 @@ def test_released_essos_reads_bundled_coil_fixtures() -> None:
 
 
 def test_coil_examples_need_only_the_pinned_essos_release() -> None:
-    """Every coil example runs on the ESSOS the ``coils`` extra installs.
-
-    These examples used to raise with a ``pip install essos @ git+...`` line
-    because the API they need (uwplasma/ESSOS#58) was unreleased. ESSOS 0.17
-    carries it, the extra pins that floor, and the instruction is gone -- so
-    what has to stay true is that the floor and the API agree.
-    """
+    """Every coil example runs on the ESSOS the ``coils`` extra installs (uwplasma/ESSOS#58 is released)."""
     from importlib.metadata import version
 
     from packaging.version import Version
 
-    try:
-        import tomllib
-    except ModuleNotFoundError:  # Python 3.10
-        import tomli as tomllib
-
-    pyproject = tomllib.loads((REPO / "pyproject.toml").read_text())
-    coils = pyproject["project"]["optional-dependencies"]["coils"]
-    assert coils == ["essos>=0.22.0"], coils
+    from vmex._compat import floor
 
     for script in ESSOS_COIL_EXAMPLES:
         text = script.read_text()
         assert "git+https://github.com/uwplasma/ESSOS" not in text, script.name
 
     essos = pytest.importorskip("essos")
-    assert Version(version("essos")) >= Version("0.17"), version("essos")
+    assert Version(version("essos")) >= Version(floor("essos")), version("essos")
     from essos.coils import Coils
     from essos.dynamics import LevelsetStoppingCriterion, trace_field_lines
     from essos.objective_functions import (

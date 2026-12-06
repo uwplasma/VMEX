@@ -2,7 +2,7 @@
 
 `vmex --neoclassical` runs [DKX](https://github.com/uwplasma/DKX), the JAX
 drift-kinetic solver, on a solved equilibrium. It needs the `neoclassical`
-extra (`pip install "vmex[neoclassical]"`) with DKX 2.14.0 or later.
+extra (`pip install "vmex[neoclassical]"`).
 
 ## Run it
 

@@ -253,7 +253,7 @@ L-BFGS-B globalization, damped Newton-GMRES polish with exact JAX Hessian
 products, the separable tensor preconditioner, and a dense trust-region
 rescue capped at 2048 unknowns (`vmex.mirror.solver`). `vmex.mirror` does not
 call SOLVAX. The comparison below was made against SOLVAX 0.20.0 and has not
-been repeated against the `solvax>=0.38.0` floor. Condition by condition:
+been repeated against the SOLVAX floor in `pyproject.toml`. Condition by condition:
 
 - **Same equations and convergence contract** — not met. The mirror
   contract requires box bounds on normalized radius coefficients, an

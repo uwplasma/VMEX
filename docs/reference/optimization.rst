@@ -383,8 +383,8 @@ distance implementation.
 
 .. warning::
 
-   The joint coil, exterior VJP, and field-line tracing examples need ESSOS
-   0.22 or newer: ``pip install "vmex[coils]"``.
+   The joint coil, exterior VJP, and field-line tracing examples need the
+   ``coils`` extra: ``pip install "vmex[coils]"``.
 
 For a fixed-flux joint search, :class:`vmex.core.single_stage.SingleStageProblem`
 combines any existing ``VmecProblem`` objective with coil geometry costs and
@@ -647,7 +647,7 @@ the VMEC mesh surfaces, so converge them in ``NS_ARRAY``.
 ``examples/vmex_get_B_gradB.py`` demonstrates the stable interior field API,
 including Cartesian and flux-coordinate queries, three spatial derivatives,
 and parameter VJPs. The exterior VJP and field-line tracing scripts need
-ESSOS 0.22 or newer (``pip install "vmex[coils]"``).
+the ``coils`` extra (``pip install "vmex[coils]"``).
 
 To include coil parameters in an exterior-field VJP, pass the same functional
 ESSOS update used by an optimization:

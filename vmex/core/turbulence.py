@@ -41,8 +41,7 @@ two layers:
    Traceability is validated in ``tests/test_turbulence.py``.
 
 The heavy dependency is optional: only the objective wrappers import
-``gkx`` (>= 2.6.0; ``pip install 'vmex[turbulence]'`` or
-``pip install 'gkx>=2.6.0'``; its ``solvax`` pin is satisfied API-wise by
+``gkx`` (``pip install 'vmex[turbulence]'``; its ``solvax`` pin is satisfied API-wise by
 the in-house solvax's ``gmres``/``tridiagonal_solve``/``chunked_jacfwd``).
 The geometry adapter works without it.
 

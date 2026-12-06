@@ -688,7 +688,7 @@ def test_cli_trace_names_the_upgrade_for_an_outdated_essos(solovev_wout, tmp_pat
     """A stale environment gets the pip command, not a TypeError."""
     from vmex import _compat
 
-    monkeypatch.setitem(_compat.OPTIONAL_MINIMUMS, "essos", "999.0")
+    monkeypatch.setattr(_compat, "floor", lambda name: "999.0")
     buffer = io.StringIO()
     with contextlib.redirect_stdout(buffer):
         rc = cli.main([str(solovev_wout), "--trace", "--outdir", str(tmp_path), "--quiet"])

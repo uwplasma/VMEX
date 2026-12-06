@@ -6,7 +6,7 @@ stellarator-symmetric first-order QA example; it does not constrain the
 converged equilibrium to the near-axis expansion or differentiate the generator.
 
 All runnable examples live under this single `examples/` tree. Running them needs Python 3.11 or newer (the optimization examples pass `callback=` to SciPy's `least_squares`, which needs SciPy 1.16; `QA_optimization.py` and `pwO_optimization.py` call `vmex.optimize.scipy_least_squares`, which also passes it on SciPy 1.15); the package itself supports Python 3.10. The coil and
-exterior-field examples need ESSOS 0.22 or newer: `pip install "vmex[coils]"`,
+exterior-field examples need the `coils` extra: `pip install "vmex[coils]"`,
 or `pip install "vmex[all]"` for everything the examples use.
 
 `free_boundary_mgrid.py` and `free_boundary_beta_scan.py` also need

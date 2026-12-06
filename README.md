@@ -62,27 +62,16 @@ or pick what you need:
 
 | Install | Adds | Enables |
 |---|---|---|
-| `pip install "vmex[coils]"` | `essos>=0.22.0` | ESSOS coil fields, `vmex --coils` free boundary, single-stage plasma and coil optimization, field-line and alpha-particle tracing |
-| `pip install "vmex[freeb]"` | `virtual-casing-jax>=0.0.18` | the virtual-casing exterior field of the plasma (`VmecExtender`) |
-| `pip install "vmex[neoclassical]"` | `neo-jax>=1.3.0`, `dkx>=2.14.0` | the differentiable effective ripple `vmex.epsilon_effective_3_2_from_state` (NEO_JAX bounce integrals), the NEO_JAX transport screen (`vmex.core.neoclassical.screen_transport`) and `vmex --neoclassical` |
-| `pip install "vmex[turbulence]"` | `gkx>=2.6.0` (with `jax>=0.10.1`) | gyrokinetic turbulence-proxy objectives (`vmex.core.turbulence`) and `vmex --turbulence` |
-| `pip install "vmex[alfven]"` | `alfvex>=2.0.0`, `matplotlib` | shear-Alfven continuum gaps and a gap eigenmode with `vmex --alfven` |
+| `pip install "vmex[coils]"` | `essos` | ESSOS coil fields, `vmex --coils` free boundary, single-stage plasma and coil optimization, field-line and alpha-particle tracing |
+| `pip install "vmex[freeb]"` | `virtual-casing-jax` | the virtual-casing exterior field of the plasma (`VmecExtender`) |
+| `pip install "vmex[neoclassical]"` | `neo-jax`, `dkx` | the differentiable effective ripple `vmex.epsilon_effective_3_2_from_state` (NEO_JAX bounce integrals), the NEO_JAX transport screen (`vmex.core.neoclassical.screen_transport`) and `vmex --neoclassical` |
+| `pip install "vmex[turbulence]"` | `gkx` (and the JAX that GKX requires) | gyrokinetic turbulence-proxy objectives (`vmex.core.turbulence`) and `vmex --turbulence` |
+| `pip install "vmex[alfven]"` | `alfvex`, `matplotlib` | shear-Alfven continuum gaps and a gap eigenmode with `vmex --alfven` |
 | `pip install "vmex[optimizers]"` | `jaxopt`, `optax` | the JAXopt and Optax optimization drivers |
 | `pip install "vmex[all]"` | all of the above | every example and documented workflow |
 
-The same packages can be installed by name; the floors are the ones in `pyproject.toml`:
-
-| Package | Minimum | Installed by | Command |
-|---|---|---|---|
-| `solvax` | 0.38.0 | `pip install vmex` | `pip install "solvax>=0.38.0"` |
-| `booz_xform_jax` | 0.5.2 | `pip install vmex` | `pip install "booz_xform_jax>=0.5.2"` |
-| `essos` | 0.22.0 | `vmex[coils]` | `pip install "essos>=0.22.0"` |
-| `virtual-casing-jax` | 0.0.18 | `vmex[freeb]` | `pip install "virtual-casing-jax>=0.0.18"` |
-| `neo-jax` | 1.3.0 | `vmex[neoclassical]` | `pip install "neo-jax>=1.3.0"` |
-| `dkx` | 2.14.0 | `vmex[neoclassical]` | `pip install "dkx>=2.14.0"` |
-| `gkx` | 2.6.0 | `vmex[turbulence]` | `pip install "gkx>=2.6.0"` |
-| `alfvex` | 2.0.0 | `vmex[alfven]` | `pip install "alfvex>=2.0.0"` |
-| `jaxopt`, `optax` | none | `vmex[optimizers]` | `pip install jaxopt optax` |
+The minimum version of every package is declared once, in [`pyproject.toml`](https://github.com/uwplasma/VMEX/blob/main/pyproject.toml). A feature
+whose package is missing or too old raises an `ImportError` with the `pip install` command that fixes it.
 
 ### Existing environments
 
@@ -90,10 +79,9 @@ The same packages can be installed by name; the floors are the ones in `pyprojec
   packages declare (such as solvax's `equinox>=0.13.3`); a nightly CI lane installs `vmex[all]` over
   a stale environment.
 - A package that caps JAX shares the environment when its range overlaps VMEX's: DESC 0.17.4
-  accepts `jax<=0.12.0.1`, and `vmex[turbulence]` and `vmex[all]` need `jax>=0.10.1`.
+  accepts JAX up to 0.12.0.1, inside the JAX range of `vmex[turbulence]` and `vmex[all]`.
 - NESTOR free boundary from an MGRID table needs no extra.
-- A feature whose package is missing raises an `ImportError` that names the package to install.
-  The core solver never imports the optional packages.
+- The core solver never imports the optional packages.
 
 ### GPU and conda-forge
 
@@ -477,7 +465,7 @@ AMD EPYC 7763, compilation included (one run).
 
 ## Turbulence
 
-`--turbulence` (needs `vmex[turbulence]`, GKX >= 2.6.0) runs [GKX](https://github.com/uwplasma/GKX) on a flux tube
+`--turbulence` (needs `vmex[turbulence]`) runs [GKX](https://github.com/uwplasma/GKX) on a flux tube
 at `s = 0.5`, `α = 0`: a linear `k_y` scan, the fastest-growing eigenfunction and a nonlinear adiabatic-electron ITG
 run (`a/L_T = 3`, `a/L_n = 1`, float32) that stops when the heat flux saturates or at `t_max = 800`. It prints the
 settings that determine the answer and the saturated heat flux with its standard error, and writes NetCDF output, a

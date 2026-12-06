@@ -205,13 +205,13 @@ def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypat
             "--nc-er", "-5", "--outdir", str(tmp_path), "--quiet"]
     from vmex import _compat
 
-    found = {"dkx": "2.13.0"}  # below the floor: the upgrade command, not a TypeError
+    found = {"dkx": "0.1"}  # below the floor: the upgrade command, not a TypeError
     real_version = _compat.importlib_metadata.version
     monkeypatch.setattr(_compat.importlib_metadata, "version",
                         lambda name: found[name] if name in found else real_version(name))
     rc, stdout = run_cli(argv)
-    assert rc != 0 and 'needs dkx>=2.14.0 (found 2.13.0); run: pip install -U "dkx>=' in stdout
-    found["dkx"] = _compat.OPTIONAL_MINIMUMS["dkx"]
+    assert rc != 0 and f'needs dkx>={_compat.floor("dkx")} (found 0.1); run: pip install -U "dkx>=' in stdout
+    found["dkx"] = _compat.floor("dkx")
     calls = []
 
     def run_representative(path, *, out_path, quick, full, emit, er=None, profiles=None, redl_jdotb=None):
