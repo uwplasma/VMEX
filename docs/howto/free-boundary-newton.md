@@ -10,12 +10,16 @@ polish step after descent.
 
 ## How
 
+The bundled CTH-like deck converges; its mgrid is a release asset
+(`python tools/fetch_assets.py --bundle reference-nc`). Run from
+`examples/data`, since `MGRID_FILE` is relative to the working directory:
+
 ```python
 import vmex
 
-inp = vmex.VmecInput.from_file("input.case")        # LFREEB = T deck, FTOL <= 1e-6
+inp = vmex.VmecInput.from_file("input.cth_like_free_bdy")  # LFREEB = T, FTOL 1e-10
 field = vmex.MgridField.from_input(inp)
-out = vmex.solve_free_boundary_newton(inp, field)
+out = vmex.solve_free_boundary_newton(inp, field)    # 4 Newton steps, about a minute
 
 out.converged      # the anchor certified residual <= refine_tol (1e-10)
 out.residual       # |F| of the projected raw force residual
@@ -33,7 +37,10 @@ Every start solves the same residual. The free-boundary loop damps the
 constraint baseline `rcon0/zcon0` by 0.9 per iteration, so it is zero at a
 converged state, and a supplied start uses that zero baseline. A wout restart
 reproduces the descent root's volume to 1e-8 (`tests/test_newton.py`). The
-anchor needs a start converged to about 1e-6 or tighter.
+anchor needs a start converged to about 1e-6 or tighter. A deck whose descent
+does not reach that (such as `input.cth_like_free_bdy_lasym_small`) returns
+`converged=False` after the descent has spent its `NITER` several times, cold
+and on a two-grid ladder.
 
 ## What it does not do
 
