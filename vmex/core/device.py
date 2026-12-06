@@ -62,7 +62,7 @@ GPU_MIN_ITERATION_WORK = 100_000
 GPU_MIN_SURFACES = 32
 GPU_SHORT_GRID_WORK = 500_000
 #: Above this many surfaces a stage stays on the CPU.
-GPU_MAX_SURFACES = 300
+GPU_MAX_SURFACES = 256
 
 #: Above this many active Fourier modes the solver synthesizes with separable
 #: FFTs on accelerators and ARM CPUs (``solve(use_fft=None)``).
