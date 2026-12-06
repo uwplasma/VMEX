@@ -38,7 +38,7 @@ terms = [
 problem = opt.VmecProblem.from_tuples(inp, terms, max_mode=max_mode, use_ess=True)
 ```
 
-The script—not a preparation helper—chooses `DELT`, `MPOL`, `NTOR`, `NTHETA`, and `NZETA`. `max_mode` controls the free boundary coefficients; equilibrium resolution must be converged independently.
+The script chooses `DELT`, `MPOL`, `NTOR`, `NTHETA` and `NZETA`. `max_mode` selects the free boundary coefficients; check equilibrium resolution convergence separately.
 
 ## Choose an optimizer
 
@@ -113,4 +113,4 @@ The accepted optimization state hot-starts the high-resolution solve and avoids 
 
 ## Shared and HPC machines
 
-Leave `workers=None` to use the CPUs visible to the process; VMEX respects scheduler affinity. Set an explicit smaller value when sharing a node. One equilibrium already uses XLA threading, while `parallel.solve_ensemble` and finite-difference probes parallelize independent solves. Select accelerators with `device=` and follow {doc}`run-on-gpu`.
+With finite-difference gradients, `from_tuples(..., workers=None)` picks the host-worker count from the CPUs visible to the process; pass a smaller value on a shared node. One equilibrium already uses XLA threads; `parallel.solve_ensemble` and finite-difference probes run independent solves in parallel. Select accelerators with `device=` ({doc}`run-on-gpu`).

@@ -4,7 +4,9 @@ import os
 import subprocess
 import sys
 import textwrap
+import warnings
 from importlib.util import spec_from_file_location
+from types import SimpleNamespace
 
 import jax
 import jax.numpy as jnp
@@ -171,3 +173,52 @@ def test_results_of_a_loaded_executable_are_differentiable(tmp_path, monkeypatch
     aot.AotLane(fn)(x)  # builds and stores the blob
     loaded = aot.AotLane(fn)(x)  # a fresh lane loads it from disk
     np.testing.assert_array_equal(jax.grad(lambda z: jnp.sum(jnp.sin(z)))(loaded), jnp.cos(loaded))
+
+
+def test_fallback_notices_never_abort_the_fallback(tmp_path, monkeypatch, capsys):
+    """Each fallback finishes and is said once, even when RuntimeWarning is promoted to an error."""
+    import pathlib
+
+    from vmex import _compat
+    from vmex.core import errors
+
+    monkeypatch.setattr(errors, "_NOTICED", set())
+    blocked = tmp_path / "file"
+    blocked.write_text("")
+    lane = aot.AotLane(lambda x: 2.0 * x)
+    real_read = pathlib.Path.read_bytes
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        aot.AotLane._store(blocked, blocked / "x.aot", object())  # write: read-only or full disk
+        monkeypatch.setattr(aot, "_directory", lambda: tmp_path)
+        monkeypatch.setattr(pathlib.Path, "read_bytes", lambda self: (_ for _ in ()).throw(ValueError("corrupt"))
+                            if self.suffix == ".aot" else real_read(self))
+        assert float(lane(jnp.float64(3.0))) == 6.0  # read: stale or corrupt entry
+        monkeypatch.setattr(lane, "executable", lambda *a, **k: (lambda *b: (_ for _ in ()).throw(TypeError("drift"))))
+        assert float(lane(jnp.float64(4.0))) == 8.0  # run: the compiled lane is rejected
+        monkeypatch.setattr(_compat, "_default_compilation_cache_dir", lambda: str(blocked / "cache"))
+        config = SimpleNamespace(jax_compilation_cache_dir=None, jax_enable_compilation_cache=False)
+        _compat._apply_compilation_cache_policy(SimpleNamespace(config=config))  # creating the cache fails
+    err = capsys.readouterr().err
+    for text in ("could not write its compile cache in", "could not read its compile cache", "ValueError: corrupt",
+                 "(TypeError: drift); the solve continues by compiling", "could not create its compile cache"):
+        assert text in err, text
+
+
+def test_cache_and_compiled_lane_failures_are_noticed_once(tmp_path, monkeypatch):
+    """A cache that cannot be written, or a compiled lane that cannot run, is said once; the result is unchanged."""
+    from vmex.core import errors
+
+    monkeypatch.setattr(errors, "_NOTICED", set())
+    blocked = tmp_path / "file"
+    blocked.write_text("")
+    with pytest.warns(RuntimeWarning, match=r"could not write its compile cache in .*file \(.*VMEX_COMPILATION_CACHE_DIR"):
+        aot.AotLane._store(blocked, blocked / "x.aot", object())
+    lane = aot.AotLane(lambda x: 2.0 * x)
+    monkeypatch.setattr(lane, "executable", lambda *a, **k: (lambda *b: (_ for _ in ()).throw(TypeError("drift"))))
+    with pytest.warns(RuntimeWarning, match=r"compiled solver lane \(TypeError: drift\); the solve continues by compiling"):
+        assert float(lane(jnp.float64(3.0))) == 6.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # once per process
+        assert float(lane(jnp.float64(4.0))) == 8.0
+        aot.AotLane._store(blocked, blocked / "x.aot", object())

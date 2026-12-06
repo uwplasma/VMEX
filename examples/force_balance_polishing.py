@@ -7,10 +7,10 @@ native quintic-spline representation and certifies it with an independent
 oracle.  This script prints the certificate before and after, checks that the
 written WOUT carries the polished state, and draws the two README figures:
 the certified force profiles, and ``vmex --plot`` of both WOUT files side by
-side.
+side.  Every file goes to ``OUTPUT_DIR``; copying the two figures over the
+committed ones in ``docs/_static/figures`` reproduces them.
 """
 
-import os
 from pathlib import Path
 
 import matplotlib
@@ -27,11 +27,8 @@ INPUT_FILE = Path(__file__).resolve().parent / "data" / "input.shaped_tokamak_pr
 # Directory that receives every output file:
 OUTPUT_DIR = Path("output_force_balance_polishing")
 BEFORE_NAME = "shaped_tokamak_before_polish"
-FIGURES = Path(__file__).resolve().parents[1] / "docs" / "_static" / "figures"
-if os.environ.get("VMEX_EXAMPLES_CI") == "1":
-    FIGURES = OUTPUT_DIR
-README_FIGURE = FIGURES / ("polish_before_after.webp" if FIGURES == OUTPUT_DIR else "readme_polish_before_after.webp")
-PLOT_FIGURE = FIGURES / ("polish_plot.webp" if FIGURES == OUTPUT_DIR else "readme_polish_plot.webp")
+README_FIGURE = OUTPUT_DIR / "readme_polish_before_after.webp"
+PLOT_FIGURE = OUTPUT_DIR / "readme_polish_plot.webp"
 
 ###############################################################################
 # End of input parameters.

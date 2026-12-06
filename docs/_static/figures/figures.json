@@ -46,7 +46,7 @@
       "sha256": "37364f8d12766b6c812fa6bbec725c8650ccb6b6e29c9b14197c61b8ff6e63e7",
       "bytes": 146928,
       "generator": "examples/mirror/mirror_fixed_boundary_nonaxisymmetric.py",
-      "command": "python examples/mirror/mirror_fixed_boundary_nonaxisymmetric.py",
+      "command": "python examples/mirror/mirror_fixed_boundary_nonaxisymmetric.py && cp results/mirror_fixed_boundary_nonaxisymmetric/mirror_fixed_boundary_3d.webp docs/_static/figures/",
       "inputs": [],
       "record": "benchmarks/mirror_fixed_boundary.json",
       "generated": "2026-09-05",
@@ -81,7 +81,7 @@
       "sha256": "4a578e5c2426475ec1ee4cf1b132b5ed7a06b5094f0b497edda11bd38d76c077",
       "bytes": 119474,
       "generator": "examples/mirror/qi_mirror_hybrid_fourier_vs_bspline.py",
-      "command": "python examples/mirror/qi_mirror_hybrid_fourier_vs_bspline.py",
+      "command": "python examples/mirror/qi_mirror_hybrid_fourier_vs_bspline.py && cp results/qi_mirror_hybrid/qi_mirror_hybrid.webp docs/_static/figures/",
       "inputs": [
         "examples/data/input.nfp2_QI"
       ],
@@ -303,7 +303,7 @@
       "sha256": "d85d810fb2bf0dc382e2b89a761e55175233dd5da3a9c579682b45d23fa8d04d",
       "bytes": 34518,
       "generator": "examples/force_balance_polishing.py",
-      "command": "python examples/force_balance_polishing.py",
+      "command": "python examples/force_balance_polishing.py && cp output_force_balance_polishing/readme_polish_before_after.webp docs/_static/figures/",
       "inputs": [
         "examples/data/input.shaped_tokamak_pressure"
       ],
@@ -322,7 +322,7 @@
       "sha256": "4ce5d535844dd9eaa01fed0cb316d40fe8593b4889ca7bc33e948d66bdf5d3f3",
       "bytes": 87180,
       "generator": "examples/force_balance_polishing.py",
-      "command": "python examples/force_balance_polishing.py",
+      "command": "python examples/force_balance_polishing.py && cp output_force_balance_polishing/readme_polish_plot.webp docs/_static/figures/",
       "inputs": [
         "examples/data/input.shaped_tokamak_pressure"
       ],
@@ -796,7 +796,7 @@
       "bytes": 30200,
       "sha256": "5b32185af978f7b6ddb37ecc004915293d37060ad10dad856c467f82c8fccccd",
       "generator": "examples/prescribed_current_polishing.py",
-      "command": "python examples/prescribed_current_polishing.py",
+      "command": "python examples/prescribed_current_polishing.py && cp output_prescribed_current_polishing/readme_polish_stellarator.webp docs/_static/figures/",
       "inputs": [
         "examples/data/input.LandremanPaul2021_QA_beta0p5_bootstrap"
       ],
