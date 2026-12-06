@@ -781,3 +781,19 @@ def test_single_grid_entry_and_untoleranced_stages_are_named(monkeypatch):
     with pytest.warns(RuntimeWarning, match=r"the stage\(s\) ns = 17, 33 have no tolerance .*FTOL_ARRAY one value"):
         _, ftol, _, _ = multigrid._stage_ladder(scalar, None, None, None, None, None)
     assert ftol.tolist() == [1e-12, 0.0, 0.0]
+
+
+@pytest.mark.parametrize("cpus, on", [(4, False), (8, True)])
+def test_prefetch_default_follows_the_cpu_count_and_says_so(monkeypatch, recwarn, cpus, on):
+    import threading
+
+    monkeypatch.setattr("solvax.available_cpus", lambda: cpus)
+    monkeypatch.setattr("vmex.core.errors._NOTICED", set())
+    assert multigrid._resolve_prefetch(None) is on
+    assert multigrid._resolve_prefetch(None) is on
+    assert sum("prefetch_compile=False" in str(w.message) for w in recwarn) == int(on)
+    assert multigrid._resolve_prefetch(False) is False
+    seen = []
+    worker = threading.Thread(target=lambda: seen.append(multigrid._resolve_prefetch(None)))
+    worker.start(); worker.join()
+    assert seen == [False]          # threaded ensembles do not prefetch per worker
