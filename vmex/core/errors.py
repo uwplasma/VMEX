@@ -79,8 +79,8 @@ class VmecError(Exception):
     def __post_init__(self) -> None:
         super().__init__(self.message)
 
-    def __str__(self) -> str:  # pragma: no cover - trivial
-        return self.message
+    def __str__(self) -> str:
+        return f"{self.message}\nHINT: {self.hint}" if self.hint else self.message
 
 
 @dataclass
