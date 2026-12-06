@@ -162,6 +162,10 @@ def _device_lines() -> list[str]:
         cc = getattr(dev, "compute_capability", None)
         lines.append(f"  - {dev} {dev.device_kind}{f' (cc {cc})' if cc else ''}: {_gib(limit)} {'host RAM' if dev.platform == 'cpu' else 'JAX pool'}, "
                      f"{_gib(available_memory(dev))} free")
+    if jax.__version__.startswith("0.11.") and any(d.platform == "gpu" for d in jax.local_devices()):
+        from ._compat import _JAX_011_GPU
+
+        lines.append(f"WARNING: {_JAX_011_GPU}")
     user = policy._user_selected_placement()
     for label, mpol, ns in (("small", 4, 9), ("large", 12, 101)):
         res = resolution_from_input(VmecInput.from_indata_text(_SELF_TEST_DECK).change_resolution(
