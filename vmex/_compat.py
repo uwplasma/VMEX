@@ -747,6 +747,7 @@ def _pin_cache_domain() -> int | None:
             or any(os.environ.get(name) for name in ("PJRT_NPROC", "OMP_NUM_THREADS"))
             or getattr(sys.modules.get("jax._src.xla_bridge"), "_backends", None)):
         return None
+    _CONFIGURED["cache_domain_tried"] = True
     cores = _one_cache_domain()
     if not cores:
         return None
@@ -763,6 +764,8 @@ def _pin_cache_domain() -> int | None:
         return None
     finally:
         os.sched_setaffinity(0, full)
+        if _OWN_NPROC is not None:      # the pool is sized; children see VMEX's usual default
+            os.environ["NPROC"] = _OWN_NPROC
     warnings.warn(
         f"VMEX computes on the {len(cores)} cores of one L3 cache domain (CPUs "
         f"{cores[0]}..{cores[-1]}): hand-offs between cache domains cost more than the "
@@ -793,9 +796,12 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
       only before JAX first runs a computation.
     - ``cpu_cache_domain``: on Linux, run JAX's CPU threads on the physical
       cores of one L3 cache domain (see :func:`_pin_cache_domain`).  Off by
-      default (``VMEX_CPU_CACHE_DOMAIN=1`` turns it on); the ``vmex`` command
-      chooses it for small and medium CPU solves.  Takes effect only before
-      JAX first runs a computation.
+      default; ``VMEX_CPU_CACHE_DOMAIN=1`` turns it on at this call or, without
+      one, at the first solve.  The ``vmex`` command chooses it for small and
+      medium CPU solves, never when a GPU may take the solve (a CPU-only run
+      on a GPU node needs ``JAX_PLATFORMS=cpu`` or ``--device cpu``).  Applied
+      last, so the CPU backend starts with the settings above; it has no
+      effect once JAX has run a computation.
     - ``logging_level``: ``jax_logging_level``, default ``ERROR``
       (``VMEX_JAX_LOGGING_LEVEL`` or ``JAX_LOGGING_LEVEL`` overrides;
       ``INHERIT`` leaves it).
@@ -807,12 +813,8 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
     # NPROC is read when the JAX backend starts, OPENBLAS_NUM_THREADS when SciPy
     # loads BLAS: values already set, or set too late to apply, stay the user's.
     cpus = available_cpus()
-    if cpu_cache_domain is None:
-        cpu_cache_domain = _env("CPU_CACHE_DOMAIN").lower() in ("1", "true", "yes", "on")
     if "NPROC" not in os.environ:
         os.environ["NPROC"] = _OWN_NPROC = str(min(cpus, _MAX_THREADS))
-    if cpu_cache_domain:
-        _pin_cache_domain()
     os.environ.setdefault("OPENBLAS_NUM_THREADS", str(min(cpus, _MAX_THREADS)))
     os.environ.setdefault("ESSOS_CPU_DEVICES", str(cpus))
     import jax
@@ -832,6 +834,8 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
     _CONFIGURED["compilation_cache"] = bool(compilation_cache)
     _apply_compilation_cache_policy(jax)
     _CONFIGURED["x64"] = bool(x64)
+    if cpu_cache_domain or (cpu_cache_domain is None and _cache_domain_requested()):
+        _pin_cache_domain()     # last: the CPU client starts with every setting above
 
 
 def ensure_configured() -> None:
@@ -842,11 +846,23 @@ def ensure_configured() -> None:
     if _CONFIGURED:
         return
     value = os.environ.get("JAX_ENABLE_X64", "").strip().lower()
-    configure(x64=value not in ("0", "false", "no", "off", "n", "f"))
+    # Implicit at import: VMEX_CPU_CACHE_DOMAIN waits for the first solve (require_x64).
+    configure(x64=value not in ("0", "false", "no", "off", "n", "f"), cpu_cache_domain=False)
+
+
+def _cache_domain_requested() -> bool:
+    return _env("CPU_CACHE_DOMAIN").lower() in ("1", "true", "yes", "on")
 
 
 def require_x64() -> None:
-    """Raise when JAX is not in float64: VMEX's solver is float64 only."""
+    """Raise when JAX is not in float64: VMEX's solver is float64 only.
+
+    Every solve starts here, so ``VMEX_CPU_CACHE_DOMAIN=1`` is applied here
+    on the first solve (not at import) when no explicit :func:`configure`
+    applied it before.
+    """
+    if _cache_domain_requested() and not _CONFIGURED.get("cache_domain_tried"):
+        _pin_cache_domain()
     import jax
 
     if not jax.config.jax_enable_x64:

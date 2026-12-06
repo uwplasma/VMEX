@@ -985,3 +985,22 @@ def test_cli_pins_only_small_cpu_solves(monkeypatch, tmp_path):
     assert not cli._cpu_cache_domain_pays(cli.build_parser().parse_args([str(deck), "--device", "gpu"]))
     monkeypatch.setenv("SLURM_NTASKS", "4")
     assert not cli._cpu_cache_domain_pays(args)                    # MPI-style launch
+
+
+def test_cache_domain_opt_in_starts_the_backend_after_vmex_settings(monkeypatch):
+    """The pin starts the CPU client, which reads the dispatch mode: it must come last
+    (the option is absent on newer JAX, where dispatch is not configurable)."""
+    import jax
+
+    seen = []
+    monkeypatch.setattr(_compat, "_pin_cache_domain",
+                        lambda: seen.append((getattr(jax.config, "jax_cpu_enable_async_dispatch", False),
+                                             jax.config.jax_enable_x64)))
+    monkeypatch.delenv("JAX_CPU_ENABLE_ASYNC_DISPATCH", raising=False)
+    monkeypatch.setitem(_compat._CONFIGURED, "x64", True)
+    _compat.configure(cpu_cache_domain=True)
+    assert seen == [(False, True)]
+    seen.clear()
+    monkeypatch.setenv("VMEX_CPU_CACHE_DOMAIN", "1")
+    _compat.configure(cpu_cache_domain=False)          # an explicit False wins over the variable
+    assert seen == []
