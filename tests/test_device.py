@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 from vmex.core import device as dev
-from vmex.core import freeboundary, multigrid, solver, wout as wout_module
+from vmex.core import errors, freeboundary, multigrid, solver, wout as wout_module
 from vmex.core.fourier import Resolution
 from vmex.core.input import VmecInput
 
@@ -34,17 +34,17 @@ def _res(ns: int, mpol: int, ntor: int, nfp: int = 1) -> Resolution:
 
 
 def test_recommendation_follows_the_measured_crossover():
-    """Cases the A100 measurements decide clearly (warm, against 16 host threads).
+    """Cases the A100 measurements decide clearly (warm and filled-cache first solves, 16 host threads).
 
-    CPU: a 3-D stage on 16 surfaces with 128 modes (1.3x faster there) and an
-    axisymmetric stage at ns = 501 (2.5x).  GPU: 3-D at ns = 51 with 50 modes
-    (1.4x), at ns = 16 with 800 modes (3.5x), and at ns = 201 with 1152 modes (17x).
+    CPU: 3-D at ns = 16 with 72 modes (1.4x faster there), 3-D at ns = 501 with
+    32 modes (1.6x) and axisymmetric at ns = 501 (3x and more).  GPU: 3-D at
+    ns = 51 with 128 modes (2.5x), at ns = 16 with 512 modes (2.4x) and
+    axisymmetric at ns = 201 with 24 modes (1.2-2x).
     """
-    assert dev.recommended_device(_res(ns=16, mpol=8, ntor=8)) == "cpu"
-    assert dev.recommended_device(_res(ns=501, mpol=24, ntor=0)) == "cpu"
-    assert dev.recommended_device(_res(ns=11, mpol=6, ntor=6)) == "cpu"
-    for ns, mpol in ((51, 5), (16, 20), (201, 24)):
-        assert dev.recommended_device(_res(ns=ns, mpol=mpol, ntor=mpol, nfp=2)) == "gpu"
+    for ns, mpol, ntor in ((16, 6, 6), (501, 4, 4), (501, 24, 0)):
+        assert dev.recommended_device(_res(ns=ns, mpol=mpol, ntor=ntor)) == "cpu"
+    for ns, mpol, ntor in ((51, 8, 8), (16, 16, 16), (201, 24, 0)):
+        assert dev.recommended_device(_res(ns=ns, mpol=mpol, ntor=ntor)) == "gpu"
 
 
 def test_auto_reruns_on_the_cpu_when_the_gpu_is_full(monkeypatch):
@@ -59,7 +59,7 @@ def test_auto_reruns_on_the_cpu_when_the_gpu_is_full(monkeypatch):
 
     monkeypatch.setattr(dev.jax, "default_backend", lambda: "gpu")
     monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
-    with pytest.warns(RuntimeWarning, match="solving on the CPU"):
+    with pytest.warns(RuntimeWarning, match="reruns on the CPU. Pass device='gpu'"):
         assert dev.cpu_if_gpu_full(solve)("deck") == "cpu"
     assert calls == ["auto", "cpu"]
     for device, error in (("gpu", "cuFFT"), ("auto", "bad input")):
@@ -81,7 +81,7 @@ def test_selected_jax_platform_is_never_overridden(key):
 
 
 def test_none_leaves_placement_to_jax(monkeypatch):
-    monkeypatch.setattr(dev, "recommended_device", lambda _: pytest.fail("auto policy ran"))
+    monkeypatch.setattr(dev, "_recommendation", lambda _: pytest.fail("auto policy ran"))
     assert dev.resolve_device(None, _res(ns=11, mpol=6, ntor=0)) is None
     assert dev.resolve_implicit_device(None, None) is None
     assert dev.resolve_mirror_device(None) is None
@@ -92,8 +92,11 @@ def test_omitted_device_uses_auto_policy(monkeypatch):
     # A platform or default device another test left in the JAX config would
     # stand the auto policy down; this test is about the policy itself.
     monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
-    monkeypatch.setattr(dev, "recommended_device", lambda res: seen.append(res) or "cpu")
-    dev.resolve_device(resolution=_res(ns=11, mpol=6, ntor=0))
+    monkeypatch.setattr(dev, "_recommendation", lambda res: seen.append(res) or ("cpu", "why"))
+    monkeypatch.setattr(dev.jax, "default_backend", lambda: "gpu")
+    monkeypatch.setattr(errors, "_NOTICED", set())
+    with pytest.warns(RuntimeWarning, match="on the CPU: why. Pass device='cpu' or device='gpu'"):
+        assert dev.resolve_device(resolution=_res(ns=11, mpol=6, ntor=0)).platform == "cpu"
     assert len(seen) == 1
 
 
@@ -185,8 +188,9 @@ def test_unknown_device_raises():
 def test_gpu_request_on_cpu_machine_raises():
     # explicit accelerator request is honored -> missing hardware raises.
     if jax.default_backend() == "cpu":
-        with pytest.raises(RuntimeError):
+        with pytest.raises(errors.VmecInputError, match="NO GPU DEVICE") as raised:
             dev.resolve_device("gpu", _res(ns=11, mpol=6, ntor=0))
+        assert "device='gpu': JAX sees only cpu devices" in raised.value.hint
 
 
 def test_multigrid_moves_residual_continuation_with_the_state():
@@ -675,9 +679,10 @@ def test_free_boundary_auto_takes_the_gpu_only_when_large(
     from vmex.core import implicit as im
 
     base = im.make_config(VmecInput.from_file(DATA / "input.solovev"), multigrid=True)
-    monkeypatch.setattr(fbi.jax, "local_devices", lambda **_: ["gpu"])
-    monkeypatch.setattr(fbi, "resolve_implicit_device", lambda *_: "cpu")
-    monkeypatch.setattr(fbi, "recommended_device", lambda _: recommended)
+    monkeypatch.setattr(fbi.jax, "local_devices", lambda backend=None: [backend])
+    monkeypatch.setattr(dev, "resolve_implicit_device", lambda *_: "cpu")
+    monkeypatch.setattr(dev, "_recommendation", lambda _: (recommended, "why"))
+    monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
     monkeypatch.setattr(fbi.jax, "default_backend", lambda: backend)
     monkeypatch.setattr(fbi, "free_boundary_resolution", lambda *_, **__: base.resolution)
     monkeypatch.setattr(fbi, "_vacuum_program", lambda _: "program")

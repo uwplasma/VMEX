@@ -138,17 +138,15 @@ the edge rows of $M$ do not contain.
 
 ## Pallas kernels on GPU
 
-Measured on one RTX A4000 with JAX 0.11.2:
+Measured once on one RTX A4000:
 
 - **Batched radial tridiagonal solve.** A Pallas Thomas kernel, one program
-  per block of columns sweeping rows in registers, is 2–5 times faster than
-  cuSPARSE and the scan Thomas from about $10^4$ columns. Ensembles and
-  high-resolution decks reach that size. At a single VMEC solve's few hundred
-  columns cuSPARSE wins: 0.17 against 0.24 ms at `ns = 51` in float64.
+  per block of columns sweeping rows in registers, beats cuSPARSE and the
+  scan Thomas from about $10^4$ columns, which ensembles and high-resolution
+  decks reach. At a single VMEC solve's few hundred columns cuSPARSE wins.
   The kernel is an opt-in SOLVAX method.
 - **NESTOR Green's function assembly.** A tiled Pallas kernel loses to XLA
-  on a 32 × 32 surface grid. On 64 × 64 it wins only at `mf = nf = 12`
-  (18 against 30 ms) and loses at `mf = nf = 8` (22 against 14 ms).
+  on a 32 × 32 surface grid; on 64 × 64 it wins only at `mf = nf = 12`.
 - **Fourier synthesis and projection** are small batched matmuls that XLA
   already fuses. A Pallas fusion was not attempted.
 
@@ -156,11 +154,10 @@ Measured on one RTX A4000 with JAX 0.11.2:
 
 Splitting one equilibrium's radial axis over forced host devices
 (`--xla_force_host_platform_device_count`) slows a preconditioned force
-evaluation: 4.5, 9.3, 16.4 and 26.9 ms on 1, 2, 4 and 8 devices (`ns = 128`,
-128 modes, Apple M-series). XLA already multithreads one device, and the
-radial tridiagonal sweeps force gathers between shards. Parallelism across
-independent equilibria (`vmex.core.parallel`) remains the right use of
-cores.
+evaluation, more with every added device (`ns = 128`, 128 modes, an
+Apple-silicon laptop). XLA already multithreads one device, and the radial
+tridiagonal sweeps force gathers between shards. Parallelism across
+independent equilibria (`vmex.core.parallel`) is the right use of cores.
 
 ## Candidate preconditioner
 

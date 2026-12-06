@@ -251,7 +251,7 @@ def test_jax_probe_covers_empty_bad_and_legacy_device_paths(monkeypatch):
     import jax
 
     monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
-    monkeypatch.setattr(jax, "devices", lambda: ())
+    monkeypatch.setattr(jax, "local_devices", lambda: ())
     backend, devices, probe, error = doctor._jax_info()
     assert backend is None and devices == () and probe is None
     assert error == "JAX returned no devices"
@@ -269,7 +269,7 @@ def test_jax_probe_covers_empty_bad_and_legacy_device_paths(monkeypatch):
         def device(self):
             return "cuda:0"
 
-    monkeypatch.setattr(jax, "devices", lambda: ("cuda:0",))
+    monkeypatch.setattr(jax, "local_devices", lambda: ("cuda:0",))
     monkeypatch.setattr(jax, "device_put", lambda values, device: values)
     monkeypatch.setattr(jax, "device_get", lambda result: result)
     monkeypatch.setattr(jax, "jit", lambda function: lambda values: FakeResult(14.0))

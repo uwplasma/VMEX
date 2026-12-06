@@ -38,7 +38,7 @@ from solvax import gmres as _solvax_gmres
 
 from .._compat import require_x64
 from . import implicit as im
-from .device import AUTO, recommended_device, resolve_implicit_device
+from .device import AUTO, free_boundary_devices
 from .freeboundary import (
     _edge_fourier,
     _presf_ns_scale,
@@ -168,11 +168,7 @@ def make_free_boundary_config(
     if not inp.lfreeb:
         raise ValueError("free-boundary implicit differentiation requires LFREEB=T")
     resolution = free_boundary_resolution(inp, external_field, ns=ns)
-    solve_device = resolve_implicit_device(device, resolution)
-    auto_gpu = None
-    if (device == AUTO and solve_device is not None and jax.default_backend() == "gpu"
-            and recommended_device(resolution) == "gpu"):
-        auto_gpu = jax.local_devices(backend="gpu")[0]
+    solve_device, auto_gpu = free_boundary_devices(device, resolution)
     if solve_device is None and jax.default_backend() != "cpu":
         # The host solve runs inside a callback, under JAX's CPU default device,
         # while its cached runtime lives on the default device: name that device.
@@ -286,10 +282,13 @@ def _edge_response(cfg: FreeBoundaryImplicitConfig, params, field_parameters,
     def kernel(vector):
         return cfg.vacuum_program.bsq_edge(*unflatten(vector), field)
 
-    # One primal, then the tangents a chunk at a time: a full-width vmap holds
-    # every intermediate of Biot-Savart and NESTOR's assembly once per input.
-    value, tangent_map = jax.linearize(kernel, flat)
-    jacobian = _map_columns(tangent_map, jnp.eye(flat.size, dtype=flat.dtype))
+    # Tangents a chunk at a time: a full-width vmap holds every intermediate
+    # of Biot-Savart and NESTOR's assembly once per input.  Forward mode, not
+    # ``jax.linearize``: on JAX 0.11 GPU builds the linearized program returns
+    # a primal 1 % and tangents 9 % off this map's own value and JVP.
+    value = kernel(flat)
+    jacobian = _map_columns(lambda tangent: jax.jvp(kernel, (flat,), (tangent,))[1],
+                            jnp.eye(flat.size, dtype=flat.dtype))
     return jax.lax.stop_gradient((value, jacobian, flat))
 
 
@@ -380,7 +379,7 @@ def _projected_residual_lane(z, params, field_parameters, frozen, rcon0,
         presf_ns_scale=_presf_ns_scale_traceable(
             params, icfg.inp, int(icfg.resolution.ns)),
     )
-    state = im._held(state, rt)
+    state = im._held(state, rt, n0=False)
     if response is not None:
         bsqvac = _linearized_bsqvac(state, rt, response)
     elif fixed_bsqvac is None:
@@ -486,6 +485,20 @@ def _continuation(stage) -> dict:
     return dict(initial_state=stage.continuation_state)
 
 
+def _in_device_context(fn):
+    """Run ``fn(cfg, ...)`` in ``cfg.implicit``'s device context.
+
+    The arrays are pinned there; without the context the forward solve makes
+    its own ``auto`` choice (the GPU) for the state that meets them.
+    """
+    @functools.wraps(fn)
+    def run(cfg, *args, **kwargs):
+        with im._device_context(cfg.implicit):
+            return fn(cfg, *args, **kwargs)
+    return run
+
+
+@_in_device_context
 @im._holding_m1
 def _host_solve_and_mask_impl(
     cfg, params_np, field_parameters_np, *, error_on_no_convergence=True,
@@ -566,14 +579,14 @@ def _host_solve_and_mask_impl(
         )
         _FREE_MASK_CACHE[key] = mask
 
-    # Released gauge entries (ntor = 0) have no equation at the
+    # Released gauge entries (ntor = 0, lasym n = 0) have no equation at the
     # root; hold them at the one reference, as the adjoint does.  The m=1
     # family proper comes from p (im._held).
     project = im._dof_projector(icfg, jax.tree.map(jnp.asarray, mask))
 
     def held_directions(solved):
         ref = reference.result.state
-        return im._held(jax.tree.map(lambda a, b, c: a + b - c, project(solved), ref, project(ref)), rt)
+        return im._held(jax.tree.map(lambda a, b, c: a + b - c, project(solved), ref, project(ref)), rt, n0=False)
 
     state = held_directions(state)
 
@@ -855,7 +868,7 @@ def _solve_bwd_impl(cfg, saved, state_bar):
     )
     # The returned held family depends on p as well as entering the residual.
     _, held_pullback = jax.vjp(
-        lambda p: im._held(frozen, im.runtime_from_params(p, cfg.implicit)), params)
+        lambda p: im._held(frozen, im.runtime_from_params(p, cfg.implicit), n0=False), params)
     params_bar = jax.tree.map(jnp.add, params_bar, held_pullback(state_bar)[0])
     return params_bar, field_bar
 
@@ -1931,13 +1944,34 @@ def _auto_placed(solve):
             return solve(params, field_parameters, _traced_config(cfg))
         if cfg.concrete is None or cfg in _GPU_EXHAUSTED:
             return solve(params, field_parameters, cfg)
-        try:  # results live where cfg.implicit says, beside runtime_from_params(.., cfg.implicit)
-            return jax.device_put(solve(params, field_parameters, cfg.concrete), cfg.implicit.device)
+        try:  # results and input cotangents live where cfg.implicit says, as without the sibling
+            inputs = jax.tree.map(lambda leaf: _cotangents_on(leaf, cfg.implicit.device)
+                                  if _inexact(leaf) else leaf, (params, field_parameters))
+            return jax.device_put(solve(*inputs, cfg.concrete), cfg.implicit.device)
         except Exception as error:
             if not _exhausted(error, cfg, "solve"):
                 raise
         return solve(params, field_parameters, cfg)
     return placed
+
+
+@functools.partial(jax.custom_vjp, nondiff_argnums=(1,))
+def _cotangents_on(leaf, device):
+    """Identity whose cotangent is put on ``device``.
+
+    The GPU sibling's adjoint returns it on the GPU; an objective that also
+    uses the same input beside the returned state adds a CPU cotangent to it.
+    """
+    return leaf
+
+
+_cotangents_on.defvjp(lambda leaf, device: (leaf, None),
+                      lambda device, _, cotangent: (jax.device_put(cotangent, device),))
+
+
+def _inexact(leaf) -> bool:
+    return isinstance(leaf, (jax.Array, np.ndarray, float)) and jnp.issubdtype(
+        jnp.result_type(leaf), jnp.inexact)
 
 
 def _traced_config(cfg):
@@ -1973,7 +2007,8 @@ def _exhausted(error, auto, stage) -> bool:
     if auto is None or "RESOURCE_EXHAUSTED" not in str(error):
         return False
     warnings.warn(f"device='auto': the free-boundary {stage} ran out of GPU memory and reruns on the "
-                  "CPU, which this configuration keeps from now on.", RuntimeWarning, stacklevel=3)
+                  "CPU, which this configuration keeps from now on. Pass device='cpu' to skip the GPU or "
+                  "device='gpu' to stop on the error.", RuntimeWarning, stacklevel=3)
     _GPU_EXHAUSTED.add(auto)
     return True
 

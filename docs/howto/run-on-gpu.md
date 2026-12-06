@@ -6,6 +6,9 @@ the GPU or the CPU is faster, and an explicit `device="gpu"` or `"cpu"` (`--devi
 on the command line) always wins. `vmex --doctor` prints what VMEX found and what it
 will do; paste its output when asking for help.
 
+JAX 0.11 GPU builds return wrong `jax.linearize` values for some programs; use JAX
+0.12.1 or later on GPUs.
+
 (gpu-auto-defaults)=
 ## What VMEX does automatically, and how to change it
 
