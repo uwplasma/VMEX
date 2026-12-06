@@ -308,3 +308,19 @@ def test_first_force_uses_values_from_compact_boundary_sections(
     assert "private_section_only" not in output
     assert "RBC" not in output
     assert "OK_FIRST_FORCE_PASS_FINITE" in output
+
+
+def test_nonfinite_slot_outside_the_residual_sums_is_not_returned_as_converged(monkeypatch) -> None:
+    """A NaN in the axis-row m = 3 coefficient never enters fsqr/fsqz/fsql; the final check raises."""
+    from vmex.core import solver
+
+    stage = solver._solve_stage
+
+    def poisoned(*args, **kwargs):
+        carry = stage(*args, **kwargs)
+        state = dataclasses.replace(carry.state, R_cos=carry.state.R_cos.at[0, 3].set(np.nan))
+        return dataclasses.replace(carry, state=state)
+
+    monkeypatch.setattr(solver, "_solve_stage", poisoned)
+    with pytest.raises(VmecNumericalError, match="NON-FINITE FINAL STATE.*R_cos"):
+        solve(VmecInput.from_file(DATA / "input.solovev"))

@@ -28,7 +28,7 @@ The stream-function representation is discretely divergence free,
    \sqrt g B^\theta=I'(s)-\partial_u\lambda,\qquad
    \sqrt g B^u=\Psi'(s)+\partial_\theta\lambda.
 
-For the first public interface :math:`\Psi'` and :math:`I'` are scalar.  The
+Here :math:`\Psi'` and :math:`I'` are scalar.  The
 dimensionless Clebsch label
 
 .. math::
@@ -49,7 +49,7 @@ The field line is integrated with periodic RK4 through one axis circuit.  Its
 poloidal advance must be an integer multiple of :math:`2\pi` within the
 requested closure tolerance.  The zero-current mirror closes exactly;
 integer-transform tubes are also accepted.  A general irrational-transform
-line requires a future twist-linked tube and is rejected rather than silently
+line would need a twist-linked tube and is rejected rather than silently
 made periodic.
 
 If :math:`u` is the raw line parameter, the local parallel factor is
@@ -145,7 +145,7 @@ The grad-B projections are evaluated in Cartesian space from
 For vacuum, curvature and grad-B coefficients coincide.  A supplied
 ``mu0_dp_ds`` adds the standard pressure-curvature term to ``cvdrift``;
 ``cvdrift0`` retains the radial grad-B projection, consistently with the
-existing VMEX/GS2 geometry contract.
+VMEX/GS2 geometry contract.
 
 Differentiability and performance
 ---------------------------------
@@ -170,9 +170,9 @@ open.
    (``test_closed_mirror_contract_is_periodic_equal_arc_and_positive``).
 #. **Met.** JAX directional derivatives against centered finite differences
    (``test_geometry_directional_derivative_matches_centered_difference``).
-#. **Partial.** Cold/warm JIT and memory profiles of the hybrid solve plus this
-   export were recorded on CPU (workflow ``M3``, VMEX 0.11, retired with its
-   profiling harness); CPU/GPU value and gradient parity is not recorded.
+#. **Partial.** Compile and memory profiles of the hybrid solve plus this
+   export were measured on CPU but are not committed; CPU/GPU value and
+   gradient parity is not recorded.
 #. **External.** GKX constant-field and manufactured mirror-force tests live in
    GKX, not here.
 #. **Open.** Linear resolution/eigenfunction convergence, then quasilinear and
@@ -214,4 +214,4 @@ Primary references and independent inputs
   simulation/analysis inputs
   <https://github.com/gkeyllorg/gkyl-paper-inp/tree/master/2026_PRE_hts_mirror_equilibria>`_
   provide kinetic-equilibrium, potential, confinement, source, and mirror-ratio
-  comparisons for the future open lane.
+  comparisons for an open lane.

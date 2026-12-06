@@ -133,6 +133,52 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     terminalreporter.write_line(f"VMEX test report: {path} ({len(slowest)} timings, {len(skips)} skips)")
 
 
+_REVISION: list[str] = []
+
+
+def _revision() -> str:
+    """``git describe`` plus a hash of the uncommitted changes, once per session."""
+    if not _REVISION:
+        import hashlib
+        import subprocess
+
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=_ROOT, capture_output=True,
+                                  text=True, timeout=10, check=True).stdout
+
+        try:
+            revision, diff = git("describe", "--always").strip(), git("diff", "HEAD")
+            if diff:
+                revision += "-" + hashlib.sha256(diff.encode()).hexdigest()[:12]
+        except Exception:
+            revision = "nogit"
+        _REVISION.append(revision)
+    return _REVISION[0]
+
+
+def result_cache(name: str) -> Path:
+    """Directory for solves a test module keeps between runs.
+
+    Keyed on the code (revision and uncommitted changes), JAX, x64 and the
+    default backend, so a GPU run never reads results a CPU run left.  The
+    files are unpickled, so the parent must be this user's own directory: in
+    a shared ``/tmp`` that someone else created (or a symlink), nothing is
+    reused and an empty private directory is returned.
+    """
+    import tempfile
+
+    key = (f"{name}-{_revision()}-jax{jax.__version__}-{jax.default_backend()}"
+           f"-x64{int(jax.config.jax_enable_x64)}")
+    root = Path(tempfile.gettempdir()) / f"vmex-tests-{os.getuid() if hasattr(os, 'getuid') else 0}"
+    root.mkdir(mode=0o700, exist_ok=True)
+    if root.is_symlink() or (hasattr(os, "getuid") and root.lstat().st_uid != os.getuid()):
+        return Path(tempfile.mkdtemp())
+    root.chmod(0o700)
+    path = root / "".join(c if c.isalnum() or c in "._-" else "_" for c in key)
+    path.mkdir(mode=0o700, exist_ok=True)
+    return path
+
+
 # ---------------------------------------------------------------------------
 # Golden VMEC2000 parity fixtures (stdout, threed1, wout, timings for the
 # benchmark decks).  Resolution order:
