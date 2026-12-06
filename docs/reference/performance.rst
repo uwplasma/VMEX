@@ -283,10 +283,13 @@ With jaxlib < 0.10 the cache defaults to off, because those releases crash
 deserializing large cached CPU executables; ``VMEX_COMPILATION_CACHE=1``
 forces it on.
 
-The solver step and block lanes and the free-boundary vacuum loop and full
-vacuum update are also stored as serialized executables under ``aot/`` in the
+The solver step, block and while lanes and the free-boundary vacuum loop and
+full vacuum update are also stored as serialized executables under ``aot/`` in the
 cache directory, so a new process runs them without tracing or lowering.
-Each loads onto the one device its arguments use.  A first free-boundary
+Each loads onto the one device its arguments use.  A silent GPU solve runs
+the while lane; loaded from ``aot/`` it brings a new process of the
+Landreman–Paul QA deck (``ns`` 12 and 50) on one A100 from 6.9–7.3 s to
+5.3–5.5 s (3 alternated runs; 3.4 s warm).  A first free-boundary
 value and gradient in a new process still traces and lowers its adjoint
 programs even when every one hits the cache: they take the user's field
 function as a static argument, which no file can be keyed on.

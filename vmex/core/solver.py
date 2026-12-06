@@ -2271,7 +2271,7 @@ def _emit_lines(rt: SolverRuntime, trajectory: np.ndarray, upto: int,
     return resume
 
 
-@functools.partial(jax.jit, donate_argnums=(0,))
+@aot_lane(donate_argnums=(0,))
 def _while_lane(carry: _LoopCarry, rt: SolverRuntime) -> _LoopCarry:
     """Whole-solve ``lax.while_loop`` lane, keyed structurally on ``rt``.
 
@@ -2304,7 +2304,7 @@ def _block_lane(carry: _LoopCarry, rt: SolverRuntime) -> _LoopCarry:
     return lax.scan(lambda cc, _: (body(cc), None), carry, None, length=BLOCK_SIZE)[0]
 
 
-@functools.partial(jax.jit, donate_argnums=(0,))
+@aot_lane(donate_argnums=(0,))
 def _while_lane_fft(carry: _LoopCarry, rt: SolverRuntime) -> _LoopCarry:
     """Whole-solve lane using separable Fourier synthesis (donated carry)."""
     body = _make_body(rt, use_fft=True)
