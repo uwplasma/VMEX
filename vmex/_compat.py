@@ -707,7 +707,7 @@ def _one_cache_domain() -> list[int] | None:
     Iteration threads that hand work across L3 domains pay for every hand-off;
     see :func:`_pin_cache_domain` for when that is worth confining them.
     """
-    allowed = getattr(os, "sched_getaffinity", lambda _: set())(0)
+    allowed: set[int] = getattr(os, "sched_getaffinity", lambda _: set())(0)
     domains: dict[str, list[int]] = {}
     try:
         for cpu in sorted(allowed):
