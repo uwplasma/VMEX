@@ -182,7 +182,7 @@ Array = Any
 #: bcovar.f ``ns4``: preconditioner / force-norm / tcon refresh cadence.
 NS4 = 25
 
-#: Number of iterations per jitted CLI-lane scan block (§5.3).
+#: Loop trips per jitted CLI-lane scan block (§5.3); a restart iteration takes two.
 BLOCK_SIZE = 10
 
 #: Trajectory buffer columns:
@@ -2094,7 +2094,7 @@ def _initial_carry(
         ijacob=int_(ijacob),
         done=_host_zeros((), bool), ier=int_(NORM_TERM_FLAG),
         trajectory=_host_zeros((_trajectory_rows(rt), _TRAJ_COLS), dtype),
-        newton=_newton_storage(rt, state), pending=jnp.asarray(False),
+        newton=_newton_storage(rt, state), pending=_host_zeros((), bool),
     )
 
 
@@ -2287,7 +2287,7 @@ def _while_lane(carry: _LoopCarry, rt: SolverRuntime) -> _LoopCarry:
 
 @aot_lane(donate_argnums=(0,))
 def _block_lane(carry: _LoopCarry, rt: SolverRuntime) -> _LoopCarry:
-    """One ``BLOCK_SIZE``-iteration ``lax.scan`` block (CLI lane), structural.
+    """One ``BLOCK_SIZE``-trip ``lax.scan`` block (CLI lane), structural.
 
     ``donate_argnums=(0,)``: the CLI lane drives the solve as a Python loop
     ``carry = _block_lane(carry, rt)``, so the input carry is dead after each
@@ -2542,9 +2542,10 @@ def _run_loop(state0: SpectralState, rt: SolverRuntime, *, mode: str,
         else:
             carry = step(lane, carry)
         # One host transfer per block for the three loop scalars.
-        done, iteration, ier = (int(v) for v in jax.device_get(
-            (carry.done, carry.iteration, carry.ier)))
-        if not done and stop is not None and stop(carry):
+        done, iteration, ier, pending = (int(v) for v in jax.device_get(
+            (carry.done, carry.iteration, carry.ier, carry.pending)))
+        # A pending restart pass belongs to this iteration: stop after it.
+        if not done and not pending and stop is not None and stop(carry):
             carry = replace(carry, done=jnp.ones_like(carry.done),
                             ier=jnp.full_like(carry.ier, MORE_ITER_FLAG))
             done, ier = 1, int(MORE_ITER_FLAG)
@@ -2860,7 +2861,7 @@ def solve(
     resolution defaults to the first ``ns_array`` stage (``read_indata.f``
     grid rules).  Convergence requires ``fsqr, fsqz, fsql <= ftol``
     *simultaneously* (``evolve.f``).  ``mode="cli"`` runs a Python loop over
-    jitted 10-iteration blocks with host residual checks and VMEC2000-format
+    jitted 10-trip blocks with host residual checks and VMEC2000-format
     printing (``verbose=True``); ``mode="jit"`` runs one ``lax.while_loop``
     over the same traced body.
 

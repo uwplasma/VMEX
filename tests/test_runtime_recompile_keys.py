@@ -338,6 +338,14 @@ def test_restart_trips_keep_the_iteration_history():
     cli, cli_rows = run("cli", 60, emit=lambda *a, **k: printed.append(a))
     assert printed and int(cli.ijacob) == int(full.ijacob) == 8
     np.testing.assert_array_equal(cli_rows, rows)
+    calls = []          # a host stop hook is not consulted on a block that ends mid-restart
+    token = solver.STOP_HOOK.set(lambda c: (calls.append(int(c.iteration)), len(calls) == 2)[1])
+    try:
+        stopped, stopped_rows = run("cli", 60)
+    finally:
+        solver.STOP_HOOK.reset(token)
+    assert calls == [8, 24] and not bool(stopped.pending)       # the block in between ends mid-restart
+    np.testing.assert_array_equal(stopped_rows[:23], rows[:23])
     for stop in (25, 40):
         short, short_rows = run("jit", stop)
         assert int(short.iteration) == stop
