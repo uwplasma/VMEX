@@ -311,3 +311,34 @@ def test_default_device_context_reuses_the_while_lane():
                     time_step0=0.9, nstep=200))
             sizes.append(solver._while_lane._cache_size())
         assert sizes == [1, 1]
+
+
+def test_restart_trips_keep_the_iteration_history():
+    """A large first time step forces Jacobian and growth restarts (evolve.f).  The restart
+    iterations, the final residual and state match the reference run, the CLI lane (blocks
+    of 10, printing every 7) equals the while lane, and a run stopped on a restart
+    iteration reproduces the prefix of the longer run."""
+    import numpy as np
+
+    inp = VmecInput.from_file(str(DECK))
+    resolution = solver.resolution_from_input(inp, ns=7)
+
+    def run(mode, n, emit=None):
+        rt = solver.prepare_runtime(inp, resolution, ftol=1e-30, max_iterations=n)
+        carry = solver._run_loop(solver._initial_state(rt.setup), rt, mode=mode, ijacob=0,
+                                 verbose=emit is not None, emit=emit, time_step0=3.0, nstep=7)
+        return carry, np.asarray(carry.trajectory)[:int(carry.iteration)]
+
+    full, rows = run("jit", 60)
+    delt = rows[:, 10]
+    assert (np.flatnonzero(delt[1:] < 0.999 * delt[:-1]) + 2).tolist() == [3, 5, 7, 9, 12, 15, 19, 25, 40]
+    np.testing.assert_allclose(rows[-1, 1], 0.009765918361847108, rtol=1e-9)
+    np.testing.assert_allclose(np.asarray(full.state.R_cos)[-2, 1], 0.6591307158755599, rtol=1e-9)
+    printed = []
+    cli, cli_rows = run("cli", 60, emit=lambda *a, **k: printed.append(a))
+    assert printed and int(cli.ijacob) == int(full.ijacob) == 8
+    np.testing.assert_array_equal(cli_rows, rows)
+    for stop in (25, 40):
+        short, short_rows = run("jit", stop)
+        assert int(short.iteration) == stop
+        np.testing.assert_array_equal(short_rows, rows[:stop])

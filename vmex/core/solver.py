@@ -1860,12 +1860,12 @@ def _make_body(
                  ctx["fsqr_c"] + ctx["fsqz_c"]),
             )
         else:
-            # One funct3d pass per trip.  A restart's second pass (evolve.f
-            # re-evaluates at the restored state) runs as the next trip: the
-            # restart trip stores state_r, xcdot_r, delt_r, iter1 = it, ... in
-            # the carry with ``pending`` set, which makes that trip's ordinary
-            # arguments exactly the re-evaluation's, and its decisions are the
-            # stored ones.  Bit for bit the same iterates as two passes in one trip.
+            # One funct3d pass per trip.  When a pass calls for a restart
+            # (evolve.f re-evaluates at the restored state), the trip only stores
+            # state_r, xcdot_r, delt_r, iter1 = it, ... and sets ``pending``.  The
+            # next trip then evaluates with exactly the re-evaluation's arguments
+            # and takes the stored decisions instead of new ones; the iteration
+            # counter does not advance on the restart trip.
             def eval_lane(args):
                 return _eval_pass(args, rt, use_fft=use_fft)
 
