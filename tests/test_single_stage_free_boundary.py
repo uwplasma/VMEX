@@ -19,15 +19,14 @@ import vmex as vj
 from vmex import optimize as opt
 from vmex.core import implicit as im
 
-pytest.importorskip("essos")
-from essos.coils import Coils  # noqa: E402
-from essos.fields import BiotSavart  # noqa: E402
-
 DATA = Path(__file__).resolve().parents[1] / "examples" / "data"
 NS, FTOL, MODES = 16, 1e-13, 5
 
 
 def test_coil_gradient_matches_resolve_finite_difference_and_boundary_balances():
+    # Inside the test: a module-level skip would leave this module with no collected tests.
+    Coils = pytest.importorskip("essos.coils").Coils
+    BiotSavart = pytest.importorskip("essos.fields").BiotSavart
     coils = Coils.from_json(str(DATA / "ESSOS_biot_savart_LandremanPaulQA.json"))
     inp = vj.VmecInput.from_file(DATA / "input.LandremanPaul2021_QA_lowres")
     k = inp.ntor - MODES

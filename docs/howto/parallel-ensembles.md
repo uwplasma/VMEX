@@ -67,7 +67,7 @@ host size.
 
 | Resource | Default | Set your own with |
 | --- | --- | --- |
-| XLA threads in one solve | CPUs, at most 16 | `NPROC` |
+| XLA threads in one solve | CPUs, at most 16; the `vmex` command, for a CPU solve up to `mnmax * ns = 100000` on Linux, starts them on the physical cores of one L3 cache domain and says so (never when a GPU may take the solve: a CPU-only run on a GPU node needs `JAX_PLATFORMS=cpu` or `--device cpu`) | `NPROC`, `OMP_NUM_THREADS`, `VMEX_CPU_CACHE_DOMAIN=0/1`, `vmex.configure(cpu_cache_domain=True)` |
 | Probe threads in one optimization factorization | CPUs, at most 8 | `probe_workers=` of `VmecProblem.from_tuples` and `least_squares` |
 | BLAS threads in one solve | CPUs, at most 16 | `OPENBLAS_NUM_THREADS` |
 | ESSOS CPU devices | CPUs | `ESSOS_CPU_DEVICES` |
@@ -87,3 +87,10 @@ Advanced settings, for when the default is not the best choice:
   for a large increase in CPU time.
 - Small cases: `NPROC=8 OPENBLAS_NUM_THREADS=8` uses less CPU for about the same
   wall time.
+- Small and medium solves from Python on a node with several L3 cache domains
+  (AMD EPYC: one per 8 cores): call `vmex.configure(cpu_cache_domain=True)`
+  before the first solve (or set `VMEX_CPU_CACHE_DOMAIN=1`, applied at the
+  first solve), or run the script inside one domain, for example
+  `taskset -c 0-7 python run.py`. On 32 cores of an EPYC 7763 this made the
+  iterations 22-47% faster up to 512 modes at ns = 99, and 19% slower at
+  1152 modes, ns = 201.
