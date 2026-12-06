@@ -2969,8 +2969,8 @@ def _least_squares_implicit(
     def jacobian_rows_block(x: jnp.ndarray, state, data, bands=None, columns=None):
         """``jacobian_rows`` via one block-tridiagonal factorization (R25.2).
 
-        Same Jacobian as the default path to ``cfg.adjoint_tol`` (the GMRES
-        corrector runs against the identical preconditioned system) at a
+        Same Jacobian as the default path to ``cfg.jacobian_adjoint_tol``
+        (the GMRES corrector runs against the identical preconditioned system) at a
         cost that does not grow with the boundary-dof count.  Returns the
         certified per-dof responses ``dz_j`` alongside the rows (the R25.4
         perturbation warm-start linearization, same contract as
