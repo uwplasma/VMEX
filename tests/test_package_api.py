@@ -21,7 +21,7 @@ import jax.numpy as jnp
 
 import vmex
 from vmex.core import cli
-from vmex.core.errors import VmecInputError
+from vmex.core.errors import INPUT_ERROR_FLAG, VmecInputError
 from vmex.core.mgrid import MgridField
 
 
@@ -128,7 +128,7 @@ def test_coils_mgrid_field_rejects_malformed_file(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# CLI dispatch: --doctor and the argparse usage-error contract
+# CLI dispatch: --doctor and the usage-error exit code (input error, ier_flag 5)
 # ---------------------------------------------------------------------------
 
 
@@ -144,10 +144,11 @@ def test_cli_doctor_flag(capsys):
     ["--test", "input.solovev"],       # --test takes no input
     ["--test", "--plot", "x.nc"],      # --test and --plot are exclusive
 ])
-def test_cli_usage_errors_exit_2(argv):
+def test_cli_usage_errors_exit_input_error_flag(argv, capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(argv)
-    assert exc.value.code == 2
+    assert exc.value.code == INPUT_ERROR_FLAG
+    assert "vmex: error: " in capsys.readouterr().err
 
 
 def test_cli_wout_and_boozmn_require_plot_or_booz(tmp_path):
@@ -155,17 +156,17 @@ def test_cli_wout_and_boozmn_require_plot_or_booz(tmp_path):
     wout.write_bytes(b"")
     with pytest.raises(SystemExit) as exc:
         cli.main([str(wout)])
-    assert exc.value.code == 2
+    assert exc.value.code == INPUT_ERROR_FLAG
 
     boozmn = tmp_path / "boozmn_x.nc"
     boozmn.write_bytes(b"")
     with pytest.raises(SystemExit) as exc:
         cli.main([str(boozmn)])
-    assert exc.value.code == 2
+    assert exc.value.code == INPUT_ERROR_FLAG
 
     with pytest.raises(SystemExit) as exc:
         cli.main(["--plot", str(wout), str(boozmn)])  # both target forms
-    assert exc.value.code == 2
+    assert exc.value.code == INPUT_ERROR_FLAG
 
 
 def test_cli_coils_flag_requires_free_boundary_deck(capsys, tmp_path):
