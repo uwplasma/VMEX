@@ -2144,9 +2144,23 @@ class SolveResult:
 
 
 def _result_from_carry(carry: _LoopCarry, rt: SolverRuntime) -> SolveResult:
-    """Host-side result assembly (wout-convention outputs)."""
+    """Host-side result assembly (wout-convention outputs).
+
+    Raises :class:`VmecNumericalError` when the final state holds NaN or Inf:
+    the residual sums skip some slots (axis-row ``m >= 1``, gauge ``lambda``
+    entries), so the in-loop test cannot see a non-finite value there.
+    """
     setup = rt.setup
     state = carry.state
+    bad = [f.name for f in dataclass_fields(state)
+           if not np.all(np.isfinite(np.asarray(getattr(state, f.name))))]
+    if bad:
+        raise VmecNumericalError(
+            f"NON-FINITE FINAL STATE (NaN OR Inf) IN {', '.join(bad)}",
+            hint="a force slot outside the residual sums (axis row m >= 1, lambda gauge) was not finite",
+            iteration=int(carry.iteration),
+            fsq=(float(carry.fsqr), float(carry.fsqz), float(carry.fsql)),
+        )
     R_cos, R_sin, Z_cos, Z_sin = _physical_coefficients(
         carry.state, modes=rt.modes, lthreed=setup.lthreed, lasym=setup.lasym,
         lconm1=setup.lconm1,
