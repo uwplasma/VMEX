@@ -345,7 +345,7 @@ def compile_lane(lane: Any, *args: Any, **static: Any) -> Any:
     if compiled is not None:
         return compiled
     name = getattr(lane, "__name__", type(lane).__name__)
-    print(f"VMEX compiling {name} on {jax.default_backend()}", file=sys.stderr, flush=True)
+    print(f"VMEX compiling {name}", file=sys.stderr, flush=True)
     compiled = lane.lower(*args, **static).compile()
     print(f"VMEX compiled {name}", file=sys.stderr, flush=True)
     return compiled
