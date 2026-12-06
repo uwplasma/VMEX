@@ -158,6 +158,12 @@ CUDA 13 wheels need NVIDIA driver 580 or newer. On an older Python, pip may
 resolve an older JAX whose accelerator extras differ; confirm with
 `vmex --doctor`. CUDA 12, ROCm and TPU are in the same matrix.
 
+On a GPU use JAX 0.12.1 or newer: JAX 0.11 returns wrong `jax.linearize` values
+for jitted programs and, on GPUs older than Hopper, stops the free-boundary
+gradient with a Pallas kernel error. Upgrade with
+`pip install -U "jax[cuda13]>=0.12.1"`; VMEX warns once when it compiles for a
+GPU under JAX 0.11.
+
 ### Windows with WSL2 and NVIDIA GPUs
 
 Use the NVIDIA driver installed on Windows. Do not install a Linux NVIDIA

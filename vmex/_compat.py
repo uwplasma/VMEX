@@ -18,6 +18,7 @@ and is actually used — is:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 import contextlib
 import functools
@@ -30,6 +31,7 @@ import os
 import platform
 
 
+_SYS_CPU = "/sys/devices/system/cpu"
 _MAX_THREADS = 16                    # past this, measured CPU time grows much faster than speed
 _CACHE_FORMAT_VERSION = "4"
 _CACHE_MAX_ENTRIES = 1024            # resident executables; see _prune_cache_entries
@@ -484,6 +486,14 @@ def _configure_compilation_cache(jax_module: Any, cache_dir: str | None) -> None
     if cache_dir is None:
         return
     _drop_unreadable_entries()
+
+    def setting(name: str, value: Callable[[], Any]) -> None:
+        # ``value`` is evaluated here, so a malformed variable is reported like a refused key.
+        try:
+            jax_module.config.update(name, value())
+        except Exception as error:
+            _cache_notice(cache_dir, name, error)
+
     try:
         # Keep the directory small before anything writes to it: every write
         # re-scans it (see _prune_cache_entries).  0 disables the bound.
@@ -491,69 +501,56 @@ def _configure_compilation_cache(jax_module: Any, cache_dir: str | None) -> None
         if max_entries > 0:
             _prune_cache_entries(cache_dir, max_entries,
                                  _default_cache_max_size(cache_dir))
-    except Exception:
-        pass
-    try:
-        jax_module.config.update("jax_enable_compilation_cache", True)
-    except Exception:
-        pass
-    try:
-        jax_module.config.update("jax_compilation_cache_dir", cache_dir)
-    except Exception:
-        pass
-    try:
-        # Store every compilation. The 1 s floor JAX defaults to left most of
-        # the polishing path's programs unstored - hundreds of sub-second
-        # compiles whose reload savings add up: the polished shaped-tokamak
-        # CLI rerun measured 60.6 s at floor 1 versus 31.6 s at floor 0
-        # (first runs 81.5 s versus 90.7 s, the write cost, paid once). Disk
-        # stays bounded by the eviction cap configured below.
-        min_compile = _env("CACHE_MIN_COMPILE_TIME_SECS", "0")
-        jax_module.config.update("jax_persistent_cache_min_compile_time_secs", float(min_compile))
-    except Exception:
-        pass
-    try:
-        min_entry = _env("CACHE_MIN_ENTRY_SIZE_BYTES", "-1")
-        jax_module.config.update("jax_persistent_cache_min_entry_size_bytes", int(min_entry))
-    except Exception:
-        pass
-    try:
-        xla_caches = _env("PERSISTENT_CACHE_XLA_CACHES").strip()
-        if not xla_caches:
-            platform_name = os.environ.get("JAX_PLATFORM_NAME", "").strip().lower()
-            platforms = os.environ.get("JAX_PLATFORMS", "").strip().lower()
-            visible_cuda = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip().lower()
-            gpu_requested = (
-                platform_name in ("gpu", "cuda")
-                or any(part.strip() in ("gpu", "cuda") for part in platforms.split(","))
-                or visible_cuda not in ("", "-1", "none", "no")
-            )
-            xla_caches = "xla_gpu_per_fusion_autotune_cache_dir" if gpu_requested else "none"
-        if xla_caches.lower() not in ("", "none", "0", "false", "no", "off"):
-            jax_module.config.update("jax_persistent_cache_enable_xla_caches", xla_caches)
-    except Exception:
-        pass
-    try:
-        # JAX's own eviction stays off (its default, -1): with it on, every
-        # cache write scans the directory under a lock (first gradient of a
-        # bundled deck, cold: 40.0 s against 22.9 s).  VMEX bounds the
-        # directory itself in _prune_cache_entries.  Without eviction JAX
-        # writes entries without its lock; a reader that meets a half-written
-        # entry warns and recompiles, and every entry is a valid executable
-        # for its key.  VMEX_COMPILATION_CACHE_MAX_SIZE=<bytes> turns JAX's
-        # bounded cache back on.
-        max_size = _env("COMPILATION_CACHE_MAX_SIZE")
-        if max_size:
-            jax_module.config.update("jax_compilation_cache_max_size", int(max_size))
-    except Exception:
-        pass
-    try:
-        explain = _env("EXPLAIN_CACHE_MISSES")
-        if explain.strip().lower() not in ("", "0", "false", "no"):
-            jax_module.config.update("jax_explain_cache_misses", True)
-    except Exception:
-        pass
+    except Exception as error:
+        _cache_notice(cache_dir, "VMEX_CACHE_MAX_ENTRIES", error)
+    setting("jax_enable_compilation_cache", lambda: True)
+    setting("jax_compilation_cache_dir", lambda: cache_dir)
+    # Store every compilation. The 1 s floor JAX defaults to left most of
+    # the polishing path's programs unstored - hundreds of sub-second
+    # compiles whose reload savings add up: the polished shaped-tokamak
+    # CLI rerun measured 60.6 s at floor 1 versus 31.6 s at floor 0
+    # (first runs 81.5 s versus 90.7 s, the write cost, paid once). Disk
+    # stays bounded by the eviction cap configured below.
+    setting("jax_persistent_cache_min_compile_time_secs",
+            lambda: float(_env("CACHE_MIN_COMPILE_TIME_SECS", "0")))
+    setting("jax_persistent_cache_min_entry_size_bytes",
+            lambda: int(_env("CACHE_MIN_ENTRY_SIZE_BYTES", "-1")))
+    xla_caches = _env("PERSISTENT_CACHE_XLA_CACHES").strip()
+    if not xla_caches:
+        platform_name = os.environ.get("JAX_PLATFORM_NAME", "").strip().lower()
+        platforms = os.environ.get("JAX_PLATFORMS", "").strip().lower()
+        visible_cuda = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip().lower()
+        gpu_requested = (
+            platform_name in ("gpu", "cuda")
+            or any(part.strip() in ("gpu", "cuda") for part in platforms.split(","))
+            or visible_cuda not in ("", "-1", "none", "no")
+        )
+        xla_caches = "xla_gpu_per_fusion_autotune_cache_dir" if gpu_requested else "none"
+    if xla_caches.lower() not in ("", "none", "0", "false", "no", "off"):
+        setting("jax_persistent_cache_enable_xla_caches", lambda: xla_caches)
+    # JAX's own eviction stays off (its default, -1): with it on, every
+    # cache write scans the directory under a lock (first gradient of a
+    # bundled deck, cold: 40.0 s against 22.9 s).  VMEX bounds the
+    # directory itself in _prune_cache_entries.  Without eviction JAX
+    # writes entries without its lock; a reader that meets a half-written
+    # entry warns and recompiles, and every entry is a valid executable
+    # for its key.  VMEX_COMPILATION_CACHE_MAX_SIZE=<bytes> turns JAX's
+    # bounded cache back on.
+    max_size = _env("COMPILATION_CACHE_MAX_SIZE")
+    if max_size:
+        setting("jax_compilation_cache_max_size", lambda: int(max_size))
+    if _env("EXPLAIN_CACHE_MISSES").strip().lower() not in ("", "0", "false", "no"):
+        setting("jax_explain_cache_misses", lambda: True)
 
+
+def _cache_notice(cache_dir: str, what: str, error: BaseException) -> None:
+    """Say once per process that part of the compile-cache setup was skipped, and why."""
+    from .core.errors import notice_once
+
+    notice_once("cache-setup", (
+        f"VMEX could not apply {what} to its compile cache in {cache_dir} ({type(error).__name__}: {error}); "
+        "solves still run but may compile more than needed. Fix or unset the VMEX_* cache variable it names, "
+        "or set VMEX_COMPILATION_CACHE=0 to turn the cache off"))
 
 _MAP_LIMIT_FILE = "/proc/sys/vm/max_map_count"
 _MAPS_FILE = "/proc/self/maps"
@@ -628,6 +625,19 @@ def _after_compile(event: str, *_: Any, **__: Any) -> None:
             and now - _MAP_STATE.get("checked", -1.0) >= 1.0):
         _MAP_STATE["checked"] = now
         _relieve_map_pressure(sys.modules["jax"])
+
+
+_JAX_011_GPU = ("JAX 0.11 on a GPU returns wrong jax.linearize values for jitted programs and, on GPUs "
+                "older than Hopper, stops the free-boundary gradient with a Pallas kernel error; "
+                'pip install -U "jax[cuda13]>=0.12.1" (or jax[cuda12]) fixes both')
+
+
+def _jax_011_gpu_notice(event: str, *_: Any, **__: Any) -> None:
+    """JAX monitoring listener (JAX 0.11 only): :data:`_JAX_011_GPU`, once, at the first GPU compile."""
+    if event == "/jax/core/compile/backend_compile_duration" and sys.modules["jax"].default_backend() == "gpu":
+        from .core.errors import notice_once
+
+        notice_once("jax-0.11-gpu", _JAX_011_GPU)
 
 
 def _configure_jax_environment() -> None:
@@ -719,9 +729,102 @@ _configure_jax_environment()
 _CONFIGURED: dict[str, bool] = {}
 
 
+def _cpu_ids(text: str) -> list[int]:
+    """Parse a Linux CPU list such as ``16-23,80-87``."""
+    out: list[int] = []
+    for part in text.strip().split(","):
+        low, _, high = part.partition("-")
+        out.extend(range(int(low), int(high or low) + 1))
+    return out
+
+
+def _one_cache_domain() -> list[int] | None:
+    """Physical cores of the largest L3 cache domain this thread may use.
+
+    ``None`` unless the allowed CPUs span several L3 domains (Linux only).
+    Iteration threads that hand work across L3 domains pay for every hand-off;
+    see :func:`_pin_cache_domain` for when that is worth confining them.
+    """
+    allowed: set[int] = getattr(os, "sched_getaffinity", lambda _: set())(0)
+    domains: dict[str, list[int]] = {}
+    try:
+        for cpu in sorted(allowed):
+            base = f"{_SYS_CPU}/cpu{cpu}/"
+            with open(base + "topology/thread_siblings_list") as fh:
+                siblings = [c for c in _cpu_ids(fh.read()) if c in allowed]
+            with open(base + "cache/index3/shared_cpu_list") as fh:
+                if siblings[0] == cpu:          # one hardware thread per core
+                    domains.setdefault(fh.read().strip(), []).append(cpu)
+    except (OSError, ValueError, IndexError):
+        return None
+    best = max(domains.values(), key=len, default=[])
+    return best[:_MAX_THREADS] if len(domains) > 1 and len(best) > 1 else None
+
+
+#: The NPROC value VMEX itself exported (a user's own value is left alone).
+_OWN_NPROC: str | None = None
+
+
+def _pin_cache_domain(explicit: bool = False) -> int | None:
+    """Start JAX's CPU threads on one L3 cache domain; return its core count.
+
+    Iteration threads that hand work across L3 domains pay for every hand-off.
+    The calling (main) thread is confined to the physical cores of the largest
+    domain while the CPU backend starts its thread pool, which keeps that
+    placement, and is then given its full mask back, so other libraries,
+    child processes and :func:`solvax.available_cpus` see the whole
+    allocation.  Does nothing when the user chose threads (``NPROC``,
+    ``PJRT_NPROC``, ``OMP_NUM_THREADS``), off the main thread, after the JAX
+    backend started, or when the CPUs already share one domain; an
+    ``explicit`` request says which of these stopped it.
+    """
+    import threading
+    import warnings
+
+    reason = (
+        "it runs off the main thread" if threading.current_thread() is not threading.main_thread()
+        else "NPROC, PJRT_NPROC or OMP_NUM_THREADS is set"
+        if (os.environ.get("NPROC", _OWN_NPROC) != _OWN_NPROC
+            or any(os.environ.get(name) for name in ("PJRT_NPROC", "OMP_NUM_THREADS")))
+        else "the JAX backend already started"
+        if getattr(sys.modules.get("jax._src.xla_bridge"), "_backends", None) else None)
+    if reason is None:
+        _CONFIGURED["cache_domain_tried"] = True
+        cores = _one_cache_domain()
+        reason = None if cores else ("the allowed CPUs share one L3 cache domain, or the CPU "
+                                     "topology is not readable (Linux only)")
+    if reason is not None:
+        if explicit:
+            warnings.warn(f"VMEX_CPU_CACHE_DOMAIN / cpu_cache_domain=True has no effect: {reason}",
+                          RuntimeWarning, stacklevel=3)
+        return None
+    full = os.sched_getaffinity(0)
+    try:
+        os.sched_setaffinity(0, cores)
+        os.environ["NPROC"] = str(len(cores))      # the pool's size, read at backend start
+        import jax
+
+        jax.devices("cpu")                      # the pool starts with this placement
+    except (OSError, RuntimeError) as err:
+        warnings.warn(f"VMEX could not place its threads on one L3 cache domain ({err}); "
+                      "computing unpinned", RuntimeWarning, stacklevel=3)
+        return None
+    finally:
+        os.sched_setaffinity(0, full)
+        if _OWN_NPROC is not None:      # the pool is sized; children see VMEX's usual default
+            os.environ["NPROC"] = _OWN_NPROC
+    warnings.warn(
+        f"VMEX computes on the {len(cores)} cores of one L3 cache domain (CPUs "
+        f"{cores[0]}..{cores[-1]}): hand-offs between cache domains cost more than the "
+        "extra cores gain for this size; VMEX_CPU_CACHE_DOMAIN=0 or NPROC overrides",
+        RuntimeWarning, stacklevel=3)
+    return len(cores)
+
+
 def configure(*, x64: bool = True, compilation_cache: bool = True,
               cpu_async_dispatch: bool | None = None,
-              logging_level: str | None = None) -> None:
+              logging_level: str | None = None,
+              cpu_cache_domain: bool | None = None) -> None:
     """Apply VMEX's JAX settings to this process, explicitly.
 
     ``import vmex`` leaves ``jax.config`` alone.  The settings below are
@@ -738,17 +841,27 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
       (``JAX_CPU_ENABLE_ASYNC_DISPATCH`` overrides), so memory is reclaimed
       at the host callbacks of exact-Jacobian optimizations.  It takes effect
       only before JAX first runs a computation.
+    - ``cpu_cache_domain``: on Linux, run JAX's CPU threads on the physical
+      cores of one L3 cache domain (see :func:`_pin_cache_domain`).  Off by
+      default; ``VMEX_CPU_CACHE_DOMAIN=1`` turns it on at this call or, without
+      one, at the first solve.  The ``vmex`` command chooses it for small and
+      medium CPU solves, never when a GPU may take the solve (a CPU-only run
+      on a GPU node needs ``JAX_PLATFORMS=cpu`` or ``--device cpu``).  Applied
+      last, so the CPU backend starts with the settings above; it has no
+      effect once JAX has run a computation.
     - ``logging_level``: ``jax_logging_level``, default ``ERROR``
       (``VMEX_JAX_LOGGING_LEVEL`` or ``JAX_LOGGING_LEVEL`` overrides;
       ``INHERIT`` leaves it).
     """
+    global _OWN_NPROC
     from solvax import available_cpus
 
     # Neither pool sees a quota or a scheduler allocation, and idle pools spin.
     # NPROC is read when the JAX backend starts, OPENBLAS_NUM_THREADS when SciPy
     # loads BLAS: values already set, or set too late to apply, stay the user's.
     cpus = available_cpus()
-    os.environ.setdefault("NPROC", str(min(cpus, _MAX_THREADS)))
+    if "NPROC" not in os.environ:
+        os.environ["NPROC"] = _OWN_NPROC = str(min(cpus, _MAX_THREADS))
     os.environ.setdefault("OPENBLAS_NUM_THREADS", str(min(cpus, _MAX_THREADS)))
     os.environ.setdefault("ESSOS_CPU_DEVICES", str(cpus))
     import jax
@@ -767,7 +880,13 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
         jax.config.update("jax_logging_level", level.strip().upper())
     _CONFIGURED["compilation_cache"] = bool(compilation_cache)
     _apply_compilation_cache_policy(jax)
+    if jax.__version__.startswith("0.11.") and not _MAP_STATE.get("gpu-notice"):
+        # Read at the first compile: asking for the backend here would start it.
+        jax.monitoring.register_event_duration_secs_listener(_jax_011_gpu_notice)
+        _MAP_STATE["gpu-notice"] = True
     _CONFIGURED["x64"] = bool(x64)
+    if cpu_cache_domain or (cpu_cache_domain is None and _cache_domain_requested()):
+        _pin_cache_domain(explicit=True)     # last: the CPU client starts with every setting above
 
 
 def ensure_configured() -> None:
@@ -778,11 +897,23 @@ def ensure_configured() -> None:
     if _CONFIGURED:
         return
     value = os.environ.get("JAX_ENABLE_X64", "").strip().lower()
-    configure(x64=value not in ("0", "false", "no", "off", "n", "f"))
+    # Implicit at import: VMEX_CPU_CACHE_DOMAIN waits for the first solve (require_x64).
+    configure(x64=value not in ("0", "false", "no", "off", "n", "f"), cpu_cache_domain=False)
+
+
+def _cache_domain_requested() -> bool:
+    return _env("CPU_CACHE_DOMAIN").lower() in ("1", "true", "yes", "on")
 
 
 def require_x64() -> None:
-    """Raise when JAX is not in float64: VMEX's solver is float64 only."""
+    """Raise when JAX is not in float64: VMEX's solver is float64 only.
+
+    Every solve starts here, so ``VMEX_CPU_CACHE_DOMAIN=1`` is applied here
+    on the first solve (not at import) when no explicit :func:`configure`
+    applied it before.
+    """
+    if _cache_domain_requested() and not _CONFIGURED.get("cache_domain_tried"):
+        _pin_cache_domain(explicit=True)
     import jax
 
     if not jax.config.jax_enable_x64:
