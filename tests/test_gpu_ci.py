@@ -196,6 +196,33 @@ def test_trapped_fraction_value_and_gradient_cpu_gpu_parity():
 
 
 @_requires_gpu
+def test_max_elongation_forward_and_reverse_agree_on_gpu():
+    """<grad f, v> equals the JVP of f along v for the hard maximum elongation.
+
+    With ``jnp.max`` the compiled JVP on a GPU returned exactly zero on this
+    boundary while the reverse derivative and the CPU gave 1.34e-2.
+    """
+    inp = VmecInput.from_file(DATA_DIR / "input.nfp2_QA_finite_beta")
+    with device_policy.device_scope(_gpu()):
+        runtime = solver.prepare_runtime(inp)
+        state = solver._initial_state(runtime.setup)
+        rng = np.random.default_rng(1)
+        direction = jax.tree.map(
+            lambda a: jax.numpy.asarray(1e-3 * rng.standard_normal(a.shape)), state)
+
+        def elongation(x):
+            return optimize.max_elongation(x, runtime)
+
+        gradient = jax.jit(jax.grad(elongation))(state)
+        reverse = sum(float(jax.numpy.vdot(a, b)) for a, b in zip(
+            jax.tree.leaves(gradient), jax.tree.leaves(direction)))
+        forward = float(jax.jit(
+            lambda x, t: jax.jvp(elongation, (x,), (t,))[1])(state, direction))
+    assert abs(forward) > 1e-3
+    np.testing.assert_allclose(forward, reverse, rtol=1e-12)
+
+
+@_requires_gpu
 def test_lasym_jdotb_implicit_cpu_gpu_parity():
     inp = VmecInput.from_file(DATA_DIR / "input.up_down_asymmetric_tokamak")
     inp = dataclasses.replace(
@@ -864,6 +891,36 @@ def test_block_response_cpu_gpu_parity():
         np.testing.assert_allclose(
             pullback, reference[3], rtol=2e-9, atol=1e-12
         )
+
+
+@pytest.mark.full
+@_requires_gpu
+def test_free_boundary_edge_response_cpu_gpu_parity():
+    """NESTOR's dense edge response is the same on the CPU and the GPU.
+
+    The response needs no equilibrium, so the initial guess serves.  Built
+    with ``jax.linearize`` on JAX 0.11 GPU builds, it is 5 % off here.
+    """
+    from vmex.core import freeboundary_implicit as fbi
+
+    inp = dataclasses.replace(
+        lasym_free_input(DATA_DIR).change_resolution(mpol=3, ntor=0, ntheta=10, nzeta=1),
+        ns_array=np.array([5]))
+    field = lasym_free_field()
+    params = im.params_from_input(inp)
+    responses = []
+    for device in (jax.devices("cpu")[0], _gpu()):
+        cfg = fbi.make_free_boundary_config(
+            inp, field, ns=5, device=device,
+            field_from_parameters=lambda c: dataclasses.replace(field, extcur=c))
+        with jax.default_device(device):
+            rt = im.runtime_from_params(params, cfg.implicit)
+            state = solver._initial_state(rt.setup)
+            responses.append(fbi._edge_response(
+                cfg, params, jnp.asarray(field.extcur), state, rt.rcon0, rt.zcon0))
+    for cpu, gpu in zip(*responses, strict=True):
+        cpu, gpu = np.asarray(cpu), np.asarray(gpu)
+        np.testing.assert_allclose(gpu, cpu, rtol=0.0, atol=1.0e-10 * np.abs(cpu).max())
 
 
 @_requires_gpu

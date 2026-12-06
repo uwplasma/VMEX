@@ -167,6 +167,9 @@ def coils_around_boundary(inp, n_coils, order, offset, *, n_segments=64, stellsy
     boundaries with large axis excursions. The curve is the section's outward normal offset,
     truncated to ``order`` Fourier harmonics.
     """
+    from .._compat import require_optional
+
+    require_optional("essos", "coils_around_boundary")
     from essos.coils import Coils, Curves
     n, m = np.meshgrid(np.arange(-inp.ntor, inp.ntor + 1), np.arange(inp.rbc.shape[1]), indexing="ij")
     theta = np.linspace(0, 2 * np.pi, 8 * order * 2 + 1)[:-1]

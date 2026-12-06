@@ -5,7 +5,7 @@ QI_optimization_bootstrap_dkx.py with a nonzero radial electric field and a
 fixed-point structure. In a quasi-isodynamic field the bootstrap current
 depends strongly on E_r, so the kinetic <j.B> of each kinetic surface is
 evaluated at its own ambipolar ion root (dkx.bootstrap.KineticBootstrapMismatch
-with ambipolar=True; pip install "dkx>=2.12.0"). The shape and the current are
+with ambipolar=True; pip install "vmex[neoclassical]"). The shape and the current are
 alternated:
 
 1. Picard step: the equilibrium is solved, DKX gives <j.B> at the ambipolar E_r

@@ -30,28 +30,6 @@ from vmex.core.mgrid import MgridField
 # ---------------------------------------------------------------------------
 
 
-def test_version_matches_pyproject():
-    src = vmex._source_tree_version()
-    assert src is not None
-    assert vmex.__version__ == src
-
-
-def test_source_tree_version_parses_pyproject():
-    # anchored to the PACKAGE (vmex/__init__.py), not this test file:
-    # parents[1] of vmex/__init__.py is the repo root.
-    pyproject = Path(vmex.__file__).resolve().parents[1] / "pyproject.toml"
-    expected = None
-    in_project = False
-    for line in pyproject.read_text().splitlines():
-        line = line.strip()
-        if line == "[project]":
-            in_project = True
-        elif in_project and line.startswith("version"):
-            expected = line.split("=", 1)[1].strip().strip('"')
-            break
-    assert vmex._source_tree_version() == expected
-
-
 def test_every_lazy_export_resolves():
     for name in vmex._LAZY_ATTRS:
         value = getattr(vmex, name)

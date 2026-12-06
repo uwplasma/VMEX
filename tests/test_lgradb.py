@@ -6,7 +6,7 @@ relative, 2026-07-17 x64 CPU; asserted rtol 1e-12, acceptance gate 1e-6);
 ``frozen_path_directional_fd`` on solovev (measured rel 1.7e-6, gate 1e-4);
 (c) a ``jac="implicit"`` least-squares smoke with the new term.
 
-States are /tmp-cached; every comparison is self-referential.  The
+States are cached between runs; every comparison is self-referential.  The
 LandremanPaul deck exhausts its budget (``converged=False``); parity is a
 property of the returned state, so it is asserted regardless.
 """
@@ -31,8 +31,9 @@ from vmex.core.input import VmecInput  # noqa: E402
 from vmex.core import implicit as im  # noqa: E402
 from vmex.core import optimize as opt  # noqa: E402
 
+from tests.conftest import result_cache  # noqa: E402
+
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
-CACHE_DIR = Path("/tmp/vmex_test_cache_lgradb")
 
 _STATE_FIELDS = ("R_cos", "R_sin", "Z_cos", "Z_sin", "L_cos", "L_sin")
 
@@ -53,7 +54,7 @@ def _cached_eq(deck: str) -> opt.Equilibrium:
     )
 
     inp = VmecInput.from_file(DATA_DIR / f"input.{deck}")
-    cache = CACHE_DIR / f"{deck}_state.npz"
+    cache = result_cache("lgradb") / f"{deck}_state.npz"
     if cache.exists():
         data = np.load(cache)
         state = SpectralState(**{k: jnp.asarray(data[k]) for k in _STATE_FIELDS})
@@ -65,7 +66,6 @@ def _cached_eq(deck: str) -> opt.Equilibrium:
         runtime = prepare_runtime(inp, resolution_from_input(inp, ns=ns))
         return opt.Equilibrium(inp=inp, state=state, runtime=runtime, result=result)
     eq = opt.solve_equilibrium(inp)
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache,
              **{k: np.asarray(getattr(eq.state, k)) for k in _STATE_FIELDS},
              fsqr=eq.result.fsqr, fsqz=eq.result.fsqz, fsql=eq.result.fsql,

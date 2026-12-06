@@ -14,7 +14,7 @@ Four options shape the physics, and any of them works alone:
   loop alternates hot-restarted VMEC solves with Redl fits until the two agree
   at every new beta, and the Redl mismatch is a residual row. "dkx" swaps in
   DKX's drift-kinetic current for the last DKX_FINAL_STAGES stages (pip install
-  "dkx>=2.14.0"): the row is the absolute difference between the equilibrium's
+  "vmex[neoclassical]"): the row is the absolute difference between the equilibrium's
   <j.B> and DKX's, in MA T/m^2, because the self-normalized form cannot ask for
   less current when DKX's is near zero, as it is for a QI field.
 - MAGNETIC_WELL_FLOOR: a limit holding the well proxy (V'(0) - V'(1)) / V'(0)
