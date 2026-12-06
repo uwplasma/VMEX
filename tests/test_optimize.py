@@ -3,7 +3,7 @@ conventions on golden wouts (QH is ``(helicity_m, helicity_n) = (1, -1)``
 with ``helicity_n`` in units of nfp); scalar targets vs the wout engine at
 1e-8 and vs golden VMEC2000 at solver-drift tolerances; QI residual pins;
 boundary dof packing, ESS scaling, and least-squares smokes on solovev.
-The converged solovev state is cached in ``/tmp``; golden wout fixtures
+The converged solovev state is cached between runs; golden wout fixtures
 resolve through ``conftest.resolve_golden_dir``.
 """
 
@@ -29,11 +29,10 @@ from vmex.core.wout import read_wout  # noqa: E402
 from vmex.core import optimize as opt  # noqa: E402
 from vmex.core import qi  # noqa: E402
 
-from tests.conftest import resolve_golden_dir  # noqa: E402
+from tests.conftest import resolve_golden_dir, result_cache  # noqa: E402
 
 GOLDEN_DIR = resolve_golden_dir()
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
-CACHE_DIR = Path("/tmp/vmex_test_cache_optimize")
 
 SURFACES = [0.25, 0.5, 0.75, 1.0]
 
@@ -48,7 +47,7 @@ def _golden_wout(case: str):
 
 
 # ---------------------------------------------------------------------------
-# Converged solovev equilibrium, cached in /tmp
+# Converged solovev equilibrium, cached between runs
 # ---------------------------------------------------------------------------
 
 _STATE_FIELDS = ("R_cos", "R_sin", "Z_cos", "Z_sin", "L_cos", "L_sin")
@@ -56,11 +55,11 @@ _STATE_FIELDS = ("R_cos", "R_sin", "Z_cos", "Z_sin", "L_cos", "L_sin")
 
 @pytest.fixture(scope="module")
 def solovev_eq() -> opt.Equilibrium:
-    """Converged solovev equilibrium (core multigrid solver), /tmp-cached."""
+    """Converged solovev equilibrium (core multigrid solver), cached between runs."""
     from vmex.core.solver import SpectralState, prepare_runtime, resolution_from_input
 
     inp = VmecInput.from_file(DATA_DIR / "input.solovev")
-    cache = CACHE_DIR / "solovev_state.npz"
+    cache = result_cache("optimize") / "solovev_state.npz"
     if cache.exists():
         data = np.load(cache)
         state = SpectralState(**{k: jax.numpy.asarray(data[k]) for k in _STATE_FIELDS})
@@ -72,7 +71,6 @@ def solovev_eq() -> opt.Equilibrium:
         return opt.Equilibrium(inp=inp, state=state, runtime=runtime, result=result)
     eq = opt.solve_equilibrium(inp)
     assert eq.result.converged
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(cache,
              **{k: np.asarray(getattr(eq.state, k)) for k in _STATE_FIELDS},
              fsqr=eq.result.fsqr, fsqz=eq.result.fsqz, fsql=eq.result.fsql,
@@ -179,6 +177,41 @@ def test_boundary_elongation_is_traceable_and_grid_converged(solovev_eq):
     assert np.all(np.isfinite(gradient))
     assert np.max(np.abs(gradient)) > 0.0
 
+
+
+def test_hard_extrema_match_jnp_and_pick_the_first_tie():
+    """The gathered extrema equal ``jnp.max``/``jnp.min`` where the extremum is distinct.
+
+    On a 3-D boundary the elongation profile has a distinct maximum: value
+    (bitwise), JVP and VJP agree with ``jnp.max``. At an exact tie the
+    derivative is the first tied element's, where ``jnp.max`` averages.
+    """
+    from vmex.core import solver
+    from vmex.core.statephysics import _hard_max, _hard_min
+
+    inp = VmecInput.from_file(str(DATA_DIR / "input.nfp2_QA_finite_beta"))
+    runtime = solver.prepare_runtime(inp)
+    state = solver._initial_state(runtime.setup)
+    rng = np.random.default_rng(1)
+    direction = jax.tree.map(lambda a: jnp.asarray(1e-3 * rng.standard_normal(a.shape)), state)
+    for gathered, reference in ((_hard_max, jnp.max), (_hard_min, jnp.min)):
+        def ours(x):
+            return gathered(opt.elongation_profile(x, runtime))
+
+        def theirs(x):
+            return reference(opt.elongation_profile(x, runtime))
+
+        assert float(ours(state)) == float(theirs(state))
+        np.testing.assert_allclose(jax.jvp(ours, (state,), (direction,))[1],
+                                   jax.jvp(theirs, (state,), (direction,))[1], rtol=1e-13)
+        for a, b in zip(jax.tree.leaves(jax.grad(ours)(state)), jax.tree.leaves(jax.grad(theirs)(state))):
+            np.testing.assert_allclose(a, b, rtol=1e-12, atol=1e-13)
+    tied = jnp.asarray([1.0, 3.0, 3.0])
+    np.testing.assert_array_equal(jax.grad(_hard_max)(tied), [0.0, 1.0, 0.0])
+    np.testing.assert_array_equal(jax.grad(_hard_min)(-tied), [0.0, 1.0, 0.0])
+    rows = jnp.asarray([[2.0, 1.0], [0.0, 5.0]])
+    np.testing.assert_array_equal(_hard_max(rows, axis=1), jnp.max(rows, axis=1))
+    np.testing.assert_array_equal(_hard_min(rows, axis=1), jnp.min(rows, axis=1))
 
 
 def test_min_boundary_curvature_radius_matches_dense_geometry(solovev_eq):
@@ -532,9 +565,7 @@ QI_KW = dict(nphi=61, nalpha=13, n_bounce=21, include_bounce_endpoints=True,
 
 
 def test_qi_residual_golden_pin():
-    """QI residual on the golden nfp4_QH wout: finite pin (recorded
-    2026-07-09, when the port was A/B-verified at rtol 1e-8 against the
-    legacy Goodman-style residual)."""
+    """Regression pin: QI residual on the golden nfp4_QH wout (surfaces 0.5, 1.0, mboz = nboz = 10)."""
     pytest.importorskip("booz_xform_jax")
     w = _golden_wout("nfp4_QH_warm_start")
     booz = opt.boozer_modes_from_wout(w, surfaces=[0.5, 1.0], mboz=10, nboz=10)
@@ -543,7 +574,7 @@ def test_qi_residual_golden_pin():
         iota_b=booz["iota_b"], nfp=booz["nfp"], **QI_KW)
     res = np.asarray(ours["residuals1d"])
     assert np.all(np.isfinite(res))
-    assert float(ours["total"]) > 0.0
+    np.testing.assert_allclose(float(ours["total"]), 0.1075230265, rtol=1e-6)
 
 
 def test_qi_regression_pin_and_jit():

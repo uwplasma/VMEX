@@ -619,10 +619,10 @@ def trace_alphas(
         (ESSOS runs it in host-side chunks; the orbits are unchanged).
     devices:
         JAX devices the particles are split over.  ``None`` uses every CPU
-        device but only the first GPU: each adaptive step ends with a
-        cross-device check, which costs little between CPU cores but made
-        two A4000s 3x slower than one.  Pass ``jax.devices()`` to split
-        over every GPU anyway.
+        device of this process but only its first GPU: each adaptive step
+        ends with a cross-device check, which costs little between CPU cores
+        but made two A4000s 3x slower than one.  Pass ``jax.local_devices()``
+        to split over every GPU anyway.
     check_resolution:
         Warn when :func:`spectral_truncation` exceeds
         :data:`RESOLUTION_TOLERANCE` (see :func:`truncation_message`).
@@ -656,7 +656,7 @@ def trace_alphas(
         raise ValueError("angle_grid must be a positive integer or None")
     compact = compact is None or bool(compact)
     if devices is None:
-        devices = jax.devices()
+        devices = jax.local_devices()
         if jax.default_backend() != "cpu":
             devices = devices[:1]
     devices = list(devices)

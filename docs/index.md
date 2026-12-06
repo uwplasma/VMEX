@@ -35,8 +35,8 @@ This derivative describes the discrete equilibrium equations. Check equilibrium
 and response convergence, then verify the observable under resolution refinement
 and independently reconverged perturbations; see {doc}`tutorials/first-gradient`.
 
-New here? {doc}`all-of-vmex` is the whole mental model on one page;
-{doc}`installation` covers CPU/GPU installs and `vmex --doctor`.
+{doc}`all-of-vmex` is the whole model on one page; {doc}`installation`
+covers CPU/GPU installs and `vmex --doctor`.
 
 ## How it works
 
@@ -63,9 +63,10 @@ New here? {doc}`all-of-vmex` is the whole mental model on one page;
   times from a cold one ({doc}`reference/performance`).
 - **Gradients.** CI compares adjoint gradients with central finite
   differences to `1e-6` (Solov'ev) and `2e-4` (3-D `li383`).
-- **Limits.** Free-boundary derivatives are experimental (CPU by default), and
-  3-D force-balance polishing has not certified; {doc}`reference/capabilities`
-  is the support contract.
+- **Limits.** {doc}`reference/capabilities` grades free-boundary derivatives
+  (taken at a Newton-anchored plasma-vacuum root) `limited`: no forward JVP,
+  and cold compile, GPU memory and failed-trial recovery are not routine. The
+  force-balance polish certifies axisymmetric fixed-boundary decks only.
 
 ::::{grid} 2
 :gutter: 3

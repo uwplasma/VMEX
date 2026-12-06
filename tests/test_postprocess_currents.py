@@ -94,3 +94,21 @@ def test_uniform_vertical_field_has_zero_current(ns, lasym):
     for current in currents:
         if current is not None:
             np.testing.assert_allclose(MU0 * current[2:-1], 0.0, atol=2e-14)
+
+
+def test_ampere_on_linear_mean_covariant_field() -> None:
+    """Ampere for the (0, 0) harmonics: sqrt(g) J^u = -dB_v/ds, sqrt(g) J^v = dB_u/ds (exact on linear B)."""
+    from vmex.core.postprocess import force_balance
+
+    ns = 9
+    half = np.maximum(np.linspace(0, 1, ns) - 0.5 / (ns - 1), 0.0)[:, None]
+    bu, bv, zeros = 2.0 * half, half, np.zeros((ns, 1))
+    m, n = np.array([0]), np.array([0])
+    curru, currv, _, _ = compute_currents(bsubsmns=zeros, bsubumnc=bu, bsubvmnc=bv, xm_nyq=m, xn_nyq=n)
+    np.testing.assert_allclose(MU0 * curru[1:-1], -1.0, rtol=1e-12)
+    np.testing.assert_allclose(MU0 * currv[1:-1], 2.0, rtol=1e-12)
+    _, _, jcuru, jcurv, _, _ = force_balance(
+        bsubumnc=bu, bsubvmnc=bv, xm_nyq=m, xn_nyq=n, phipf=np.ones(ns), chipf=np.ones(ns),
+        pres=np.zeros(ns), vp=np.ones(ns), signgs=-1)
+    np.testing.assert_allclose(MU0 * jcuru[1:-1], 1.0, rtol=1e-12)  # signgs * sqrt(g) J
+    np.testing.assert_allclose(MU0 * jcurv[1:-1], -2.0, rtol=1e-12)
