@@ -9,10 +9,9 @@ solver's output, and plot the result in real space and in Boozer coordinates.
 vmex --test
 ```
 
-This solves the bundled quasi-helically-symmetric stellarator case
-(`input.nfp4_QH_warm_start`) end to end, writes `wout_nfp4_QH_warm_start.nc`
-and diagnostic figures under `./vmex_test/`, and prints the equivalent
-manual commands. If it finishes with figures on disk, everything works.
+This solves the bundled quasi-helically symmetric case
+(`input.nfp4_QH_warm_start`), writes `wout_nfp4_QH_warm_start.nc` and figures
+under `./vmex_test/`, and prints the equivalent manual commands.
 
 ## Run an input file
 
@@ -61,8 +60,8 @@ Then the summary block:
  Wrote WOUT file: wout_circular_tokamak.nc
 ```
 
-Zero Jacobian resets means the solver never had to back off from a
-self-intersecting surface during the iterations.
+Zero Jacobian resets means the solver never backed off from a
+sign-changing Jacobian during the iterations.
 
 ## What you produced
 
@@ -118,11 +117,9 @@ vmex vmex_test/wout_nfp4_QH_warm_start.nc --booz      # write boozmn_*.nc
 vmex --plot vmex_test/boozmn_nfp4_QH_warm_start.nc    # Boozer |B| contours + spectra
 ```
 
-`--plot` already performs the in-process transform needed for its Boozer
-`|B|` panels; `--booz` is only needed to write a standard `boozmn_*.nc` file.
-In Boozer coordinates the `|B|` contours show the symmetry class directly: for
-this quasi-helically-symmetric case they run diagonally. The transform
-resolution and surfaces are configurable:
+`--booz` writes a standard `boozmn_*.nc` file. In Boozer coordinates the
+`|B|` contours show the symmetry class: for this quasi-helically symmetric case
+they run diagonally. Resolution (default 32) and surfaces are options:
 
 ```console
 vmex vmex_test/wout_nfp4_QH_warm_start.nc --booz --mbooz 48 --nbooz 48 \

@@ -37,6 +37,7 @@ from __future__ import annotations
 import gc
 import functools
 import threading
+import warnings
 from dataclasses import replace
 from typing import Any
 
@@ -47,7 +48,7 @@ import jax.numpy as jnp
 
 from .device import AUTO, _placement_device, _put_numeric_leaves, device_context
 from .errors import (
-    BAD_JACOBIAN_FLAG, MORE_ITER_FLAG, SUCCESSFUL_TERM_FLAG, VmecJacobianError,
+    BAD_JACOBIAN_FLAG, MORE_ITER_FLAG, SUCCESSFUL_TERM_FLAG, VmecJacobianError, caller_level, notice_compile_fallback,
 )
 from .fourier import ModeTable, mode_table
 from .input import VmecInput, _vmec_ns_prefix
@@ -218,6 +219,7 @@ def _launch_lane_prefetch(
     inp: VmecInput, *, ns_next: int, ftol_next: float, niter_next: int,
     lconm1: bool, time_step, tcon0, gamma, nstep, precon_type,
     prec2d_threshold, prec2d, use_fft, device, lambda_m0_floor=None, hold_m1=False,
+    finest=True,
 ) -> threading.Thread:
     """Start compiling the NEXT rung's block-lane executable in the background.
 
@@ -243,12 +245,13 @@ def _launch_lane_prefetch(
                     precon_type=precon_type,
                     prec2d_threshold=prec2d_threshold, prec2d=prec2d,
                     use_fft=use_fft, lambda_m0_floor=lambda_m0_floor, hold_m1=hold_m1,
+                    finest=finest,
                 )
                 _prefetch_block_lane(
                     rt, use_fft=use_fft, time_step0=time_step0
                 )
-        except Exception:      # silent fallback: on-demand compilation
-            pass
+        except Exception as error:  # the rung compiles on demand when it starts
+            notice_compile_fallback(error)
 
     thread = threading.Thread(
         target=worker, name="vmex-lane-prefetch", daemon=True)
@@ -279,6 +282,12 @@ def _stage_ladder(inp, ns_array, ftol_array, niter_array, restart_from, initial_
 
     ftol_arr = stage_values(ftol_array, inp.ftol_array, np.float64)
     niter_arr = stage_values(niter_array, inp.niter_array, np.int64)
+    untoleranced = [str(int(n)) for n, f in zip(ns_arr, ftol_arr) if not f > 0]
+    if untoleranced and n_stages > 1:
+        warnings.warn(
+            f"the stage(s) ns = {', '.join(untoleranced)} have no tolerance (FTOL_ARRAY entry 0; a scalar FTOL sets "
+            "only the first stage), so they run to NITER_ARRAY; give FTOL_ARRAY one value per NS_ARRAY entry",
+            RuntimeWarning, stacklevel=caller_level())
     if restart_from is not None:
         if initial_state is not None:
             raise ValueError("pass either restart_from or initial_state, not both")
@@ -456,6 +465,7 @@ def solve_multigrid(
                 precon_type=precon_type, prec2d_threshold=prec2d_threshold,
                 prec2d=prec2d, use_fft=stage_use_fft,
                 lambda_m0_floor=lambda_m0_floor, hold_m1=hold_m1,
+                finest=nsval == int(ns_arr.max()),
             )
             target = _placement_device(device, resolution)
             state = _put_numeric_leaves(state, target)
@@ -511,6 +521,7 @@ def solve_multigrid(
                     prec2d_threshold=prec2d_threshold, prec2d=prec2d,
                     use_fft=use_fft_next, device=device,
                     lambda_m0_floor=lambda_m0_floor, hold_m1=hold_m1,
+                    finest=ns_next == int(ns_arr.max()),
                 )
         with device_context(device, resolution):
             carry = _solve_stage(
