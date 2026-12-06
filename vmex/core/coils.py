@@ -31,7 +31,7 @@ MAXEVAL = 500
 # Boundary points per field period of the report grid.
 REPORT_GRID = 64
 TERMS = ("normal field", "length", "curvature", "coil-coil distance", "coil-boundary distance")
-# Weights of the penalty terms of the ESSOS fit (length, curvature, coil-coil and coil-boundary distance).  With
+# Weights of the penalty terms of the ESSOS coil optimization (length, curvature, coil-coil and coil-boundary distance).  With
 # unit weights the coils end 10% inside the coil-coil threshold on the Landreman-Paul QA and some designs link;
 # weights 10, 10, 100 and 100 hold every threshold to about 5% at the same normal field
 # (docs/howto/optimize-coils.md).
@@ -42,7 +42,7 @@ WEIGHTS = {"length_weight": 10.0, "curvature_weight": 10.0, "coil_distance_weigh
 def _one_host_device() -> None:
     """Give JAX one CPU device, unless the caller chose a count.
 
-    ESSOS asks for one CPU device per core on import, which pays for tracing.  A fit runs on one device, and
+    ESSOS asks for one CPU device per core on import, which pays for tracing.  An optimization runs on one device, and
     with eight devices it took 174 s against 95 s with one on eight cores (Landreman-Paul QA, 400 iterations),
     and twice the memory.  Only effective before JAX starts its backend.
     """
@@ -95,7 +95,7 @@ class CoilResult:
 def _orient(coils: Any, vmec: Any) -> Any:
     """``coils`` with currents of the sign that gives the field direction of ``vmec`` on its axis.
 
-    The fit is blind to the sign of the currents and ESSOS scales their magnitude only; a free-boundary solve or
+    The optimization is blind to the sign of the currents and ESSOS scales their magnitude only; a free-boundary solve or
     a trace in the coil field needs the direction of the wout.
     """
     import jax
@@ -153,7 +153,7 @@ def coil_report(coils: Any, vmec: Any) -> tuple[dict, np.ndarray, Any]:
 def optimize_coils(source: Any, *, coils_per_half_period: int = COILS_PER_HALF_PERIOD, order: int = ORDER,
                    max_evaluations: int = MAXEVAL, max_length: float | None = None, max_curvature: float | None = None,
                    min_coil_distance: float | None = None, min_surface_distance: float | None = None) -> CoilResult:
-    """Fit coils to the boundary of a wout path or :class:`~vmex.core.wout.WoutData` (ESSOS, ``vmex --coils``).
+    """Optimize coils for the boundary of a wout path or :class:`~vmex.core.wout.WoutData` (ESSOS, ``vmex --coils``).
 
     ``max_length`` [m], ``max_curvature`` [1/m], ``min_coil_distance`` and ``min_surface_distance`` [m] override the
     thresholds of :func:`default_targets`; ``max_evaluations`` bounds the evaluations of the objective and its
@@ -187,21 +187,21 @@ def optimize_coils(source: Any, *, coils_per_half_period: int = COILS_PER_HALF_P
         _COMPILE_S[1] = 1.0
     compile_start, start = _COMPILE_S[0], time.perf_counter()
     vmec = essos_vmec_field(wout)
-    coils, fit = of.optimize_coils_for_wout(
+    coils, result = of.optimize_coils_for_wout(
         vmec, coils_per_half_period=int(coils_per_half_period), order=int(order), max_evaluations=int(max_evaluations),
         **targets, **WEIGHTS)
     coils = _orient(coils, vmec)
-    fit_s = time.perf_counter() - start
+    optimize_s = time.perf_counter() - start
     quality, bn, surface = coil_report(coils, vmec)
-    history, devices = np.asarray(fit["history"]), jax.devices()
+    history, devices = np.asarray(result["history"]), jax.devices()
     summary = {
         "settings": {"coils_per_half_period": int(coils_per_half_period), "order": int(order),
                      "max_evaluations": int(max_evaluations), **targets, "weights": dict(zip(TERMS[1:], WEIGHTS.values()))},
-        "nfp": int(wout.nfp), "evaluations": int(fit["evaluations"]), "iterations": len(history) - 1,
+        "nfp": int(wout.nfp), "evaluations": int(result["evaluations"]), "iterations": len(history) - 1,
         "loss_initial": float(history[0].sum()), "loss_final": float(history[-1].sum()),
         "loss_terms_final": dict(zip(TERMS, history[-1].tolist())),
         **quality,
-        "compile_time_s": _COMPILE_S[0] - compile_start, "fit_time_s": fit_s,
+        "compile_time_s": _COMPILE_S[0] - compile_start, "optimize_time_s": optimize_s,
         "total_wall_time_s": time.perf_counter() - total, "platform": devices[0].platform, "devices": len(devices),
         "versions": {name: version(name) for name in ("vmex", "essos", "jax")},
     }

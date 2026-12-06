@@ -2865,7 +2865,7 @@ def plot_coils(result, outdir: str | Path, *, name: str = "coils") -> dict[str, 
             a_top.plot(*np.vstack([c, c[:1]])[:, :2].T, lw=1.2)
         a_top.set(xlabel="x [m]", ylabel="y [m]", aspect="equal", title="top view")
         fig.suptitle(f"{name}: {s['coils']} coils, mean |B.n|/|B| {s['mean_abs_B_dot_n_over_B']:.2g}, "
-                     f"max {s['max_abs_B_dot_n_over_B']:.2g}, {s['fit_time_s']:.0f} s on {s['platform']}", fontsize=11)
+                     f"max {s['max_abs_B_dot_n_over_B']:.2g}, {s['optimize_time_s']:.0f} s on {s['platform']}", fontsize=11)
         path = outdir / f"{name}_coils.png"
         _save_figure(fig, path, dpi=_DPI)
         plt.close(fig)

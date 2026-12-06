@@ -1342,7 +1342,7 @@ def _run_coils(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> Non
     if not quiet:
         lengths, curvatures = s["lengths_m"], s["max_curvatures_per_m"]
         emit(
-            f" Optimization took {s['total_wall_time_s']:.2f} s (fit {s['fit_time_s']:.2f} s, JAX compile "
+            f" Optimization took {s['total_wall_time_s']:.2f} s (optimization {s['optimize_time_s']:.2f} s, JAX compile "
             f"{s['compile_time_s']:.2f} s included): {s['iterations']} iterations, {s['evaluations']} evaluations, "
             f"{s['platform']}; objective {s['loss_initial']:.3g} -> {s['loss_final']:.3g}"
         )

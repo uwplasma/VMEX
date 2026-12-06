@@ -1,6 +1,6 @@
 # Optimize coils for an equilibrium
 
-`vmex --coils` fits modular coils to the boundary of an equilibrium. Given a
+`vmex --coils` optimizes modular coils for the boundary of an equilibrium. Given a
 `wout_*.nc` it writes the coils, the normal field they leave on the boundary and
 the checks a coil designer needs, with defaults that scale with the size of the
 plasma. It needs the `coils` extra (`pip install "vmex[coils]"`). The coil
@@ -11,7 +11,7 @@ the command, the scaled defaults, the report and the figures.
 
 ```console
 vmex wout_case.nc --coils              # 4 coils per half period, order 5, 500 evaluations
-vmex input.case --coils                # solve first, then fit
+vmex input.case --coils                # solve first, then optimize
 vmex wout_case.nc --scale --coils      # scale to ARIES-CS size first
 ```
 
@@ -24,7 +24,7 @@ the Landreman-Paul QA of the bundled deck
 
 ```text
  Optimizing 4 coils per half period of order 5 for wout_LandremanPaul2021_QA_lowres.nc (L-BFGS-B, up to 500 evaluations; thresholds scale with the boundary's major radius R)
- Optimization took 13.16 s (fit 11.07 s, JAX compile 5.14 s included): 450 iterations, 501 evaluations, gpu; objective 0.397 -> 0.000641
+ Optimization took 13.16 s (optimization 11.07 s, JAX compile 5.14 s included): 450 iterations, 501 evaluations, gpu; objective 0.397 -> 0.000641
  Boundary major radius R = 1 m
  |B.n|/|B| on the boundary: mean 0.000658, max 0.00569
  Coil length: 4.712 to 4.714 m (limit 4.712); max curvature 4.662 1/m (limit 5)
@@ -47,10 +47,10 @@ another size.
 | `--coils-count N` | 4 | coils per half field period, `2 N_fp N` in all | pair terms grow as `(N N_fp)^2` |
 | `--coils-order K` | 5 | Fourier order of each coil coordinate | small |
 | `--coils-max-evaluations N` | 500 | L-BFGS-B evaluations of the objective and its gradient, about 1.1 per iteration | linear in `N` |
-| `--coils-max-length L` | `3 pi R / 2` | coil length [m] above which the fit is penalized | none |
-| `--coils-max-curvature K` | `5 / R` | curvature [1/m] above which the fit is penalized | none |
-| `--coils-min-distance D` | `R / 10` | coil-coil distance [m] below which the fit is penalized | none |
-| `--coils-min-surface-distance D` | `0.3 R` | coil-boundary distance [m] below which the fit is penalized | none |
+| `--coils-max-length L` | `3 pi R / 2` | coil length [m] above which the objective is penalized | none |
+| `--coils-max-curvature K` | `5 / R` | curvature [1/m] above which the objective is penalized | none |
+| `--coils-min-distance D` | `R / 10` | coil-coil distance [m] below which the objective is penalized | none |
+| `--coils-min-surface-distance D` | `0.3 R` | coil-boundary distance [m] below which the objective is penalized | none |
 | `--scale`, `--scale-target axis` | off, `volavgB` | scale the equilibrium first ({doc}`scale-a-configuration`) | none |
 | `--outdir DIR` | next to the input | where the files go | none |
 
@@ -74,7 +74,7 @@ in the last column:
 | coil-boundary distance | ESSOS `loss_coil_surface_distance` below `d_cs`, over `d_cs^2` and the mean length | 100 |
 
 All currents are free: `B.n/|B|` depends on neither their common scale nor their
-sign, so after the fit they are scaled so the coil field equals the field of the
+sign, so after the optimization they are scaled so the coil field equals the field of the
 wout on its magnetic axis, in magnitude and direction (the summary reports the
 cosine). That makes the currents physical for the wout and lets
 `vmex input.case --coils case_coils.json` close the loop (below).
@@ -90,7 +90,7 @@ per half period); the other two equilibria below behave the same way.
 | 1, 1, 1, 1000, 1000 | 7.5e-4 | 0.101 | 0.301 | 0 (curvature 3 % over) |
 
 With unit weights the coils end 10 % inside the coil-coil limit. On the QH and
-QI equilibria below the same weights give linking numbers of 24 and 4: the fit
+QI equilibria below the same weights give linking numbers of 24 and 4: the optimization
 passes coils through each other, which the report counts. Some weight sets give
 linked coils even with large distance weights, so check the linking number of
 every set of coils.
@@ -137,17 +137,17 @@ cores of a loaded 36-core node, one JAX device, cold cache. Peak memory is 1.0 t
 The QH wout is the reactor-scale deck (`R = 13.7 m`), so its lengths are in metres of that size; the
 linking number is 0 in all three. One iteration costs about 0.2 s on eight CPU cores and 0.015 s on the GPU for the QA. VMEX asks
 JAX for one CPU device: ESSOS's own default of one device per core took 174 s against 95 s on the QA, with twice
-the memory, because a fit runs on one device. Runs differ in the last digit between devices and between
+the memory, because an optimization runs on one device. Runs differ in the last digit between devices and between
 repeats on a GPU.
 
 SIMSOPT's `stage_two_optimization.py` on the same QA boundary (`input.LandremanPaul2021_QA`, 4 coils,
 order 5, its weights, 400 iterations, eight cores, 43 s) leaves a mean `|B.n|/|B|` of
 1.4e-3 and a maximum of 5.4e-3, coils of 4.1 to 4.5 m with curvature up to 4.84, a coil-coil
-distance of 0.1000 and a coil-boundary distance of 0.2999. The fit here spends the whole
+distance of 0.1000 and a coil-boundary distance of 0.2999. The optimization here spends the whole
 length budget and ends with half the mean error (2.2 times lower) at the same maximum, with the coil-coil distance above its limit and the coil-boundary
 distance 2 % below it. SIMSOPT is 2.3 times faster on eight CPU cores (its Biot-Savart is C++); one A4000 is
 3 times faster warm and as fast cold. On the QH boundary scaled to `R = 1`, the same SIMSOPT example with 2, 3 and 4 coils per half
-period leaves 3.7e-2, 4.2e-2 and 4.5e-2 with curvature up to 12 to 18 against a threshold of 5; this fit leaves 9.1e-3
+period leaves 3.7e-2, 4.2e-2 and 4.5e-2 with curvature up to 12 to 18 against a threshold of 5; this optimization leaves 9.1e-3
 within 1 % of the curvature limit.
 
 
@@ -157,7 +157,7 @@ ratio 8 the helical harmonics of the boundary decay quickly with distance, so th
 Lowering `--coils-min-surface-distance` to `0.2 R` (2.7 m) takes the QH to a mean
 error of 2.5e-3, and `0.15 R` to 2.2e-3. The coil length is saturated in all three cases (the limit `3 pi R / 2`
 is 1.5 times a circle of radius `R / 2`), so a larger `--coils-max-length` buys normal field. The
-QH carries 32 coils at the default count; with 16 (`--coils-count 2`) the fit is as good
+QH carries 32 coils at the default count; with 16 (`--coils-count 2`) the optimization is as good
 at the default distance (1.4e-2 against 1.5e-2 at 200 iterations) but less reliable at `0.15 R`.
 
 The L-BFGS-B history converges slowly: on the QA the mean error is 1.3e-3, 8.0e-4,
@@ -210,6 +210,6 @@ vj.plot_coils(result, "figs", name="case")    # the two figures
 
 `optimize_coils` accepts a path or a {class}`~vmex.core.wout.WoutData` and returns
 a {class}`~vmex.core.coils.CoilResult` with the ESSOS `Coils`, the summary, the
-objective history and `B.n/|B|` on the report grid. The fit is not differentiated
+objective history and `B.n/|B|` on the report grid. The optimization is not differentiated
 through the equilibrium: for single-stage design of plasma and coils see
 {doc}`optimize-a-boundary` and the single-stage examples.

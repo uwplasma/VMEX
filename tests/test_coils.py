@@ -185,7 +185,7 @@ def test_thresholds_override_the_scaled_defaults(qa_wout):
     assert (s["min_coil_distance_m"], s["min_surface_distance_m"]) == (0.05, 0.2)
     assert s["minor_radius_m"] == pytest.approx(0.5 * s["major_radius_m"])
 
-    # the currents carry the field direction of the wout whatever the sign the fit ended with
+    # the currents carry the field direction of the wout whatever the sign the optimization ended with
     from essos.coils import Coils
 
     from vmex.core.coils import _orient
@@ -264,7 +264,7 @@ def test_cli_coils_writes_loadable_coils_summary_and_figures(qa_wout, tmp_path):
     assert summary["coil_on_axis_B_T"] == pytest.approx(summary["on_axis_B_T"], rel=0.5)
     assert len(summary["lengths_m"]) == len(summary["currents_A"]) == 2
     assert {"mean_abs_B_dot_n_over_B", "max_abs_B_dot_n_over_B", "min_coil_boundary_distance_m", "on_axis_B_T",
-            "fit_time_s", "compile_time_s", "versions", "platform"} <= set(summary)
+            "optimize_time_s", "compile_time_s", "versions", "platform"} <= set(summary)
 
 
 @needs_essos

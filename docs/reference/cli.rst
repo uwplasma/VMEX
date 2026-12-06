@@ -93,11 +93,11 @@ Options
        objective and its gradient (default 500, about 450 iterations).
    * - ``--coils-max-length L`` / ``--coils-max-curvature K``
      - With ``--coils``: coil length [m] and curvature [1/m] above which the
-       fit is penalized (defaults ``3 pi R / 2`` and ``5 / R``, with ``R`` the
+       objective is penalized (defaults ``3 pi R / 2`` and ``5 / R``, with ``R`` the
        major radius of the boundary).
    * - ``--coils-min-distance D`` / ``--coils-min-surface-distance D``
      - With ``--coils``: coil-coil and coil-boundary distances [m] below which
-       the fit is penalized (defaults ``R / 10`` and ``0.3 R``).
+       the objective is penalized (defaults ``R / 10`` and ``0.3 R``).
    * - ``--neoclassical``
      - Neoclassical transport with DKX on a ``wout_*.nc`` input or after
        solving an input file: monoenergetic ``D11/D31/D33``, ambipolar
