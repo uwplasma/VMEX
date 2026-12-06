@@ -53,6 +53,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILDER_PATH = ROOT / "tools" / "build_qi_sheet_mgrid.py"
 
 from vmex.core.input import VmecInput  # noqa: E402
+from vmex.core.mgrid import MgridField  # noqa: E402
 from vmex.core.multigrid import (  # noqa: E402
     solve_free_boundary_multigrid,
     solve_multigrid,
@@ -74,6 +75,17 @@ GOLDEN_R00 = 0.9303911858840
 GOLDEN_IOTA_EDGE = -0.4147611657
 GOLDEN_ASPECT = 8.0935
 GOLDEN_ACTIVATION = 45
+
+# The three gate ladders read the mgrid through tricubic interpolation.  The
+# trilinear table is rough enough that the ladder's endpoint at ftol 1e-5
+# depends on round-off: edge iota -0.41311 on an x86 HPC node, -0.41561 on a
+# hosted runner, -0.40933 on an Apple-silicon laptop (same commit and field).
+# Tricubic, the same ladder gives -0.4147340 on all of these, dense and FFT
+# alike to 1e-10, and -0.4158570 at DELT 0.55 (VMEC2000: -0.4147612 and
+# -0.4160441, trilinear in VMEC2000).  The endpoint still moves with ftol
+# (-0.41730 at 3e-6; no convergence at 1e-6), so the bands compare stopping
+# points at the gate's ftol, not a converged edge iota.
+IOTA_EDGE_REL = 2e-3
 
 # VMEC2000 on the SAME gate deck rewritten to DELT = 0.55 (recorded
 # 2026-07-28) — the historically non-finite case the vacuum-source fix
@@ -171,6 +183,10 @@ def _indexed_m0(deck: str) -> str:
         "/", f"  RBC({lo}:{hi},0) = {r_sec}\n  ZBS({lo}:{hi},0) = {z_sec}\n/", 1)
 
 
+def _tricubic(inp: VmecInput, outdir: Path) -> MgridField:
+    return MgridField.from_input(inp, outdir / "mgrid_qi_sheet.nc", order=3)
+
+
 def _gate_deck(base_deck: str) -> str:
     deck = re.sub(r"MPOL *= *\d+", "MPOL = 13", base_deck)
     deck = re.sub(r"NTOR *= *\d+", "NTOR = 9", deck)
@@ -246,7 +262,8 @@ def test_qi_sheet_gate_ladder_matches_vmec2000(sheet_field, tmp_path):
     # release_stage_cache: retaining every rung's executables peaks at
     # 12.4 GB RSS (measured); per-rung release changes no numerics.
     result = solve_free_boundary_multigrid(
-        inp, mgrid_path=str(outdir / "mgrid_qi_sheet.nc"), verbose=True,
+        inp, verbose=True,
+        external_field=_tricubic(inp, outdir),
         emit=collect, raise_on_max_iterations=False,
         release_stage_cache=True)
     output = "\n".join(lines)
@@ -261,7 +278,7 @@ def test_qi_sheet_gate_ladder_matches_vmec2000(sheet_field, tmp_path):
     assert float(result.wb) == pytest.approx(GOLDEN_WB, rel=5e-4)
     assert float(result.r00) == pytest.approx(GOLDEN_R00, rel=3e-3)
     iota_edge = float(np.asarray(result.iotaf)[-1])
-    assert iota_edge == pytest.approx(GOLDEN_IOTA_EDGE, rel=2e-3)
+    assert iota_edge == pytest.approx(GOLDEN_IOTA_EDGE, rel=IOTA_EDGE_REL)
     assert _wout_parity_aspect(inp, result) == pytest.approx(
         GOLDEN_ASPECT, rel=3e-3)
 
@@ -283,7 +300,8 @@ def test_qi_sheet_gate_ladder_fft_matches_dense(sheet_field, tmp_path):
 
     lines: list[str] = []
     result = solve_free_boundary_multigrid(
-        inp, mgrid_path=str(outdir / "mgrid_qi_sheet.nc"), verbose=True,
+        inp, verbose=True,
+        external_field=_tricubic(inp, outdir),
         emit=lambda t="", end="\n": lines.append(str(t)),
         raise_on_max_iterations=False, release_stage_cache=True,
         use_fft=True)
@@ -297,7 +315,7 @@ def test_qi_sheet_gate_ladder_fft_matches_dense(sheet_field, tmp_path):
     assert float(result.wb) == pytest.approx(GOLDEN_WB, rel=5e-4)
     assert float(result.r00) == pytest.approx(GOLDEN_R00, rel=3e-3)
     iota_edge = float(np.asarray(result.iotaf)[-1])
-    assert iota_edge == pytest.approx(GOLDEN_IOTA_EDGE, rel=2e-3)
+    assert iota_edge == pytest.approx(GOLDEN_IOTA_EDGE, rel=IOTA_EDGE_REL)
 
 
 @pytest.mark.full  # ~12 min: the restored-DELT free ladder vs VMEC2000
@@ -324,7 +342,8 @@ def test_qi_sheet_gate_ladder_delt_055_regression(sheet_field, tmp_path):
 
     lines: list[str] = []
     result = solve_free_boundary_multigrid(
-        inp, mgrid_path=str(outdir / "mgrid_qi_sheet.nc"), verbose=True,
+        inp, verbose=True,
+        external_field=_tricubic(inp, outdir),
         emit=lambda t="", end="\n": lines.append(str(t)),
         raise_on_max_iterations=False, release_stage_cache=True)
     output = "\n".join(lines)
@@ -336,7 +355,7 @@ def test_qi_sheet_gate_ladder_delt_055_regression(sheet_field, tmp_path):
     assert float(result.wb) == pytest.approx(GOLDEN_WB_055, rel=5e-4)
     assert float(result.r00) == pytest.approx(GOLDEN_R00_055, rel=3e-3)
     iota_edge = float(np.asarray(result.iotaf)[-1])
-    assert iota_edge == pytest.approx(GOLDEN_IOTA_EDGE_055, rel=2e-3)
+    assert iota_edge == pytest.approx(GOLDEN_IOTA_EDGE_055, rel=IOTA_EDGE_REL)
 
 
 @pytest.mark.full  # ~25 min: fixed-boundary ladder at full 1e-8 (no floor)

@@ -1,4 +1,7 @@
 &INDATA
+! VMEC2000 parity fixture, kept as written: the ns = 50 stage stops at its NITER of
+! 1000 with fsq near 2.6e-13 (FTOL 1e-13) in VMEX and in VMEC2000, which both need
+! about 1115 iterations there. Set NITER_ARRAY = 600 1000 1200 to converge.
 !----- Runtime Parameters -----
   DELT =   9.00E-01
   NITER = 1000

@@ -26,7 +26,7 @@ boundary):
 import numpy as np
 from vmex.mirror import MirrorInput, solve_mirror
 
-inp = MirrorInput(ns=7, elements=6, phiedge=0.045, rbc=[[0.12, 0.10, 0.12]])
+inp = MirrorInput(ns=7, elements=6, phiedge=0.045, rbc=[[0.10, 0.12, 0.10]])
 solution = solve_mirror(inp)
 solution.write_mout("mout_example.nc")
 print(solution.summary())
@@ -60,7 +60,7 @@ and needs `PLEIADES_ROOT` at its top set to a Pleiades checkout at the commit
 named in its docstring; it exits
 with a message otherwise.
 
-The first checks every convergence gate for the rotating ellipse and the
+The second checks every convergence gate for the rotating ellipse and the
 axisymmetric mirror, differentiates rotating-ellipse volume against two fully
 reconverged solves, and writes MOUT plus 3-D, cross-section, `|B|`, residual,
 symmetry, and analytic-direction figures. The figures that the README and
@@ -87,16 +87,14 @@ cross-section, and residual figures.
 python examples/mirror/mirror_free_boundary_beta_scan.py
 ```
 
-The script solves the beta points 0, 10, 50, and 80% (`BETAS` at its top;
-each point takes about a minute on a laptop CPU, so intermediate points are
-left out by default) and writes one MOUT per state, a compact JSON summary,
-restart files, and per-state figures under
-`results/mirror_free_boundary_beta_scan/`, and the beta-scan composite under
-`docs/_static/figures/`. The example's two circular loops (`vmex.mirror.CircularCoils`) are
+The script solves the beta points 0, 10 and 80% (`BETAS` at its top) and
+writes one MOUT per state, a compact JSON summary, restart files, per-state
+figures and the beta-scan composite under
+`results/mirror_free_boundary_beta_scan/`. The example's two circular loops (`vmex.mirror.CircularCoils`) are
 sized to the plasma: radius 0.5 m at z = +/-1.0 m carrying 3.72e5 A each,
 which keeps the central vacuum field of the recorded benchmark geometry
-(about 0.0836 T) with a deeper mirror well. Only the 0 and 10% points are in
-the supported lane; 50 and 80% are extended validation
+(about 0.0836 T) with a deeper mirror well. The 0 and 10% points are in the
+supported lane; the 80% point is extended validation
 ({doc}`/reference/capabilities`).
 
 External fields enter as an ESSOS/SIMSOPT Biot-Savart object, any

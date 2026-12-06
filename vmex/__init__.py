@@ -159,74 +159,34 @@ The ``vmex`` console entry point (``vmec`` is an alias) lives in
 from importlib import import_module as _import_module
 from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
 from importlib.metadata import version as _package_version
-import os as _os
-from pathlib import Path as _Path
 import sys as _sys
 
 from packaging.version import Version as _Version
 
-# Oldest supported versions, equal to the pyproject.toml floors.  SciPy 1.16
-# added the least_squares(callback=) that the optimization examples pass.
-# SciPy 1.16 and JAX 0.7+ need Python 3.11, so Python 3.10 has lower floors.
-_MINIMUM_VERSIONS = (
-    {"scipy": (1, 16), "jax": (0, 9, 2), "jaxlib": (0, 9, 2),
-     "booz_xform_jax": (0, 5, 2), "solvax": (0, 39, 0)}
-    if _sys.version_info >= (3, 11) else
-    {"scipy": (1, 15), "jax": (0, 6, 2), "jaxlib": (0, 6, 2),
-     "booz_xform_jax": (0, 5, 2), "solvax": (0, 39, 0)})
+from ._compat import configure as configure  # public: vmex.configure()
+from ._compat import declared as _declared
+from ._compat import floors as _floors
 
 
 def _check_supported_versions() -> None:
-    """Fail at import, not deep inside an example, on an unsupported stack."""
+    """Fail at import, not deep inside an example, on a core dependency below its pyproject.toml floor."""
     if _sys.version_info < (3, 10):
         raise ImportError(
             f"vmex requires Python >= 3.10 (found {_sys.version.split()[0]}); "
             "install vmex in a Python 3.10+ environment.")
-    for name, minimum in _MINIMUM_VERSIONS.items():
+    for name, required in _floors().items():
         try:
             found = _package_version(name)
         except _PackageNotFoundError:
             continue  # the import below reports a missing package itself
-        if _Version(found).release < minimum:
-            required = ".".join(map(str, minimum))
+        if _Version(found).release < _Version(required).release:
             raise ImportError(
                 f"vmex requires {name} >= {required} (found {found}); "
                 f'run: pip install -U "{name}>={required}"')
 
 
 _check_supported_versions()
-
-from ._compat import configure as configure  # public: vmex.configure()
-
-
-def _source_tree_version() -> str | None:
-    pyproject = _Path(__file__).resolve().parents[1] / "pyproject.toml"
-    if not pyproject.exists():
-        return None
-    in_project = False
-    for raw_line in pyproject.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if line == "[project]":
-            in_project = True
-            continue
-        if in_project and line.startswith("["):
-            return None
-        if in_project and line.startswith("version"):
-            return line.split("=", 1)[1].strip().strip('"')
-    return None
-
-
-try:
-    __version__ = _source_tree_version() or _package_version("vmex")
-except _PackageNotFoundError:  # pragma: no cover - source tree without installed metadata.
-    __version__ = "0+unknown"
-
-# Suppress noisy XLA/PjRt C++ logs (see _compat._configure_jax_environment).
-# Must be set before *any* ``import jax`` in the process; setdefault keeps
-# user overrides working.
-_os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
-_os.environ.setdefault("ABSL_MIN_LOG_LEVEL", "2")
-_os.environ.setdefault("GLOG_minloglevel", "2")
+__version__ = _declared()[0]
 
 # ``import vmex`` changes no ``jax.config`` setting: :func:`configure` applies
 # them, explicitly or on first use of ``vmex.core`` / ``vmex.mirror``.

@@ -16,6 +16,7 @@ fields (raise it below about 1e-7); it agrees with converged NEO_JAX, xneo and D
 Needs the optional ``neoclassical`` extra: ``pip install "vmex[neoclassical]"``.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -26,6 +27,8 @@ from vmex import optimize as opt
 
 # Input deck:
 INPUT_FILE = Path(__file__).resolve().parent / "data" / "input.LandremanPaul2021_QA_lowres"
+# Iterations per multigrid stage; the deck's own 1000 at ns = 50 stop short of the 1115 it needs:
+NITER_ARRAY = [600, 1000, 1200]
 
 # Flux surfaces the effective ripple is evaluated on (linear interpolation in s
 # between the two bracketing half-mesh rows):
@@ -41,7 +44,7 @@ FIGURE_PATH = Path("epsilon_effective.png")
 ### Set up the equilibrium ####################################################
 
 print("Solving the VMEX equilibrium...")
-equilibrium = opt.solve_equilibrium(vj.VmecInput.from_file(INPUT_FILE))
+equilibrium = opt.solve_equilibrium(replace(vj.VmecInput.from_file(INPUT_FILE), niter_array=NITER_ARRAY))
 
 ### Compute the effective ripple ##############################################
 

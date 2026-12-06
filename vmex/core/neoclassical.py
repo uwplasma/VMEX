@@ -4,7 +4,7 @@ The physics lives in :func:`neo_jax.effective_ripple_3_2` (Nemov et al., Phys. P
 (1999), as bounce integrals along Boozer field lines; differentiable in forward and reverse mode).
 This module is the adapter: solver state or wout to Boozer tables, linear interpolation in ``s``
 between the two half-mesh rows that bracket each surface, and the NEO transport screen.
-Needs ``neo-jax >= 1.3.1`` (``pip install "vmex[neoclassical]"``).
+Needs ``neo-jax`` (``pip install "vmex[neoclassical]"``).
 """
 
 from __future__ import annotations
@@ -25,13 +25,9 @@ __all__ = [
 def _neo_imports():
     from .._compat import require_optional
 
-    require_optional("neo-jax", "effective ripple")
-    try:
-        from neo_jax import NeoConfig, run_neo
-    except ImportError as exc:  # pragma: no cover - optional dependency
-        raise ImportError(
-            "effective ripple requires NEO_JAX; install VMEX with "
-            "`pip install vmex[neoclassical]`") from exc
+    require_optional("neo-jax", "effective ripple and the fast-ion proxies")
+    from neo_jax import NeoConfig, run_neo
+
     return NeoConfig, run_neo
 
 
@@ -46,6 +42,7 @@ def _bracket(s_half, surfaces):
 
 def epsilon_effective_3_2_from_boozer(booz, budget=None, *, mode_first=None):
     """``(s, epsilon_eff**(3/2))`` of a NEO-style Boozer mapping (``nfp_b``, ``ixm_b``, ..., ``s_b``)."""
+    _neo_imports()
     from neo_jax import booz_xform_to_boozerdata_jax, effective_ripple_3_2
 
     data = booz_xform_to_boozerdata_jax(booz, mode_first=mode_first, mode_indices=np.arange(len(booz["ixm_b"])))
@@ -92,9 +89,12 @@ def epsilon_effective_3_2_from_state(state, rt, surfaces: Sequence[float] = (0.2
 
 def epsilon_effective_3_2_from_wout(wout, surfaces: Sequence[float] = (0.2, 0.4, 0.6, 0.8, 0.95), *,
                                     mboz: int = 12, nboz: int = 9, budget=None):
-    """``epsilon_eff**(3/2)`` at ``surfaces`` from a (VMEX or VMEC) ``wout``, interpolated like the state route."""
+    """``epsilon_eff**(3/2)`` at ``surfaces`` from a (VMEX or VMEC) ``wout`` or its path, interpolated like the state route."""
     from booz_xform_jax import Booz_xform
 
+    from .wout import read_wout
+
+    wout = wout if hasattr(wout, "nfp") else read_wout(wout)
     bx = Booz_xform(verbose=0, mboz=int(mboz), nboz=int(nboz))
     bx.read_wout_data(wout)
     rows, lo, hi, w = _bracket(np.asarray(bx.s_in, float), surfaces)

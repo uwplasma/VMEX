@@ -346,8 +346,8 @@ def zero_m1_z_force(force: SpectralForce, enabled: Array) -> SpectralForce:
 
     VMEC2000: ``residue.f90`` (``constrain_m1``: ``IF (fsqz < FThreshold .OR.
     iter2 < 2) gcz = 0``).  ``enabled`` is a traced scalar (bool or 0/1 float,
-    typically :func:`m1_zero_condition`), so no retracing occurs when the
-    condition flips.
+    typically :func:`m1_zero_condition`), or one value per ``n``, so no
+    retracing occurs when the condition flips.
     """
     updates: dict[str, Array] = {}
     for name in ("force_Z_cs", "force_Z_cc"):
@@ -362,13 +362,13 @@ def zero_m1_z_force(force: SpectralForce, enabled: Array) -> SpectralForce:
     return replace(force, **updates) if updates else force
 
 
-def hold_m1_family(state, source, modes: ModeTable, *, lasym: bool):
+def hold_m1_family(state, source, modes: ModeTable, *, lasym: bool, n0: bool = True):
     """``state`` with the m=1 constrained coordinate taken from ``source``.
 
     ``(Rss - Zcs)/2`` (lasym: ``(Rsc - Zcc)/2``, all n), whose force
     :func:`zero_m1_z_force` zeroes: the antisymmetric ``Z_sin`` part of each
-    ``(+n, -n)`` pair (lasym: the symmetric ``Z_cos`` part, and the
-    ``n = 0`` entry, which at finite mpol moves the surfaces too).
+    ``(+n, -n)`` pair (lasym: the symmetric ``Z_cos`` part, and, with ``n0``,
+    the ``n = 0`` entry, which at finite mpol moves the surfaces too).
     """
     m, n = np.asarray(modes.m, dtype=int), np.asarray(modes.n, dtype=int)
     index = {(a, b): k for k, (a, b) in enumerate(zip(m, n))}
@@ -382,7 +382,7 @@ def hold_m1_family(state, source, modes: ModeTable, *, lasym: bool):
     out = {"Z_sin": take(state.Z_sin, source.Z_sin, -1.0)} if pos.size else {}
     if lasym:
         z_cos = take(state.Z_cos, source.Z_cos, 1.0) if pos.size else jnp.asarray(state.Z_cos)
-        out["Z_cos"] = z_cos.at[:, index[(1, 0)]].set(jnp.asarray(source.Z_cos)[:, index[(1, 0)]])
+        out["Z_cos"] = z_cos.at[:, index[(1, 0)]].set(jnp.asarray((source if n0 else state).Z_cos)[:, index[(1, 0)]])
     return replace(state, **out) if out else state
 
 
@@ -589,23 +589,20 @@ def apply_radial_preconditioner(
     """Solve the R and Z radial tridiagonal systems against all force blocks.
 
     VMEC2000: ``scalfor.f`` applied to ``gcr`` (with the ``arm/ard/brm/brd/
-    crd`` matrices) and ``gcz`` (``azm/azd/bzm/bzd``); each parity family is
-    solved in one batched :func:`vmex.core.preconditioner.scalfor` call.
-    Lambda blocks pass through (see :func:`apply_lambda_preconditioner`).
+    crd`` matrices) and ``gcz`` (``azm/azd/bzm/bzd``); both families and all
+    parity channels are solved in one batched
+    :func:`vmex.core.preconditioner.scalfor` call.  Lambda blocks pass
+    through (see :func:`apply_lambda_preconditioner`).
     """
+    pairs = [p for p in zip(_R_BLOCKS, _Z_BLOCKS) if getattr(force, p[0]) is not None]
     updates: dict[str, Array] = {}
     safe = jnp.asarray(True)
-    for names, matrices in ((_R_BLOCKS, matrices_R), (_Z_BLOCKS, matrices_Z)):
-        present = [name for name in names if getattr(force, name) is not None]
-        if not present:
-            continue
-        stacked = jnp.stack([jnp.asarray(getattr(force, name)) for name in present], axis=-1)
-        solved, block_safe = scalfor(
-            stacked, matrices, jmax=jmax, return_safe=True
-        )
-        safe = safe & block_safe
-        for idx, name in enumerate(present):
-            updates[name] = solved[..., idx]
+    if pairs:
+        stacked = jnp.stack([jnp.stack([jnp.asarray(getattr(force, name)) for name in pair], axis=-1)
+                             for pair in pairs], axis=-1)
+        matrices = TridiagonalMatrices(*(jnp.stack(rz, axis=-1) for rz in zip(matrices_R, matrices_Z)))
+        solved, safe = scalfor(stacked, matrices, jmax=jmax, return_safe=True)
+        updates = {name: solved[..., k, i] for i, pair in enumerate(pairs) for k, name in enumerate(pair)}
     result = replace(force, **updates)
     return (result, safe) if return_safe else result
 

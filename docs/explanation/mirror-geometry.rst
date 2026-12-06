@@ -91,9 +91,6 @@ All theta samples at the magnetic axis denote one physical point. Writing
 The solver eliminates the axis stream function with this condition and
 includes its geometry dependence in variational and implicit derivatives.
 Axis ``|B|`` nonuniformity is stored as a separate axis-uniformity diagnostic.
-An earlier version lacked this condition and let ``|B|`` vary over theta at
-``s=0``; the canonical fixed-open records were regenerated with the regular
-axis, and shaped values from before the change are invalid.
 
 The complete nested radial profile at each cut is prescribed by the initial
 state and remains fixed during primal and implicit solves. A state built only
@@ -174,14 +171,13 @@ mirrors and the circuit-averaged section for closed hybrids
 minor-radius scale, so :math:`B^2/(\mu_0 a)` is the magnitude of the
 competing equilibrium forces, and every lane has one structural ``a``.
 
-The earlier normalization used the device length ``L`` (cap-to-cap extent for
-open mirrors, axis arc length for the closed racetrack). That number is
-linear in an arbitrary length, so lanes with different ``L/a`` cannot be
-compared by it, and the long closed racetrack reads much worse than an open
-mirror with a lower absolute force density. It remains available as the
-secondary ``device_normalized_rms`` diagnostic. **The committed
-``benchmarks/mirror_*.json`` records quote the device-length normalization**;
-they are historical evidence and are not rewritten under the new one.
+The device-length normalization (``L``: cap-to-cap extent for open mirrors,
+axis arc length for the closed racetrack) is linear in an arbitrary length, so
+lanes with different ``L/a`` cannot be compared by it, and the long closed
+racetrack reads much worse than an open mirror with a lower absolute force
+density. It is the secondary ``device_normalized_rms`` diagnostic. **The
+committed ``benchmarks/mirror_*.json`` records quote the device-length
+normalization.**
 
 Gate evaluation reports zones rather than a single folded number:
 :func:`vmex.mirror.forces.force_gate_zones` returns the all-volume, bulk,
@@ -290,9 +286,7 @@ the corrected-cut solve reaches variational residual ``3.101e-16``, weak
 residual ``3.11e-16``, and divergence ``7.22e-15``, but its strong force is
 ``1.09`` all-volume, ``0.175`` bulk, and ``2.272`` end collar, and the
 record's ``straight_field_line_independent_strong_force`` gate is ``false``.
-The pre-corrected-cut SFLM refinement ladder was removed from the record
-because it no longer reproduces the current boundary condition; no refinement
-evidence for the corrected cuts is recorded. The capability contract lists
+No refinement evidence for the corrected cuts is recorded. The capability contract lists
 broader straight-field-line validation as incomplete.
 
 .. image:: /_static/figures/mirror_fixed_boundary_3d.webp
@@ -437,8 +431,8 @@ The racetrack axis and rotating section are constructed at that base control
 count and then exactly refined (``refine_periodic_uniform``, dyadic and
 curve-preserving to roundoff) to the solve ``coefficient_count``, so the
 junction-transition width is held fixed while the equilibrium resolution
-increases. The default ``axis_coefficient_count=None`` keeps the legacy
-behaviour of building the geometry in the solve basis.
+increases. The default ``axis_coefficient_count=None`` builds the geometry in
+the solve basis.
 
 Under the frozen junction, the full-lane test
 ``test_stellarator_mirror_frozen_junction_force_ladder_converges``
@@ -465,11 +459,10 @@ device-normalized strong force plateaus at ``0.5733 -> 0.356 -> 0.333``, above
 ``(ns, mpol) = (7, 4)`` lowers it to ``0.2271``; the ``(9, 5)`` rung was stopped
 at the resource gate.
 
-Those historical threshold comparisons use the device-length units, not the
-current minor-radius normalization described above. Reproducing the 16-control
-case with the current diagnostic gives ``0.57328`` in device units and
-``0.0069421`` in minor-radius units. A coarse-grid value below the current
-nominal threshold does not establish radial convergence or an independent
+Those threshold comparisons use the device-length units, not the
+minor-radius normalization described above. The 16-control case gives
+``0.57328`` in device units and ``0.0069421`` in minor-radius units. A
+coarse-grid value below the nominal threshold does not establish radial convergence or an independent
 continuum-force certificate; the rotating lane remains in extended validation.
 
 A beta-zero ablation at ``ns=5``, ``mpol=3``, 32 controls (same record) localizes
@@ -561,6 +554,23 @@ Fourier side of the comparison is the axis-representation accuracy above.
 
 Implicit gradients
 ------------------
+
+The implicit derivatives hold at the root of the residual, and their error is
+proportional to the residual left at the linearization point; a state that
+only meets ``ftol`` can sit off the root along the stiff stream-function
+directions. ``spline_fixed_boundary_adjoint``, ``spline_fixed_boundary_tangent``
+and ``free_boundary_adjoint`` therefore Newton-refine the state they are given
+(at most three preconditioned Newton steps on ``grad E / |E|`` or the coupled
+residual) until ``max|F|`` is below ``refine_tol`` (default ``1e-10``, as in
+the toroidal lane), and raise ``VmecConvergenceError`` when it stays above;
+``refine_tol=inf`` differentiates the unrefined state. On a nonaxisymmetric
+spline mirror the adjoint gains about ``1e-4`` at ``ftol = 1e-8`` (``|F|``
+``3.8e-9``) and little at ``ftol = 1e-12``. The forward solvers do not refine
+by default; finite-difference checks of these derivatives must pass a finite
+``refine_tol`` to ``solve_fixed_boundary`` or ``solve_free_boundary`` (or use a
+very tight ``ftol``): re-solves stopped at ``ftol = 1e-12`` scatter by
+``1.5e-5`` in ``d(radius)/d(flux)``, refined ones agree with the adjoint to
+``2e-9`` (``tests/mirror/test_implicit.py``).
 
 Fixed boundary
 ~~~~~~~~~~~~~~
@@ -763,7 +773,7 @@ as a VMEX deck (the coils are :class:`vmex.mirror.CircularCoils`, whose
 vacuum ``B(0) = 0.0836001422205 T`` matches Pleiades to all printed digits).
 Solved from vacuum through 1, 3 and 10 % central beta, the on-axis midplane
 ratio ``B(beta)/B_vac`` against the finest Pleiades grid (51 x 101) is
-(measured 2026-09-27):
+(``benchmarks/pleiades_two_coil_mirror.json``, 2026-09-28):
 
 .. list-table::
    :header-rows: 1
@@ -810,7 +820,7 @@ compatibility projection, and the Duffy-collocation discretization are derived
 in :doc:`/explanation/mirror-boundary-conditions`; this section records
 implementation choices.
 
-:func:`vmex.mirror.build_closed_mirror_surface` closes a star-shaped lateral
+:func:`vmex.mirror.exterior.build_closed_mirror_surface` closes a star-shaped lateral
 LCFS with disks at both fixed-flux cuts. It stores outward ``n dA`` directly,
 including quadrature weights, so the disk center is regular and no unit-normal
 division enters geometric identities. For axisymmetric equilibrium grids, which
@@ -872,7 +882,7 @@ Nonaxisymmetric free boundary (deferred)
 evidence. A three-grid study reached roundoff nonlinear residuals, but the
 center ``m=1`` observable changed by ``81.3%`` (beta 0) and ``72.7%`` (beta
 50%) between grids, and the beta-pair wall time grew from ``293 s`` to
-``2995 s`` (NVIDIA RTX A4000). Those states also predate the corrected
-magnetic-axis regularity map, so the theta-dependent exterior was removed
-rather than presented as an equilibrium model. The fixed-boundary rotating
+``2995 s`` (NVIDIA RTX A4000). Those states also predate the
+magnetic-axis regularity map, so VMEX offers no nonaxisymmetric
+free-boundary equilibrium model. The fixed-boundary rotating
 ellipse remains the release-candidate nonaxisymmetric case.
