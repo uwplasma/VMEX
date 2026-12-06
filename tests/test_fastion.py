@@ -14,9 +14,14 @@ jax.config.update("jax_enable_x64", True)
 
 import jax.numpy as jnp  # noqa: E402
 
-pytest.importorskip("neo_jax.fastion")
-
-from neo_jax.fastion import FastIonBudget  # noqa: E402
+# A module-level importorskip would leave this manifest-owned module with no
+# collected tests; without neo-jax every test collects and skips instead.
+try:
+    from neo_jax.fastion import FastIonBudget
+except ImportError:
+    FastIonBudget = None
+pytestmark = pytest.mark.skipif(
+    FastIonBudget is None, reason='needs neo-jax with neo_jax.fastion (pip install "vmex[neoclassical]")')
 
 from vmex.core import fastion  # noqa: E402
 from vmex.core import implicit as im  # noqa: E402
@@ -24,7 +29,8 @@ from vmex.core import optimize as opt  # noqa: E402
 from vmex.core.input import VmecInput  # noqa: E402
 
 DATA = Path(__file__).resolve().parents[1] / "examples" / "data"
-FAST = FastIonBudget(n_lines=8, n_transits=2, nodes_per_period=16, n_panel=16, n_level=24, n_well=24, n_dense=48)
+FAST = FastIonBudget and FastIonBudget(
+    n_lines=8, n_transits=2, nodes_per_period=16, n_panel=16, n_level=24, n_well=24, n_dense=48)
 
 
 @pytest.fixture(scope="module")
