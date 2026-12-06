@@ -147,7 +147,8 @@
       "tests/test_gpu_ci.py::test_bounce_action_cpu_gpu_parity",
       "tests/test_gpu_ci.py::test_j_invariant_qi_cpu_gpu_parity",
       "tests/test_gpu_ci.py::test_maximum_j_cpu_gpu_parity",
-      "tests/test_gpu_ci.py::test_trapped_fraction_value_and_gradient_cpu_gpu_parity"
+      "tests/test_gpu_ci.py::test_trapped_fraction_value_and_gradient_cpu_gpu_parity",
+      "tests/test_gpu_ci.py::test_max_elongation_forward_and_reverse_agree_on_gpu"
     ],
     "pr-device": [
       "tests/test_device.py::test_fixed_boundary_builds_runtime_in_device_context",
