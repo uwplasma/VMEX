@@ -117,6 +117,37 @@ def ripple_backend():
         pytest.skip("the effective ripple needs neo-jax >= 1.3.0")
 
 
+# Boozer spectrum (m, n, rmnc, zmns, pmns, bmnc) at s = 0.5167 of a VMEX vacuum nfp-2 rotating
+# ellipse (iota -0.4353, G 0.38124), modes above 3e-4 of the scale: NEO_JAX's ripple fixture.
+_ELLIPSE = np.array([
+    [0, 0, 0.988037, 0, 0, 0.388487], [0, 2, 0.00781733, 0.00911013, -0.0379064, -0.0359204],
+    [0, 4, 0.000418375, 0.000470882, -0.000776431, -0.000125817],
+    [1, -4, -0.00242679, 0.00249772, 0.000350747, -0.000728539],
+    [1, -2, -0.0725502, 0.0747082, 0.00374059, 0.0273099], [1, 0, 0.14196, 0.136507, 0.0010667, -0.0549356],
+    [1, 2, 0.00296567, 0.00292691, 0.00020754, 0.00162111],
+    [2, -4, -0.000789165, 0.000880493, -0.000203746, 0.000928289],
+    [2, -2, -0.00450822, 0.00603275, -0.00585279, 0.00334922],
+    [2, 0, 0.00981424, 0.0096041, 0.000220597, -0.000148174],
+    [2, 2, 0.000320966, 0.000318745, 3.22442e-06, 6.38087e-06],
+    [3, -4, 0.000255906, -0.000202594, -0.000426001, 0.000602964],
+    [3, -2, -9.80859e-05, 0.000737531, -3.81332e-05, -0.000327609],
+    [3, 0, 0.000677839, 0.000670578, 1.27915e-05, 1.33665e-05]])
+
+
+def test_rotating_ellipse_ripple_matches_fortran_neo(ripple_backend):
+    """Fortran NEO (xneo, 128 x 128 spline, acc_req 1e-3) gives 1.6702e-2.
+
+    Reference from NEO_JAX ``tests/unit/test_ripple.py``, middle surface of its ``boozer_ellipse_nfp2``
+    fixture; the 14-mode truncation changes the value by 0.02 %.  DESC's own fit of the equilibrium gives
+    1.6863e-2 (0.96 % above xneo; not computed from this spectrum)."""
+    t = _ELLIPSE
+    booz = {"nfp_b": 2, "ns_b": 1, "ixm_b": t[:, 0], "ixn_b": t[:, 1], "iota_b": np.array([-0.43531341]),
+            "buco_b": np.zeros(1), "bvco_b": np.array([0.38123924]), "s_b": np.array([0.51666667]),
+            **{k: t[:, i, None] for i, k in enumerate(("rmnc_b", "zmns_b", "pmns_b", "bmnc_b"), 2)}}
+    value = float(neoclassical.epsilon_effective_3_2_from_boozer(booz, mode_first=True)[1][0])
+    np.testing.assert_allclose(value, 1.6702e-2, rtol=1e-2)
+
+
 @pytest.fixture(scope="module")
 def qa_equilibrium(ripple_backend):
     import vmex as vj

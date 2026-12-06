@@ -36,7 +36,7 @@ import json
 import re
 import sys
 import warnings
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field as dataclass_field, fields, replace
 from itertools import product
 from pathlib import Path
 from typing import Any, Dict, List, Tuple, Union
@@ -574,6 +574,22 @@ def _indata_values(
     return list(scalars.get(name, ())) + list(indexed.get(name, {}).values())
 
 
+def _caller_level() -> int:
+    """``stacklevel`` that points a warning, raised by the calling function, at the first frame outside vmex."""
+    frame, level = sys._getframe(1), 1
+    while frame.f_back is not None and frame.f_globals.get("__name__", "").startswith("vmex."):
+        frame, level = frame.f_back, level + 1
+    return level
+
+
+def _unknown_names(unknown, known) -> str:
+    """``unknown`` names, each with the closest known spelling when there is one."""
+    import difflib
+
+    return ", ".join(name + "".join(f" (did you mean {match}?)" for match in difflib.get_close_matches(name, known, 1))
+                     for name in unknown)
+
+
 def _validate_indata_modes(
     scalars: Dict[str, List[Scalar]],
     indexed: Dict[str, Dict[Tuple[int, ...], Scalar]],
@@ -588,7 +604,7 @@ def _validate_indata_modes(
 
     unknown = sorted((set(scalars) | set(indexed)) - _KNOWN_INDATA_NAMES)
     if unknown:
-        raise ValueError("unknown INDATA variable(s): " + ", ".join(unknown))
+        raise ValueError("unknown INDATA variable(s): " + _unknown_names(unknown, _KNOWN_INDATA_NAMES))
 
     def first(name: str, default: Scalar) -> Scalar:
         values = scalars.get(name)
@@ -760,10 +776,12 @@ def _validate_json_modes(data: Dict[str, Any]) -> None:
     known = (field_names | {"adiabatic_index", "free_boundary_method"}
              | set(_JSON_DEFAULT_ONLY) | set(_JSON_ANY_VALUE)
              | {"mpol_geometry", "ntor_geometry", "lambda_precondition_checkerboard_terms"})
+    if "dofs_curves" in data:
+        raise ValueError("this is an ESSOS coils file, not a VMEC input; pass it as --coils with an LFREEB = T deck")
     unknown = sorted(set(data) - known)
     if unknown:
         raise ValueError(
-            "unknown structured JSON input key(s): " + ", ".join(unknown)
+            "unknown structured JSON input key(s): " + _unknown_names(unknown, known)
         )
 
 
@@ -859,6 +877,8 @@ class VmecInput:
     fgiveup: float = 30.0        #: give-up factor on ftol (lgiveup)
     lambda_m0_floor: float | None = None  #: radial m=0 lambda preconditioner floor (None: diagonal)
     position_nmax: int = 0           #: highest helical harmonic controlled (0 = uniform B_Z only)
+    #: directory of the file this input was read from (relative MGRID_FILE lookup); not compared or written
+    source_dir: Any = dataclass_field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         set_ = object.__setattr__
@@ -873,8 +893,14 @@ class VmecInput:
                      "gamma", "spres_ped", "curtor", "bloat",
                      "prec2d_threshold"):
             set_(self, name, float(getattr(self, name)))
-        for name in ("pmass_type", "pcurr_type", "piota_type"):
+        from .profiles import _PCURR_KINDS, _PIOTA_KINDS, _PMASS_KINDS
+
+        for name, kinds in (("pmass_type", _PMASS_KINDS), ("pcurr_type", _PCURR_KINDS),
+                            ("piota_type", _PIOTA_KINDS)):
             set_(self, name, str(getattr(self, name)).strip().lower())
+            if getattr(self, name) not in kinds:
+                raise ValueError(f"{name.upper()} = {getattr(self, name)!r} is not implemented; "
+                                 f"supported: {', '.join(sorted(kinds))}")
         set_(self, "precon_type", str(self.precon_type).strip())
         set_(self, "mgrid_file", str(self.mgrid_file).strip())
         set_(self, "restart_wout", str(self.restart_wout).strip())
@@ -963,6 +989,8 @@ class VmecInput:
         if not isinstance(other, VmecInput):
             return NotImplemented
         for f in fields(self):
+            if not f.compare:
+                continue
             a, b = getattr(self, f.name), getattr(other, f.name)
             if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
                 if not (np.shape(a) == np.shape(b) and np.array_equal(a, b)):
@@ -1042,8 +1070,11 @@ class VmecInput:
         path = Path(path)
         text = toml_as_json(path, path.read_text())
         if path.suffix.lower() == ".json" or text.lstrip()[:1] == "{":
-            return cls.from_json_text(text)
-        return cls.from_indata_text(text)
+            inp = cls.from_json_text(text)
+        else:
+            inp = cls.from_indata_text(text)
+        object.__setattr__(inp, "source_dir", path.resolve().parent)
+        return inp
 
     @classmethod
     def from_wout(cls, source) -> "VmecInput":
@@ -1182,6 +1213,16 @@ class VmecInput:
         """Build from ``&INDATA`` namelist text (VMEC2000 read_indata_namelist)."""
         scalars, indexed = _read_indata_text(text)
         _validate_indata_modes(scalars, indexed)
+        booz = re.search(r"^[ \t]*&\s*BOOZ_XFORM_JAX\b(.*?)^[ \t]*/", text, re.I | re.M | re.S)
+        if booz and re.search(r"\bLBOOZ\s*=\s*\.?T", re.sub(r"!.*", "", booz.group(1)), re.I):
+            warnings.warn("LBOOZ = T in &BOOZ_XFORM_JAX is not read: the solve writes no Boozer file; run "
+                          "vmex --booz (with --mbooz, --nbooz, --booz-surfaces) on the input or its wout",
+                          RuntimeWarning, stacklevel=_caller_level())
+        mgrid = str(scalars.get("MGRID_FILE", ["NONE"])[0]).strip().strip("'\"").upper()
+        if bool(scalars.get("LFREEB", [False])[0]) and mgrid == "NONE":
+            warnings.warn("LFREEB = T with MGRID_FILE = 'NONE' solves with a fixed boundary, as VMEC2000 does; "
+                          "for a free boundary set MGRID_FILE, or MGRID_FILE = 'DIRECT_COILS' with vmex --coils",
+                          RuntimeWarning, stacklevel=_caller_level())
 
         def get(name: str, default=None):
             values = scalars.get(name)
@@ -1431,6 +1472,8 @@ class VmecInput:
 
         data: Dict[str, Any] = {}
         for f in fields(self):
+            if not f.compare:
+                continue
             value = getattr(self, f.name)
             if f.name in ("rbc", "zbs", "rbs", "zbc"):
                 data[f.name] = sparse(value)

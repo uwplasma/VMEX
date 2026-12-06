@@ -61,7 +61,7 @@ stated in the row is validated; ``—`` means no public path.
      - limited
      - limited
      - supported
-     - Forward NESTOR and exterior fields are supported. An experimental CPU reverse-mode path differentiates the reconverged VMEC--NESTOR root with direct ESSOS coil parameters; cold compile time, GPU memory, and failed-trial recovery are not yet ready for routine use. Evidence: `test_freeboundary.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_freeboundary.py>`__, `test_freeboundary_implicit.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_freeboundary_implicit.py>`__, `test_virtual_casing_physics.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_virtual_casing_physics.py>`__, `test_examples.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_examples.py>`__.
+     - Forward NESTOR and exterior fields are supported. An experimental reverse-mode path differentiates the Newton-anchored VMEC--NESTOR root with direct ESSOS coil parameters; with device="auto" eager calls run on the GPU when recommended_device picks it and on the CPU under jit. Cold compile time, GPU memory, and failed-trial recovery are not yet ready for routine use. Evidence: `test_freeboundary.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_freeboundary.py>`__, `test_freeboundary_implicit.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_freeboundary_implicit.py>`__, `test_virtual_casing_physics.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_virtual_casing_physics.py>`__, `test_examples.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_examples.py>`__.
    * - toroidal
      - stellarator / tokamak
      - free
@@ -74,7 +74,7 @@ stated in the row is validated; ``—`` means no public path.
      - limited
      - limited
      - supported
-     - Forward solve and NESTOR WOUT fields are supported; the experimental CPU current/field VJP has independent re-solve checks for selected observables, with the same workflow limitations as the symmetric path. Evidence: `test_lasym_free_convergence.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_lasym_free_convergence.py>`__, `test_freeboundary_implicit.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_freeboundary_implicit.py>`__, `test_gpu_ci.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_gpu_ci.py>`__.
+     - Forward solve and NESTOR WOUT fields are supported; the experimental reverse-mode current/field VJP has independent re-solve checks for selected observables, with the same workflow limitations as the symmetric path. Evidence: `test_lasym_free_convergence.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_lasym_free_convergence.py>`__, `test_freeboundary_implicit.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_freeboundary_implicit.py>`__, `test_gpu_ci.py <https://github.com/uwplasma/VMEX/blob/main/tests/test_gpu_ci.py>`__.
    * - open mirror
      - axisymmetric
      - fixed

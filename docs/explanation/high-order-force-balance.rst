@@ -1,7 +1,7 @@
 High-order strong-force balance
 ===============================
 
-VMEX's legacy solver establishes stationarity of the discrete VMEC energy on
+VMEX's VMEC-style solver establishes stationarity of the discrete VMEC energy on
 a staggered, uniform ``s`` mesh.  A small ``FSQR/FSQZ/FSQL`` certifies those
 projected discrete equations; it does not bound the continuum force
 ``J x B - grad(p)``.  The optional polish keeps that fast solver as the
@@ -20,7 +20,7 @@ The continuous coordinates are ``(rho, theta, zeta)``, ``rho = sqrt(s)``, with
    q_{mn}(s) = \sum_k c_{kmn} B_k(s),
 
 with clamped B-splines ``B_k`` (quintic in the polish).  The analytic factor
-``rho**abs(m)`` gives exact magnetic-axis regularity.  The lift from the legacy
+``rho**abs(m)`` gives exact magnetic-axis regularity.  The lift from the VMEC
 state undoes VMEX's ``m=1`` constrained variables and Fourier normalization,
 keeps the magnetic axis and the fixed boundary exact, and removes the lambda
 ``(0,0)`` gauge coefficient structurally.
@@ -114,13 +114,12 @@ Scope and cost
 The polish covers fixed-boundary axisymmetric decks with prescribed pressure
 and iota (``NCURR = 0``, ``GAMMA = 0``, ``LASYM = F``).  On
 ``input.shaped_tokamak_pressure`` it certifies ``|F|/F* = 7.1e-6`` and
-``eta = 1.3e-10`` in 68 s end to end with an empty compilation cache and 32 s
-with a populated one (the ordinary solve alone takes about 5 s).  The polished
+``eta = 1.3e-10``.  The polished
 WOUT samples the native state on enough radial surfaces to resolve the
 narrowest inserted span and widens ``MPOL`` to hold the padded modes, so the
-file carries the certified state.  Non-axisymmetric equilibria need a
-matrix-free Gauss--Newton on the same ``A = D S`` structure and are future
-work.
+file carries the certified state.  Certified polishing of non-axisymmetric
+equilibria would need a matrix-free Gauss--Newton on the same ``A = D S``
+structure; the 3-D prescribed-current polish has no stationarity certificate.
 
 The same two WOUT files through ``vmex --plot``. The summary's
 ``<|F|>/<|grad(B^2/2mu0)|>`` falls from 3.9e-4 to 7.7e-6.
