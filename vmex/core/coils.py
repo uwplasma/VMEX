@@ -169,9 +169,6 @@ def optimize_coils(source: Any, *, coils_per_half_period: int = COILS_PER_HALF_P
     _one_host_device()
     import essos.objective_functions as of
 
-    if not (hasattr(of, "optimize_coils_for_wout") and hasattr(of, "coil_separation")):
-        raise ImportError("coil optimization needs an ESSOS with optimize_coils_for_wout and exact coil separation "
-                          "(uwplasma/ESSOS#297 and #294); run: pip install -U essos")
     from .tracing import _COMPILE_S, _compile_listener, essos_vmec_field
     from .wout import read_wout
 

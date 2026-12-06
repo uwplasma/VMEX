@@ -114,8 +114,9 @@ alfven = [
 # essos_tracing_fields needs (ESSOS #159).
 # 0.21.0: Boozer |B| from an angle table and stopped particles dropped across
 # devices, which `vmex --trace` relies on for its speed (ESSOS #165).
+# 0.24.0: `from_booz_xform(dpsi_ds=...)` and `optimize_coils_for_wout`.
 coils = [
-  "essos>=0.22.0",
+  "essos>=0.24.0",
 ]
 # Everything the examples and the documented workflows need, so a reader does
 # not have to assemble the list themselves.

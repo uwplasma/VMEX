@@ -22,16 +22,7 @@ from vmex import _compat
 from vmex.core import cli
 from vmex.core.coils import default_targets
 
-def _has_coil_separation() -> bool:
-    if importlib.util.find_spec("essos") is None:
-        return False
-    import essos.objective_functions as objective_functions
-
-    return hasattr(objective_functions, "coil_separation") and hasattr(objective_functions, "optimize_coils_for_wout")
-
-
-needs_essos = pytest.mark.skipif(not _has_coil_separation(),
-                                 reason="needs ESSOS with optimize_coils_for_wout and exact coil separation")
+needs_essos = pytest.mark.skipif(importlib.util.find_spec("essos") is None, reason="requires ESSOS")
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
 QA_DECK = DATA_DIR / "input.LandremanPaul2021_QA_lowres"
@@ -235,18 +226,6 @@ def test_coils_name_the_pip_command_without_essos(tmp_path, monkeypatch):
         assert "MISSING OR OUTDATED OPTIONAL DEPENDENCY" in buffer.getvalue()
         assert 'pip install' in buffer.getvalue() and "essos>=" in buffer.getvalue()
         monkeypatch.undo()
-
-
-@needs_essos
-def test_an_essos_without_exact_coil_separation_is_named(qa_wout, tmp_path, monkeypatch):
-    import essos.objective_functions as objective_functions
-
-    monkeypatch.delattr(objective_functions, "coil_separation")
-    buffer = io.StringIO()
-    with contextlib.redirect_stdout(buffer):
-        rc = cli.main([str(qa_wout), "--coils", "--outdir", str(tmp_path), "--quiet"])
-    assert rc != 0
-    assert "exact coil separation" in buffer.getvalue() and "pip install -U essos" in buffer.getvalue()
 
 
 def _missing(name):
