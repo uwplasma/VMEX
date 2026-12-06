@@ -897,9 +897,8 @@ def test_block_response_cpu_gpu_parity():
 def test_free_boundary_edge_response_cpu_gpu_parity():
     """NESTOR's dense edge response is the same on the CPU and the GPU.
 
-    The response needs no equilibrium, so the initial guess serves.  A
-    ``jax.linearize`` of the vacuum program on JAX 0.11 GPU builds gives a
-    value 5 % and a Jacobian 9 % off here.
+    The response needs no equilibrium, so the initial guess serves.  Built
+    with ``jax.linearize`` on JAX 0.11 GPU builds, it is 5 % off here.
     """
     from vmex.core import freeboundary_implicit as fbi
 
