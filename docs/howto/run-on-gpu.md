@@ -14,7 +14,7 @@ JAX 0.11 GPU builds return wrong `jax.linearize` values for some programs; use J
 
 | What | Automatic behaviour | Change it with |
 | --- | --- | --- |
-| CPU or GPU for a solve stage | `auto`: 3-D stages on the GPU from `ns * mnmax * nznt` = 100 000 with 32 or more surfaces (1 000 000 below), axisymmetric stages and smaller work on the CPU; back on the CPU if the GPU runs out of memory ({ref}`gpu-auto-rule`) | `device="cpu"` / `"gpu"` / a `jax.Device`; `--device`; `JAX_PLATFORMS=cpu` or `jax.default_device(...)` turn `auto` off |
+| CPU or GPU for a solve stage | `auto`: GPU for 32 to 256 surfaces from `ns * mnmax * nznt` = 100 000, and for fewer surfaces from 500 000; CPU otherwise; said once per process with the reason. A call whose GPU runs out of memory reruns on the CPU with a warning ({ref}`gpu-auto-rule`) | `device="cpu"` / `"gpu"` / a `jax.Device`; `--device`; `JAX_PLATFORMS=cpu` or `jax.default_device(...)` turn `auto` off |
 | Which GPU | the process's first local GPU | `device=jax.local_devices(backend="gpu")[i]`, `CUDA_VISIBLE_DEVICES` |
 | Ensembles with several GPUs | `solve_ensemble` deals the members over the process's GPUs when it sees two or more, the first member is GPU-sized, and no other task of the Slurm step sees the same GPUs without `jax.distributed`; every result comes back on the first device | `devices=[...]`; `device=` (no spreading) |
 | Several processes (`jax.distributed`) | each process uses only its own devices; one equilibrium is never split over devices | one task per GPU (`srun --gpus-per-task=1`) |
@@ -38,45 +38,49 @@ against finite differences on CPU threads (`gpu_jacobian_optimization.py`).
 (gpu-auto-rule)=
 ## How `auto` chooses
 
-A 3-D solve stage goes to the GPU when its per-iteration work `ns * mnmax * nznt`
-(radial surfaces x Fourier modes x angular grid points) is at least 100 000 and it has
-at least 32 surfaces, or when the work is at least 1 000 000. An axisymmetric stage
-(one toroidal plane) stays on the CPU. A GPU pays a fixed cost per kernel launch and
-per solve, and its radial sweeps are sequential, so it gains only when each surface
-carries enough angular and spectral work and the solve is long enough to repay it.
-If the GPU runs out of memory (another process may hold it), the stage reruns on the
-CPU with a warning.
+A solve stage with 32 to 256 radial surfaces goes to the GPU when its per-iteration
+work `ns * mnmax * nznt` (surfaces x Fourier modes x angular grid points) is at least
+100 000; with fewer surfaces it needs 500 000; with more than 256 it stays on the CPU.
+A GPU pays a fixed cost per kernel launch and per solve, and its radial sweeps are
+sequential: short grids do not repay the fixed cost, and from `ns = 301` a GPU
+iteration costs several times more than at `ns = 201`. Each choice is printed once
+per process as a `RuntimeWarning` with its reason and the `device=` that overrides
+it. If the GPU runs out of memory or cannot plan an FFT (another process may hold
+it), the call reruns on the CPU with a warning; `device="gpu"` stops on the error
+instead.
 
-Warm single-stage solves, float64, two alternated rounds on one A100 and 16 threads
-of its host CPU (the faster round shown). "Loss" is the time on the device `auto`
-picks over the time on the faster one, for a single threshold `ns * mnmax * nznt` >=
-100 000 and for this rule:
+Measured on one A100 and 16 threads of its AMD EPYC 7763 host, float64, one stage
+with `ftol = 1e-11`, each first solve in a fresh process (an empty compilation cache,
+then a second process with that cache filled), the warm solve as the second call in
+the process; one round per cell, nodes with A100 40 GB and 80 GB:
 
-| Deck | `ns` | modes | work | A100 | 16 host threads | loss, work >= 100 000 | loss, this rule |
+| Deck | `ns` | modes | work | warm: CPU / A100 | first solve, filled cache | first solve, empty cache | `auto` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| QA | 16 | 32 | 49 152 | 0.68 s | 0.35 s | 1.00 | 1.00 |
-| QA | 51 | 18 | 64 260 | 1.03 s | 0.89 s | 1.00 | 1.00 |
-| QA | 11 | 50 | 69 300 | 0.60 s | 0.37 s | 1.00 | 1.00 |
-| QA | 25 | 32 | 76 800 | 0.84 s | 0.57 s | 1.00 | 1.00 |
-| QA | 16 | 50 | 100 800 | 0.65 s | 0.44 s | 1.48 | 1.00 |
-| QA | 11 | 72 | 126 720 | 0.71 s | 0.37 s | 1.92 | 1.00 |
-| QA | 51 | 32 | 156 672 | 1.30 s | 1.26 s | 1.03 | 1.03 |
-| QA | 25 | 50 | 157 500 | 0.89 s | 0.85 s | 1.05 | 1.00 |
-| QA | 16 | 72 | 184 320 | 0.75 s | 0.50 s | 1.50 | 1.00 |
-| QA | 51 | 50 | 321 300 | 1.23 s | 1.76 s | 1.00 | 1.00 |
-| QA | 16 | 128 | 491 520 | 0.76 s | 0.59 s | 1.29 | 1.00 |
-| QH | 16 | 800 | 13 516 800 | 1.28 s | 4.50 s | 1.00 | 1.00 |
-| QH | 51 | 800 | 43 084 800 | 2.75 s | 17.33 s | 1.00 | 1.00 |
-| QA | 51 | 1152 | 85 542 912 | 1.63 s | 14.94 s | 1.00 | 1.00 |
-| DSHAPE (axisymmetric) | 501 | 12 | 96 192 | 25.30 s | 6.16 s | 1.00 | 1.00 |
-| ITER model (axisymmetric) | 201 | 24 | 135 072 | 1.38 s | 1.64 s | 1.00 | 1.19 |
-| DSHAPE (axisymmetric) | 256 | 24 | 172 032 | 3.06 s | 4.24 s | 1.00 | 1.39 |
-| DSHAPE (axisymmetric) | 501 | 24 | 336 672 | 25.80 s | 9.94 s | 2.60 | 1.00 |
+| QA | 16 | 72 | 184 320 | 0.4 / 0.6 s | 1.7 / 2.3 s | 5.2 / 10.1 s | CPU |
+| QA | 25 | 128 | 768 000 | 1.1 / 0.7 s | 2.4 / 2.4 s | 6.0 / 10.4 s | GPU |
+| QA | 16 | 288 | 2 064 384 | 1.1 / 0.7 s | 2.5 / 2.4 s | 5.9 / 10.1 s | GPU |
+| QA | 51 | 32 | 156 672 | 1.2 / 1.0 s | 2.5 / 2.6 s | 5.8 / 9.9 s | GPU |
+| QA | 51 | 128 | 1 566 720 | 2.5 / 1.0 s | 3.8 / 2.7 s | 7.2 / 10.6 s | GPU |
+| QA | 51 | 512 | 18 800 640 | 6.9 / 1.2 s | 8.2 / 2.8 s | 11.9 / 12.1 s | GPU |
+| QA | 25 | 1152 | 41 932 800 | 7.2 / 0.9 s | 8.3 / 9.5 s | 12.4 / 17.8 s | GPU |
+| QA | 101 | 128 | 3 102 720 | 6.3 / 1.4 s | 7.6 / 2.9 s | 11.3 / 10.7 s | GPU |
+| QA | 201 | 128 | 6 174 720 | 15.5 / 2.4 s | 16.8 / 4.0 s | 20.4 / 12.0 s | GPU |
+| QA | 301 | 128 | 9 246 720 | 35.9 / 55.7 s | — | 41.0 / 65.5 s | CPU |
+| QA | 401 | 32 | 1 231 872 | 19.0 / 23.1 s | — | 24.2 / 32.8 s | CPU |
+| DSHAPE (axisymmetric) | 51 | 24 | 34 272 | 0.3 / 0.5 s | 1.1 / 1.7 s | 3.3 / 6.4 s | CPU |
+| DSHAPE (axisymmetric) | 201 | 24 | 135 072 | 2.5 / 1.3 s | 3.4 / 2.4 s | 5.6 / 7.8 s | GPU |
+| DSHAPE (axisymmetric) | 401 | 24 | 269 472 | 7.5 / 4.5 s | — | 10.7 / 11.1 s | CPU |
 
+Over 104 warm cases (QA and DSHAPE, `ns` 11 to 501, 4 to 1152 modes) the rule picks
+the slower device by more than 5 % in 3, at most 1.67 times (3 s: DSHAPE at
+`ns = 301` and `401`, where the GPU wins); over 19 first solves with a filled cache
+in 1, at most 1.14 times (1.2 s). With an empty cache the CPU compiles about 4.5 s
+faster, so it is faster in 10 of 25 cases where `auto` picks the GPU, by at most 1.74
+times (5.3 s); that cost is paid once per machine and resolution. The single
+threshold `ns * mnmax * nznt` >= 100 000 with axisymmetric stages on the CPU missed
+14 warm cases, by up to 2.0 times, and 1.6 times (24 s) on first solves at `ns = 301`.
 A three-stage QA ladder to `ns = 201` with 1152 modes takes 6.1 s on the A100 and
-107 s on the host CPU. On a workstation with RTX A4000 GPUs and 12 shared host cores,
-QA ladders ending at `ns = 51` ran 2-7 times faster on the GPU from 32 to 1152 modes;
-the rule places their `ns = 51` stages there.
+107 s on the host CPU.
 
 `device=None` leaves placement to JAX. `auto` stands down when you chose a JAX
 default device or platform yourself (`jax.config.update("jax_default_device", ...)`,

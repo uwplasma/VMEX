@@ -640,7 +640,7 @@ VMEX chooses these for you and says so once per process, naming the switch:
 
 | Choice | Automatic | Override |
 | --- | --- | --- |
-| CPU or GPU, per solve stage | GPU for 32 to 300 surfaces from `ns * mnmax * nznt` = 100 000, and for fewer surfaces from 500 000; CPU otherwise | `device=`, `vmex --device` |
+| CPU or GPU, per solve stage | GPU for 32 to 256 surfaces from `ns * mnmax * nznt` = 100 000, and for fewer surfaces from 500 000; CPU otherwise | `device=`, `vmex --device` |
 | A GPU that runs out of memory | the call reruns on the CPU with a warning | `device="gpu"` |
 | Ensembles on a node with several GPUs | members dealt over the process's GPUs | `devices=[...]`, `device=` |
 | XLA threads of a CPU solve | the CPUs of the allocation, at most 16 | `NPROC` |
