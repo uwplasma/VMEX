@@ -760,7 +760,7 @@ def test_unplaced_config_on_an_accelerator_names_the_default_device(monkeypatch)
     inp = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]))
     field = lasym_free_field()
     monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
-    monkeypatch.setattr(fbi, "resolve_implicit_device", lambda *_a: None)
+    monkeypatch.setattr(fbi, "free_boundary_devices", lambda *_a: (None, None))
     for device in (None, "auto"):
         cfg = make_free_boundary_config(inp, field, ns=8, device=device)
         assert cfg.implicit.device == next(iter(jnp.zeros(()).devices()))
