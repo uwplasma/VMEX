@@ -12,6 +12,7 @@ timings, each dated and tied to a committed record).
 :maxdepth: 1
 
 cli
+automatic-choices
 vmec2000-compatibility
 mirror-input
 wout-file
