@@ -1593,7 +1593,7 @@ def _rung_probe(reference: np.ndarray):
     at = max(1, int(_RUNG_PROBE_FRACTION * reference.size))
 
     def stop(carry) -> bool:
-        if int(carry.iteration) < at or carry.trajectory.shape[0] != reference.size:
+        if int(carry.iteration) < at or carry.trajectory.shape[0] < reference.size:
             return False
         best = np.asarray(carry.trajectory)[:at, 1:4].sum(axis=1).min()
         return not best * _RUNG_PROBE_GAIN < reference[at - 1]
