@@ -893,6 +893,7 @@ def test_block_response_cpu_gpu_parity():
         )
 
 
+@pytest.mark.full
 @_requires_gpu
 def test_free_boundary_edge_response_cpu_gpu_parity():
     """NESTOR's dense edge response is the same on the CPU and the GPU.
