@@ -38,7 +38,7 @@ from solvax import gmres as _solvax_gmres
 
 from .._compat import require_x64
 from . import implicit as im
-from .device import AUTO, recommended_device, resolve_implicit_device
+from .device import AUTO, free_boundary_devices
 from .freeboundary import (
     _edge_fourier,
     _presf_ns_scale,
@@ -168,11 +168,7 @@ def make_free_boundary_config(
     if not inp.lfreeb:
         raise ValueError("free-boundary implicit differentiation requires LFREEB=T")
     resolution = free_boundary_resolution(inp, external_field, ns=ns)
-    solve_device = resolve_implicit_device(device, resolution)
-    auto_gpu = None
-    if (device == AUTO and solve_device is not None and jax.default_backend() == "gpu"
-            and recommended_device(resolution) == "gpu"):
-        auto_gpu = jax.local_devices(backend="gpu")[0]
+    solve_device, auto_gpu = free_boundary_devices(device, resolution)
     if solve_device is None and jax.default_backend() != "cpu":
         # The host solve runs inside a callback, under JAX's CPU default device,
         # while its cached runtime lives on the default device: name that device.
@@ -2011,7 +2007,8 @@ def _exhausted(error, auto, stage) -> bool:
     if auto is None or "RESOURCE_EXHAUSTED" not in str(error):
         return False
     warnings.warn(f"device='auto': the free-boundary {stage} ran out of GPU memory and reruns on the "
-                  "CPU, which this configuration keeps from now on.", RuntimeWarning, stacklevel=3)
+                  "CPU, which this configuration keeps from now on. Pass device='cpu' to skip the GPU or "
+                  "device='gpu' to stop on the error.", RuntimeWarning, stacklevel=3)
     _GPU_EXHAUSTED.add(auto)
     return True
 

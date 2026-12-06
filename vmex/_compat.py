@@ -30,6 +30,9 @@ import sys
 import os
 import platform
 
+#: Environment variable names set before VMEX started, so ``vmex --doctor`` can mark its own.
+_USER_ENVIRONMENT = frozenset(os.environ)
+
 
 _SYS_CPU = "/sys/devices/system/cpu"
 _MAX_THREADS = 16                    # past this, measured CPU time grows much faster than speed

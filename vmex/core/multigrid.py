@@ -47,7 +47,7 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
-from .device import AUTO, _placement_device, _put_numeric_leaves, device_context
+from .device import AUTO, _placement_device, cpu_if_gpu_full, _put_numeric_leaves, device_context
 from .errors import (
     BAD_JACOBIAN_FLAG, INPUT_ERROR_FLAG, MORE_ITER_FLAG, SUCCESSFUL_TERM_FLAG,
     WERROR_MESSAGES, VmecInputError, VmecJacobianError, caller_level, notice_compile_fallback, notice_once,
@@ -364,6 +364,13 @@ def free_boundary_route(inp: VmecInput, caller: str, solver: str) -> Path:
     return found
 
 
+def _notice_coarse_retry() -> None:
+    notice_once("coarse-grid-retry", (
+        "the first stage's magnetic axis gave a bad Jacobian, so the ladder reruns once with an "
+        "ns = 3, ftol = 1e-4 stage in front. Pass coarse_grid_retry=False to stop on the error instead."))
+
+
+@cpu_if_gpu_full
 def solve_multigrid(
     inp: VmecInput,
     ns_array=None,
@@ -649,6 +656,7 @@ def solve_multigrid(
                 emit(
                     " INITIAL AXIS REMAINS INVALID; RETRYING THROUGH NS = 3"
                 )
+            _notice_coarse_retry()
             return solve_multigrid(
                 inp,
                 ns_array=np.concatenate(
@@ -1011,6 +1019,7 @@ def solve_free_boundary_multigrid(
                         " INITIAL AXIS REMAINS INVALID; "
                         "RETRYING THROUGH NS = 3"
                     )
+                _notice_coarse_retry()
                 return solve_free_boundary_multigrid(
                     inp,
                     ns_array=np.concatenate(

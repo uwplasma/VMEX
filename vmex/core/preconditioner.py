@@ -693,11 +693,11 @@ def scalfor(
     tridiagonal_method:
         Forwarded to SOLVAX's checked tridiagonal solve
         (``"auto"``/``"thomas"``/``"lax"``; static). The default selects
-        Thomas for at most 256 radial rows and at least four m>0 coefficient
-        columns; longer or narrower systems retain SOLVAX's
-        platform selection. Short, batched VMEC systems spend most CUDA
-        time launching cuSPARSE kernels; the checked Thomas sweep avoids
-        those launches while retaining the same acceptance checks.
+        Thomas for at least four m>0 coefficient columns at any radial
+        size; narrower systems retain SOLVAX's platform selection. On an
+        A100 the cuSPARSE solve made a QA iteration at ns = 301 six times
+        slower than the checked Thomas sweep, which keeps the same
+        acceptance checks; on the CPU the two measured within noise.
     return_safe:
         Also return a scalar status.  Production calls use SOLVAX's
         unregularized pivot and backward-residual checks.  A rejected column
@@ -712,7 +712,7 @@ def scalfor(
         f = f[..., None]
     jmax = int(jmax)
     mpol = int(f.shape[1])
-    if tridiagonal_method == "auto" and jmax <= 256 and (mpol - 1) * f.shape[2] >= 4:
+    if tridiagonal_method == "auto" and (mpol - 1) * f.shape[2] >= 4:
         tridiagonal_method = "thomas"
     out = f
     safe = jnp.asarray(True)
