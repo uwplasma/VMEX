@@ -543,7 +543,7 @@ def test_traced_adjoint_linearizes_inside_an_outer_jit(monkeypatch):
     monkeypatch.setattr(fbi, "_projected_residual", lambda *_args, **_kwargs: residual)
     monkeypatch.setattr(im, "_dof_projector", lambda *_args: (lambda tree: tree))
     monkeypatch.setattr(im, "runtime_from_params", lambda p, _cfg: p)
-    monkeypatch.setattr(im, "_held", lambda state, _p: state)
+    monkeypatch.setattr(im, "_held", lambda state, _p, **_: state)
     cfg = SimpleNamespace(
         implicit=SimpleNamespace(adjoint_tol=1e-12, adjoint_gcrot_m=2,
                                  adjoint_gcrot_k=1, adjoint_maxiter=10),
@@ -710,7 +710,7 @@ def test_traced_pullback_runs_the_host_schur_lane(monkeypatch):
     monkeypatch.setattr(fbi, "_host_boundary_schur_adjoint", schur)
     monkeypatch.setattr(im, "_dof_projector", lambda *_args: (lambda x: x.at[2].set(0.)))
     monkeypatch.setattr(im, "runtime_from_params", lambda p, _cfg: p)
-    monkeypatch.setattr(im, "_held", lambda state, p: state.at[2].set(p**2))
+    monkeypatch.setattr(im, "_held", lambda state, p, **_: state.at[2].set(p**2))
     saved = (jnp.asarray(0.5), jnp.asarray(0.25), jnp.asarray([2., 3., 0.25]),
              None, None, None)
     bar = jnp.asarray([1., -2., 3.])
@@ -1042,10 +1042,6 @@ def test_an_unanchored_solve_is_never_certified(monkeypatch):
                for leaf in jax.tree.leaves(cotangents))
 
 
-@pytest.mark.xfail(
-    "jax.default_backend() == 'gpu'", strict=False,
-    reason="open: on an A100 the NESTOR edge response differs from the CPU's by 1.2% (value) and "
-           "8.7% (Jacobian) while the bulk blocks agree to 4e-14, and GMRES takes 8 iterations")
 def test_anchor_linear_solve_is_a_newton_correction_of_the_coupled_residual():
     """The staged anchor solve inverts the exact coupled Jacobian at ``z``.
 
