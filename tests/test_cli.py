@@ -421,3 +421,17 @@ def test_polish_cli_flags_override_file_directives():
     options, sources = cli._resolve_polish_cli(args, file_options)
     assert options.polish is True and sources["polish"] == "cli"
     assert options.polish_fail == "error" and sources["polish_fail"] == "cli"
+
+
+def test_error_text_carries_the_hint_once(capsys):
+    """A library traceback shows the remedy; the CLI prints message and hint once each."""
+    from vmex.core.errors import VmecInputError
+
+    err = VmecInputError("NO GPU DEVICE", hint="install a JAX build for the accelerator")
+    assert str(err) == "NO GPU DEVICE\nHINT: install a JAX build for the accelerator"
+    assert str(VmecInputError("BAD")) == "BAD"
+    import jax
+
+    if jax.default_backend() == "cpu":
+        assert cli.main(["--device", "gpu", "missing.input"]) == 5
+        assert capsys.readouterr().out.count("HINT") == 1
