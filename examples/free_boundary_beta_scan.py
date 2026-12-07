@@ -56,16 +56,16 @@ base = replace(
 
 ### Run the scan ##############################################################
 
-print(f"free-boundary beta scan (EXTCUR held at {list(map(float, base.extcur[:2]))} A-turns)", flush=True)
-print("The first point compiles the free-boundary solver (about 20 s on a laptop).", flush=True)
-print(f"\n{'pres_scale':>11s} {'beta_tot':>10s} {'volume(m^3)':>12s} {'iters':>6s}", flush=True)
-print(f"{'-'*11} {'-'*10} {'-'*12} {'-'*6}", flush=True)
+print(f"free-boundary beta scan (EXTCUR held at {list(map(float, base.extcur[:2]))} A-turns)")
+print("The first point compiles the free-boundary solver (about 20 s on a laptop).")
+print(f"\n{'pres_scale':>11s} {'beta_tot':>10s} {'volume(m^3)':>12s} {'iters':>6s}")
+print(f"{'-'*11} {'-'*10} {'-'*12} {'-'*6}")
 
 betas = []
 state = None
 for ps in PRES_SCALES:
     inp = replace(base, pres_scale=ps)
-    print("Running the free-boundary equilibrium solve", flush=True)
+    print("Running the free-boundary equilibrium solve")
     res = vj.solve_free_boundary(
         inp, mgrid_path=MGRID_FILE, initial_state=state,
         error_on_no_convergence=False)
@@ -76,9 +76,9 @@ for ps in PRES_SCALES:
         converged=bool(res.converged), vacuum_output=res.vacuum)
     beta = float(wout.betatotal)
     betas.append(beta)
-    print(f"{ps:11.1f} {beta:10.3e} {float(wout.volume_p):12.4f} {int(res.iterations):6d}", flush=True)
+    print(f"{ps:11.1f} {beta:10.3e} {float(wout.volume_p):12.4f} {int(res.iterations):6d}")
 
 ### Print, plot and save ######################################################
 
 print(f"\nbeta ramps 0 -> {max(betas) * 100:.1f}% at fixed coil currents; the "
-      "free boundary is re-solved (NESTOR) at every pressure.", flush=True)
+      "free boundary is re-solved (NESTOR) at every pressure.")

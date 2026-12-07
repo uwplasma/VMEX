@@ -133,7 +133,7 @@ if ci_smoke:
 rbc, zbs = inp.rbc.copy(), inp.zbs.copy()
 rbc[inp.ntor - 1, 1], zbs[inp.ntor - 1, 1] = -SEED_PERTURBATION, SEED_PERTURBATION
 inp = replace(inp, rbc=rbc, zbs=zbs)
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp) if FROM_MINIMAL_SEED else None
 
 ### Set up the objective ######################################################
@@ -154,7 +154,7 @@ monitor = opt.OptimizationMonitor()
 # A RuntimeWarning about uncertified Jacobian columns is expected once the
 # optimizer leaves the seed and needs no action; see examples/README.md.
 for max_mode, max_nfev in zip(QA_MAX_MODES, QA_MAX_NFEV) if FROM_MINIMAL_SEED else ():
-    print(f"\n===== vacuum QA seed stage, max_mode = {max_mode} =====", flush=True)
+    print(f"\n===== vacuum QA seed stage, max_mode = {max_mode} =====")
     mpol, ntor = max(inp.mpol, max_mode + 2, MINIMUM_MPOL), max(inp.ntor, max_mode + 2)
     inp = replace(inp, delt=0.5).change_resolution(
         mpol=mpol, ntor=ntor, ntheta=2 * mpol + 6, nzeta=2 * ntor + 4)
@@ -165,7 +165,7 @@ for max_mode, max_nfev in zip(QA_MAX_MODES, QA_MAX_NFEV) if FROM_MINIMAL_SEED el
     problem.compile_residual_and_jacobian()
     monitor.problem = problem
     step = PARAMETER_STEP * problem.scales
-    print("Starting least-squares optimization", flush=True)
+    print("Starting least-squares optimization")
     result = least_squares(problem.residual, problem.x0, jac=problem.residual_jac,
         x_scale=step, bounds=(problem.x0 - MAX_PARAMETER_CHANGE * step,
                              problem.x0 + MAX_PARAMETER_CHANGE * step),
@@ -175,7 +175,7 @@ for max_mode, max_nfev in zip(QA_MAX_MODES, QA_MAX_NFEV) if FROM_MINIMAL_SEED el
 
 if ci_smoke or not FROM_MINIMAL_SEED:
     inp = vj.VmecInput.from_file(SEED_STATE_FILE)
-    print("Running the equilibrium solve", flush=True)
+    print("Running the equilibrium solve")
     equilibrium = opt.solve_equilibrium(inp)
     # Guard the bundled state's transform rather than push it to the floor.
     IOTA_FLOOR = min(IOTA_FLOOR, 0.95 * float(
@@ -193,7 +193,7 @@ if FROM_MINIMAL_SEED and not ci_smoke:
     inp = replace(inp, pmass_type="power_series", am=am,
         pres_scale=2 * ELEMENTARY_CHARGE * n0 * T0, ncurr=1,
         pcurr_type="power_series", ac=ac, curtor=0.0)
-    print("Running the equilibrium solve", flush=True)
+    print("Running the equilibrium solve")
     calibration = opt.solve_equilibrium(inp, initial_state=equilibrium.solution)
     profile_scale = TARGET_BETA / float(calibration.wout.betatotal)
     n0 *= profile_scale ** (1 / 3); T0 *= profile_scale ** (2 / 3)
@@ -223,7 +223,7 @@ maximum_j = MaximumJResidual(SURFACES, pitch, mboz=ACTION_MBOZ, nboz=ACTION_MBOZ
     num_periods=ACTION_PERIODS, max_wells=ACTION_MAX_WELLS,
     quadrature_order=ACTION_QUADRATURE, target=MAXJ_TARGET)
 for max_mode, max_nfev in zip(MAXJ_MAX_MODES, MAXJ_MAX_NFEV):
-    print(f"\n===== QA + maximum-J stage, max_mode = {max_mode} =====", flush=True)
+    print(f"\n===== QA + maximum-J stage, max_mode = {max_mode} =====")
     mpol, ntor = max(inp.mpol, max_mode + 2, MINIMUM_MPOL), max(inp.ntor, max_mode + 2)
     inp = replace(inp, delt=0.5).change_resolution(
         mpol=mpol, ntor=ntor, ntheta=2 * mpol + 6, nzeta=2 * ntor + 4)
@@ -233,12 +233,12 @@ for max_mode, max_nfev in zip(MAXJ_MAX_MODES, MAXJ_MAX_NFEV):
         current_dofs=N_CURRENT_SPLINE - 1, use_ess=True, restart_from=equilibrium,
         forward_max_iterations=STAGE_MAX_ITERATIONS,
         progress=True)
-    print(f"dof_names = {problem.dof_names}", flush=True)
+    print(f"dof_names = {problem.dof_names}")
     problem.compile_residual_and_jacobian()
     monitor.problem = problem
     step = PARAMETER_STEP * problem.scales
     step[-N_CURRENT_SPLINE:] = CURRENT_PARAMETER_STEP
-    print("Starting least-squares optimization", flush=True)
+    print("Starting least-squares optimization")
     result = least_squares(problem.residual, problem.x0, jac=problem.residual_jac,
         x_scale=step, bounds=(problem.x0 - MAX_PARAMETER_CHANGE * step,
                              problem.x0 + MAX_PARAMETER_CHANGE * step),
@@ -251,7 +251,7 @@ for max_mode, max_nfev in zip(MAXJ_MAX_MODES, MAXJ_MAX_NFEV):
 # The optimizer's grid is not the certificate: re-solve on a finer radial grid.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution, verbose=not ci_smoke,
     raise_on_max_iterations=True)
@@ -267,14 +267,14 @@ opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOO
                    extra=[("beta", final_beta, 0.9 * TARGET_BETA, "min"),
                           ("beta", final_beta, 1.1 * TARGET_BETA, "max")])
 print(f"maximum-J residual = {float(diagnostics['total']):.4e}, "
-      f"outer-radius maximum-J fraction = {float(diagnostics['maximum_j_fraction']):.1%}", flush=True)
+      f"outer-radius maximum-J fraction = {float(diagnostics['maximum_j_fraction']):.1%}")
 print(f"beta = {float(final_equilibrium.wout.betatotal):.3%}; "
-      "the reported fraction excludes the near-axis region where QA and maximum-J are incompatible.", flush=True)
+      "the reported fraction excludes the near-axis region where QA and maximum-J are incompatible.")
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
+print(f"Wrote {input_path}\nWrote {wout_path}")
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
 for path in vj.plot_wout(wout_path, ".", j_pitch=float(pitch[0])).values():
-    print(f"Wrote {path}", flush=True)
+    print(f"Wrote {path}")

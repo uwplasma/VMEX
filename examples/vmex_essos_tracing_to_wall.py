@@ -41,7 +41,7 @@ if os.environ.get("VMEX_EXAMPLES_CI") == "1":  # smoke pass of the test suite
 inp = vj.VmecInput.from_file(DATA / "input.LandremanPaul2021_QA_lowres")
 inp = replace(inp, phiedge=-0.025, ns_array=np.array([NS]), ftol_array=np.array([1e-12]),
               niter_array=np.array([8000]))
-print(f"Running the equilibrium solve on {jax.default_backend()}", flush=True)
+print(f"Running the equilibrium solve on {jax.default_backend()}")
 wout = opt.solve_equilibrium(inp, verbose=False).wout
 coils = Coils.from_json(str(DATA / "ESSOS_biot_savart_LandremanPaulQA.json"))
 
@@ -60,19 +60,19 @@ points = jnp.asarray(np.asarray(SurfaceRZFourier.from_vmec(setup["field"], nthet
                                                            offset=WALL / 2).gamma).reshape(-1, 3))
 exact = jax.vmap(direct.B)(points)
 error = np.linalg.norm(jax.vmap(setup["exterior_field"].B)(points) - exact, axis=1) / np.linalg.norm(exact, axis=1)
-print(f"Tabulated exterior field, {GRID}x{GRID}x{2 * GRID} nodes: max |dB|/|B| {error.max():.1e} midway to the wall", flush=True)
+print(f"Tabulated exterior field, {GRID}x{GRID}x{2 * GRID} nodes: max |dB|/|B| {error.max():.1e} midway to the wall")
 
 # 4. Trace from inside the LCFS to the wall
 start = perf_counter()
 trace = Tracing(**setup, model="GuidingCenterAdaptative", particles=particles, maxtime=TMAX,
                 times_to_trace=1000, atol=1e-9, rtol=1e-9)
 trace.trajectories.block_until_ready()
-print(f"Traced {NPARTICLES} protons for {TMAX:.0e} s in {perf_counter() - start:.1f} s", flush=True)
+print(f"Traced {NPARTICLES} protons for {TMAX:.0e} s in {perf_counter() - start:.1f} s")
 crossed, struck = np.isfinite(trace.lcfs_times), np.asarray(trace.wall_hits)
 fates = {"stay inside": ~crossed, "cross and return": crossed & ~struck & (trace.returns > 0),
          "strike the wall": struck}
 for label, mask in fates.items():
-    print(f"{label:17s} {mask.sum():3d} of {NPARTICLES}", flush=True)
+    print(f"{label:17s} {mask.sum():3d} of {NPARTICLES}")
 
 # 5. Orbits in 3D, and their points near phi = 0 in the R, Z plane
 colors = {"stay inside": "#3b6fb6", "cross and return": "#e08a1e", "strike the wall": "#c0392b"}
@@ -114,4 +114,4 @@ fig.subplots_adjust(left=0.0, right=0.84, top=0.92, bottom=0.11)
 fig.canvas.draw()  # 64-color lossless WebP keeps the docs copy small
 Image.fromarray(np.asarray(fig.canvas.buffer_rgba())).convert("RGB").quantize(64).save(
     FIGURE, lossless=True, method=6)
-print(f"Wrote {FIGURE}", flush=True)
+print(f"Wrote {FIGURE}")

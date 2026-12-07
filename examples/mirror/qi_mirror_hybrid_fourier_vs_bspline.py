@@ -202,30 +202,30 @@ def leg_interior_mask(arc_length: np.ndarray, splice, margin_fraction: float) ->
 
 inp = vj.VmecInput.from_file(INPUT_FILE)
 inp = dataclasses.replace(inp, **QI_INPUT_OVERRIDES)
-print(f"QI reference: {INPUT_FILE.name}  nfp={inp.nfp} mpol={inp.mpol} ntor={inp.ntor}", flush=True)
+print(f"QI reference: {INPUT_FILE.name}  nfp={inp.nfp} mpol={inp.mpol} ntor={inp.ntor}")
 qi = vj.solve_multigrid(inp, verbose=False)
 wout = vj.wout_from_result(inp, qi)
 iota = np.asarray(wout.iotaf)
 qi_iota_edge, qi_iota_axis = float(iota[-1]), float(iota[0])
 print(f"  converged={bool(qi.converged)}  |iota| axis={abs(qi_iota_axis):.3f} "
-      f"edge={abs(qi_iota_edge):.3f}  B0={float(wout.b0):.3f}  aspect={float(wout.aspect):.2f}", flush=True)
+      f"edge={abs(qi_iota_edge):.3f}  B0={float(wout.b0):.3f}  aspect={float(wout.aspect):.2f}")
 
 ### QI axis, curvature and cut locations ######################################
 
 phi, axis_points, curvature = qi_axis_and_curvature(wout, int(inp.nfp), N_AXIS)
 cut = symmetric_cut_indices(curvature, int(inp.nfp))
 print(f"\naxis curvature: min={curvature.min():.3e} max={curvature.max():.3e} 1/m "
-      f"(ratio {curvature.max() / curvature.min():.0f}x)", flush=True)
+      f"(ratio {curvature.max() / curvature.min():.0f}x)")
 print(f"cut locations ({len(cut)} curvature minima): "
       f"phi={[round(float(phi[c]), 3) for c in cut]} rad; "
-      f"kappa={[float(f'{curvature[c]:.2e}') for c in cut]} 1/m", flush=True)
+      f"kappa={[float(f'{curvature[c]:.2e}') for c in cut]} 1/m")
 
 ### Splice in the straight mirror legs ########################################
 
 splice = splice_straight_legs(axis_points, cut_indices=cut, straight_length=STRAIGHT_LENGTH)
 print(f"\nspliced hybrid axis: length={splice.total_length:.3f} m  "
       f"legs={len(splice.leg_windows)}  leg lengths={np.round(splice.leg_lengths, 3).tolist()} m  "
-      f"closure={splice.closure_error:.1e}  leg-return corner={splice.corner_angle:.2f} deg", flush=True)
+      f"closure={splice.closure_error:.1e}  leg-return corner={splice.corner_angle:.2f} deg")
 
 ### Axis representation: Fourier vs B-spline ##################################
 
@@ -234,8 +234,8 @@ dense_arc = dense / (2.0 * np.pi) * splice.total_length
 target = sample_closed_polyline(splice.points, dense_arc)
 interior = leg_interior_mask(dense_arc, splice, margin_fraction=0.20)
 
-print("\n--- axis representation accuracy (closed QI-mirror hybrid) ---", flush=True)
-print(f"{'basis':>10} {'DOF':>5} {'rms [m]':>11} {'max [m]':>11} {'leg [m]':>11}", flush=True)
+print("\n--- axis representation accuracy (closed QI-mirror hybrid) ---")
+print(f"{'basis':>10} {'DOF':>5} {'rms [m]':>11} {'max [m]':>11} {'leg [m]':>11}")
 fourier_rows, bspline_rows = [], []
 for modes in FOURIER_MODES:
     fit = np.stack([fourier_fit(dense, target[:, j], modes) for j in range(3)], axis=1)
@@ -244,7 +244,7 @@ for modes in FOURIER_MODES:
     leg = float(error[interior].max())
     fourier_rows.append((modes, dof, float(np.sqrt((error**2).mean())), float(error.max()), leg))
     print(f"{'Fourier':>10} {dof:5d} {fourier_rows[-1][2]:11.3e} "
-          f"{fourier_rows[-1][3]:11.3e} {leg:11.3e}", flush=True)
+          f"{fourier_rows[-1][3]:11.3e} {leg:11.3e}")
 for controls in BSPLINE_CONTROLS:
     fit = bspline_fit(splice, controls, dense)
     error = np.linalg.norm(fit - target, axis=1)
@@ -252,7 +252,7 @@ for controls in BSPLINE_CONTROLS:
     bspline_rows.append((controls, 3 * controls, float(np.sqrt((error**2).mean())),
                          float(error.max()), mid))
     print(f"{'B-spline':>10} {3 * controls:5d} {bspline_rows[-1][2]:11.3e} "
-          f"{bspline_rows[-1][3]:11.3e} {mid:11.3e}  (leg midpoint)", flush=True)
+          f"{bspline_rows[-1][3]:11.3e} {mid:11.3e}  (leg midpoint)")
 
 ### Solve the B-spline mirror-hybrid equilibrium ##############################
 
@@ -263,7 +263,7 @@ setup = build_qi_mirror_hybrid(
     section_radius=SECTION_RADIUS, coefficient_count=COEFFICIENT_COUNT,
     axial_flux_derivative=AXIAL_FLUX_DERIVATIVE,
 )
-print("Running the fixed-boundary equilibrium solve", flush=True)
+print("Running the fixed-boundary equilibrium solve")
 result = solve_fixed_boundary(
     setup.initial_state, setup.boundary, setup.discretization, config,
     axial_flux_derivative=AXIAL_FLUX_DERIVATIVE, current_derivative=CURRENT_DERIVATIVE,
@@ -289,17 +289,17 @@ ratios = mirror_ratio_diagnostics(
     lcfs_field_strength=mod_b[-1],
     axis_curvature=np.asarray(setup.axis.curvature),
 )
-print("\n--- B-spline mirror-hybrid equilibrium ---", flush=True)
-print(f"converged={bool(evaluated.converged)}  iterations={int(evaluated.iterations)}", flush=True)
-print(f"  force normalized rms = {float(evaluated.force.normalized_rms):.3e}", flush=True)
-print(f"  divergence rms       = {float(evaluated.normalized_divergence_rms):.3e}", flush=True)
-print(f"  rotational transform = {float(field_line.iota):.4f}", flush=True)
-print(f"  |B| axis={b_axis:.3f}  LCFS in [{b_lcfs_min:.3f}, {b_lcfs_max:.3f}]", flush=True)
-print(f"  on-axis |B| wells    = {len(ratios.wells)} (the axis has {len(splice.leg_lengths)} legs)", flush=True)
-print(f"  R_m,axis per well    = {[round(x, 3) for x in ratios.axis_mirror_ratios]}", flush=True)
-print(f"  R_m,LCFS             = {ratios.lcfs_mirror_ratio:.3f}", flush=True)
-print(f"  L_mirror,B per well  = {[round(x, 3) for x in ratios.mirror_lengths]} m", flush=True)
-print(f"  L_straight           = {ratios.straight_length:.3f} m of {period:.3f} m circuit", flush=True)
+print("\n--- B-spline mirror-hybrid equilibrium ---")
+print(f"converged={bool(evaluated.converged)}  iterations={int(evaluated.iterations)}")
+print(f"  force normalized rms = {float(evaluated.force.normalized_rms):.3e}")
+print(f"  divergence rms       = {float(evaluated.normalized_divergence_rms):.3e}")
+print(f"  rotational transform = {float(field_line.iota):.4f}")
+print(f"  |B| axis={b_axis:.3f}  LCFS in [{b_lcfs_min:.3f}, {b_lcfs_max:.3f}]")
+print(f"  on-axis |B| wells    = {len(ratios.wells)} (the axis has {len(splice.leg_lengths)} legs)")
+print(f"  R_m,axis per well    = {[round(x, 3) for x in ratios.axis_mirror_ratios]}")
+print(f"  R_m,LCFS             = {ratios.lcfs_mirror_ratio:.3f}")
+print(f"  L_mirror,B per well  = {[round(x, 3) for x in ratios.mirror_lengths]} m")
+print(f"  L_straight           = {ratios.straight_length:.3f} m of {period:.3f} m circuit")
 
 summary = {
     "qi_iota_axis": qi_iota_axis, "qi_iota_edge": qi_iota_edge,
@@ -448,5 +448,5 @@ fig.suptitle("QI-mirror hybrid: Fourier (global, Gibbs) vs B-spline (local, exac
 FIGURE_PATH.parent.mkdir(parents=True, exist_ok=True)
 fig.savefig(FIGURE_PATH, dpi=110, bbox_inches="tight")
 plt.close(fig)
-print(f"\nwrote {FIGURE_PATH}", flush=True)
-print(f"wrote {OUTPUT_DIR / 'summary.json'}", flush=True)
+print(f"\nwrote {FIGURE_PATH}")
+print(f"wrote {OUTPUT_DIR / 'summary.json'}")

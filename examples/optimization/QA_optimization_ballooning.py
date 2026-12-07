@@ -160,7 +160,7 @@ monitor = opt.OptimizationMonitor()
 
 ### Run the optimization ######################################################
 
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp, verbose=not ci_smoke)
 seed = report("seed", equilibrium)
 
@@ -177,7 +177,7 @@ problem = opt.VmecProblem.from_tuples(
 monitor.problem = problem
 x = problem.x0
 for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
-    print(f"\n===== QA + ballooning stage, max_mode = {max_mode} =====", flush=True)
+    print(f"\n===== QA + ballooning stage, max_mode = {max_mode} =====")
     stage = problem.subproblem(max_mode=max_mode, x=x)
     step = PARAMETER_STEP * stage.scales
     result = least_squares(
@@ -198,7 +198,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
                       ftol_array=np.array([FINAL_FTOL]),
                       niter_array=np.array([FINAL_NITER]))
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution, verbose=not ci_smoke,
     raise_on_max_iterations=True)
@@ -211,12 +211,12 @@ print(f"\nmax lambda {seed_lambda:+.4e} -> {final_lambda:+.4e} "
       f"({'stable' if final_lambda < 0.0 else 'still unstable'}) at NS = {FINAL_NS}\n"
       f"min PHIEDGE^2 DMerc {seed['min PHIEDGE^2 DMerc']:+.3e} -> "
       f"{final['min PHIEDGE^2 DMerc']:+.3e}, "
-      f"beta {seed['beta']:.3%} -> {final['beta']:.3%}", flush=True)
+      f"beta {seed['beta']:.3%} -> {final['beta']:.3%}")
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
+print(f"Wrote {input_path}\nWrote {wout_path}")
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}", flush=True)
+    print(f"Wrote {path}")

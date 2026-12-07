@@ -133,9 +133,9 @@ solve = jax.jit(observables)
 central = np.array([(np.asarray(solve(STEP * e)) - np.asarray(solve(-STEP * e))) / (2 * STEP)
                     for e in jnp.eye(3)]).T
 
-print("\nresponse per unit of: 10 kA on loop 3 | 1 cm on loop 3 height | 1 cm on loop 4 radius", flush=True)
+print("\nresponse per unit of: 10 kA on loop 3 | 1 cm on loop 3 height | 1 cm on loop 4 radius")
 for k, name in enumerate(NAMES):
-    print(f"{name:>13s} = {float(values[k]):10.6f}  implicit {np.array2string(jacobian[k], precision=5)}", flush=True)
-    print(f"{'':>13s}   {'':10s}  central  {np.array2string(central[k], precision=5)}", flush=True)
+    print(f"{name:>13s} = {float(values[k]):10.6f}  implicit {np.array2string(jacobian[k], precision=5)}")
+    print(f"{'':>13s}   {'':10s}  central  {np.array2string(central[k], precision=5)}")
 worst = np.abs(jacobian - central).max(axis=1) / np.abs(jacobian).max(axis=1)
-print(f"largest implicit-vs-central difference, relative to each row's largest entry: {worst.max():.1e}", flush=True)
+print(f"largest implicit-vs-central difference, relative to each row's largest entry: {worst.max():.1e}")

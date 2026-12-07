@@ -60,11 +60,10 @@ print(
     f"\n  <|F|>/<|grad(B^2/2mu0)|>              "
     f"{report.initial_magnetic_relative_force_error:.3e} -> "
     f"{report.final_magnetic_relative_force_error:.3e}",
-    flush=True,
 )
 print(f"polish work: {report.nonlinear_iterations} nonlinear iterations, "
       f"{report.solve_seconds:.1f} s, projected stationarity "
-      f"{report.stationarity:.1e}", flush=True)
+      f"{report.stationarity:.1e}")
 
 ### Both WOUT files on the same mesh ##########################################
 
@@ -88,15 +87,15 @@ certificates = {
     for label, (path, deck) in files.items()
 }
 before, after = certificates.values()
-print(f"\nboth WOUT files on ns = {ns}, read back and certified the same way:", flush=True)
+print(f"\nboth WOUT files on ns = {ns}, read back and certified the same way:")
 for label, field in (("RMS |F|, whole volume  [N m^-3]", "absolute_l2"),
                      ("RMS |F|, rho < 0.2     [N m^-3]", "near_axis_l2"),
                      ("RMS |F|, 0.2..0.8      [N m^-3]", "bulk_l2"),
                      ("RMS |F|, rho > 0.8     [N m^-3]", "edge_l2")):
-    print(f"  {label} {float(getattr(before, field)):.3e} => {float(getattr(after, field)):.3e}", flush=True)
+    print(f"  {label} {float(getattr(before, field)):.3e} => {float(getattr(after, field)):.3e}")
 print(f"  the written file reproduces the native state: RMS |F| "
       f"{float(vj.certify_strong_force(native).absolute_l2):.4e} native, "
-      f"{float(after.absolute_l2):.4e} read back", flush=True)
+      f"{float(after.absolute_l2):.4e} read back")
 
 ### Plot and save #############################################################
 
@@ -122,4 +121,4 @@ for axis, image, title in zip(axes, summaries, ("VMEC solve", "polished")):
     axis.axis("off")
 figure.savefig(PLOT_FIGURE, dpi=110, bbox_inches="tight", pad_inches=0.05, pil_kwargs={"lossless": True})
 plt.close(figure)
-print(f"Wrote {legacy_path}\nWrote {polished_path}\nWrote {README_FIGURE}\nWrote {PLOT_FIGURE}", flush=True)
+print(f"Wrote {legacy_path}\nWrote {polished_path}\nWrote {README_FIGURE}\nWrote {PLOT_FIGURE}")

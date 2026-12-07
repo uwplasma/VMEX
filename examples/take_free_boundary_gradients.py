@@ -27,7 +27,7 @@ CI = os.environ.get("VMEX_EXAMPLES_CI") == "1"
 if CI:
     NS, MPOL, NTOR, NITER, FTOL = 12, 2, 2, 3000, 1.0e-7
 
-print("Loading the direct ESSOS Biot-Savart field (no mgrid file)...", flush=True)
+print("Loading the direct ESSOS Biot-Savart field (no mgrid file)...")
 coils = Coils.from_json(str(DATA / "ESSOS_biot_savart_LandremanPaulQA.json"))
 if CI:
     coils.n_segments = 24
@@ -98,8 +98,8 @@ step = 1.0e-1
 finite_difference = (aspect_from_coils(parameters + step * direction)
                      - aspect_from_coils(parameters - step * direction)) / (2 * step)
 
-print(f"aspect = {float(aspect):.6f}", flush=True)
+print(f"aspect = {float(aspect):.6f}")
 print(f"directional d(aspect)/d(coils): coupled GCROT = {float(autodiff):.8e}, "
-      f"edge Schur = {float(schur):.8e}, they differ by {float(disagreement):.2e}", flush=True)
+      f"edge Schur = {float(schur):.8e}, they differ by {float(disagreement):.2e}")
 print(f"central FD at step {step:g} = {float(finite_difference):.6e} "
-      "(step-limited; see the comment above)", flush=True)
+      "(step-limited; see the comment above)")

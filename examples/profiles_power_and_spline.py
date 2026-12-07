@@ -66,7 +66,7 @@ def solve(inp, label):
         converged=bool(res.converged))
     print(f"  {label:14s} converged={bool(res.converged)!s:5s} "
           f"aspect={float(wout.aspect):.4f} volume={float(wout.volume_p):.4f} "
-          f"beta={float(wout.betatotal):.4e}", flush=True)
+          f"beta={float(wout.betatotal):.4e}")
     return wout
 
 
@@ -74,7 +74,7 @@ def solve(inp, label):
 
 inp_power = vj.VmecInput.from_file(INPUT_FILE)
 print(f"power-series profiles: AM={nonzero_terms(inp_power.am)}  "
-      f"AI={nonzero_terms(inp_power.ai)}", flush=True)
+      f"AI={nonzero_terms(inp_power.ai)}")
 wout_power = solve(inp_power, "power_series")
 
 # Sample the SAME polynomials at the knot locations, then hand VMEC the knots.
@@ -86,7 +86,7 @@ inp_spline = replace(
     piota_type="cubic_spline", ai_aux_s=KNOTS.copy(), ai_aux_f=ai_knots,
 )
 print(f"cubic-spline profiles: AM_AUX_F={np.round(am_knots, 4).tolist()}  "
-      f"AI_AUX_F={np.round(ai_knots, 4).tolist()}", flush=True)
+      f"AI_AUX_F={np.round(ai_knots, 4).tolist()}")
 wout_spline = solve(inp_spline, "cubic_spline")
 
 ### Print, plot and save ######################################################
@@ -94,5 +94,5 @@ wout_spline = solve(inp_spline, "cubic_spline")
 d_aspect = abs(float(wout_power.aspect) - float(wout_spline.aspect))
 d_beta = abs(float(wout_power.betatotal) - float(wout_spline.betatotal))
 print(f"\nrepresentation-independent: |d aspect| = {d_aspect:.2e}, "
-      f"|d beta| = {d_beta:.2e} (the two profile forms describe one equilibrium)", flush=True)
+      f"|d beta| = {d_beta:.2e} (the two profile forms describe one equilibrium)")
 

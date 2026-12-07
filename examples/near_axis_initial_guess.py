@@ -79,9 +79,9 @@ if USE_LAMBDA_SEED:
     initial = replace(initial, L_sin=jnp.asarray(coefficients) * scale[None, :]
         * runtime.setup.phipf[:, None] / runtime.setup.lamscale)
 
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 result = vmex.solve(inp, initial_state=initial, polish=False, verbose=True)
 wout = vmex.wout_from_result(inp, result)
 path = vmex.write_wout(OUTPUT_DIR / "wout_near_axis.nc", wout)
 expected_iota = (-1 if runtime.setup.lflip else 1) * near_axis.iota
-print(f"Near-axis iota {expected_iota:.8f}; solved axis iota {wout.iotaf[0]:.8f}; wrote {path}", flush=True)
+print(f"Near-axis iota {expected_iota:.8f}; solved axis iota {wout.iotaf[0]:.8f}; wrote {path}")

@@ -132,7 +132,7 @@ inp = replace(inp, rbc=rbc, zbs=zbs, delt=0.5, pmass_type="power_series", am=am,
               pcurr_type="power_series", ac=ac, curtor=0.0)
 
 # One seed solve calibrates the profile amplitude to the requested beta.
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 seed = opt.solve_equilibrium(inp)
 profile_scale = TARGET_BETA / float(seed.wout.betatotal)
 n0 *= profile_scale ** (1 / 3)
@@ -194,7 +194,7 @@ monitor = opt.OptimizationMonitor()
 
 report("self-consistent seed", equilibrium)
 for max_mode, max_nfev, n_spline in zip(MAX_MODES, MAX_NFEV, N_CURRENT_SPLINE):
-    print(f"\n===== QA bootstrap stage, max_mode = {max_mode} =====", flush=True)
+    print(f"\n===== QA bootstrap stage, max_mode = {max_mode} =====")
     mpol = max(max_mode + 2, MINIMUM_MPOL)
     inp = inp.change_resolution(mpol=mpol, ntor=mpol, ntheta=2 * mpol + 6,
                                 nzeta=2 * mpol + 4)
@@ -206,7 +206,7 @@ for max_mode, max_nfev, n_spline in zip(MAX_MODES, MAX_NFEV, N_CURRENT_SPLINE):
         max_mode=max_mode,
         current_dofs=n_spline - 1, vary_major_radius=VARY_MAJOR_RADIUS,
         use_ess=True, restart_from=equilibrium, progress=not ci_smoke)
-    print(f"dof_names = {problem.dof_names}", flush=True)
+    print(f"dof_names = {problem.dof_names}")
     monitor.problem = problem
     step = PARAMETER_STEP * problem.scales
     step[-n_spline:] = CURRENT_PARAMETER_STEP  # n-1 spline shapes plus CURTOR
@@ -225,7 +225,7 @@ for max_mode, max_nfev, n_spline in zip(MAX_MODES, MAX_NFEV, N_CURRENT_SPLINE):
 # on a finer radial grid to a tighter tolerance and quote that.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
 
@@ -236,15 +236,15 @@ report("final", final_equilibrium)
 # fraction, the two geometric inputs of the Redl bootstrap formula:
 jdotb = vmec_j_dot_B(final_equilibrium.state, final_equilibrium.runtime)
 f_trapped = trapped_fraction_from_state(final_equilibrium.state, final_equilibrium.runtime)
-print(f"<J.B> on s = 0.05..0.95 [A T/m^2]: {np.array2string(np.asarray(jdotb), precision=3)}", flush=True)
-print(f"effective trapped fraction at the edge: {float(f_trapped[-1]):.3f}", flush=True)
+print(f"<J.B> on s = 0.05..0.95 [A T/m^2]: {np.array2string(np.asarray(jdotb), precision=3)}")
+print(f"effective trapped fraction at the edge: {float(f_trapped[-1]):.3f}")
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
+print(f"Wrote {input_path}\nWrote {wout_path}")
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
 vj.plot_bootstrap_current(CURRENT_FIGURE, final_equilibrium, bootstrap)
-print(f"Wrote {CURRENT_FIGURE}", flush=True)
+print(f"Wrote {CURRENT_FIGURE}")
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}", flush=True)
+    print(f"Wrote {path}")

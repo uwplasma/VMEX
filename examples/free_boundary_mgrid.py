@@ -53,14 +53,14 @@ if not MGRID_FILE.is_file():  # release asset, not tracked in git
 
 inp = replace(vj.VmecInput.from_file(INPUT_FILE), **INPUT_OVERRIDES)
 case = INPUT_FILE.name.removeprefix("input.")
-print(f"free boundary: nfp={inp.nfp}  EXTCUR={list(map(float, inp.extcur[:2]))} A-turns", flush=True)
-print(f"external field: {MGRID_FILE.name}", flush=True)
+print(f"free boundary: nfp={inp.nfp}  EXTCUR={list(map(float, inp.extcur[:2]))} A-turns")
+print(f"external field: {MGRID_FILE.name}")
 
 ### Solve the equilibrium #####################################################
 
 result = vj.solve_free_boundary(inp, mgrid_path=MGRID_FILE, verbose=not ci_smoke)
 print(f"\nconverged = {result.converged} after {int(result.iterations)} "
-      f"iterations; fsqr = {float(result.fsqr):.3e}", flush=True)
+      f"iterations; fsqr = {float(result.fsqr):.3e}")
 
 ### Print, plot and save ######################################################
 
@@ -71,9 +71,9 @@ wout = vj.wout_from_state(
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 wout_path = vj.write_wout(OUTPUT_DIR / f"wout_{case}.nc", wout)
 print(f"aspect = {float(wout.aspect):.4f}, volume = {float(wout.volume_p):.4f} m^3 "
-      "(the boundary was solved for, not prescribed)", flush=True)
-print(f"Wrote {wout_path}", flush=True)
+      "(the boundary was solved for, not prescribed)")
+print(f"Wrote {wout_path}")
 
 if MAKE_PLOTS:
     for key, path in vj.plot_wout(wout_path, OUTPUT_DIR).items():
-        print(f"Wrote {path}", flush=True)
+        print(f"Wrote {path}")

@@ -121,7 +121,7 @@ if ci_smoke:
 
 inp = replace(vj.VmecInput.from_file(INPUT_FILE), ns_array=np.array([STAGE_NS]),
               ftol_array=np.array([STAGE_FTOL]), niter_array=np.array([STAGE_NITER]))
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 ASPECT_TARGET = float(opt.aspect_ratio(equilibrium.solution, equilibrium.solver_context))
 
@@ -151,7 +151,7 @@ for stage, (max_mode, max_nfev, maxj_target, maxj_weight, qi_weight,
         QI_INVARIANCE_WEIGHTS, CONSTRUCTED_QI_WEIGHTS, MAGNETIC_WELL_WEIGHTS,
         ACTION_MBOZ, ACTION_OPTIONS)):
     print(f"\n===== QI + maximum-J stage, max_mode = {max_mode}, "
-          f"target = {maxj_target:g}, weight = {maxj_weight:g} =====", flush=True)
+          f"target = {maxj_target:g}, weight = {maxj_weight:g} =====")
     # Re-select the common physical pitches once after the weak first stage,
     # then keep the same trapped particles in every stronger stage.
     if stage == 1:
@@ -184,28 +184,28 @@ for stage, (max_mode, max_nfev, maxj_target, maxj_weight, qi_weight,
         vary_major_radius=VARY_MAJOR_RADIUS, use_ess=True, ess_alpha=MAXJ_ESS_ALPHA,
         restart_from=equilibrium, forward_ftol=MAXJ_FORWARD_FTOL,
         forward_max_iterations=MAXJ_FORWARD_ITERATIONS, progress=not ci_smoke, evaluation_progress=not ci_smoke)
-    print(f"dof_names = {problem.dof_names}", flush=True)
+    print(f"dof_names = {problem.dof_names}")
     monitor.problem = problem
     step = BOUNDARY_STEP * problem.scales
     result = least_squares(problem.residual, problem.x0, jac=problem.residual_jac,
         x_scale=problem.scales, bounds=(problem.x0 - step, problem.x0 + step), max_nfev=max_nfev,
         ftol=1e-6, xtol=1e-10, verbose=2, callback=monitor)
     print(f"normalized boundary displacement = "
-          f"{np.linalg.norm((result.x - problem.x0) / problem.scales):.3e}", flush=True)
+          f"{np.linalg.norm((result.x - problem.x0) / problem.scales):.3e}")
     inp = problem.input_from_x(result.x)
     equilibrium = problem.equilibrium_from_x(result.x)
     report(f"mode {max_mode}", equilibrium)
     stage_maxj = qi_maxj.compute_state(
         equilibrium.solution, equilibrium.solver_context)["maximum_j"]
     print(f"actual-field maximum-J fraction = "
-          f"{float(stage_maxj['maximum_j_fraction']):.1%}", flush=True)
+          f"{float(stage_maxj['maximum_j_fraction']):.1%}")
 
 ### Check the result ##########################################################
 
 # The optimizer's grid is not the certificate: re-solve on a finer radial grid.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
 
@@ -225,11 +225,11 @@ diagnostics = qi_maxj_certificate.compute_state(
 print(f"J-invariance = {float(diagnostics['qi']['total']):.4e}, "
       f"maximum-J = {float(diagnostics['maximum_j']['total']):.4e}, "
       f"maximum-J fraction = {float(diagnostics['maximum_j']['maximum_j_fraction']):.1%}, "
-      f"target-margin fraction = {float(diagnostics['maximum_j']['target_fraction']):.1%}", flush=True)
+      f"target-margin fraction = {float(diagnostics['maximum_j']['target_fraction']):.1%}")
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
+print(f"Wrote {input_path}\nWrote {wout_path}")
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
 for path in vj.plot_wout(wout_path, ".", j_pitch=float(pitch[0])).values():
-    print(f"Wrote {path}", flush=True)
+    print(f"Wrote {path}")

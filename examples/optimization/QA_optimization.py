@@ -108,7 +108,7 @@ monitor = opt.OptimizationMonitor()
 
 ### Run the optimization ######################################################
 
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 # Stages that share a boundary resolution share ONE problem. A max_mode stage
 # only frees more of the same boundary harmonics, so problem.subproblem() cuts
@@ -126,7 +126,7 @@ group_max_mode = {
     for max_mode in MAX_MODES}
 problem, mpol = None, None
 for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
-    print(f"\n===== QA stage, max_mode = {max_mode} =====", flush=True)
+    print(f"\n===== QA stage, max_mode = {max_mode} =====")
     if resolution_of[max_mode] != mpol:
         mpol = resolution_of[max_mode]
         inp = replace(inp, delt=0.5).change_resolution(
@@ -144,7 +144,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
         if not ci_smoke:
             problem.compile_residual_and_jacobian()
     stage = problem.subproblem(max_mode=max_mode, x=x)
-    print(f"dof_names = {stage.dof_names}", flush=True)
+    print(f"dof_names = {stage.dof_names}")
     step = PARAMETER_STEP * stage.scales
     # scipy.optimize.least_squares; also passes the callback on SciPy < 1.16.
     result = opt.scipy_least_squares(
@@ -166,7 +166,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
@@ -176,12 +176,12 @@ final_equilibrium = opt.solve_equilibrium(
 final_total = report("final", final_equilibrium)["QS total"]
 opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOOR,
                    well_floor=MAGNETIC_WELL_TARGET)
-print(f"\nQS total {final_total:.3e}", flush=True)
+print(f"\nQS total {final_total:.3e}")
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
+print(f"Wrote {input_path}\nWrote {wout_path}")
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}", flush=True)
+    print(f"Wrote {path}")

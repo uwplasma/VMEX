@@ -151,9 +151,9 @@ if not ci_smoke:
     problem.compile_residual_and_jacobian()
 x = problem.x0
 for max_mode, max_nfev, shape_factor in STAGES:
-    print(f"\n===== QI stage, max_mode = {max_mode}, shape rows x {shape_factor:g} =====", flush=True)
+    print(f"\n===== QI stage, max_mode = {max_mode}, shape rows x {shape_factor:g} =====")
     stage = problem.subproblem(max_mode=max_mode, x=x)
-    print(f"dof_names = {stage.dof_names}", flush=True)
+    print(f"dof_names = {stage.dof_names}")
     row_scale = np.ones(stage.residual(stage.x0).size)
     row_scale[-len(objective_function_terms):] = np.sqrt(shape_factor)
     result = least_squares(
@@ -173,7 +173,7 @@ for max_mode, max_nfev, shape_factor in STAGES:
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
@@ -185,13 +185,13 @@ opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOO
                    mirror_limit=MIRROR_LIMIT, elongation_limit=ELONGATION_LIMIT)
 qi_validation = ConstructedQIResidual(SURFACES, **VALIDATION_OPTIONS)
 qi_validation_total = float(qi_validation.total(final_equilibrium))
-print(f"\nQI total {qi_final:.3e}; independent fine-grid validation {qi_validation_total:.3e}", flush=True)
+print(f"\nQI total {qi_final:.3e}; independent fine-grid validation {qi_validation_total:.3e}")
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}", flush=True)
-print(f"Wrote {wout_path}", flush=True)
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
+print(f"Wrote {input_path}")
+print(f"Wrote {wout_path}")
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}", flush=True)
+    print(f"Wrote {path}")

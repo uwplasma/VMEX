@@ -191,9 +191,9 @@ equilibrium, surface, metrics, free = verify_design(
     free_mpol=None if ci_smoke else FREE_MPOL, verbose=not ci_smoke)
 report("final", equilibrium)
 final_coils = joint.objects_from_x(joint.x0 + joint.scales * u)[1]
-print(f"Coil lengths = {np.asarray(final_coils.length[:N_COILS])} m, minor radius a = {a:.4f} m", flush=True)
+print(f"Coil lengths = {np.asarray(final_coils.length[:N_COILS])} m, minor radius a = {a:.4f} m")
 for name, value in metrics.items():
-    print(f"{name} = {value:.6g}", flush=True)
+    print(f"{name} = {value:.6g}")
 verdict = design_target_report(
     metrics, free, iota_floor=IOTA_FLOOR, aspect_limit=ASPECT_LIMIT,
     normal_field_limit=NORMAL_FIELD_LIMIT, clearance=COIL_SURFACE_DISTANCE_A * a,

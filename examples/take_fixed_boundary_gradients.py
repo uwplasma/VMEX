@@ -65,7 +65,7 @@ def scalar(params, name):
 aspect, gradient_aspect = jax.value_and_grad(lambda p: scalar(p, "aspect"))(p0)
 wb, gradient_wb = jax.value_and_grad(lambda p: scalar(p, "wb"))(p0)
 print(f"solovev ns={int(inp.ns_array[-1])}, ftol={FTOL:g}:  "
-      f"aspect = {float(aspect):.8f}   wb = {float(wb):.8e}", flush=True)
+      f"aspect = {float(aspect):.8f}   wb = {float(wb):.8e}")
 adjoint_rbc = float(np.asarray(gradient_aspect.rbc)[ntor, 1])
 adjoint_phiedge = float(np.asarray(gradient_wb.phiedge))
 
@@ -92,9 +92,9 @@ def with_phiedge(delta):
 fd_rbc = central_difference("aspect", with_rbc_01, STEP_RBC)
 fd_phiedge = central_difference("wb", with_phiedge, STEP_PHIEDGE)
 print(f"\nd(aspect)/d(RBC(0,1))  AD={adjoint_rbc:+.10e}  FD={fd_rbc:+.10e}  "
-      f"rel={abs(adjoint_rbc / fd_rbc - 1.0):.2e}", flush=True)
+      f"rel={abs(adjoint_rbc / fd_rbc - 1.0):.2e}")
 print(f"d(wb)/d(phiedge)       AD={adjoint_phiedge:+.10e}  FD={fd_phiedge:+.10e}  "
-      f"rel={abs(adjoint_phiedge / fd_phiedge - 1.0):.2e}", flush=True)
+      f"rel={abs(adjoint_phiedge / fd_phiedge - 1.0):.2e}")
 
 # Several outputs of one solve at once: jax.jacrev of a stacked vector costs
 # one forward solve plus one adjoint solve per output row, for example

@@ -124,7 +124,7 @@ inp = MirrorInput(
 
 ### Solve the beta scan #######################################################
 
-print(f"Solving {BETAS.size} beta points at ns={NS}, nxi={NXI}, ftol={FTOL:.0e}", flush=True)
+print(f"Solving {BETAS.size} beta points at ns={NS}, nxi={NXI}, ftol={FTOL:.0e}")
 restart = None
 if RESTART_FROM is not None:
     discretization = SplineMirrorDiscretization.build_cgl(inp.config, elements=SPLINE_ELEMENTS)
@@ -226,7 +226,7 @@ composite = plot_axisymmetric_beta_scan_summary(
 # The figure stays clean (short title + panel labels only); the coil geometry,
 # vacuum field, mirror ratio, and beta observables are reported here and in
 # docs/explanation/mirror-geometry.rst.
-print(caption, flush=True)
-print(json.dumps(summary, indent=2), flush=True)
-print(f"Wrote solved-state 3D, cross-section, |B|, and summary plots in {OUTPUT_DIR}", flush=True)
-print(f"Wrote beta-scan composite figure: {composite}", flush=True)
+print(caption)
+print(json.dumps(summary, indent=2))
+print(f"Wrote solved-state 3D, cross-section, |B|, and summary plots in {OUTPUT_DIR}")
+print(f"Wrote beta-scan composite figure: {composite}")

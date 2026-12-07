@@ -238,7 +238,7 @@ def coil_fit_objective(u_coils):
     return jnp.sum(coil_costs(coils, surface_seed)) + hinge(normal_field[None])
 
 
-print("Running single_stage_optimization_finite_beta.py", flush=True)
+print("Running single_stage_optimization_finite_beta.py")
 coil_fit_value_and_grad = jax.jit(jax.value_and_grad(coil_fit_objective))
 coil_fit = minimize(
     lambda u: tuple(map(np.asarray, coil_fit_value_and_grad(jnp.asarray(u)))),
@@ -248,7 +248,7 @@ coil_fit = minimize(
 x_coils0 = x_coils_circular + coil_scales * coil_fit.x
 coils0 = coils_from_dofs(jnp.asarray(x_coils0))
 print(f"[coil fit] {coil_fit.nit} L-BFGS-B iterations, no equilibrium solves: B.n/B RMS "
-      f"= {100 * float(normal_field_rms(coils0, surface_seed)):.3f}% on the seed", flush=True)
+      f"= {100 * float(normal_field_rms(coils0, surface_seed)):.3f}% on the seed")
 
 ###############################################################################
 ### Set up the equilibrium ####################################################
@@ -282,7 +282,7 @@ beta_at_unit_pressure = float(opt.solve_equilibrium(inp).wout.betatotal)
 inp = replace(inp, pres_scale=TARGET_BETA / beta_at_unit_pressure)
 inp = replace(inp, tvolume=vj.boundary_volume(inp), lvolume_rfix=True)  # hold the seed plasma volume
 print(f"[flux] PHIEDGE = {inp.phiedge:.6f} Wb from the fitted coils; "
-      f"PRES_SCALE = {inp.pres_scale:.1f} Pa for beta {100 * TARGET_BETA:.2f}%", flush=True)
+      f"PRES_SCALE = {inp.pres_scale:.1f} Pa for beta {100 * TARGET_BETA:.2f}%")
 
 
 def relative_beta(equilibrium_state, solver_context):
@@ -421,7 +421,7 @@ def value_and_grad(u):
 
 print(f"Fixed-boundary VMEX + virtual casing + ESSOS at beta {100 * TARGET_BETA:.2f}%: "
       f"{n_boundary} boundary and {x_coils0.size} coil variables, exact reverse-mode "
-      "derivatives", flush=True)
+      "derivatives")
 report = opt.EquilibriumReporter(
     ("QA total", qs.total, ".6e"), ("beta", opt.volume_average_beta, ".4%"),
     ("aspect", opt.aspect_ratio, ".4f"), ("mean iota", opt.mean_iota, ".4f"),
@@ -492,21 +492,21 @@ final_converged = bool(np.all(np.asarray(final_equilibrium.result.converged)))
 
 final_values = report("final", final_equilibrium)
 print(f"\nObjective: {initial_value:.6e} -> {final_value:.6e} after "
-      f"{result.nit} L-BFGS-B iterations and {counts['trials']} trials", flush=True)
-print(f"Coil lengths = {np.asarray(coils_final.length[:N_COILS])}", flush=True)
+      f"{result.nit} L-BFGS-B iterations and {counts['trials']} trials")
+print(f"Coil lengths = {np.asarray(coils_final.length[:N_COILS])}")
 print(f"(B_coils + B_plasma).n/B: area-weighted RMS = {100 * normal_field_rms_final:.3f}%, "
       f"max = {100 * normal_field_max:.3f}% (target RMS <= "
-      f"{100 * NORMAL_FIELD_LIMIT:.1f}%; the maximum is reported, not optimized)", flush=True)
+      f"{100 * NORMAL_FIELD_LIMIT:.1f}%; the maximum is reported, not optimized)")
 print(f"Minimum coil-surface distance = {coil_surface_distance:.4f} m "
-      f"(target >= {COIL_SURFACE_DISTANCE_LIMIT:.4f} m)", flush=True)
+      f"(target >= {COIL_SURFACE_DISTANCE_LIMIT:.4f} m)")
 print(f"Minimum coil-coil distance = {coil_distance:.4f} m "
-      f"(target >= {COIL_DISTANCE_LIMIT:.4f} m)", flush=True)
+      f"(target >= {COIL_DISTANCE_LIMIT:.4f} m)")
 print(f"Maximum curvature = {maximum_curvature:.4f} 1/m "
-      f"(target <= {CURVATURE_LIMIT:.4f} 1/m)", flush=True)
-print(f"Minimum |iota| = {minimum_iota:.4f} (target >= {IOTA_FLOOR:.4f})", flush=True)
-print(f"Aspect ratio = {final_aspect:.4f} (target <= {ASPECT_LIMIT:.4f})", flush=True)
+      f"(target <= {CURVATURE_LIMIT:.4f} 1/m)")
+print(f"Minimum |iota| = {minimum_iota:.4f} (target >= {IOTA_FLOOR:.4f})")
+print(f"Aspect ratio = {final_aspect:.4f} (target <= {ASPECT_LIMIT:.4f})")
 print(f"Volume-average beta = {100 * final_beta:.4f}% (target {100 * TARGET_BETA:.2f}% "
-      f"within {100 * BETA_TOLERANCE:.0f}%)", flush=True)
+      f"within {100 * BETA_TOLERANCE:.0f}%)")
 
 checks = (
     ("minimum |iota|", minimum_iota, IOTA_FLOOR, "below"),
@@ -524,11 +524,11 @@ unmet = [f"{name} {value:.4g} {side} the {limit:.4g} limit"
 if not final_converged:
     unmet.append("the ns=101 verification solve did not converge")
 if unmet:
-    print("\nThis run did NOT meet its stated targets: " + "; ".join(unmet) + ".", flush=True)
+    print("\nThis run did NOT meet its stated targets: " + "; ".join(unmet) + ".")
     if ci_smoke:
-        print("Smoke mode caps the budget far below what the targets need; exit status 0.", flush=True)
+        print("Smoke mode caps the budget far below what the targets need; exit status 0.")
 else:
-    print("\nAll stated targets met.", flush=True)
+    print("\nAll stated targets met.")
 
 summary = {
     "example": "single_stage_optimization_finite_beta.py", "smoke": ci_smoke,
@@ -564,27 +564,27 @@ surface_initial.to_vtk("surface_single_stage_finite_beta_initial", field=BiotSav
 coils0.to_vtk("coils_single_stage_finite_beta_initial")
 surface_final.to_vtk("surface_single_stage_finite_beta_optimized", field=BiotSavart(coils_final))
 coils_final.to_vtk("coils_single_stage_finite_beta_optimized")
-print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
+print(f"Wrote {input_path}\nWrote {wout_path}")
 print("Wrote coils_single_stage_finite_beta_optimized.json "
-      "and single_stage_optimization_finite_beta_summary.json", flush=True)
-print("Wrote initial and optimized surface/coils VTK files", flush=True)
+      "and single_stage_optimization_finite_beta_summary.json")
+print("Wrote initial and optimized surface/coils VTK files")
 
-print("Plotting results...", flush=True)
+print("Plotting results...")
 vj.plot_optimization_objects("single_stage_finite_beta_optimization.png",
                              ("Initial", surface_initial, coils0),
                              ("Optimized", surface_final, coils_final))
 monitor.save("single_stage_finite_beta_objectives.csv")
 monitor.plot("single_stage_finite_beta_objectives.png", title="Finite-beta single-stage objective terms")
-print("Wrote single_stage_finite_beta_optimization.png", flush=True)
-print("Wrote single_stage_finite_beta_objectives.csv and single_stage_finite_beta_objectives.png", flush=True)
+print("Wrote single_stage_finite_beta_optimization.png")
+print("Wrote single_stage_finite_beta_objectives.csv and single_stage_finite_beta_objectives.png")
 if MAKE_MOVIE:
-    print("Making movie of accepted iterates...", flush=True)
+    print("Making movie of accepted iterates...")
     monitor.movie_surface_coils(
         "single_stage_finite_beta_optimization.gif", objects_from_x, x0=x0, scales=scales,
         surface_color=MOVIE_SURFACE_COLOR, plasma_problem=plasma_problem,
         external_field=lambda objects: coil_field(objects[1]), nphi=NPHI, ntheta=NTHETA,
         cmap="jet")
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}", flush=True)
+    print(f"Wrote {path}")
 if unmet and not ci_smoke:
     raise SystemExit(1)

@@ -163,7 +163,7 @@ for case in CASES:
             )
             if case == "straight_field_line":
                 axial_flux_derivative = initialized.axial_flux_derivative
-        print("Running the fixed-boundary equilibrium solve", flush=True)
+        print("Running the fixed-boundary equilibrium solve")
         spline_result = solve_fixed_boundary(
             coefficient_state,
             final_boundary,
@@ -213,7 +213,7 @@ for case in CASES:
             varied_boundary = SplineMirrorBoundary(
                 final_boundary.radius_coefficients + sign * FINITE_DIFFERENCE_STEP * direction
             )
-            print("Running the fixed-boundary equilibrium solve", flush=True)
+            print("Running the fixed-boundary equilibrium solve")
             varied = solve_fixed_boundary(
                 discretization.transfer_boundary(
                     spline_result.coefficient_state,
@@ -321,7 +321,7 @@ pair_figure = plot_mirror_3d_pair(
     name="mirror_fixed_boundary_3d",
     image_format="webp",
 )
-print(f"Wrote paired fixed-boundary 3-D figure: {pair_figure}", flush=True)
+print(f"Wrote paired fixed-boundary 3-D figure: {pair_figure}")
 
 (OUTPUT_DIR / "summary.json").write_text(json.dumps(summaries, indent=2) + "\n")
-print(json.dumps(summaries, indent=2), flush=True)
+print(json.dumps(summaries, indent=2))

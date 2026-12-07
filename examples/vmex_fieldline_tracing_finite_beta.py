@@ -69,12 +69,12 @@ if ci_smoke:
     NPHI, NTHETA, VC_DIGITS = 16, 16, 3
     TRACE_PROGRESS = False
 
-print("Solving the finite-beta QA equilibrium and loading its matched ESSOS coils...", flush=True)
+print("Solving the finite-beta QA equilibrium and loading its matched ESSOS coils...")
 inp = vj.VmecInput.from_file(DATA / "input.LandremanPaul2021_QA_beta0p5_bootstrap")
 inp = replace(inp, ns_array=np.array([31 if ci_smoke else 51]),
               ftol_array=np.array([1e-10 if ci_smoke else 1e-14]),
               niter_array=np.array([8000]))
-print(f"Running the equilibrium solve on {jax.default_backend()}", flush=True)
+print(f"Running the equilibrium solve on {jax.default_backend()}")
 equilibrium = opt.solve_equilibrium(inp, verbose=True)
 coils = Coils.from_json(str(DATA / "ESSOS_biot_savart_LandremanPaulQA_beta0p5_bootstrap.json"))
 # A SIMSOPT coil JSON can be used without changing virtual casing or tracing:
@@ -112,9 +112,9 @@ alignment = (jnp.sum(interface.weights * jnp.sum(B_surface * surface_data.B_tota
              / jnp.sqrt(jnp.sum(interface.weights * Bmag_surface**2)
                         * jnp.sum(interface.weights * jnp.sum(surface_data.B_total**2, axis=0))))
 print(f"True boundary B.n/B: mean = {100 * float(jnp.sum(interface.weights * Bn_over_B)):.3f}%, "
-      f"max = {100 * float(jnp.max(Bn_over_B)):.3f}%", flush=True)
-print(f"Boundary field alignment = {float(alignment):.6f}", flush=True)
-print("Switching the exterior plasma field to the graded near-surface quadrature...", flush=True)
+      f"max = {100 * float(jnp.max(Bn_over_B)):.3f}%")
+print(f"Boundary field alignment = {float(alignment):.6f}")
+print("Switching the exterior plasma field to the graded near-surface quadrature...")
 exterior = exterior.with_graded_quadrature(nodes=GRADED_NODES)
 coil_B_outside = coil_field(outside_xyz); total_B_outside = exterior.B(outside_xyz)
 plasma_fraction = jnp.linalg.norm(total_B_outside - coil_B_outside, axis=1) / jnp.linalg.norm(total_B_outside, axis=1)
@@ -124,11 +124,11 @@ direction_difference = jnp.rad2deg(jnp.arccos(jnp.clip(jnp.sum(
 print(f"Near-LCFS plasma-field fraction: median = {100 * float(jnp.median(plasma_fraction)):.2f}%, "
       f"max = {100 * float(jnp.max(plasma_fraction)):.2f}%; direction change: "
       f"median = {float(jnp.median(direction_difference)):.3f} deg, "
-      f"max = {float(jnp.max(direction_difference)):.3f} deg", flush=True)
+      f"max = {float(jnp.max(direction_difference)):.3f} deg")
 del interface, precision, B_surface, Bmag_surface, Bn_over_B
 jax.clear_caches()  # the equilibrium and on-surface diagnostic are not evaluated again
 escape = None
-print("Tracing the field lines", flush=True)
+print("Tracing the field lines")
 vmex_inside = trace_field_lines(equilibrium.field_in_flux_coordinates(), flux_seeds,
     toroidal_turns=N_TOROIDAL_TURNS, samples=N_SAMPLES, tolerance=TRACE_TOLERANCE,
     progress=TRACE_PROGRESS, label="VMEX total field inside")
@@ -138,16 +138,16 @@ classifier_surface = surfacerzfourier_from_boundary(
 classifier = SurfaceClassifier(
     classifier_surface, h=0.08, padding=MAX_SURFACE_DISTANCE + 0.03)
 escape = LevelsetStoppingCriterion(classifier, maximum_distance=MAX_SURFACE_DISTANCE)
-print("Tracing the field lines", flush=True)
+print("Tracing the field lines")
 coil_trace = trace_field_lines(biot_savart, xyz_seeds, length=TRACE_LENGTH,
     samples=N_SAMPLES, tolerance=TRACE_TOLERANCE, stopping_criteria=escape,
     progress=TRACE_PROGRESS, label="ESSOS coil-only field from the same seed line")
-print("Tracing the field lines", flush=True)
+print("Tracing the field lines")
 vmex_outside = trace_field_lines(exterior, outside_xyz, length=OUTSIDE_TRACE_LENGTH,
     samples=N_SAMPLES, tolerance=OUTSIDE_TOLERANCE, stopping_criteria=escape,
     progress=TRACE_PROGRESS, label="VMEX coil + virtual-casing field outside")
 
-print("Plotting 3D trajectories and the phi=0 Poincare comparison...", flush=True)
+print("Plotting 3D trajectories and the phi=0 Poincare comparison...")
 surface = surfacerzfourier_from_boundary(inp.rbc, inp.zbs, inp.nfp, nphi=60, ntheta=60)
 figure = plt.figure(figsize=(10.6, 4.5)); grid = figure.add_gridspec(1, 3, width_ratios=(3, 1, 1))
 axis3d = figure.add_subplot(grid[0], projection="3d")
@@ -222,14 +222,14 @@ if not ci_smoke:
     pair = Bbox.union([panel.get_tightbbox(renderer) for panel in (poincare_coils, poincare_total)])
     figure.savefig(README_FIGURE, dpi=200, bbox_inches=pair.transformed(figure.dpi_scale_trans.inverted()),
                    pad_inches=0.04, pil_kwargs={"lossless": True})
-    print(f"Wrote {README_FIGURE}", flush=True)
+    print(f"Wrote {README_FIGURE}")
 plt.close(figure)
 bounded = ~np.asarray(vmex_outside.boundary_hits)
 crossings = np.asarray([len(row[0]) for row in outside_sections])
 offsets = np.asarray((seed_fractions[~inside] - 1.0) * edge_radius)
 print(f"Exterior trace QA: {bounded.sum()}/{len(bounded)} lines remained in the LCFS neighborhood; "
       f"offsets [m] = {offsets.round(5).tolist()}, total-field crossings = {crossings.tolist()}, "
-      f"coil-only crossings = {coil_exterior_crossings}", flush=True)
+      f"coil-only crossings = {coil_exterior_crossings}")
 if not np.any(bounded):
-    print("No closed exterior flux surface was verified for this finite-beta coil set.", flush=True)
-print("Wrote vmex_fieldline_tracing_finite_beta.png", flush=True)
+    print("No closed exterior flux surface was verified for this finite-beta coil set.")
+print("Wrote vmex_fieldline_tracing_finite_beta.png")

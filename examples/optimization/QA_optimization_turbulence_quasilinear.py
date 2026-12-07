@@ -152,7 +152,7 @@ monitor = opt.OptimizationMonitor()
 
 ### Run the optimization ######################################################
 
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 seed_flux = report("seed", equilibrium)["QL heat flux"]
 
@@ -181,7 +181,7 @@ group_max_mode = {
     for max_mode in MAX_MODES}
 problem, mpol = None, None
 for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
-    print(f"\n===== QA stage, max_mode = {max_mode} =====", flush=True)
+    print(f"\n===== QA stage, max_mode = {max_mode} =====")
     if resolution_of[max_mode] != mpol:
         mpol = resolution_of[max_mode]
         inp = replace(inp, delt=0.5).change_resolution(
@@ -199,7 +199,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
         if not ci_smoke:
             problem.compile_residual_and_jacobian()
     stage = problem.subproblem(max_mode=max_mode, x=x)
-    print(f"dof_names = {stage.dof_names}", flush=True)
+    print(f"dof_names = {stage.dof_names}")
     step = PARAMETER_STEP * stage.scales
     start = time.perf_counter()
     result = least_squares(
@@ -209,7 +209,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
                 stage.x0 + MAX_PARAMETER_CHANGE * step),
         ftol=1e-6, xtol=1e-10, verbose=2, callback=monitor)
     print(f"stage wall time {time.perf_counter() - start:.0f} s for {result.nfev} "
-          f"residual and {result.njev} Jacobian evaluations", flush=True)
+          f"residual and {result.njev} Jacobian evaluations")
     x = stage.embed(result.x)
     inp = problem.input_from_x(x)
     equilibrium = problem.equilibrium_from_x(x)
@@ -222,7 +222,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
@@ -233,12 +233,12 @@ final_flux = report("final", final_equilibrium)["QL heat flux"]
 opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOOR,
                    well_floor=MAGNETIC_WELL_TARGET,
                    extra=[("QL heat flux", final_flux, seed_flux, "max")])
-print(f"\nQL heat flux {seed_flux:.5f} -> {final_flux:.5f} at NS = {FINAL_NS}", flush=True)
+print(f"\nQL heat flux {seed_flux:.5f} -> {final_flux:.5f} at NS = {FINAL_NS}")
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
+print(f"Wrote {input_path}\nWrote {wout_path}")
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}", flush=True)
+    print(f"Wrote {path}")

@@ -54,25 +54,25 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 case = INPUT_FILE.name.removeprefix("input.")
 inp_indata = vj.VmecInput.from_file(INPUT_FILE)
 json_path = inp_indata.to_json(OUTPUT_DIR / f"{case}.json")
-print(f"read {INPUT_FILE.name} (&INDATA) -> wrote {json_path} (structured JSON)", flush=True)
+print(f"read {INPUT_FILE.name} (&INDATA) -> wrote {json_path} (structured JSON)")
 
 # from_file dispatches on the .json suffix (or a leading '{') to the JSON parser.
 inp_json = vj.VmecInput.from_file(json_path)
 print(f"read {json_path.name} back: nfp={inp_json.nfp} mpol={inp_json.mpol} "
-      f"ntor={inp_json.ntor} lasym={inp_json.lasym}", flush=True)
+      f"ntor={inp_json.ntor} lasym={inp_json.lasym}")
 
 ### Solve both representations ################################################
 
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 wout_indata = solve(inp_indata)
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 wout_json = solve(inp_json)
 d_aspect = abs(float(wout_indata.aspect) - float(wout_json.aspect))
 print(f"aspect: INDATA={float(wout_indata.aspect):.6f}  "
-      f"JSON={float(wout_json.aspect):.6f}  |diff|={d_aspect:.2e}", flush=True)
+      f"JSON={float(wout_json.aspect):.6f}  |diff|={d_aspect:.2e}")
 
 ### Print, plot and save ######################################################
 
 wout_path = vj.write_wout(OUTPUT_DIR / f"wout_{case}.nc", wout_json)
 print(f"Wrote {wout_path} from the JSON input "
-      "(the two input formats describe one equilibrium)", flush=True)
+      "(the two input formats describe one equilibrium)")

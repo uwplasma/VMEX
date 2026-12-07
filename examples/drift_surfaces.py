@@ -64,7 +64,7 @@ if ci_smoke:
 
 ### Solve the equilibrium and transform to Boozer coordinates #################
 
-print(f"Running the equilibrium solve on {jax.default_backend()}", flush=True)
+print(f"Running the equilibrium solve on {jax.default_backend()}")
 equilibrium = opt.solve_equilibrium(replace(vj.VmecInput.from_file(INPUT_FILE), niter_array=NITER_ARRAY))
 booz = boozer_spectrum_state(equilibrium.solution, equilibrium.solver_context,
                              surfaces=SURFACES, mboz=MBOOZ, nboz=NBOOZ)
@@ -92,7 +92,7 @@ out = drift(booz["bmnc_b"])
 for s0, s_max, action in zip(LAUNCH_RADII, out["s_max"], out["action"]):
     spread = (action.max() - action.min()) / abs(action.mean())
     print(f"s0 = {s0:.2f}: s_max = {s_max:.4f}, "
-          f"J conserved to {spread:.1e} (relative), lost: {bool(s_max >= 1.0)}", flush=True)
+          f"J conserved to {spread:.1e} (relative), lost: {bool(s_max >= 1.0)}")
 
 ### Sensitivity of the largest radius #########################################
 
@@ -101,7 +101,7 @@ for s0, s_max, action in zip(LAUNCH_RADII, out["s_max"], out["action"]):
 grad = jax.grad(lambda b: drift(b, LAUNCH_RADII[-1:])["s_max"][0])(booz["bmnc_b"])
 k, m = np.unravel_index(np.argmax(np.abs(grad)), grad.shape)
 print(f"largest d s_max / d bmnc_b = {float(grad[k, m]):+.3e} "
-      f"at s = {float(s_b[k]):.2f}, (m, n) = ({int(booz['xm_b'][m])}, {int(booz['xn_b'][m])})", flush=True)
+      f"at s = {float(s_b[k]):.2f}, (m, n) = ({int(booz['xm_b'][m])}, {int(booz['xn_b'][m])})")
 
 ### Plot ######################################################################
 
@@ -134,4 +134,4 @@ ax.set_aspect("equal")
 ax.set_xlabel(r"$s\,\cos\alpha$")
 ax.set_ylabel(r"$s\,\sin\alpha$")
 fig.savefig(FIGURE_PATH, dpi=200)
-print(f"Wrote {FIGURE_PATH}", flush=True)
+print(f"Wrote {FIGURE_PATH}")

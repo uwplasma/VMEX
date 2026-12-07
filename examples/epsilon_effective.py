@@ -43,19 +43,19 @@ FIGURE_PATH = Path("epsilon_effective.png")
 
 ### Set up the equilibrium ####################################################
 
-print("Solving the VMEX equilibrium...", flush=True)
+print("Solving the VMEX equilibrium...")
 equilibrium = opt.solve_equilibrium(replace(vj.VmecInput.from_file(INPUT_FILE), niter_array=NITER_ARRAY))
 
 ### Compute the effective ripple ##############################################
 
-print("Transforming to Boozer coordinates and calculating epsilon_eff^(3/2)...", flush=True)
+print("Transforming to Boozer coordinates and calculating epsilon_eff^(3/2)...")
 epsilon_effective_3_2 = vj.epsilon_effective_3_2_from_state(
     equilibrium.state, equilibrium.runtime, SURFACES)
 
 ### Print, plot and save ######################################################
 
-print("s =", SURFACES, flush=True)
-print("epsilon_eff^(3/2) =", np.asarray(epsilon_effective_3_2), flush=True)
+print("s =", SURFACES)
+print("epsilon_eff^(3/2) =", np.asarray(epsilon_effective_3_2))
 
 figure, axis = plt.subplots(figsize=(5.2, 3.8))
 axis.semilogy(SURFACES, epsilon_effective_3_2, "o-")
@@ -64,4 +64,4 @@ axis.grid(alpha=0.25, which="both")
 figure.tight_layout()
 figure.savefig(FIGURE_PATH, dpi=200)
 plt.close(figure)
-print(f"Wrote {FIGURE_PATH}", flush=True)
+print(f"Wrote {FIGURE_PATH}")

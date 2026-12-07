@@ -56,7 +56,7 @@ if os.environ.get("VMEX_EXAMPLES_CI") == "1":
     NPHI, NTHETA, VC_DIGITS, COIL_MAXITER = 8, 8, 3, 1
     CHECK_LEVELS = ((64, 64), (128, 128), (256, 256))
 
-print(f"Loading the QA target at about {2.5 * BETA_SCALE:.1f}% beta and its matched ESSOS coils...", flush=True)
+print(f"Loading the QA target at about {2.5 * BETA_SCALE:.1f}% beta and its matched ESSOS coils...")
 coils0 = Coils.from_json(str(DATA / "ESSOS_biot_savart_LandremanPaulQA_beta2p5_bootstrap.json"))
 
 def coil_field(coils):
@@ -70,7 +70,7 @@ def coil_B_numpy(points):
     return np.concatenate([np.asarray(coil_B0(block))
                            for block in np.array_split(np.asarray(points), 32)])
 
-print("Tabulating the coil field in memory and solving the larger free boundary...", flush=True)
+print("Tabulating the coil field in memory and solving the larger free boundary...")
 mgrid = vj.MgridField.from_cartesian_field(
     coil_B_numpy, rmin=0.45, rmax=1.55, zmin=-0.6, zmax=0.6,
     ir=48, jz=48, kp=16, nfp=coils0.nfp)
@@ -135,7 +135,7 @@ fixed_input = replace(free_input, lfreeb=False, mgrid_file="NONE", rbc=rbc, zbs=
     curtor=float(free_input.curtor * current[-1] / current_edge),
     raxis_c=np.asarray(free_wout.raxis_cc)[:NTOR + 1],
     zaxis_s=np.asarray(free_wout.zaxis_cs)[:NTOR + 1])
-print(f"Solving the restricted fixed boundary at s_free={S_FIXED:.2f}...", flush=True)
+print(f"Solving the restricted fixed boundary at s_free={S_FIXED:.2f}...")
 fixed_equilibrium = opt.solve_equilibrium(fixed_input, verbose=True)
 
 print("Building the virtual-casing interface...", flush=True)
@@ -172,7 +172,7 @@ B_surface = interface.total_B_out(external_field); Bmag_surface = jnp.linalg.nor
 Bn_over_B = interface.bnormal_residual(external_field) / Bmag_surface
 print(f"Coil-current cost {initial_coil_cost:.3e} -> {float(coil_result.fun):.3e}; "
       f"B.n/B RMS={100 * float(jnp.sqrt(jnp.sum(interface.weights * Bn_over_B**2))):.3f}%, "
-      f"max={100 * float(jnp.max(jnp.abs(Bn_over_B))):.3f}%", flush=True)
+      f"max={100 * float(jnp.max(jnp.abs(Bn_over_B))):.3f}%")
 
 # The parent solution is the total field in the outer plasma-filled region. The
 # restricted solution is its fixed interior plus virtual casing and refitted coils.
@@ -195,7 +195,7 @@ fixed_exterior = fixed_equilibrium.exterior_field(external_field=external_field,
 # Eager queries switch each point the direct quadrature cannot resolve to the
 # target-graded near-surface rule (near_surface="auto", the default).
 outer_xyz = xyz[len(inner_s) * points_per_surface:]
-print("Evaluating the virtual-casing field through the outer region...", flush=True)
+print("Evaluating the virtual-casing field through the outer region...")
 B_fixed_exterior = fixed_exterior.B(outer_xyz)
 B_comparison = jnp.concatenate((B_fixed_inside, B_fixed_exterior))
 direct_check = fixed_equilibrium.exterior_field(external_field=external_field,
@@ -211,10 +211,10 @@ point_error = jnp.where(finite, point_error, jnp.nan).reshape(len(sample_s), -1)
 radial_field_error = jnp.sqrt(jnp.nanmean(point_error**2, axis=1))
 print(f"Median |B| [T]: parent={float(jnp.nanmedian(jnp.linalg.norm(B_free, axis=1))):.3f}, "
       f"restricted={float(jnp.nanmedian(jnp.linalg.norm(B_comparison, axis=1))):.3f}, "
-      f"coils={float(jnp.nanmedian(jnp.linalg.norm(external_field(xyz), axis=1))):.3f}", flush=True)
-print(f"Radial field-comparison RMS errors = {np.asarray(radial_field_error)}", flush=True)
+      f"coils={float(jnp.nanmedian(jnp.linalg.norm(external_field(xyz), axis=1))):.3f}")
+print(f"Radial field-comparison RMS errors = {np.asarray(radial_field_error)}")
 print(f"Exterior field vs a finer direct quadrature at the far check point = "
-      f"{100 * float(auto_error):.2e}%", flush=True)
+      f"{100 * float(auto_error):.2e}%")
 
 # Plot eleven parent surfaces and the corresponding restricted surfaces through
 # s_free=0.5. The two black dash patterns keep coincident comparisons visible;
@@ -254,8 +254,8 @@ axes[1].axvline(S_FIXED, color="0.35", linestyle="--", linewidth=1.0)
 axes[1].grid(alpha=0.25, which="both")
 figure.savefig("vmex_fixed_free_boundary_comparison.png", dpi=200)
 plt.close(figure)
-print(f"Common-surface RMS errors [m] = {np.asarray(surface_errors)}", flush=True)
+print(f"Common-surface RMS errors [m] = {np.asarray(surface_errors)}")
 outer_error = point_error[np.asarray(sample_s) > S_FIXED]
 print(f"Outer-region pointwise error: median={float(jnp.nanmedian(outer_error)):.3e}, "
-      f"95th percentile={float(np.nanpercentile(np.asarray(outer_error), 95)):.3e}", flush=True)
-print("Wrote vmex_fixed_free_boundary_comparison.png", flush=True)
+      f"95th percentile={float(np.nanpercentile(np.asarray(outer_error), 95)):.3e}")
+print("Wrote vmex_fixed_free_boundary_comparison.png")

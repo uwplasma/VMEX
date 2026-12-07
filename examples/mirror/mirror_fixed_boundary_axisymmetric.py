@@ -89,19 +89,19 @@ summary |= {
     "mirror_ratio_relative_error": abs(summary["R_m_axis"][0] / MIRROR_RATIO - 1.0),
 }
 print(f"converged = {summary['converged']} after {summary['iterations']} iterations; "
-      f"variational force = {summary['variational_max']:.2e}", flush=True)
+      f"variational force = {summary['variational_max']:.2e}")
 print(f"solved R_m = {summary['R_m_axis'][0]:.6f} (exact {MIRROR_RATIO}); relative errors: "
       f"R_m {summary['mirror_ratio_relative_error']:.1e}, "
       f"axis |B| {summary['axis_field_max_relative_error']:.1e}, "
-      f"boundary |B| {summary['boundary_field_max_relative_error']:.1e}", flush=True)
+      f"boundary |B| {summary['boundary_field_max_relative_error']:.1e}")
 
 ### Save and plot #############################################################
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 mout_path = solution.write_mout(OUTPUT_DIR / "mout_mirror_axisymmetric.nc")
-print(f"Wrote {mout_path}", flush=True)
+print(f"Wrote {mout_path}")
 for path in plot_mout(mout_path, OUTPUT_DIR, name="mirror_axisymmetric").values():
-    print(f"Wrote {path}", flush=True)
+    print(f"Wrote {path}")
 summary_path = OUTPUT_DIR / "summary.json"
 summary_path.write_text(json.dumps(summary, indent=2) + "\n")
-print(f"Wrote {summary_path}", flush=True)
+print(f"Wrote {summary_path}")

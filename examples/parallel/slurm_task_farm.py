@@ -69,10 +69,10 @@ assert len(mine) > 0, f"{ntasks} tasks for {SCAN_SIZE} members: rank {rank} has 
 ### Solve this process's share ################################################
 
 started = time.perf_counter()
-print("Running the multigrid equilibrium solve", flush=True)
+print("Running the multigrid equilibrium solve")
 results = [vj.solve_multigrid(replace(inp, phiedge=float(phiedge[k])), verbose=False) for k in mine]
 print(f"rank {rank} of {ntasks}: {len(results)} members in {time.perf_counter() - started:.1f} s "
-      f"on {results[0].state.R_cos.devices() if results else 'nothing'}", flush=True)
+      f"on {results[0].state.R_cos.devices() if results else 'nothing'}")
 
 ### Save ######################################################################
 
@@ -82,4 +82,4 @@ np.savez(output / f"{OUTPUT_NAME}_rank{rank:04d}.npz", member=np.array(list(mine
          phiedge=phiedge[list(mine)], wb=[r.wb for r in results],
          converged=[r.converged for r in results],
          rmnc=np.stack([np.asarray(r.rmnc) for r in results]))
-print(f"saved {output / f'{OUTPUT_NAME}_rank{rank:04d}.npz'}", flush=True)
+print(f"saved {output / f'{OUTPUT_NAME}_rank{rank:04d}.npz'}")

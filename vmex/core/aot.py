@@ -251,10 +251,10 @@ class AotLane:
             _notice_cache("read", directory, error)
             compiled = None
         if compiled is None:
-            print(f"VMEX compiling {self.name} on {device}", file=sys.stderr, flush=True)
+            print(f"VMEX compiling {self.name} on {device}", file=sys.stderr)
             compiled = _compile(lambda: self._flat(args, static, digest).lower(
                 *jax.tree_util.tree_leaves(args)))
-            print(f"VMEX compiled {self.name}", file=sys.stderr, flush=True)
+            print(f"VMEX compiled {self.name}", file=sys.stderr)
             self._store(directory, path, compiled)
         compiled = _Flat(compiled)
         self._memory[text] = compiled
@@ -345,7 +345,7 @@ def compile_lane(lane: Any, *args: Any, **static: Any) -> Any:
     if compiled is not None:
         return compiled
     name = getattr(lane, "__name__", type(lane).__name__)
-    print(f"VMEX compiling {name}", file=sys.stderr, flush=True)
+    print(f"VMEX compiling {name}", file=sys.stderr)
     compiled = lane.lower(*args, **static).compile()
-    print(f"VMEX compiled {name}", file=sys.stderr, flush=True)
+    print(f"VMEX compiled {name}", file=sys.stderr)
     return compiled

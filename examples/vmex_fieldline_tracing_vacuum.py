@@ -40,7 +40,7 @@ if os.environ.get("VMEX_EXAMPLES_CI") == "1":
     NPHI, NTHETA, VC_DIGITS = 8, 8, 3
     TRACE_PROGRESS = False
 
-print("Solving the vacuum QA equilibrium and loading its optimized ESSOS coils...", flush=True)
+print("Solving the vacuum QA equilibrium and loading its optimized ESSOS coils...")
 inp = vj.VmecInput.from_file(DATA / "input.LandremanPaul2021_QA_lowres")
 if os.environ.get("VMEX_EXAMPLES_CI") == "1":
     inp = inp.change_resolution(mpol=5, ntor=5, ntheta=16, nzeta=16)
@@ -48,7 +48,7 @@ inp = replace(inp, phiedge=-0.025,
               ns_array=np.array([25 if os.environ.get("VMEX_EXAMPLES_CI") == "1" else 51]),
               ftol_array=np.array([1e-10 if os.environ.get("VMEX_EXAMPLES_CI") == "1" else 1e-14]),
               niter_array=np.array([8000]))
-print(f"Running the equilibrium solve on {jax.default_backend()}", flush=True)
+print(f"Running the equilibrium solve on {jax.default_backend()}")
 equilibrium = opt.solve_equilibrium(inp, verbose=True)
 coils = Coils.from_json(str(DATA / "ESSOS_biot_savart_LandremanPaulQA.json"))
 # A SIMSOPT coil JSON can be used without changing the field/tracing code:
@@ -90,23 +90,23 @@ alignment = (jnp.sum(interface.weights * jnp.sum(B_surface * surface_data.B_tota
              / jnp.sqrt(jnp.sum(interface.weights * Bmag_surface**2)
                         * jnp.sum(interface.weights * jnp.sum(surface_data.B_total**2, axis=0))))
 print(f"True boundary B.n/B: mean = {100 * float(jnp.sum(interface.weights * Bn_over_B)):.3f}%, "
-      f"max = {100 * float(jnp.max(Bn_over_B)):.3f}%", flush=True)
+      f"max = {100 * float(jnp.max(Bn_over_B)):.3f}%")
 print(f"Boundary field alignment = {float(alignment):.6f}; the Poincare comparison magnifies "
-      f"the remaining error over {N_TOROIDAL_TURNS} toroidal turns", flush=True)
+      f"the remaining error over {N_TOROIDAL_TURNS} toroidal turns")
 
 vmex_inside = trace_field_lines(equilibrium.field_in_flux_coordinates(), flux_seeds,
     toroidal_turns=N_TOROIDAL_TURNS, samples=N_SAMPLES, tolerance=TRACE_TOLERANCE,
     progress=TRACE_PROGRESS, label="VMEX interior field")
-print("Tracing the field lines", flush=True)
+print("Tracing the field lines")
 coil_trace = trace_field_lines(biot_savart, xyz_seeds, length=TRACE_LENGTH,
     samples=N_SAMPLES, tolerance=TRACE_TOLERANCE, stopping_criteria=escape,
     progress=TRACE_PROGRESS, label="ESSOS coil field from the same seed line")
-print("Tracing the field lines", flush=True)
+print("Tracing the field lines")
 vmex_outside = trace_field_lines(exterior, outside_xyz, length=TRACE_LENGTH,
     samples=N_SAMPLES, tolerance=TRACE_TOLERANCE, stopping_criteria=escape,
     progress=TRACE_PROGRESS, label="VMEX exterior API outside the LCFS")
 
-print("Plotting 3D trajectories and the phi=0 Poincare comparison...", flush=True)
+print("Plotting 3D trajectories and the phi=0 Poincare comparison...")
 surface = surfacerzfourier_from_boundary(inp.rbc, inp.zbs, inp.nfp, nphi=60, ntheta=60)
 figure = plt.figure(figsize=(8.6, 4.5)); grid = figure.add_gridspec(1, 2, width_ratios=(3, 1))
 axis3d = figure.add_subplot(grid[0], projection="3d")
@@ -152,5 +152,5 @@ bounded = ~np.asarray(vmex_outside.boundary_hits)
 crossings = np.asarray([len(row[0]) for row in outside_sections])
 offsets = np.asarray((seed_fractions[~inside] - 1.0) * edge_radius)
 print(f"Exterior trace QA: {bounded.sum()}/{len(bounded)} lines remained in the LCFS neighborhood; "
-      f"offsets [m] = {offsets.round(5).tolist()}, crossings = {crossings.tolist()}", flush=True)
-print("Wrote vmex_fieldline_tracing_vacuum.png", flush=True)
+      f"offsets [m] = {offsets.round(5).tolist()}, crossings = {crossings.tolist()}")
+print("Wrote vmex_fieldline_tracing_vacuum.png")

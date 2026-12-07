@@ -38,7 +38,7 @@ from vmex.core.restart import restart_state
 
 # Number of field periods, and the seed deck the boundary is shaped from:
 NFP = 3
-print(f"finite-beta pwO optimization, NFP = {NFP}", flush=True)
+print(f"finite-beta pwO optimization, NFP = {NFP}")
 INPUT_FILE = Path(__file__).resolve().parents[1] / "data" / f"input.minimal_seed_nfp{NFP}"
 
 # Deterministic seed: boundary modes (n, m) given a rotating-ellipse perturbation, RBC(n, m) = -a
@@ -239,7 +239,7 @@ monitor = opt.OptimizationMonitor()
 
 # The plain seed carries no pressure: it cannot hold the target beta, so the NEO comparison is in vacuum.
 seed_input = inp
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 equilibrium = seed_vacuum = opt.solve_equilibrium(inp)
 report("seed", equilibrium)
 # Stages that share a boundary resolution and beta share ONE problem, as in
@@ -252,13 +252,13 @@ group_of = [(resolution_of[i], BETA_FRACTIONS[i], dkx_stage[i], gamma_c_stage[i]
 problem, group = None, None
 for i, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
     beta = BETA_FRACTIONS[i] * TARGET_BETA
-    print(f"\n===== finite-beta pwO stage {i}, max_mode = {max_mode}, beta = {beta:.2%} =====", flush=True)
+    print(f"\n===== finite-beta pwO stage {i}, max_mode = {max_mode}, beta = {beta:.2%} =====")
     if group_of[i] != group:
         group = group_of[i]
         mpol = group[0]
         inp = inp.change_resolution(mpol=mpol, ntor=mpol, ntheta=2 * mpol + 6, nzeta=2 * mpol + 4)
         if beta > 0:  # pressure that gives this beta on the current boundary
-            print("Running the equilibrium solve", flush=True)
+            print("Running the equilibrium solve")
             unit = opt.solve_equilibrium(replace(inp, pres_scale=1.0), initial_state=restart_state(equilibrium.wout, inp))
             inp = replace(inp, pres_scale=beta / float(unit.wout.betatotal))
         last = max(j for j in range(n_stage) if group_of[j] == group)
@@ -271,14 +271,14 @@ for i, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
         if not ci_smoke:
             problem.compile_residual_and_jacobian()
     stage = problem.subproblem(max_mode=max_mode, x=x)
-    print(f"dof_names = {stage.dof_names}", flush=True)
+    print(f"dof_names = {stage.dof_names}")
     joint = FreeMapProblem(stage, pwo, equilibrium, MAP_PARAMETERS, FREE_MAP,
                            weight=PWO_WEIGHT if beta == 0 else BETA_PWO_WEIGHT,
                            band_weight=BOOTSTRAP_WEIGHT if BOOTSTRAP_TERM == "band" else 0.)
     # Map variables are sigmoid-scaled, so a unit step spans their bounds.
     step = np.concatenate((PARAMETER_STEP * stage.scales, np.ones(len(FREE_MAP))))
     change = np.concatenate((MAX_PARAMETER_CHANGE * step[:joint.nx], np.full(len(FREE_MAP), np.inf)))
-    print("Starting least-squares optimization", flush=True)
+    print("Starting least-squares optimization")
     result = least_squares(
         joint.residual, joint.x0, jac=joint.residual_jac,
         x_scale=step, max_nfev=max_nfev, bounds=(joint.x0 - change, joint.x0 + change),
@@ -286,7 +286,7 @@ for i, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
     x = stage.embed(result.x[:joint.nx])
     MAP_PARAMETERS = joint.values(result.x)
     pwo.options.update(MAP_PARAMETERS)
-    print(f"map = {MAP_PARAMETERS}", flush=True)
+    print(f"map = {MAP_PARAMETERS}")
     inp = problem.input_from_x(x)
     equilibrium = problem.equilibrium_from_x(x)
     report(f"stage {i}", equilibrium)
@@ -300,11 +300,11 @@ final_resolution = dict(ftol_array=np.array([FINAL_FTOL]), niter_array=np.array(
 final_equilibrium, seed = equilibrium, seed_vacuum
 for ns in FINAL_NS:
     final_input = replace(inp, ns_array=np.array([ns]), **final_resolution)
-    print("Running the equilibrium solve", flush=True)
+    print("Running the equilibrium solve")
     final_equilibrium = opt.solve_equilibrium(
         final_input, initial_state=final_equilibrium.solution,
         verbose=not ci_smoke, raise_on_max_iterations=True)
-    print("Running the equilibrium solve", flush=True)
+    print("Running the equilibrium solve")
     seed = opt.solve_equilibrium(
         replace(seed_input, ns_array=np.array([ns]), **final_resolution),
         initial_state=seed.solution, verbose=False, raise_on_max_iterations=True)
@@ -323,13 +323,13 @@ beta_bounds = [("beta", final["beta"], 0.9 * TARGET_BETA, "min"), ("beta", final
 mercier_bound = [] if MERCIER_MARGIN is None else [("min DMerc", final["min DMerc"], 0.0, "min")]
 opt.report_targets(final_equilibrium, aspect=ASPECT_TARGET, iota_floor=IOTA_FLOOR,
                    well_floor=MAGNETIC_WELL_FLOOR, extra=mercier_bound + beta_bounds)
-print(f"\npwO total {final['pwO total']:.3e}", flush=True)
-print(f"epsilon_eff^(3/2) at s = {neo_surfaces}: seed {seed_Q}, final {final_Q}", flush=True)
+print(f"\npwO total {final['pwO total']:.3e}")
+print(f"epsilon_eff^(3/2) at s = {neo_surfaces}: seed {seed_Q}, final {final_Q}")
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
+print(f"Wrote {input_path}\nWrote {wout_path}")
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}", flush=True)
+    print(f"Wrote {path}")

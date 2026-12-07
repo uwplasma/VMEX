@@ -102,7 +102,7 @@ terms = [(qi, 0.0, 10.0), (opt.aspect_ratio, ASPECT_TARGET, 0.01),
          (abs_mean_iota, opt.at_least(IOTA_FLOOR), 10.0), (opt.max_elongation, opt.at_most(ELONGATION_LIMIT), 1.0)]
 problem = opt.VmecProblem.from_tuples(inp, terms, max_mode=MAX_MODE,
     vary_major_radius=VARY_MAJOR_RADIUS, use_ess=True, progress=True, evaluation_progress=True)
-print(f"dof_names = {problem.dof_names}", flush=True)
+print(f"dof_names = {problem.dof_names}")
 x0, scales = jnp.asarray(problem.x0), BOUNDARY_STEP * jnp.asarray(problem.scales)
 
 def x_from_y(y):
@@ -176,9 +176,9 @@ final_equilibrium = opt.solve_equilibrium(final_input, initial_state=equilibrium
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
 print(f"JAXopt {METHOD}: final cost = {float(problem.jax_fun(x)):.12e}, "
-      f"QI total = {float(qi.total(final_equilibrium)):.6e}", flush=True)
-print(f"Wrote {input_path}\nWrote {wout_path}", flush=True)
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
+      f"QI total = {float(qi.total(final_equilibrium)):.6e}")
+print(f"Wrote {input_path}\nWrote {wout_path}")
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}", flush=True)
+    print(f"Wrote {path}")

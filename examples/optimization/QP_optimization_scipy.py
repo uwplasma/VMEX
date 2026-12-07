@@ -106,13 +106,13 @@ if METHOD == "L-BFGS-B":
 ### Run the optimization ######################################################
 
 for max_mode in MAX_MODES:
-    print(f"\n===== QP stage, max_mode = {max_mode} =====", flush=True)
+    print(f"\n===== QP stage, max_mode = {max_mode} =====")
     mpol = max(max_mode + 2, MINIMUM_MPOL)
     inp = replace(inp, delt=0.5).change_resolution(
         mpol=mpol, ntor=mpol, ntheta=2 * mpol + 6, nzeta=2 * mpol + 4)
     problem = opt.VmecProblem.from_tuples(inp, objective_function_terms, max_mode=max_mode,
                                           vary_major_radius=VARY_MAJOR_RADIUS, use_ess=True)
-    print(f"dof_names = {problem.dof_names}", flush=True)
+    print(f"dof_names = {problem.dof_names}")
     if not ci_smoke:
         problem.compile_value_and_gradient()
     x0, scales = problem.x0, BOUNDARY_STEP * problem.scales
@@ -122,7 +122,7 @@ for max_mode in MAX_MODES:
         monitor({"x": x_from_y(intermediate_result.x), "fun": intermediate_result.fun,
                  "jac": gradient(intermediate_result.x)})
 
-    print("Starting optimization", flush=True)
+    print("Starting optimization")
     result = minimize(cost, np.zeros_like(x0), jac=gradient, method=METHOD,
                       bounds=[(-PARAMETER_BOUND, PARAMETER_BOUND)] * x0.size if METHOD == "L-BFGS-B" else None,
                       callback=monitor_y,
@@ -139,21 +139,21 @@ final_input = replace(inp,
     ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
-print("Running the equilibrium solve", flush=True)
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
 final_total = report("final", final_equilibrium)["constructed QP"]
-print(f"\n{METHOD}: final cost = {float(result.fun):.12e}, QP total = {final_total:.3e}", flush=True)
+print(f"\n{METHOD}: final cost = {float(result.fun):.12e}, QP total = {final_total:.3e}")
 
 ### Print, plot and save ######################################################
 
 input_path = final_input.to_indata(f"input.{OUTPUT_NAME}")
 wout_path = vj.write_wout(f"wout_{OUTPUT_NAME}.nc", final_equilibrium.wout)
-print(f"Wrote {input_path}", flush=True)
-print(f"Wrote {wout_path}", flush=True)
+print(f"Wrote {input_path}")
+print(f"Wrote {wout_path}")
 
-print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}", flush=True)
-print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}", flush=True)
+print(f"Wrote {monitor.save(f'{OUTPUT_NAME}_objectives.csv')}")
+print(f"Wrote {monitor.plot(f'{OUTPUT_NAME}_objectives.png')}")
 for path in vj.plot_wout(wout_path, ".").values():
-    print(f"Wrote {path}", flush=True)
+    print(f"Wrote {path}")

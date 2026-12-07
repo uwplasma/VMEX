@@ -88,7 +88,7 @@ setup = build_stellarator_mirror_hybrid(
 
 ### Solve the equilibrium #####################################################
 
-print("Running the fixed-boundary equilibrium solve", flush=True)
+print("Running the fixed-boundary equilibrium solve")
 result = solve_fixed_boundary(
     setup.initial_state,
     setup.boundary,
@@ -130,4 +130,4 @@ summary = {
     "figure": str(figure),
 }
 (OUTPUT_DIR / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-print(json.dumps(summary, indent=2), flush=True)
+print(json.dumps(summary, indent=2))

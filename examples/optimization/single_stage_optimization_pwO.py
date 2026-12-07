@@ -147,7 +147,7 @@ for max_mode in MAX_MODES:
                         ftol=1e-6, xtol=1e-10, verbose=2)
     MAP_PARAMETERS = free_map.values(fit.x)
     mapped.options.update(MAP_PARAMETERS)
-    print(f"max_mode {max_mode}: map = {MAP_PARAMETERS}", flush=True)
+    print(f"max_mode {max_mode}: map = {MAP_PARAMETERS}")
     x = sub.embed(fit.x[:free_map.nx])
     seed = stage.equilibrium_from_x(x)
 inp = stage.input_from_x(x)
@@ -264,15 +264,15 @@ if not np.isfinite(current_factor) or current_factor == 0:
 coils0 = coils0.with_dofs(jnp.concatenate((coils0.dofs_curves.ravel(),
                                          coils0.dofs_currents * current_factor)))
 print(f"[coil fit] {coil_fit.nit} iterations, frozen target: total B.n/B RMS "
-      f"= {100 * float(fitted_rms):.3f}%; common-current boundary-vector fit {current_factor:.6g}", flush=True)
+      f"= {100 * float(fitted_rms):.3f}%; common-current boundary-vector fit {current_factor:.6g}")
 print(f"[field calibration] total PHIEDGE = {inp.phiedge:.6f} Wb; "
       f"PRES_SCALE = {inp.pres_scale:.1f} Pa for beta {100 * TARGET_BETA:.2f}%. "
-      "Boundary-vector current calibration is not an exact external-flux constraint.", flush=True)
+      "Boundary-vector current calibration is not an exact external-flux constraint.")
 
 seed_coil_flux = toroidal_flux(inp, coils0)
 seed_pressure_jump = seed_interface.pressure_balance_residual(coil_field(coils0)) / seed_Bmag**2
 seed_pressure_jump_rms = float(jnp.sqrt(jnp.sum(seed_interface.weights * seed_pressure_jump**2)))
-print(f"[coil fit] normalized pressure-jump RMS {seed_pressure_jump_rms:.3%}", flush=True)
+print(f"[coil fit] normalized pressure-jump RMS {seed_pressure_jump_rms:.3%}")
 coils0.to_json("single_stage_pwO_prefit_coils.json")
 if not ci_smoke and (fitted_rms > NORMAL_FIELD_LIMIT or seed_pressure_jump_rms > DELBSQ_LIMIT):
     raise SystemExit("Stage-2 field matching failed; improve the coil fit before joint optimization")
@@ -313,10 +313,10 @@ equilibrium, surface, metrics, free = verify_design(
     ftol=1e-10 if ci_smoke else 1e-13, free_ns=[16] if ci_smoke else [16, 71],
     free_ftol=1e-10 if ci_smoke else 1e-13, verbose=not ci_smoke)  # final stages: ns >= 71, ftol 1e-13
 final_values = report("final", equilibrium)
-print(f"Objective: {initial_value:.6e} -> {result.fun:.6e}", flush=True)
-print(f"Coil lengths = {np.asarray(joint.objects_from_x(joint.x0 + joint.scales * u)[1].length[:N_COILS])}", flush=True)
+print(f"Objective: {initial_value:.6e} -> {result.fun:.6e}")
+print(f"Coil lengths = {np.asarray(joint.objects_from_x(joint.x0 + joint.scales * u)[1].length[:N_COILS])}")
 for name, value in metrics.items():
-    print(f"{name} = {value:.6g}", flush=True)
+    print(f"{name} = {value:.6g}")
 
 beta_bounds = TARGET_BETA * (1 - BETA_TOLERANCE), TARGET_BETA * (1 + BETA_TOLERANCE)
 verdict = design_target_report(
@@ -335,12 +335,12 @@ seed_fine = opt.solve_equilibrium(
 if not ci_smoke:
     print(f"epsilon_eff^(3/2) at s = {neo_surfaces}: "
           f"seed {screen_transport(seed_fine.wout, neo_surfaces)}, "
-          f"final {screen_transport(equilibrium.wout, neo_surfaces)}", flush=True)
+          f"final {screen_transport(equilibrium.wout, neo_surfaces)}")
 if free["converged"] and not ci_smoke:  # transport of the equilibrium the coils actually hold
     free_wout = vj.read_wout(f"wout_{prefix}_free_check.nc")
     half = (np.arange(free_wout.ns - 1) + 0.5) / (free_wout.ns - 1)
     print(f"free-boundary epsilon_eff^(3/2) at s = {SURFACES}: "
-          f"{screen_transport(free_wout, half[np.abs(half[:, None] - SURFACES).argmin(axis=0)])}", flush=True)
+          f"{screen_transport(free_wout, half[np.abs(half[:, None] - SURFACES).argmin(axis=0)])}")
 save_outputs(joint, u, equilibrium, surface, prefix=prefix,
              make_movie=MAKE_MOVIE, surface_color=MOVIE_SURFACE_COLOR)
 if verdict["unmet"] and not ci_smoke:

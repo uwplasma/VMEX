@@ -99,11 +99,11 @@ def regional_force(samples, plan):
 
 ratios = np.stack([regional_force(samples, heldout) for samples in (before, after)])
 for j, (label, _, _) in enumerate(regions):
-    print(f"{label} force/pressure-gradient RMS: {ratios[0, j]:.6g} -> {ratios[1, j]:.6g}", flush=True)
+    print(f"{label} force/pressure-gradient RMS: {ratios[0, j]:.6g} -> {ratios[1, j]:.6g}")
 print(f"discrete solve {solve_seconds:.2f} s; polish including setup {result.seconds:.2f} s; "
-      f"{result.iterations} iterations; optimizer_converged={result.optimizer_converged}", flush=True)
+      f"{result.iterations} iterations; optimizer_converged={result.optimizer_converged}")
 print(f"Forward result only: no stationarity certificate (L-BFGS stopped at |grad| = "
-      f"{result.gradient_norm:.2e}); quadrature, refinement and edge checks remain open.", flush=True)
+      f"{result.gradient_norm:.2e}); quadrature, refinement and edge checks remain open.")
 
 ### Plot and save #############################################################
 
@@ -120,7 +120,7 @@ figure_path = OUTPUT_DIR / "readme_polish_stellarator.webp"  # the docs copy: do
 ratio_label = r"RMS $|\mathbf{J}\times\mathbf{B}-\nabla p|$ / RMS $|\nabla p|$"
 polish_figure(figure_path, profiles, {"VMEC solve": ratios[0], "polished": ratios[1]}, names,
               ratio_label, ratio_label, bar_format="%.2g", headroom=4.0)
-print(f"Wrote {figure_path}", flush=True)
+print(f"Wrote {figure_path}")
 
 ### Experimental files: retain the failed convergence status ##################
 
@@ -155,4 +155,4 @@ for ns in EXPORT_NS:
         candidate.replace(path)
     export_input.to_indata(OUTPUT_DIR / f"input.qa_current_polish_ns{ns}")
     print(f"Experimental WOUT ns={ns}: force/pressure-gradient RMS {readback}; "
-          f"ier_flag=2, NOT CONVERGED; {perf_counter() - export_started:.2f} s; wrote {path}", flush=True)
+          f"ier_flag=2, NOT CONVERGED; {perf_counter() - export_started:.2f} s; wrote {path}")
