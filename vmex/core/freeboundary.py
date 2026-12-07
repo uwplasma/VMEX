@@ -50,7 +50,6 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 from jax import lax
-from jax.scipy import linalg as jsp_linalg
 
 from . import profiles as _profiles
 from .aot import AotLane, aot_lane, compile_lane
@@ -97,7 +96,7 @@ from .solver import (
 )
 from .transforms import register_pytree_dataclass as _register
 from .vacuum import (
-    VacuumBasis, VacuumBoundary, _analytic_terms, make_vacuum_solver, vacuum_basis,
+    VacuumBasis, VacuumBoundary, VacuumSkipCache, make_vacuum_solver, vacuum_basis,
     vacuum_channels,
 )
 
@@ -703,26 +702,17 @@ def _make_fused_vacuum(basis: VacuumBasis, *, modes: ModeTable, signgs: int,
 
     def _solve_full(boundary, bexni):
         boundary, bexni = _move((boundary, bexni), solve_device)
-        mode_matrix, rhs, bvec_nonsing, _gsource, _grpmn = (
-            solver_vac.assemble(boundary, bexni)
-        )
-        mode_factor, mode_pivots = jsp_linalg.lu_factor(mode_matrix)
-        potvac = jsp_linalg.lu_solve((mode_factor, mode_pivots), rhs)
-        return _move(
-            (potvac, mode_matrix, mode_factor, mode_pivots, bvec_nonsing),
-            output_device,
-        )
+        (potvac, mode_matrix, *_), cache = solver_vac.full_cached(boundary, bexni)
+        return _move((potvac, mode_matrix, *cache), output_device)
 
     def _solve_skip(boundary, bexni, bvec_nonsing, mode_factor, mode_pivots):
         boundary, bexni, bvec_nonsing, mode_factor, mode_pivots = _move(
             (boundary, bexni, bvec_nonsing, mode_factor, mode_pivots),
             solve_device,
         )
-        bvec_analytic, _ = _analytic_terms(
-            boundary, bexni, basis, signgs, include_kernel=False
+        potvac, _ = solver_vac.skip_cached(
+            boundary, bexni, VacuumSkipCache(mode_factor, mode_pivots, bvec_nonsing)
         )
-        rhs = bvec_nonsing + bvec_analytic
-        potvac = jsp_linalg.lu_solve((mode_factor, mode_pivots), rhs)
         return _move(potvac, output_device)
 
     def _pipeline(field, boundary, ctor, axis_r, axis_z):
