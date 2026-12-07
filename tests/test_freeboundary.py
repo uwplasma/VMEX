@@ -119,6 +119,79 @@ def test_nestor_skip_branch_matches_full_solve(ab_inputs):
     np.testing.assert_allclose(np.asarray(rhs_skip), np.asarray(rhs), rtol=1e-12, atol=1e-14)
 
 
+@pytest.mark.parametrize("lasym", [False, True])
+def test_nestor_cached_skip_matches_refactor_and_transpose(lasym):
+    ntheta = 8 if lasym else 5
+    basis = V.vacuum_basis(
+        mf=2, nf=1, ntheta3=ntheta, nzeta=4, nfp=2, lasym=lasym,
+        wint=np.full(ntheta * 4, 1.0 / (ntheta * 4)),
+    )
+    theta = jnp.asarray(basis.theta).reshape(ntheta, 4)
+    zeta = jnp.asarray(basis.zeta).reshape(ntheta, 4)
+    c, s = jnp.cos(theta), jnp.sin(theta)
+    zero = jnp.zeros_like(theta)
+    source = 0.03 * s + 0.02 * jnp.sin(theta - zeta)
+    solver = V.make_vacuum_solver(basis)
+    tilt = 0.02 if lasym else 0.0
+
+    def boundary(a):
+        z = a * s + tilt * c
+        return V.VacuumBoundary(
+            R=2.0 + a * c, Z=z, Ru=-a * s, Zu=a * c - tilt * s, Rv=zero, Zv=zero,
+            ruu=-a * c, zuu=-z, ruv=zero, zuv=zero, rvv=zero, zvv=zero,
+        )
+
+    start, refresh = boundary(0.3), boundary(0.4)
+    full, cache = solver.full_cached(start, source)
+    for actual, expected in zip(full, solver.full(start, source)):
+        np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-14)
+    np.testing.assert_allclose(full[0], np.linalg.solve(full[1], full[3]), rtol=1e-12, atol=1e-14)
+    fresh, fresh_cache = solver.full_cached(refresh, 2.0 * source)
+    assert np.linalg.norm(np.asarray(full[1] - fresh[1])) > 1e-6
+
+    # Interleave the two schedules with independent full-update caches.
+    for result, saved, step_boundary in (
+        (full, cache, refresh), (fresh, fresh_cache, refresh), (full, cache, start),
+    ):
+        matrix, nonsing = result[1:3]
+        step_source = 1.1 * source
+        q, rhs = solver.skip_cached(step_boundary, step_source, saved)
+        q_ref, rhs_ref = solver.skip(step_boundary, step_source, nonsing, matrix)
+        np.testing.assert_allclose(rhs, rhs_ref, rtol=1e-12, atol=1e-14)
+        np.testing.assert_allclose(q, q_ref, rtol=1e-12, atol=1e-14)
+        np.testing.assert_allclose(matrix @ q, rhs, rtol=1e-12, atol=1e-14)
+
+    def cached(radius):
+        _, saved = solver.full_cached(boundary(radius), source)
+        return solver.skip_cached(refresh, 1.1 * source, saved)[0]
+
+    def refactor(radius):
+        _, matrix, nonsing, *_ = solver.full(boundary(radius), source)
+        return solver.skip(refresh, 1.1 * source, nonsing, matrix)[0]
+
+    def full_direct(radius):
+        matrix, rhs, *_ = solver.assemble(boundary(radius), source)
+        return jnp.linalg.solve(matrix, rhs)
+
+    def full_shared(radius):
+        return solver.full(boundary(radius), source)[0]
+
+    q, cached_vjp = jax.vjp(cached, 0.3)
+    _, refactor_vjp = jax.vjp(refactor, 0.3)
+    cotangent = jnp.linspace(0.1, 1.0, q.size)
+    np.testing.assert_allclose(
+        cached_vjp(cotangent), refactor_vjp(cotangent), rtol=1e-10, atol=1e-13,
+    )
+    _, shared_jvp = jax.jvp(full_shared, (0.3,), (1.0,))
+    _, direct_jvp = jax.jvp(full_direct, (0.3,), (1.0,))
+    np.testing.assert_allclose(shared_jvp, direct_jvp, rtol=1e-10, atol=1e-13)
+    _, shared_apply = jax.vjp(full_shared, 0.3)
+    _, direct_apply = jax.vjp(full_direct, 0.3)
+    np.testing.assert_allclose(
+        shared_apply(cotangent), direct_apply(cotangent), rtol=1e-10, atol=1e-13,
+    )
+
+
 @pytest.mark.full
 def test_live_nestor_residual_differentiates_a_tabulated_coil_control():
     """A live, small LASYM NESTOR equation differentiated w.r.t. a coil control."""
