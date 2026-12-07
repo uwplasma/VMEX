@@ -190,6 +190,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    p.set_defaults(optimize_coils=False)
     p.add_argument(
         "input",
         type=str,
