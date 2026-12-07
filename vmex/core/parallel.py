@@ -302,10 +302,6 @@ def _spread_devices(inp: Any, multigrid: bool) -> list[Any] | None:
             f"solve_ensemble keeps every member on one GPU: this Slurm step has {tasks} tasks that "
             f"see the same {len(gpus)} GPUs without jax.distributed. Pass devices=[...] to spread."))
         return None
-    notice_once("ensemble-spread", (
-        f"solve_ensemble deals the members over this process's {len(gpus)} GPUs, every stage of a "
-        "member on its GPU, and returns the results on the first. Pass devices=[...] to choose them "
-        "or device=... for one device."))
     return gpus
 
 

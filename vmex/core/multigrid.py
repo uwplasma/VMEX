@@ -218,22 +218,14 @@ _PREFETCH_ATTEMPTED: set = set()
 
 
 def _resolve_prefetch(prefetch_compile: bool | None) -> bool:
-    """``prefetch_compile=None``: on with at least eight CPUs in the main thread, said once."""
+    """``prefetch_compile=None``: on with at least eight CPUs in the main thread."""
     if prefetch_compile is not None:
         return bool(prefetch_compile)
     if threading.current_thread() is not threading.main_thread():
         return False     # threaded ensembles: one prefetch per worker would multiply memory
     from solvax import available_cpus
 
-    cpus = available_cpus()
-    if cpus < 8:
-        return False
-    notice_once(
-        "prefetch-default",
-        f"VMEX compiles the next radial grid in a background thread while the current one "
-        f"iterates ({cpus} CPUs; on from 8, about +5% peak memory); prefetch_compile=False "
-        "turns it off")
-    return True
+    return available_cpus() >= 8
 
 
 def _launch_lane_prefetch(

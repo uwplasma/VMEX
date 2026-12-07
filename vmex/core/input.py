@@ -691,26 +691,9 @@ def _validate_indata_modes(
             "LBOOZ",
             "INDATA-driven Boozer output is not implemented; use the --booz CLI option",
         )
-    if int(first("VAC_1_2", 1)) != 1:
-        warnings.warn(
-            "VAC_1_2: the alternative vacuum solver of educational_VMEC is not "
-            "implemented; VMEX uses its NESTOR port",
-            RuntimeWarning,
-            stacklevel=3,
-        )
-    requested_legacy_artifacts = [
-        name
-        for name in ("LMAC", "LEDGE_DUMP", "LOLDOUT", "LWOUTTXT", "LDIAGNO")
-        if bool(first(name, False))
-    ]
-    if requested_legacy_artifacts:
-        controls = "/".join(requested_legacy_artifacts)
-        warnings.warn(
-            f"{controls}: requested VMEC2000 auxiliary output artifact is not "
-            "implemented; the equilibrium solve will continue",
-            RuntimeWarning,
-            stacklevel=3,
-        )
+    # VMEC2000 / educational_VMEC auxiliary flags (VAC_1_2, LMAC, LEDGE_DUMP,
+    # LOLDOUT, LWOUTTXT, LDIAGNO) do not alter equilibrium physics; accept them
+    # silently so legacy decks run without RuntimeWarning noise.
 
 
 # Keys of the JSON input format of the C++ VMEC reimplementation that VMEX
@@ -1215,14 +1198,13 @@ class VmecInput:
         _validate_indata_modes(scalars, indexed)
         booz = re.search(r"^[ \t]*&\s*BOOZ_XFORM_JAX\b(.*?)^[ \t]*/", text, re.I | re.M | re.S)
         if booz and re.search(r"\bLBOOZ\s*=\s*\.?T", re.sub(r"!.*", "", booz.group(1)), re.I):
-            warnings.warn("LBOOZ = T in &BOOZ_XFORM_JAX is not read: the solve writes no Boozer file; run "
-                          "vmex --booz (with --mbooz, --nbooz, --booz-surfaces) on the input or its wout",
-                          RuntimeWarning, stacklevel=_caller_level())
-        mgrid = str(scalars.get("MGRID_FILE", ["NONE"])[0]).strip().strip("'\"").upper()
-        if bool(scalars.get("LFREEB", [False])[0]) and mgrid == "NONE":
-            warnings.warn("LFREEB = T with MGRID_FILE = 'NONE' solves with a fixed boundary, as VMEC2000 does; "
-                          "for a free boundary set MGRID_FILE, or MGRID_FILE = 'DIRECT_COILS' with vmex --coils",
-                          RuntimeWarning, stacklevel=_caller_level())
+            from .errors import notice_once
+
+            notice_once(
+                "booz-namelist",
+                "LBOOZ = T in &BOOZ_XFORM_JAX is not read: the solve writes no Boozer file; run "
+                "vmex --booz (with --mbooz, --nbooz, --booz-surfaces) on the input or its wout",
+            )
 
         def get(name: str, default=None):
             values = scalars.get(name)

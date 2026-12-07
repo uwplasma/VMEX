@@ -214,26 +214,30 @@ def test_fallback_notices_never_abort_the_fallback(tmp_path, monkeypatch, capsys
         monkeypatch.setattr(_compat, "_default_compilation_cache_dir", lambda: str(blocked / "cache"))
         config = SimpleNamespace(jax_compilation_cache_dir=None, jax_enable_compilation_cache=False)
         _compat._apply_compilation_cache_policy(SimpleNamespace(config=config))  # creating the cache fails
-    err = capsys.readouterr().err
+    out = capsys.readouterr().out
     for text in ("could not write its compile cache in", "could not read its compile cache", "ValueError: corrupt",
                  "(TypeError: drift); the solve continues by compiling", "could not create its compile cache"):
-        assert text in err, text
+        assert text in out, text
 
 
-def test_cache_and_compiled_lane_failures_are_noticed_once(tmp_path, monkeypatch):
-    """A cache that cannot be written, or a compiled lane that cannot run, is said once; the result is unchanged."""
+def test_cache_and_compiled_lane_failures_are_noticed_once(tmp_path, monkeypatch, capsys):
+    """A cache that cannot be written, or a compiled lane that cannot run, is printed once as information; the result is unchanged."""
+    import re
     from vmex.core import errors
 
     monkeypatch.setattr(errors, "_NOTICED", set())
     blocked = tmp_path / "file"
     blocked.write_text("")
-    with pytest.warns(RuntimeWarning, match=r"could not write its compile cache in .*file \(.*VMEX_COMPILATION_CACHE_DIR"):
-        aot.AotLane._store(blocked, blocked / "x.aot", object())
+    aot.AotLane._store(blocked, blocked / "x.aot", object())
+    out = capsys.readouterr().out
+    assert re.search(r"VMEX: .*could not write its compile cache in .*file \(.*VMEX_COMPILATION_CACHE_DIR", out)
     lane = aot.AotLane(lambda x: 2.0 * x)
     monkeypatch.setattr(lane, "executable", lambda *a, **k: (lambda *b: (_ for _ in ()).throw(TypeError("drift"))))
-    with pytest.warns(RuntimeWarning, match=r"compiled solver lane \(TypeError: drift\); the solve continues by compiling"):
-        assert float(lane(jnp.float64(3.0))) == 6.0
+    assert float(lane(jnp.float64(3.0))) == 6.0
+    out = capsys.readouterr().out
+    assert re.search(r"VMEX: .*compiled solver lane \(TypeError: drift\); the solve continues by compiling", out)
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # once per process
         assert float(lane(jnp.float64(4.0))) == 8.0
         aot.AotLane._store(blocked, blocked / "x.aot", object())
+    assert capsys.readouterr().out == ""
