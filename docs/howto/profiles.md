@@ -82,12 +82,13 @@ f(x) = c_0 + \frac{2}{\pi}\sum_{k=0}^{4} c_{1+4k}
 $$
 
 using `AC[0:21]` or `AI[0:21]`. Each group of four is an amplitude, a scale,
-and the two exponents, so one group already gives a tunable edge-localized
-step — the shape used for tokamak-like current profiles that rise sharply
-near the boundary. At `x >= 1` VMEC2000 substitutes the hardcoded sum
-$c_0 + c_1 + c_5 + c_9 + c_{13} + c_{17}$, which is the limit only when the
-scales and the $(1-x)$ exponents are positive; vmex reproduces that as
-written.
+and two exponents. One group gives a tunable step near the edge for
+tokamak-like current profiles that rise sharply there. At `x >= 1`, VMEX
+takes the limit of each arctangent as `x` approaches 1 from below. For a
+scale $s$ and an exponent $q$ of $(1-x)$, the limit is
+$\operatorname{sign}(s)\pi/2$ for $q>0$, $\arctan(s)$ for $q=0$, and $0$
+for $q<0$. With positive scales and positive edge exponents, this gives
+the same sum of amplitudes plus $c_0$ as VMEC2000.
 
 vmex implements every parameterization VMEC2000 offers: ten for
 `PMASS_TYPE`, seven for `PIOTA_TYPE`, seventeen for `PCURR_TYPE`. A name
