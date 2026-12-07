@@ -1013,6 +1013,43 @@ def test_cli_pins_only_small_cpu_solves(monkeypatch, tmp_path):
     assert not cli._cpu_cache_domain_pays(args)                    # MPI-style launch
 
 
+@pytest.mark.parametrize(("dxg", "platforms", "platform_name", "device", "pins"), [
+    (True, "", "", "auto", False),
+    (True, "", "", "none", False),
+    (True, "", "", "cpu", True),
+    (True, "cpu", "", "auto", True),
+    (False, "", "", "auto", True),
+    (False, "cuda,cpu", "", "auto", False),
+    (False, "", "gpu", "auto", False),
+])
+def test_cli_cache_domain_respects_wsl2_and_jax_placement(
+    monkeypatch, tmp_path, dxg, platforms, platform_name, device, pins,
+):
+    from vmex.core import cli
+
+    deck = tmp_path / "input.small"
+    deck.write_text("&INDATA\n MPOL = 5, NTOR = 0, NS_ARRAY = 7, "
+                    "RBC(0,0) = 1.0, RBC(0,1) = 0.1, ZBS(0,1) = 0.1\n/\n")
+    for name in ("OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "PMIX_RANK", "SLURM_NTASKS",
+                 "VMEX_CPU_CACHE_DOMAIN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SLURM_JOB_ID", "1")
+    monkeypatch.setenv("JAX_PLATFORMS", platforms)
+    monkeypatch.setenv("JAX_PLATFORM_NAME", platform_name)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {0}, raising=False)
+    exists = os.path.exists
+    devices = {"/dev/nvidiactl": False, "/dev/kfd": False, "/dev/dxg": dxg}
+
+    def exists_with_devices(path):
+        if path in devices:
+            return devices[path]
+        return exists(path)
+
+    monkeypatch.setattr(os.path, "exists", exists_with_devices)
+    args = cli.build_parser().parse_args([str(deck), "--device", device])
+    assert cli._cpu_cache_domain_pays(args) is pins
+
+
 def test_cache_domain_opt_in_starts_the_backend_after_vmex_settings(monkeypatch):
     """The pin starts the CPU client, which reads the dispatch mode and x64: it must come last."""
     import jax
