@@ -1815,9 +1815,15 @@ def _cpu_cache_domain_pays(args) -> bool:
             or int(os.environ.get("SLURM_NTASKS", "1") or 1) > 1
             or not hasattr(os, "sched_getaffinity")):
         return False
-    if (args.device != "cpu" and os.environ.get("JAX_PLATFORMS", "").strip().lower() != "cpu"
-            and any(os.path.exists(node) for node in ("/dev/nvidiactl", "/dev/kfd", "/dev/dxg"))):
-        return False            # a GPU may take the solve
+    if args.device != "cpu":
+        # JAX can be directed to an accelerator before its device node is visible.
+        platforms = os.environ.get("JAX_PLATFORMS", "").strip().lower()
+        platform = os.environ.get("JAX_PLATFORM_NAME", "").strip().lower()
+        if platforms != "cpu" and (
+            platforms or platform not in ("", "cpu")
+            or any(os.path.exists(node) for node in ("/dev/nvidiactl", "/dev/kfd", "/dev/dxg"))
+        ):
+            return False
     if "SLURM_JOB_ID" not in os.environ and len(os.sched_getaffinity(0)) < (os.cpu_count() or 1):
         return False
     try:
