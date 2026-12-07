@@ -820,7 +820,6 @@ def j_invariant_qi_maxj_residual_from_boozer(
                                nphi_int=int(nphi_int))
 
     ji, jc = jax.vmap(lambda b_surf, gi: jax.vmap(lambda b: j_pair(b, gi))(b_surf))(b_lines, gi_b)
-    zeros = jnp.zeros
     out = {"phi": phi, "alpha": alpha, "surfaces": s_b, "ji": ji, "jc": jc}
     blocks = []
 
@@ -835,8 +834,8 @@ def j_invariant_qi_maxj_residual_from_boozer(
         blocks.append(qi_block)
         out.update(qi_surface=qi_surface, qi_objective=jnp.sum(qi_block**2), ji_pow=ji_p, jc_pow=jc_p)
     else:
-        out.update(qi_surface=zeros(nsurf), qi_objective=zeros(()), ji_pow=zeros(ji.shape),
-                   jc_pow=zeros(jc.shape))
+        out.update(qi_surface=jnp.zeros(nsurf), qi_objective=jnp.zeros(()), ji_pow=jnp.zeros(ji.shape),
+                   jc_pow=jnp.zeros(jc.shape))
 
     npair = max(nsurf - 1, 0)
     if include_maxj and nsurf >= 2:
@@ -872,9 +871,9 @@ def j_invariant_qi_maxj_residual_from_boozer(
                    jc_pow_maxj=jc_m, maxj_slope=slope, maxj_pair_weights=pair_w)
     else:
         if include_maxj:
-            blocks.append(zeros(0))
-        out.update(maxj_surface=zeros(npair), maxj_objective=zeros(()), jc_pow_maxj=zeros(jc.shape),
-                   maxj_slope=zeros((npair, 0, 0)), maxj_pair_weights=zeros((0, 0)))
+            blocks.append(jnp.zeros(0))
+        out.update(maxj_surface=jnp.zeros(npair), maxj_objective=jnp.zeros(()), jc_pow_maxj=jnp.zeros(jc.shape),
+                   maxj_slope=jnp.zeros((npair, 0, 0)), maxj_pair_weights=jnp.zeros((0, 0)))
 
     residuals = jnp.concatenate(blocks)
     out["residual_block_sizes"] = jnp.asarray([b.size for b in blocks], dtype=jnp.int32)

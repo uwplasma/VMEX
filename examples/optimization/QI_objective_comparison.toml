@@ -1,0 +1,23 @@
+# Objective variants compared by QI_objective_comparison.py.
+# kind: "constructed_qi" = vmex.core.qi.ConstructedQIResidual (squash-and-shuffle distance)
+#       "smooth_qi"      = vmex.core.omnigenity.QIResidual (smooth level-set proxy)
+#       "constructed_j"  = j_invariant_qi_maxj_residual_from_boozer (J-invariance and max-J)
+# weight multiplies the squared rows of the term; options go to the residual.
+
+[constructed_qi]
+kind = "constructed_qi"
+weight = 1.0e4
+options = { nphi = 61, nalpha = 18, n_bounce = 21 }
+mboz = 12
+
+[smooth_qi]
+kind = "smooth_qi"
+weight = 1.0e3
+options = { nphi = 61, nalpha = 12, n_levels = 12 }
+mboz = 12
+
+[constructed_j]
+kind = "constructed_j"
+weight = 1.0e3
+options = { nphi = 61, nalpha = 8, n_bounce = 12, nphi_int = 64, target_maxj = -0.002 }
+mboz = 12

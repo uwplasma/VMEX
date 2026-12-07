@@ -168,6 +168,7 @@ EXECUTED_EXAMPLES = {
     "examples/optimization/QH_optimization.py",
     "examples/optimization/QH_optimization_bootstrap.py",
     "examples/optimization/QI_maxJ_continuation.py",
+    "examples/optimization/QI_objective_comparison.py",
     "examples/optimization/QI_optimization.py",
     "examples/optimization/pwO_optimization.py",
     "examples/optimization/pwO_optimization_finite_beta.py",
@@ -1090,6 +1091,7 @@ def test_qs_optimization_examples(case, tmp_path):
     "stellarator_asymmetry/QP_optimization_finite_beta",
     pytest.param("QA_maxJ_continuation", marks=ON_MACMINI),
     "drift_surfaces_optimization",
+    "QI_objective_comparison",
 ])
 def test_sibling_optimization_examples_run(name, tmp_path):
     """The symmetry-class and optimizer siblings of a PR-tested example run at smoke budget.

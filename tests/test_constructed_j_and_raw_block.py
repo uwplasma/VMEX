@@ -192,3 +192,25 @@ def test_mercier_aggregate_preserves_weighted_residual_and_gradient(monkeypatch)
     np.testing.assert_allclose(jnp.vdot(jax.grad(fn)(values), direction), fd, rtol=1e-8)
     with pytest.raises(ValueError, match="positive"):
         stability.mercier_stability_softmax(values, options, temperature=0.0)
+
+
+def test_constructed_well_is_a_bounded_monotone_well_with_pinned_ends():
+    phi = jnp.linspace(0.0, 1.0, 81)
+    line = 0.5 + 0.5 * jnp.cos(2 * jnp.pi * phi) ** 2 * (1 + 0.2 * jnp.sin(6 * phi))
+    line = (line - line.min()) / (line.max() - line.min())
+    well = omnigenity._smooth_goodman_well(line, phi)
+    bottom = int(jnp.argmin(well))
+    assert 0.0 <= float(well.min()) and float(well.max()) <= 1.0
+    assert float(well[0]) > 0.99 and float(well[-1]) > 0.99
+    assert bool(jnp.all(jnp.diff(well[: bottom + 1]) <= 1e-6))
+    assert bool(jnp.all(jnp.diff(well[bottom:]) >= -1e-6))
+
+
+def test_single_surface_keeps_qi_block_and_empty_maxj_block(constructed_j_inputs):
+    bmnc, options = constructed_j_inputs
+    one = dict(options, iota_b=options["iota_b"][:1], gi_b=options["gi_b"][:1],
+               s_b=options["s_b"][:1])
+    result = omnigenity.j_invariant_qi_maxj_residual_from_boozer(bmnc_b=bmnc[:1], **one)
+    sizes = np.asarray(result["residual_block_sizes"])
+    assert sizes.tolist() == [1, 0]
+    np.testing.assert_allclose(result["total"], result["qi_objective"])
