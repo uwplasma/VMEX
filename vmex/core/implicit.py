@@ -3805,10 +3805,10 @@ def implicit_state_pullback_multi_rhs(
                 response_chunk_size=response_chunk_size)))
 
 
-def _neopax_raw_block_solve(
+def _raw_block_solve(
     params, cfg, x_star, dof_mask, rhs, *, probe_chunk_size=1, transpose=False,
 ):
-    """Legacy NEOPAX raw block inverse, without equilibration or refinement."""
+    """Direct raw-block inverse (or its transpose), without equilibration or refinement."""
     frozen = jax.lax.stop_gradient(x_star)
     project = _dof_projector(cfg, dof_mask)
     z_star = project(x_star)
@@ -3872,7 +3872,7 @@ def implicit_state_tangent_raw_block(
     *,
     probe_chunk_size: int = 1,
 ) -> SpectralState:
-    """NEOPAX's original frozen raw-block tangent; no response refinement."""
+    """Tangent of the state from the frozen raw-block inverse; no response refinement."""
     frozen = jax.lax.stop_gradient(x_star)
     project = _dof_projector(cfg, dof_mask)
     edge = _edge_mask(cfg)
@@ -3881,7 +3881,7 @@ def implicit_state_tangent_raw_block(
     rhs = jax.tree.map(jnp.negative, jax.jvp(
         lambda prm: residual(z_star, prm), (params,), (param_tangent,),
     )[1])
-    dz = _neopax_raw_block_solve(
+    dz = _raw_block_solve(
         params, cfg, x_star, dof_mask, rhs, probe_chunk_size=probe_chunk_size,
     )
     return jax.jvp(
@@ -3899,7 +3899,7 @@ def implicit_state_pullback_multi_rhs_raw_block_transpose(
     *,
     probe_chunk_size: int = 1,
 ) -> ImplicitParams:
-    """NEOPAX's original paired raw-block transpose and boundary pullback."""
+    """Pullback through the raw-block transpose plus the direct boundary pullback."""
     frozen = jax.lax.stop_gradient(x_star)
     project = _dof_projector(cfg, dof_mask)
     edge = _edge_mask(cfg)
@@ -3913,7 +3913,7 @@ def implicit_state_pullback_multi_rhs_raw_block_transpose(
         lambda prm: _assemble(z_star, runtime_from_params(prm, cfg), frozen, project, edge), params,
     )
     rhs = jax.vmap(lambda bar: assemble_z(bar)[0])(gbar_batch)
-    multipliers = jax.vmap(lambda value: _neopax_raw_block_solve(
+    multipliers = jax.vmap(lambda value: _raw_block_solve(
         params, cfg, x_star, dof_mask, value,
         probe_chunk_size=probe_chunk_size, transpose=True,
     ))(rhs)

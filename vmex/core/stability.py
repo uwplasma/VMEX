@@ -592,7 +592,7 @@ def mercier_stability_softmax(
     smoothing: float = 1.0e-6,
     temperature: float = 1.0e-3,
 ) -> Array:
-    """Softmax-weighted interior Mercier-instability residual for NEOPAX."""
+    """Softmax-weighted aggregate of the interior Mercier-instability residual."""
     if temperature <= 0.0:
         raise ValueError(f"temperature must be positive, got {temperature}")
     residual = mercier_stability_residual(state, rt, margin=margin, smoothing=smoothing)
