@@ -3805,7 +3805,7 @@ def implicit_state_pullback_multi_rhs(
                 response_chunk_size=response_chunk_size)))
 
 
-def _raw_block_solve(
+def _unscaled_raw_block_solve(
     params, cfg, x_star, dof_mask, rhs, *, probe_chunk_size=1, transpose=False,
 ):
     """Direct raw-block inverse (or its transpose), without equilibration or refinement."""
@@ -3881,7 +3881,7 @@ def implicit_state_tangent_raw_block(
     rhs = jax.tree.map(jnp.negative, jax.jvp(
         lambda prm: residual(z_star, prm), (params,), (param_tangent,),
     )[1])
-    dz = _raw_block_solve(
+    dz = _unscaled_raw_block_solve(
         params, cfg, x_star, dof_mask, rhs, probe_chunk_size=probe_chunk_size,
     )
     return jax.jvp(
@@ -3913,7 +3913,7 @@ def implicit_state_pullback_multi_rhs_raw_block_transpose(
         lambda prm: _assemble(z_star, runtime_from_params(prm, cfg), frozen, project, edge), params,
     )
     rhs = jax.vmap(lambda bar: assemble_z(bar)[0])(gbar_batch)
-    multipliers = jax.vmap(lambda value: _raw_block_solve(
+    multipliers = jax.vmap(lambda value: _unscaled_raw_block_solve(
         params, cfg, x_star, dof_mask, value,
         probe_chunk_size=probe_chunk_size, transpose=True,
     ))(rhs)

@@ -78,7 +78,7 @@ def test_raw_block_empty_mask_has_zero_inverse(monkeypatch):
     monkeypatch.setattr(implicit, "_dof_projector", lambda *args: lambda tree: tree)
     monkeypatch.setattr(implicit, "residual_fn", lambda *args, **kwargs: None)
     for transpose in (False, True):
-        result = implicit._raw_block_solve(cfg, cfg, state, state, state, transpose=transpose)
+        result = implicit._unscaled_raw_block_solve(cfg, cfg, state, state, state, transpose=transpose)
         assert all(np.count_nonzero(value) == 0 for value in jax.tree.leaves(result))
 
 
