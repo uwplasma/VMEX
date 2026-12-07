@@ -837,11 +837,6 @@ def _pin_cache_domain(explicit: bool = False) -> int | None:
         os.sched_setaffinity(0, full)
         if _OWN_NPROC is not None:      # the pool is sized; children see VMEX's usual default
             os.environ["NPROC"] = _OWN_NPROC
-    warnings.warn(
-        f"VMEX computes on the {len(cores)} cores of one L3 cache domain (CPUs "
-        f"{cores[0]}..{cores[-1]}): hand-offs between cache domains cost more than the "
-        "extra cores gain for this size; VMEX_CPU_CACHE_DOMAIN=0 or NPROC overrides",
-        RuntimeWarning, stacklevel=3)
     return len(cores)
 
 

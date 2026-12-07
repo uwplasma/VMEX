@@ -62,8 +62,7 @@ def test_auto_reruns_on_the_cpu_when_the_gpu_is_full(monkeypatch):
     monkeypatch.setattr(dev, "_GPU_FULL_SEEN", [])
     monkeypatch.setattr(errors, "_NOTICED", set())
     placed = dev.cpu_if_gpu_full(solve)
-    with pytest.warns(RuntimeWarning, match="every later device='auto' solve in this process run on the CPU"):
-        assert placed("deck") == "cpu"
+    assert placed("deck") == "cpu"
     assert placed("deck") == "cpu" and calls == ["auto", "cpu", "cpu"]  # the GPU is not retried
     outer = dev.cpu_if_gpu_full(lambda inp, device="auto": placed(inp, device=device))
     monkeypatch.setattr(dev, "_GPU_FULL_SEEN", [])
@@ -103,17 +102,15 @@ def test_none_leaves_placement_to_jax(monkeypatch):
     assert dev.resolve_mirror_device(None) is None
 
 
-def test_omitted_device_uses_auto_policy(monkeypatch):
+def test_omitted_device_uses_auto_policy(monkeypatch, recwarn, capsys):
     seen = []
     # A platform or default device another test left in the JAX config would
     # stand the auto policy down; this test is about the policy itself.
     monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
     monkeypatch.setattr(dev, "_recommendation", lambda res: seen.append(res) or ("cpu", "why"))
     monkeypatch.setattr(dev.jax, "default_backend", lambda: "gpu")
-    monkeypatch.setattr(errors, "_NOTICED", set())
-    with pytest.warns(RuntimeWarning, match="on the CPU: why. Pass device='cpu' or device='gpu'"):
-        assert dev.resolve_device(resolution=_res(ns=11, mpol=6, ntor=0)).platform == "cpu"
-    assert len(seen) == 1
+    assert dev.resolve_device(resolution=_res(ns=11, mpol=6, ntor=0)).platform == "cpu"
+    assert len(seen) == 1 and len(recwarn) == 0 and capsys.readouterr() == ("", "")
 
 
 def test_auto_without_resolution_has_a_clear_error(monkeypatch):

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import sys
 import threading
-import warnings
 from dataclasses import dataclass
 
 # VMEC2000 ier_flag values (Sources/General/vmec_params.f).
@@ -317,19 +316,12 @@ def caller_level() -> int:
 
 
 def notice_once(key: str, message: str) -> None:
-    """Say ``message`` once per process about a fallback VMEX has already taken.
-
-    It is a RuntimeWarning pointing at the caller.  The fallback must finish whatever the
-    warning filters say, so a warning promoted to an error is printed to stderr instead.
-    """
+    """Print an informational message once per process about a runtime fallback."""
     with _NOTICE_LOCK:
         if key in _NOTICED:
             return
         _NOTICED.add(key)
-    try:
-        warnings.warn(message, RuntimeWarning, stacklevel=caller_level())
-    except Warning:
-        sys.stderr.write(f"RuntimeWarning: {message}\n")
+    print(f"VMEX: {message}")
 
 
 def notice_compile_fallback(error: BaseException) -> None:

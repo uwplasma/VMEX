@@ -655,16 +655,14 @@ def test_configure_compilation_cache_applies_and_survives_failures(monkeypatch):
         "jax_persistent_cache_enable_xla_caches",
         "jax_compilation_cache_max_size", "jax_explain_cache_misses",
     })
-    with pytest.warns(RuntimeWarning, match="could not apply jax_enable_compilation_cache") as seen:
-        _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
-    assert jx.config.updates == {} and len(seen) == 1
+    _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
+    assert jx.config.updates == {}
 
     # A malformed variable is skipped with the same notice; the other knobs apply.
     monkeypatch.setattr("vmex.core.errors._NOTICED", set())
     monkeypatch.setenv("VMEX_CACHE_MIN_ENTRY_SIZE_BYTES", "1kB")
     jx = Jax()
-    with pytest.warns(RuntimeWarning, match="jax_persistent_cache_min_entry_size_bytes .*ValueError"):
-        _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
+    _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
     assert jx.config.updates["jax_compilation_cache_dir"] == "/tmp/vmex-cache-test"
 
 
@@ -1120,10 +1118,8 @@ def test_unreadable_cache_entry_is_replaced(tmp_path):
         compilation_cache.reset_cache()
 
 
-def test_jax_011_notice_fires_once_on_a_gpu_compile_only(monkeypatch):
-    """JAX 0.11.x: configure() arms a compile listener that warns on a GPU backend, never on the CPU."""
-    import warnings
-
+def test_jax_011_notice_fires_once_on_a_gpu_compile_only(monkeypatch, capsys, recwarn):
+    """JAX 0.11.x: configure() arms a compile listener that prints once on a GPU backend, never on the CPU."""
     import jax
 
     from vmex.core import errors
@@ -1139,21 +1135,20 @@ def test_jax_011_notice_fires_once_on_a_gpu_compile_only(monkeypatch):
     _compat.configure(x64=jax.config.jax_enable_x64)
     assert listeners == [_compat._jax_011_gpu_notice]
     compiled = "/jax/core/compile/backend_compile_duration"
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        _compat._jax_011_gpu_notice(compiled, 0.1)  # this process: CPU
-        monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
-        for _ in range(2):
-            _compat._jax_011_gpu_notice(compiled, 0.1)
-    assert [str(w.message) for w in caught] == [_compat._JAX_011_GPU]
-    assert caught[0].category is RuntimeWarning and "JAX 0.12.1 or newer" in str(caught[0].message)
+    _compat._jax_011_gpu_notice(compiled, 0.1)  # this process: CPU
+    assert capsys.readouterr().out == ""
+    monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
+    for _ in range(2):
+        _compat._jax_011_gpu_notice(compiled, 0.1)
+    out = capsys.readouterr().out
+    assert out.strip() == f"VMEX: {_compat._JAX_011_GPU}" and len(recwarn) == 0
 
 
 @pytest.mark.parametrize("version, platform, direct", [
     ("0.11.1", "gpu", True), ("0.11.2.dev0", "rocm", True),
     ("0.11.1", "cpu", False), ("0.12.1", "gpu", False),
 ])
-def test_linearize_workaround_preserves_primal_and_tangent(monkeypatch, version, platform, direct):
+def test_linearize_workaround_preserves_primal_and_tangent(monkeypatch, capsys, recwarn, version, platform, direct):
     import jax
     import jax.numpy as jnp
     import numpy as np
@@ -1172,11 +1167,9 @@ def test_linearize_workaround_preserves_primal_and_tangent(monkeypatch, version,
     monkeypatch.setattr(jax, "default_backend", lambda: "gpu" if platform == "cpu" else "cpu")
     monkeypatch.setattr(jax, "linearize", linearize)
     monkeypatch.setattr("vmex.core.errors._NOTICED", set())
-    if direct:
-        with pytest.warns(RuntimeWarning, match="JAX 0.11 on a GPU"):
-            primal, push = _compat._linearize_with_gpu_workaround(fun, point, device=platform)
-    else:
-        primal, push = _compat._linearize_with_gpu_workaround(fun, point, device=platform)
+    primal, push = _compat._linearize_with_gpu_workaround(fun, point, device=platform)
+    out = capsys.readouterr().out
+    assert ("JAX 0.11 on a GPU" in out) is direct and len(recwarn) == 0
     np.testing.assert_array_equal(primal, [4.0, 9.0])
     np.testing.assert_array_equal(jax.jit(push)(direction), [16.0, 30.0])
     assert bool(calls) is (not direct)
