@@ -264,6 +264,8 @@ __marimo__/
 
 # Local scratch
 .tmp/
+/benchmarks/extender_islands_sections.npz
+/benchmarks/exterior_field_figure.npz
 # Large netCDF assets are fetched on-demand (see tools/fetch_assets.py)
 examples/data/*.nc
 examples/data/single_grid/*.nc

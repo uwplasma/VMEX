@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Draw the extended-field Poincare figures from ``benchmarks/extender_islands_sections.npz``.
+"""Generate the extended-field Poincare figures.
+
+Use ``--record`` on a fresh checkout to build the local cache at
+``benchmarks/extender_islands_sections.npz``.
 
 Everything comes from VMEX and the inputs shipped in ``examples/data``: the
 Landreman-Paul QA deck (``input.LandremanPaul2021_QA_lowres``) held by its
@@ -22,8 +25,8 @@ outboard midplane from 4 mm to 4.5 cm outside the LCFS are traced through coils
 
 Usage::
 
-    python docs/_static/figures/sources/make_extender_islands_figure.py            # draw
-    python docs/_static/figures/sources/make_extender_islands_figure.py --record   # recompute (ESSOS, about 1 h CPU)
+    python docs/_static/figures/sources/make_extender_islands_figure.py --record   # record and draw (ESSOS, about 1 h CPU)
+    python docs/_static/figures/sources/make_extender_islands_figure.py            # draw from the cache
 """
 
 from __future__ import annotations
@@ -278,6 +281,8 @@ def main() -> None:
         for name in names:
             old = {k: v for k, v in old.items() if not k.startswith(name + "_")} | record_case(name)
             np.savez_compressed(RECORD, **old)
+    elif not RECORD.is_file():
+        raise SystemExit("Missing island section cache. Run this script with --record to generate it.")
     draw(np.load(RECORD))
 
 

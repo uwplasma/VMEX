@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Draw the exterior-field figure from ``benchmarks/exterior_field_figure.npz``.
+"""Generate the exterior-field figure.
+
+Use ``--record`` on a fresh checkout to build the local cache at
+``benchmarks/exterior_field_figure.npz``.
 
 Four panels, each computed by VMEX from ``examples/data`` alone:
 
@@ -23,9 +26,9 @@ Four panels, each computed by VMEX from ``examples/data`` alone:
 
 Usage::
 
-    python docs/_static/figures/sources/make_exterior_field_figure.py            # draw
-    python docs/_static/figures/sources/make_exterior_field_figure.py --record   # recompute (about 40 min CPU)
-    ... --record mirror                                                          # one of accuracy, map, gradient, mirror
+    python docs/_static/figures/sources/make_exterior_field_figure.py --record   # record and draw (about 40 min CPU)
+    python docs/_static/figures/sources/make_exterior_field_figure.py            # draw from the cache
+    ... --record mirror                                                        # refresh one part of an existing cache
 """
 
 from __future__ import annotations
@@ -372,6 +375,8 @@ def draw(d) -> None:
 def main() -> None:
     if "--record" in sys.argv:
         record([a for a in sys.argv[1:] if not a.startswith("--")])
+    elif not RECORD.is_file():
+        raise SystemExit("Missing exterior field cache. Run this script with --record to generate it.")
     draw(np.load(RECORD))
 
 
