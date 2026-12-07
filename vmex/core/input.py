@@ -35,7 +35,6 @@ from __future__ import annotations
 import json
 import re
 import sys
-import warnings
 from dataclasses import dataclass, field as dataclass_field, fields, replace
 from itertools import product
 from pathlib import Path
