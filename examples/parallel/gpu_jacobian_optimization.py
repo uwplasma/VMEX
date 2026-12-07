@@ -89,6 +89,7 @@ print(f"relative difference of the two cost gradients: {error:.1e}")
 ### Optimize with the exact Jacobian ##########################################
 
 started = time.perf_counter()
+print("Starting least-squares optimization")
 fit = least_squares(exact.residual, x0, jac=exact.residual_jac, max_nfev=MAX_NFEV, x_scale="jac")
 print(f"cost {0.5 * np.dot(exact.residual(x0), exact.residual(x0)):.4e} -> {fit.cost:.4e} "
       f"in {fit.nfev} evaluations, {time.perf_counter() - started:.1f} s")

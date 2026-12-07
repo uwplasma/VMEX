@@ -62,7 +62,7 @@ The same problem exposes `jax_value_and_grad` for JAXopt and Optax. See `example
 
 ## Continue in mode number when useful
 
-QI and QS landscapes are non-convex. ESS improves scaling when all modes are released together, but it does not reproduce the basin selection of a mode ladder. A transparent continuation loop is:
+QI and QS objectives are nonconvex. ESS improves scaling when all modes are released together, but it does not reproduce the basin selection of a mode ladder. A transparent continuation loop is:
 
 ```python
 for max_mode, max_nfev in zip([1, 3, 5], [20, 30, 50]):

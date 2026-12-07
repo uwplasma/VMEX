@@ -3,14 +3,14 @@ Objectives library
 
 Everything you can put in front of the optimizer, in one place.  An
 objective in ``vmex`` is an ordinary function (or a small class) of a
-*converged* equilibrium — there is no objective base class to subclass, no
+*converged* equilibrium. There is no objective base class to subclass, no
 registration step.  This page catalogs the built-in objectives by physics
 area, shows a minimal usage snippet for each, and ends with the one table
 that matters in practice: which objectives support exact implicit gradients
 (``jac="implicit"``) and which need finite differences (``jac=None``).  The
-first-principles derivations of the metrics themselves — Boozer coordinates,
+first-principles derivations of the metrics themselves, Boozer coordinates,
 the quasisymmetry two-term residual, the constructed-QI target, Mercier and
-the magnetic well — are on :doc:`/explanation/confinement`.
+the magnetic well, are on :doc:`/explanation/confinement`.
 
 .. contents:: On this page
    :local:
@@ -25,7 +25,7 @@ least-squares *cost*, so each term contributes
 ``sqrt(weight) * (function(eq) - target)`` rows.  Two calling conventions are
 recognized automatically:
 
-- **one positional argument** — the term receives the converged
+- **one positional argument**, the term receives the converged
   :class:`~vmex.core.optimize.Equilibrium` (which carries ``state``,
   ``runtime``, ``wout``, and the input).  Residual-class instances
   (:class:`~vmex.core.optimize.QuasisymmetryRatioResidual`,
@@ -34,18 +34,18 @@ recognized automatically:
   :class:`~vmex.core.qi.JInvariantQIResidual`,
   :class:`~vmex.core.bootstrap.RedlBootstrapMismatch`) are callable this
   way, as is any user lambda;
-- **two positional arguments** — the term is treated as a pure traceable
+- **two positional arguments**. The term is treated as a pure traceable
   ``(equilibrium_state, solver_context)`` function (the scalar targets below).
 
 For ``jac="implicit"`` every term must be traceable: either a
 two-positional ``(equilibrium_state, solver_context)`` callable, or an object
-exposing a ``residuals_state(equilibrium_state, solver_context)`` method (the residual classes do — the
+exposing a ``residuals_state(equilibrium_state, solver_context)`` method (the residual classes do, the
 optimizer picks it up automatically, so the *same* term list works in both
 gradient modes).  Terms that evaluate wout tables on host NumPy
 (:func:`~vmex.core.optimize.d_merc`,
 :func:`~vmex.core.optimize.l_grad_b`, the wout-lane QI residual) work
-with ``jac=None`` only —
-use :func:`~vmex.core.optimize.mercier_stability_residual` for Mercier and
+with ``jac=None`` only.
+Use :func:`~vmex.core.optimize.mercier_stability_residual` for Mercier and
 :func:`~vmex.core.optimize.l_grad_b_state` for ``L_grad_B`` with
 ``jac="implicit"``.
 
@@ -138,13 +138,13 @@ Scalar geometry and profile targets
 
 Here ``equilibrium_state`` contains VMEC's spectral equilibrium coefficients;
 ``solver_context`` contains the prepared grids, profiles, and transforms. It is
-not elapsed run time. All of these are pure two-argument functions — traceable, cheap,
+not elapsed run time. All of these are pure two-argument functions, traceable, cheap,
 and composable with both gradient modes:
 
-- :func:`~vmex.core.optimize.aspect_ratio` — the VMEC/simsopt effective
+- :func:`~vmex.core.optimize.aspect_ratio`, the VMEC/simsopt effective
   aspect ratio;
-- :func:`~vmex.core.optimize.volume` — plasma volume;
-- :func:`~vmex.core.optimize.min_abs_iota` — the smallest ``|iota|`` over the
+- :func:`~vmex.core.optimize.volume`, plasma volume;
+- :func:`~vmex.core.optimize.min_abs_iota`, the smallest ``|iota|`` over the
   half-mesh surfaces, and the default transform floor in the shipped
   optimization examples.  A floor on the profile *minimum* is what keeps the
   transform coming from shaping: a mean target is satisfiable while an
@@ -153,24 +153,24 @@ and composable with both gradient modes:
   :func:`~vmex.core.optimize.soft_min_abs_iota` is the smooth variant
   (``softmax``-weighted, so it stays within ``[min, max]``) for optimizers
   that stall on the ties of a hard minimum;
-- :func:`~vmex.core.optimize.max_abs_iota` — the largest ``|iota|`` over the
+- :func:`~vmex.core.optimize.max_abs_iota`, the largest ``|iota|`` over the
   same surfaces, for capping the transform with ``opt.at_most(...)``;
 - :func:`~vmex.core.optimize.mean_iota` /
-  :func:`~vmex.core.optimize.edge_iota` — profile-average and boundary
+  :func:`~vmex.core.optimize.edge_iota`, profile-average and boundary
   transform, for decks that genuinely want a target rather than a floor;
-- :func:`~vmex.core.optimize.mirror_ratio` — ``(Bmax - Bmin)/(Bmax +
+- :func:`~vmex.core.optimize.mirror_ratio`, ``(Bmax - Bmin)/(Bmax +
   Bmin)`` on one half-mesh surface (outermost by default), the practical QI
   knob.  It is the ``|B|`` *modulation depth*, not :math:`R_m = B_{\max}/B_{\min}`
   (they are related by :math:`R_m = (1+m)/(1-m)`); the open-mirror lane
   reports :math:`R_m` proper through :mod:`vmex.mirror.metrics`;
 - :func:`~vmex.core.optimize.elongation_profile` /
-  :func:`~vmex.core.optimize.max_elongation` — equivalent-ellipse boundary
+  :func:`~vmex.core.optimize.max_elongation`, equivalent-ellipse boundary
   elongation from Fourier-exact area and perimeter line integrals over one
   field period;
-- :func:`~vmex.core.optimize.min_boundary_curvature_radius` — the smallest
+- :func:`~vmex.core.optimize.min_boundary_curvature_radius`, the smallest
   poloidal radius of curvature of the boundary cross-sections, in metres; a
   floor keeps out tips sharper than coils can hold;
-- :func:`~vmex.core.optimize.magnetic_well` — the standard vacuum-well
+- :func:`~vmex.core.optimize.magnetic_well`, the standard vacuum-well
   measure (positive = well, stabilizing).
 
 For an upper elongation bound, use ``opt.at_most`` rather than targeting
@@ -246,16 +246,16 @@ criterion. Then post-check
 ``abs(S) >> shear_epsilon`` on every target surface; a regularized zero-shear
 result is numerically defined but not a valid GGJ stability claim.
 
-``L_grad_B`` additionally has a fully traceable
+``L_grad_B`` has a fully traceable
 ``(equilibrium_state, solver_context)`` lane,
-:func:`~vmex.core.optimize.l_grad_b_state` — same convention
+:func:`~vmex.core.optimize.l_grad_b_state`, same convention
 (``L_grad_B = ``|B|`` sqrt(2 / ||grad B||_F^2)``, same sampling grid and radial
 stencils, wout-lane parity to float round-off), rebuilt from the state-field
 chain in pure JAX, so it works under ``jac="implicit"``.  The default hard
 minimum over the surface grid is exact but has a jumping gradient when the
 minimizing gridpoint switches; passing ``softmin_k=k`` selects the smooth
 soft minimum ``-logsumexp(-k L)/k`` (a lower bound within
-``log(ntheta*nphi)/k``) — optimize with the smooth form, report the hard
+``log(ntheta*nphi)/k``), optimize with the smooth form, report the hard
 minimum (gradient validated against the frozen-path FD to 1.7e-6):
 
 .. code-block:: python
@@ -489,10 +489,10 @@ Bootstrap current (Redl)
 bootstrap formula, differentiably, plus the machinery to make an
 equilibrium's current profile self-consistent with it (reproducing the workflow of Landreman–Buller–Drevlak, arXiv:2205.02914):
 
-- :class:`~vmex.core.bootstrap.KineticProfiles` — prescribed
+- :class:`~vmex.core.bootstrap.KineticProfiles`, prescribed
   ``n_e/T_e/T_i/Z_eff`` polynomials in ``s`` (objective parameters, not
   VMEC inputs);
-- :class:`~vmex.core.bootstrap.RedlBootstrapMismatch` — the paper's
+- :class:`~vmex.core.bootstrap.RedlBootstrapMismatch`, the paper's
   ``f_boot``: the normalized mismatch between the equilibrium's
   ``<J.B>`` (:func:`~vmex.core.bootstrap.vmec_j_dot_B`, via the MHD
   identity) and the Redl prediction
@@ -501,14 +501,14 @@ equilibrium's current profile self-consistent with it (reproducing the workflow 
   traceable ``residuals_state`` lane for ``jac="implicit"``.  Evaluated on
   the published optima of arXiv:2205.02914, ``f_boot`` lands at 2.5e-4 (QA,
   2.5% beta), 3.5e-5 (QH 2.5%), 1.3e-4 (QH 5%);
-- ``least_squares(..., current_dofs=k)`` — frees the first ``k`` current
+- ``least_squares(..., current_dofs=k)``, frees the first ``k`` current
   coefficients or ``I'(s)`` spline-knot values plus ``CURTOR`` alongside the
   boundary harmonics, in both gradient modes;
-- :func:`~vmex.core.optimize.resample_current_profile` — resamples the
+- :func:`~vmex.core.optimize.resample_current_profile`, resamples the
   represented enclosed-current profile onto a chosen number of spline knots,
   so continuation stages can add radial flexibility without changing their
   starting equilibrium;
-- :func:`~vmex.core.bootstrap.self_consistent_bootstrap` — a
+- :func:`~vmex.core.bootstrap.self_consistent_bootstrap`, a
   fixed-boundary Picard loop that iterates the current profile to
   bootstrap consistency (hot-restarted solves; a tokamak test case
   converges in 9 iterations, ``f_boot`` 0.37 to 3.4e-3).
@@ -622,13 +622,13 @@ arXiv:2410.04576), with field-line coefficients per simsopt's
 COBRA-validated ``vmec_fieldlines`` conventions and a batched
 banded symmetric-tridiagonal solve (bisection for the top root, Hellmann--Feynman first derivative):
 
-- :func:`~vmex.core.stability.ballooning_lambda` — the most-unstable
+- :func:`~vmex.core.stability.ballooning_lambda`, the most-unstable
   eigenvalue per (surface, field line, ballooning parameter); ``λ > 0`` is
   unstable, with ``λ = (γ a_N/v_A)²``;
-- :func:`~vmex.core.stability.ballooning_residual` — one limit row
+- :func:`~vmex.core.stability.ballooning_residual`, one limit row
   ``max(λ - threshold, 0)`` per line, the least-squares form of Gaur
   *et al.* (2025) and DESC's ``BallooningStability``;
-- :func:`~vmex.core.stability.ballooning_growth_rate` — the largest ``λ``
+- :func:`~vmex.core.stability.ballooning_growth_rate`, the largest ``λ``
   over all lines (``reduction="softmax"`` gives the bound
   ``T log Σ exp(λ/T)``, within ``T log N`` above it).
 
@@ -643,7 +643,7 @@ banded symmetric-tridiagonal solve (bisection for the top root, Hellmann--Feynma
    result = opt.least_squares(terms, inp, max_mode=2)
 
 ``examples/optimization/QA_optimization_ballooning.py`` runs this end to end
-on a seed that is Mercier-stable and ballooning-unstable — the case the
+on a seed that is Mercier-stable and ballooning-unstable, the case the
 objective exists for, since the interchange criteria see nothing to fix.
 
 Three choices are worth making deliberately:
@@ -685,13 +685,13 @@ JAX-native Hermite–Laguerre flux-tube solver;
 
 - :func:`~vmex.core.turbulence.gk_fieldline_geometry` /
   :func:`~vmex.core.turbulence.gk_fieldline_geometry_from_wout` /
-  :func:`~vmex.core.turbulence.flux_tube_geometry` — sample one field
+  :func:`~vmex.core.turbulence.flux_tube_geometry`, sample one field
   line of the converged interior solution into GS2/GX-normalized flux-tube
   geometry (``bmag``, ``gds2/gds21/gds22``, curvature/grad-B drifts, …),
   pure JAX, no gkx import needed.  The WOUT route accepts an in-memory object
   or any VMEC-compatible file and evaluates the same spectral contract without
   reconstructing or re-solving an equilibrium;
-- :func:`~vmex.core.turbulence.turbulent_growth_rate` — the dominant
+- :func:`~vmex.core.turbulence.turbulent_growth_rate`, the dominant
   linear ITG/TEM growth rate on that flux tube.  Fully differentiable in
   *both* gradient modes.  ``r_over_lt``/``r_over_ln`` are ``R/L`` and are
   divided by the equilibrium's aspect ratio on the way in, since GKX's
@@ -700,7 +700,7 @@ JAX-native Hermite–Laguerre flux-tube solver;
   ``R/L_Ti = 6.9`` (aspect 2.643, so ``a/L_Ti = 2.611``): 0.184 ``v_th/L``
   against 8.9e-15 below the critical gradient, with reverse and forward AD
   gated against finite differences to 1e-5 relative;
-- :func:`~vmex.core.turbulence.quasilinear_flux_proxy` — the
+- :func:`~vmex.core.turbulence.quasilinear_flux_proxy`, the
   mixing-length heat-flux surrogate.  It weights the
   dominant *eigenvector*; GKX's implicit eigenpair rule differentiates it in
   both modes, so it takes ``jac="implicit"`` like the growth rate.
@@ -835,7 +835,7 @@ finite differences, one argument is enough:
    terms = [(lambda eq: float(eq.wout.b0), 1.0, 1.0)]   # target B0 = 1 T
 
 For implicit gradients, write it as a pure two-positional
-``(equilibrium_state, solver_context)`` JAX function — the scalar targets in
+``(equilibrium_state, solver_context)`` JAX function, the scalar targets in
 :mod:`vmex.core.optimize` (~10 lines each) are the templates to copy.
 If it returns a vector, each entry becomes a Gauss–Newton residual row;
 give a class a ``residuals_state(equilibrium_state, solver_context)`` method and a

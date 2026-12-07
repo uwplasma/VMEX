@@ -108,6 +108,7 @@ monitor = opt.OptimizationMonitor()
 
 ### Run the optimization ######################################################
 
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 # Stages that share a boundary resolution share ONE problem. A max_mode stage
 # only frees more of the same boundary harmonics, so problem.subproblem() cuts
@@ -165,6 +166,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)

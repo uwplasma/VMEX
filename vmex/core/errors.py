@@ -221,8 +221,8 @@ class AdjointSolveError(VmecNumericalError):
     Raised by the reverse pass of :func:`vmex.core.implicit.solve_implicit`
     (and the multi-RHS pullback) when the GCROT(m, k) adjoint solve exhausts
     its budget with a residual above the acceptance threshold.  An
-    unconverged adjoint is a *silently wrong* gradient — plausible magnitude,
-    wrong value — so it is never returned: host-eager reverse passes raise
+    unconverged adjoint is a *silently wrong* gradient, plausible magnitude,
+    wrong value, so it is never returned: host-eager reverse passes raise
     this typed error; traced reverse passes (a ``jax.jit`` around the whole
     gradient) NaN-poison the adjoint instead, which the optimize drivers'
     finite-gradient guards catch.

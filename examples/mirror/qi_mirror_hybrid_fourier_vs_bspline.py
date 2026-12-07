@@ -263,6 +263,7 @@ setup = build_qi_mirror_hybrid(
     section_radius=SECTION_RADIUS, coefficient_count=COEFFICIENT_COUNT,
     axial_flux_derivative=AXIAL_FLUX_DERIVATIVE,
 )
+print("Running the fixed-boundary equilibrium solve")
 result = solve_fixed_boundary(
     setup.initial_state, setup.boundary, setup.discretization, config,
     axial_flux_derivative=AXIAL_FLUX_DERIVATIVE, current_derivative=CURRENT_DERIVATIVE,

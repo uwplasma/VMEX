@@ -313,6 +313,28 @@ def test_docs_gate_reports_exactly_one_problem(tmp_path, monkeypatch, check, nam
     assert len(errors) == 1 and needle in errors[0], errors
 
 
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("The solver — which compiles first — is ready.", "em dash in prose"),
+        ("Furthermore, the solver is ready.", "banned phrase"),
+        ("The solver does more than trace, enabling\n    the caller to pass arrays.", "trailing gerund phrase"),
+    ],
+)
+def test_docs_gate_checks_example_docstrings_only(tmp_path, monkeypatch, text, message):
+    monkeypatch.setattr(gate, "ROOT", tmp_path)
+    p = tmp_path / "example.py"
+    p.write_text(
+        '"""Use the solver.\n\n' + text + '\n\n'
+        'Example::\n\n    print("The landscape — ready.")\n"""\n'
+        'print("Additionally — ready.")\n'
+    )
+    errors = []
+    gate.check_prose(p, errors)
+    assert len(errors) == 1 and message in errors[0], errors
+
+
+
 _AUTOMODULE = re.compile(r"^\s*\.\.\s+automodule::\s+([A-Za-z_][\w.]*)\s*$", re.MULTILINE)
 
 

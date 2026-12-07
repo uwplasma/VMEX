@@ -38,7 +38,7 @@ exported to wout.
 
 Iteration-budget exhaustion (``ier_flag = 2``): the CLI keeps the final
 state, writes the WOUT, and prints the full equilibrium summary +
-``MORE ITERATIONS REQUIRED`` termination block — the VMEC2000 ``fileout.f``
+``MORE ITERATIONS REQUIRED`` termination block, the VMEC2000 ``fileout.f``
 behavior, where a mere NITER exhaustion of the final grid still terminates
 normally through the output path.  The exit code remains the distinct
 ``ier_flag = 2``.  Fatal numerical/Jacobian errors never produce a WOUT
@@ -601,10 +601,10 @@ def _threed1_summary(wout) -> str:
     full-mesh endpoints, ``b0`` (eqfor.f: ``rbtor0 / R_axis(v=0)``, the
     toroidal field at the v=0 axis point), and the ``(m=0, n=0)`` mode of
     ``bmnc`` on the outermost HALF-mesh surface (the angular average of
-    |B| there — the closest edge-|B| scalar the wout carries).
+    |B| there, the closest edge-|B| scalar the wout carries).
 
-    Quantities that can be legitimately tiny — iota (near-axisymmetric
-    decks have |iota| ~ 1e-10), beta, and the MHD energy — print in
+    Quantities that can be legitimately tiny, iota (near-axisymmetric
+    decks have |iota| ~ 1e-10), beta, and the MHD energy, print in
     E-notation; fixed-point %f would render them as ``-0.000000``.  The
     |B|, radius, and volume lines are O(1)-positive and stay fixed-point.
     """
@@ -704,14 +704,14 @@ def _coils_mgrid_field(path: Path, *, nr: int = 96, nphi: int = 32,
                        nz: int = 96):  # pragma: no cover  (ESSOS-only; unavailable in CI)
     """:class:`~vmex.core.mgrid.MgridField` from an ESSOS coils file.
 
-    vmex keeps no coil code — coils live in ESSOS (:class:`essos.coils.Coils`).
+    vmex keeps no coil code, coils live in ESSOS (:class:`essos.coils.Coils`).
     Accepts the ``Coils.to_json`` layout (``.json``) or the same keys in an
     ``.npz`` archive (``dofs_curves`` of shape ``(n_base_coils, 3,
     2*order + 1)``, ``dofs_currents``, ``n_segments``, ``nfp``, ``stellsym``,
     optional ``currents_scale``).  File loading is all this adds over the
     library seam :meth:`~vmex.core.mgrid.MgridField.from_coils`, which spans
     the coil bounding box and tabulates the Biot-Savart field into an
-    in-memory :class:`~vmex.core.mgrid.MgridField` — the same field type the
+    in-memory :class:`~vmex.core.mgrid.MgridField`, the same field type the
     mgrid-file lane produces, with no temporary file.  Requires ESSOS
     (``pip install essos``).
     """
@@ -1866,12 +1866,12 @@ def main(argv: list[str] | None = None) -> int:
 
     Cold-run compile scheduling: the first-ever run of a configuration is
     served by the multigrid compile prefetch (rung k+1's executable is
-    built on a background thread while rung k iterates — see
+    built on a background thread while rung k iterates, see
     :func:`vmex.core.multigrid.solve_multigrid`).  SECONDARY to that, the
-    persistent XLA compilation cache — enabled package-wide on import in
+    persistent XLA compilation cache, enabled package-wide on import in
     the CPU-fingerprinted ``$XDG_CACHE_HOME/vmex/jax_cache/<fingerprint>``
     directory (``vmex._compat``, knobs ``VMEX_COMPILATION_CACHE*`` /
-    ``JAX_COMPILATION_CACHE_DIR``) — makes repeat processes of the same
+    ``JAX_COMPILATION_CACHE_DIR``), makes repeat processes of the same
     configuration skip compilation entirely.
     """
     from .._compat import _pin_cache_domain, configure

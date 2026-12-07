@@ -1,11 +1,10 @@
 """JAX environment defaults + persistent compilation-cache policy.
 
-The old JAX/NumPy backend shim is gone (the core is JAX-only); what remains —
-and is actually used — is:
+The old JAX/NumPy backend shim is gone (the core is JAX-only); the JAX backend uses the following helpers:
 
 - :func:`_configure_jax_environment` (run at import, i.e. before
   ``vmex/__init__`` does ``import jax``): environment defaults that must
-  be set before JAX/XLA initializes — float64 (``JAX_ENABLE_X64``, VMEC
+  be set before JAX/XLA initializes, float64 (``JAX_ENABLE_X64``, VMEC
   parity), synchronous CPU dispatch, quiet XLA/PjRt C++ logging, GPU
   demand allocation, the machine-scoped persistent compilation-cache
   directory, and the XLA:CPU compiler flags/guards;
@@ -242,7 +241,7 @@ def _jaxlib_backend_identity() -> list[str]:
     """Fingerprint parts tied to the jaxlib build that will actually run.
 
     Distribution metadata can survive an in-place up/downgrade stale or
-    broken — and that is exactly when reusing the old cache is most
+    broken, and that is exactly when reusing the old cache is most
     dangerous: XLA:CPU AOT entries record the target features the compiling
     backend chose (e.g. ``+prefer-no-gather``), and a different jaxlib's AOT
     loader rejects them or segfaults.  Record the version constant of the
@@ -646,8 +645,8 @@ def _jax_011_gpu_notice(event: str, *_: Any, **__: Any) -> None:
 def _configure_jax_environment() -> None:
     """Set JAX/XLA environment defaults, then import + configure JAX.
 
-    Runs once at ``vmex._compat`` import time — before
-    ``vmex/__init__`` (or anything else in the package) imports JAX — so
+    Runs once at ``vmex._compat`` import time, before
+    ``vmex/__init__`` (or anything else in the package) imports JAX, so
     the env-var defaults reliably reach XLA backend initialization.  Every
     default uses ``setdefault``: an explicit user environment always wins.
     """

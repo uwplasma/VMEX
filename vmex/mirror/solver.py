@@ -595,7 +595,7 @@ def _optimize_fixed_boundary(
         run_matrix_free_polish()
         candidate_variational = packed_variational(final_x, None)
 
-    # A bounded dense fallback is the robust reference lane up to 2048 dofs.
+    # A bounded dense fallback is the reference lane up to 2048 dofs.
     if float(candidate_variational.maximum) > config.ftol and final_x.size <= 2048:
         remaining = max(1, int(config.max_iterations) - lbfgs_iterations - newton_steps)
         polish = least_squares(

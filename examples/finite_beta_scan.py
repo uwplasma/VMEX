@@ -62,6 +62,7 @@ state = None
 axis_radius_vacuum = None
 for multiplier in PRES_MULTIPLIERS:
     inp = replace(base, pres_scale=pres_scale * multiplier)
+    print("Running the multigrid equilibrium solve")
     result = vj.solve_multigrid(inp, initial_state=state, verbose=False)
     state = result.state  # hot restart for the next, higher-pressure point
     wout = vj.wout_from_state(

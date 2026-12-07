@@ -949,7 +949,7 @@ def _axisymmetric_flux_initialization(
     external_field: Callable[[Array], Array],
     axial_flux_derivative: Array,
 ) -> tuple[SplineMirrorBoundary, SplineMirrorState]:
-    """Trace nested axisymmetric vacuum-flux surfaces for a robust CLI start."""
+    """Trace nested axisymmetric vacuum-flux surfaces for the CLI initial state."""
 
     grid, spline = discretization.grid, discretization.spline
     flux = float(np.asarray(axial_flux_derivative))

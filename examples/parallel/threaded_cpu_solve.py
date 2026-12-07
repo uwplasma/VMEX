@@ -53,6 +53,7 @@ print(f"CPUs available: {vj.parallel.available_cpus()}, XLA threads: {os.environ
 
 vj.solve(inp, verbose=False)  # compile once, so the timings below are execution
 started = time.perf_counter()
+print("Running the equilibrium solve")
 result = vj.solve(inp, verbose=False)
 print(f"one solve: {time.perf_counter() - started:.2f} s, {result.iterations} iterations, "
       f"converged {result.converged}")

@@ -77,6 +77,7 @@ value_and_grad = jax.value_and_grad(loss)
 value, gradient = value_and_grad(x0)
 direction = np.asarray(gradient) / np.linalg.norm(gradient)
 ad = float(np.asarray(gradient) @ direction)
+print(f"Running the equilibrium solve on {jax.default_backend()}")
 plus, minus = (float(physical_loss(eq.state, eq.runtime))
                for eq in (solve(s * FD_STEP * direction) for s in (+1, -1)))
 fd = (plus - minus) / (2 * FD_STEP)
@@ -95,6 +96,7 @@ x_final = result.x
 for ns in (NS, NS_FINE):
     before, after = [], []
     for label, x, record in (("seed", history[0], before), ("final", x_final, after)):
+        print(f"Running the equilibrium solve on {jax.default_backend()}")
         eq = solve(x, ns)
         record.append(float(physical_loss(eq.state, eq.runtime)))
         print(f"ns={ns} {label}: loss {record[0]:.4e}, "
@@ -112,6 +114,7 @@ axes[0].semilogy(losses, "o-")
 axes[0].set(xlabel="L-BFGS-B iteration", ylabel="Loss", title="Target loss")
 for ax, fraction in zip(axes[1:], (0, 0.5)):
     for x, style, label in ((history[0], "-", "Seed"), (x_final, "--", "Final")):
+        print(f"Running the equilibrium solve on {jax.default_backend()}")
         wout = solve(x).wout
         r, z = surface_rz(wout, s_index=wout.ns - 1, theta=np.linspace(0, 2 * np.pi, 200),
                           phi=np.array([fraction * 2 * np.pi / wout.nfp]))

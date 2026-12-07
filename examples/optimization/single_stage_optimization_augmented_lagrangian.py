@@ -495,7 +495,8 @@ coils0.to_vtk("coils_single_stage_augmented_lagrangian_initial")
 surface_final.to_vtk("surface_single_stage_augmented_lagrangian_optimized", field=BiotSavart(coils_final))
 coils_final.to_vtk("coils_single_stage_augmented_lagrangian_optimized")
 print(f"Wrote {input_path}\nWrote {wout_path}")
-print("Wrote coils_single_stage_augmented_lagrangian_optimized.json and single_stage_augmented_lagrangian_summary.json")
+print("Wrote coils_single_stage_augmented_lagrangian_optimized.json "
+      "and single_stage_augmented_lagrangian_summary.json")
 print("Wrote initial and optimized surface/coils VTK files")
 
 print("Plotting results...")
@@ -505,7 +506,8 @@ vj.plot_optimization_objects("single_stage_augmented_lagrangian_optimization.png
 monitor.save("single_stage_augmented_lagrangian_objectives.csv")
 monitor.plot("single_stage_augmented_lagrangian_objectives.png", title="Single-stage augmented-Lagrangian objective terms")
 print("Wrote single_stage_augmented_lagrangian_optimization.png")
-print("Wrote single_stage_augmented_lagrangian_objectives.csv and single_stage_augmented_lagrangian_objectives.png")
+print("Wrote single_stage_augmented_lagrangian_objectives.csv "
+      "and single_stage_augmented_lagrangian_objectives.png")
 if MAKE_MOVIE:
     print("Making movie of accepted iterates...")
     monitor.movie_surface_coils(

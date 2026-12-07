@@ -154,7 +154,7 @@ def resolve_device(device: Any = AUTO, resolution: Any = None):
     ``None`` means "leave placement alone" (no ``jax.default_device`` wrap):
 
     - explicit ``device`` (``"cpu"``/``"gpu"``/``"cuda"``/``"rocm"``/``"tpu"``
-      or a ``jax.Device``) is always honored — missing hardware raises;
+      or a ``jax.Device``) is always honored, missing hardware raises;
     - ``device=None`` does not intervene in JAX placement;
     - ``device="auto"`` applies :func:`recommended_device` **unless** the user
       selected an active :func:`jax.default_device` context or pinned
@@ -198,8 +198,8 @@ def resolve_implicit_device(device: Any = AUTO, resolution: Any = None, *,
     """Device for the implicit-gradient Jacobian / adjoint GMRES (or ``None``).
 
     Unlike the forward solve, the ``jac="implicit"`` path builds a per-dof
-    *vmapped* forward-implicit-differentiation graph — dozens of preconditioned
-    GMRES solves (each with control flow), one per boundary Fourier dof — whose
+    *vmapped* forward-implicit-differentiation graph, dozens of preconditioned
+    GMRES solves (each with control flow), one per boundary Fourier dof, whose
     XLA compile grows with the dof count and whose evaluation is kernel-launch
     bound.  Measured (``benchmarks`` notes), it is *slower* on the GPU than on
     the CPU at every optimization size tested: a ``max_mode=2`` QH stage
@@ -287,7 +287,7 @@ def device_context(device: Any = AUTO, resolution: Any = None):
 
 def device_scope(device: Any):
     """Hold ``jax.default_device(device)`` around building AND executing a
-    JAX transformation — the belt-and-braces supported path for running a
+    JAX transformation, the belt-and-braces supported path for running a
     whole program (forward solves, ``jax.grad``/``jax.value_and_grad``/
     ``jax.jacrev`` over :func:`vmex.core.implicit.run`, optimization
     drivers) on an explicit non-default device::
@@ -303,7 +303,7 @@ def device_scope(device: Any):
 
     Accepts ``"cpu"``/``"gpu"``/``"cuda"``/``"rocm"``/``"tpu"`` or a
     ``jax.Device``; ``None`` returns a null context (leave placement to
-    JAX).  ``"auto"`` is rejected — the scope exists precisely to express an
+    JAX).  ``"auto"`` is rejected, the scope exists precisely to express an
     explicit placement choice.
     """
     if device is None:

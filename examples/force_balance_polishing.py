@@ -59,7 +59,7 @@ print(
     f"{report.initial_volume_average_force:.3e} -> {report.final_volume_average_force:.3e}"
     f"\n  <|F|>/<|grad(B^2/2mu0)|>              "
     f"{report.initial_magnetic_relative_force_error:.3e} -> "
-    f"{report.final_magnetic_relative_force_error:.3e}"
+    f"{report.final_magnetic_relative_force_error:.3e}",
 )
 print(f"polish work: {report.nonlinear_iterations} nonlinear iterations, "
       f"{report.solve_seconds:.1f} s, projected stationarity "

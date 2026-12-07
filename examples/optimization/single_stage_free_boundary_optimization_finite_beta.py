@@ -509,7 +509,8 @@ print(f"Minimum coil-coil distance = {coil_distance:.4f} m "
 print(f"Maximum curvature = {maximum_curvature:.4f} 1/m "
       f"(target <= {CURVATURE_LIMIT:.4f} 1/m)")
 print(f"Peak |B| on the wall shell = {peak_wall_field:.4f} T (target <= {WALL_FIELD_LIMIT:.4f} T); "
-      f"shell is {wall_boundary_distance:.3f} m from the free boundary and {wall_coil_distance:.3f} m from the coils")
+      f"shell is {wall_boundary_distance:.3f} m from the free boundary "
+      f"and {wall_coil_distance:.3f} m from the coils")
 print(f"Minimum |iota| = {minimum_iota:.4f} (target >= {IOTA_FLOOR:.4f})")
 print(f"Aspect ratio = {final_aspect:.4f} (target <= {ASPECT_LIMIT:.4f})")
 print(f"Volume-average beta = {100 * final_beta:.4f}% (target {100 * TARGET_BETA:.2f}% "

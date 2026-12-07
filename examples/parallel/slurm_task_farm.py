@@ -69,6 +69,7 @@ assert len(mine) > 0, f"{ntasks} tasks for {SCAN_SIZE} members: rank {rank} has 
 ### Solve this process's share ################################################
 
 started = time.perf_counter()
+print("Running the multigrid equilibrium solve")
 results = [vj.solve_multigrid(replace(inp, phiedge=float(phiedge[k])), verbose=False) for k in mine]
 print(f"rank {rank} of {ntasks}: {len(results)} members in {time.perf_counter() - started:.1f} s "
       f"on {results[0].state.R_cos.devices() if results else 'nothing'}")

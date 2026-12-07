@@ -1,7 +1,7 @@
 """Differentiable ideal-MHD stability objectives.
 
 Infinite-n ideal-ballooning growth rate as a pure, traceable function of a
-converged ``(SpectralState, SolverRuntime)`` pair — the JAX analogue of the
+converged ``(SpectralState, SolverRuntime)`` pair, the JAX analogue of the
 COBRA solve (Sanchez, Hirshman, Whitson & Ware, J. Comput. Phys. 161, 576
 (2000); VMEC-coordinate variant Sanchez, Hirshman & Wong, Comput. Phys.
 Commun. 135, 82 (2001)) in the differentiable formulation of Gaur et al.,
@@ -48,7 +48,7 @@ Scope notes
 - The current, Mercier and Glasser profiles support symmetric and ``lasym``
   states (the lasym Mercier lane is validated per-term against live VMEC2000
   output; the lasym ``D_R`` is anchored by that DMerc parity plus the exact
-  GGJ identity — no external lasym ``D_R`` oracle exists).  Ballooning
+  GGJ identity, no external lasym ``D_R`` oracle exists).  Ballooning
   supports ``lasym`` through the sine-parity ``R``/``Z``/``λ`` spectra; note
   that an asymmetric state has no ``α -> -α`` parity, so the field-line
   defaults span the full ``[0, 2π)`` and ``ζ0`` must be scanned over both
@@ -454,7 +454,7 @@ def glasser_d_r_state(
     comparison; the ``lasym`` lane is validated through the
     VMEC2000-anchored ``DMerc`` parity plus the exact in-repo identity
     ``D_R = -DMerc + (H - S²/2)²/S²`` (no external lasym ``D_R`` oracle
-    exists — the DCON comparison is symmetric-only).
+    exists. The DCON comparison is symmetric-only).
     """
     if shear_epsilon < 0.0:
         raise ValueError(
@@ -652,7 +652,7 @@ def _ballooning_context(state: SpectralState, rt: SolverRuntime) -> dict:
     ``B_ref = 2|ψ_edge|/L_ref²``, and ``R_major`` (the wout ``Rmajor_p``,
     same quadrature; the ``R0`` of the :mod:`vmex.core.turbulence` contract).
 
-    Asymmetric (``lasym``) states additionally carry the sine-parity partners
+    Asymmetric (``lasym``) states carry the sine-parity partners
     ``rmns``/``zmnc``/``lmnc``; they are ``None`` for symmetric states, which
     keeps the extra spectral sums out of the symmetric trace entirely.
     """
@@ -812,7 +812,7 @@ def _surface_closures(m: Array, xn: Array, tabs: dict, iota: Array,
 
     ``q = (t, θ, φ)`` with ``t = s - s_j``; the radial parabola tables of
     :func:`_surface_tables` make every quantity differentiable in ``t``.
-    Returns ``(pos_fn, lam_fn, b_vector, modb_fn, bsupphi_fn)`` — the
+    Returns ``(pos_fn, lam_fn, b_vector, modb_fn, bsupphi_fn)``, the
     cylindrical position, ``λ``, ``B = ψ'[(ι - λ_φ) e_θ + (1 + λ_θ) e_φ]/√g``,
     ``|B|`` and ``B^φ``.  Gamma_c is the consumer of the last one; it needs
     ``dB^φ/ds`` at fixed PEST angle, which the ballooning and turbulence

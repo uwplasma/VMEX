@@ -4,8 +4,8 @@ VMEX-only run controls travel in places every legacy reader ignores: comment
 directives in ``&INDATA`` text and a reserved ``_vmex`` section in structured
 JSON.  VMEC2000 treats the directive lines as comments and solves the ordinary
 input; a VMEC++-compatible JSON reader sees the physics schema once ``_vmex``
-is removed.  :class:`~vmex.core.input.VmecInput` stays a pure physics object —
-these options control *execution*, not equilibrium physics, so they never
+is removed.  :class:`~vmex.core.input.VmecInput` stays a pure physics object.
+These options control execution, so they never
 become dataclass fields on it.
 
 Two directive spellings are accepted, both VMEC-safe comments::
@@ -170,7 +170,7 @@ def strip_vmex_json(data: Mapping[str, Any]) -> tuple[dict[str, Any], RunOptions
     """Split a structured-JSON mapping into physics data and run options.
 
     The physics schema remains VMEC++ compatible after ``_vmex`` is removed.
-    Unknown ``_vmex`` keys fail explicitly — a typo must not silently run
+    Unknown ``_vmex`` keys fail explicitly, a typo must not silently run
     with defaults.
     """
     physics = dict(data)

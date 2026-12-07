@@ -76,8 +76,8 @@ with the VMEC2000 cadence:
   ``rbsq = (bsqvac + presf_ns) * R(edge) / hs`` at ``js = ns``, and the
   constraint reference surfaces ``rcon0, zcon0`` ramp by 0.9 per iteration.
 
-The multigrid form of this coupling — carried vacuum state, per-stage NESTOR
-rebuilds, one activation across the ladder — is described in
+The multigrid form of this coupling (carried vacuum state, per-stage NESTOR
+rebuilds, one activation across the ladder) is described in
 :doc:`iteration`.
 
 External fields
@@ -142,7 +142,7 @@ smooth JAX function of the external-field dofs alone (coil Fourier
 coefficients/currents of a callable ESSOS coil field via
 :func:`~vmex.core.virtual_casing.external_B_cartesian`, or
 ``extcur``), so ``jax.value_and_grad`` returns gradients validated against
-finite differences — no NESTOR adjoint is required.
+finite differences. No NESTOR adjoint is required.
 
 The finite-beta single-stage example uses a pressure profile that vanishes at
 the LCFS. It therefore needs no prescribed physical sheet current in the jump

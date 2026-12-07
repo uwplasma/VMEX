@@ -1,7 +1,7 @@
 # Adjoint gradients and SOLVAX
 
 VMEX differentiates converged fixed-boundary equilibria by applying the
-implicit function theorem at the converged fixed point — one linear solve per
+implicit function theorem at the converged fixed point, one linear solve per
 scalar objective, O(1) memory in the iteration count, no unrolling, no
 finite-difference step size. That linear algebra runs on
 [SOLVAX](https://pypi.org/project/solvax/), a separate linear/adjoint solver
@@ -72,8 +72,7 @@ singular values can amplify an apparently small residual. For example, a
 solve reported converged at `ftol = 1e-12` on the non-stellarator-symmetric
 `basic_non_stellsym_simsopt` deck returned with a residual of 2.7e-07; where
 $\partial F/\partial z$ carries a small singular value (the lasym $m = 1$
-families: 1.5e-04) that residual is a 1.8e-03 displacement of the state —
-enough to move a solver-sensitive metric by more than the derivative being
+families: 1.5e-04) that residual is a 1.8e-03 displacement of the state, enough to move a solver-sensitive metric by more than the derivative being
 measured.
 
 VMEX therefore attempts Newton refinement inside the host callback before
@@ -139,7 +138,7 @@ the call site each class serves:
    certificates against the exact operator.
 3. `solvax.tridiagonal_solve(_checked)` performs the per-mode radial 1D
    preconditioner solves (`vmex/core/preconditioner.py`; the `precondn.f` /
-   `scalfor.f` analogue — see {doc}`iteration`).
+   `scalfor.f` analogue, see {doc}`iteration`).
 4. `solvax.gmres`, preconditioned by `solvax.block_thomas_factor` /
    `block_thomas_solve` on the assembled radial Hessian, solves the 2D
    block-preconditioner Newton direction (`vmex/core/preconditioner_2d.py`;
@@ -277,7 +276,7 @@ one linear solve per dof. Rather than an independent GMRES per column, the
 vector-residual path (`jac_solver="block"`, SOLVAX class 2 above) exploits a
 structural fact: in the **raw** force formulation the radial coupling of
 $\partial F/\partial z$ is exactly nearest-neighbor, so the operator is
-*exactly* block-tridiagonal — `ns` dense $(3\,mn \times 3\,mn)$ blocks.
+*exactly* block-tridiagonal, `ns` dense $(3\,mn \times 3\,mn)$ blocks.
 (The preconditioned scalar fallback is dense in radius,
 because the 1D preconditioner's inverse is.) The block path factors those
 blocks once, back-solves every dof right-hand side, and checks each column
@@ -285,7 +284,7 @@ against the exact raw operator, applying correction when necessary.
 No committed record measures its cost against
 the per-column GMRES fallback (`jac_solver="gmres"`), so this page quotes no
 speedup. The same per-dof responses $dz_j$ double as a first-order
-perturbation warm start for the optimizer's next trial solves — the
+perturbation warm start for the optimizer's next trial solves, the
 DESC-style `eq.perturb` pattern, and the default
 `warm_start="perturbation"`. This supplies an initial guess; verify that
 restarts preserve the selected root family and final observables. Its saving

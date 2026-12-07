@@ -24,6 +24,7 @@ import copyreg
 import hashlib
 import os
 import pickle
+import sys
 import tempfile
 from importlib.util import find_spec
 from pathlib import Path
@@ -250,8 +251,10 @@ class AotLane:
             _notice_cache("read", directory, error)
             compiled = None
         if compiled is None:
+            print(f"VMEX compiling {self.name} on {device}", file=sys.stderr)
             compiled = _compile(lambda: self._flat(args, static, digest).lower(
                 *jax.tree_util.tree_leaves(args)))
+            print(f"VMEX compiled {self.name}", file=sys.stderr)
             self._store(directory, path, compiled)
         compiled = _Flat(compiled)
         self._memory[text] = compiled
@@ -339,4 +342,10 @@ def release() -> None:
 def compile_lane(lane: Any, *args: Any, **static: Any) -> Any:
     """Executable for ``lane(*args, **static)``: AOT-cached when possible."""
     compiled = lane.executable(*args, **static) if isinstance(lane, AotLane) else None
-    return compiled if compiled is not None else lane.lower(*args, **static).compile()
+    if compiled is not None:
+        return compiled
+    name = getattr(lane, "__name__", type(lane).__name__)
+    print(f"VMEX compiling {name}", file=sys.stderr)
+    compiled = lane.lower(*args, **static).compile()
+    print(f"VMEX compiled {name}", file=sys.stderr)
+    return compiled
