@@ -637,6 +637,12 @@ def _smooth_positive_sqrt(values, eps: float = 1.0e-10):
     return jnp.sqrt(positive + eps_arr) - jnp.sqrt(eps_arr)
 
 
+def _clipped_sqrt(values):
+    """Square root with a zero subgradient at the clipped boundary."""
+    inactive = values <= 0.0
+    return jnp.where(inactive, 0.0, jnp.sqrt(jnp.where(inactive, 1.0, values)))
+
+
 def _smooth_abs_power(values, exponent: float, eps: float = 1.0e-12):
     """Differentiable surrogate for ``|x|**p`` that stays finite at zero."""
 
@@ -861,7 +867,11 @@ def j_invariant_qi_maxj_residual_from_boozer(
     maxj_pairing: str = "same_alpha",
     maxj_sigma_alpha: float | None = None,
 ) -> dict[str, Array]:
-    """Shared-J QI/max-J residual blocks from precomputed Boozer spectra."""
+    """Shared-J QI/max-J residual blocks from precomputed Boozer spectra.
+
+    The QI block raises signed input integrals to ``p_j``. Use a
+    nonnegative integer exponent if an input integral can be negative.
+    """
 
     bmnc_b = jnp.asarray(bmnc_b, dtype=jnp.float64)
     iota_b = jnp.asarray(iota_b, dtype=jnp.float64)
@@ -932,7 +942,7 @@ def j_invariant_qi_maxj_residual_from_boozer(
         qi_pair_sum = nalpha_f * (sum_ji_sq + sum_jc_sq) - 2.0 * sum_ji * sum_jc
         qi_num = jnp.sum(qi_pair_sum, axis=1)
         mean_denom = ((jnp.sum(sum_ji + sum_jc, axis=1) / (2.0 * float(n_bounce))) ** 2) + 1.0e-10
-        qi_surface = jnp.sqrt(jnp.maximum(qi_num, 0.0) / mean_denom)
+        qi_surface = _clipped_sqrt(qi_num / mean_denom)
         qi_block = float(qi_weight) * jnp.sqrt(w_arr) * qi_surface
         residual_blocks.append(qi_block)
         diagnostics["qi_surface"] = qi_surface
@@ -983,7 +993,7 @@ def j_invariant_qi_maxj_residual_from_boozer(
                         "abl,al->ab", pair_violation * pair_violation, alpha_weights
                     )
                     slope_local = jnp.einsum("abl,al->ab", pair_slope, alpha_weights)
-                    return slope_local, jnp.sqrt(weighted_violation_sq)
+                    return slope_local, _clipped_sqrt(weighted_violation_sq)
 
                 lo_matched = alpha_weights @ lo_surface
                 slope_local = (hi_surface - lo_matched) / (
@@ -993,7 +1003,7 @@ def j_invariant_qi_maxj_residual_from_boozer(
                 return slope_local, violation_local
 
             slope, violation = jax.vmap(_surface_pair_slope, in_axes=(0, 0, 0))(jc_hi, jc_lo, ds)
-            maxj_surface = jnp.sqrt(jnp.sum(violation**2, axis=(1, 2)))
+            maxj_surface = _clipped_sqrt(jnp.sum(violation**2, axis=(1, 2)))
             maxj_block = float(maxj_weight) * jnp.sqrt(0.5 * (w_arr[:-1] + w_arr[1:])) * maxj_surface
             maxj_pair_weights = alpha_weights
         residual_blocks.append(maxj_block)

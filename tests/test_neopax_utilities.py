@@ -82,14 +82,20 @@ def test_raw_block_empty_mask_has_zero_inverse(monkeypatch):
         assert all(np.count_nonzero(value) == 0 for value in jax.tree.leaves(result))
 
 
-def test_constructed_j_surrogate_values_directions_and_edge_cases():
-    helper = vmex.j_invariant_qi_maxj_residual_from_boozer
-    assert helper is omnigenity.j_invariant_qi_maxj_residual_from_boozer
+@pytest.fixture
+def constructed_j_inputs():
     bmnc = jnp.array([[1.4, 0.12, 0.03], [1.5, 0.14, 0.04]])
     options = dict(xm_b=jnp.array([0, 1, 1]), xn_b=jnp.array([0, 0, 2]),
                    iota_b=jnp.array([0.4, 0.45]), gi_b=jnp.array([1.0, 1.1]),
                    s_b=jnp.array([0.3, 0.6]), nfp=2, nphi=16, nalpha=3,
                    n_bounce=4, nphi_int=12)
+    return bmnc, options
+
+
+def test_constructed_j_surrogate_values_directions_and_edge_cases(constructed_j_inputs):
+    helper = vmex.j_invariant_qi_maxj_residual_from_boozer
+    assert helper is omnigenity.j_invariant_qi_maxj_residual_from_boozer
+    bmnc, options = constructed_j_inputs
     baseline = helper(bmnc_b=bmnc, **options)
     np.testing.assert_allclose(
         baseline["total"], baseline["qi_objective"] + baseline["maxj_objective"])
@@ -119,6 +125,51 @@ def test_constructed_j_surrogate_values_directions_and_edge_cases():
             helper(bmnc_b=bmnc, **dict(options, **invalid))
     with pytest.raises(ValueError, match="non-empty"):
         helper(bmnc_b=bmnc[:0], **options)
+
+
+@pytest.mark.parametrize("pairing", ["same_alpha", "all_to_all", "soft_local"])
+def test_inactive_maxj_has_zero_derivatives(constructed_j_inputs, pairing):
+    bmnc, options = constructed_j_inputs
+
+    def evaluate(values):
+        result = vmex.j_invariant_qi_maxj_residual_from_boozer(
+            bmnc_b=values, **options, include_qi=False, target_maxj=10.0,
+            maxj_pairing=pairing,
+        )
+        return result["total"], result["residuals1d"]
+
+    total, residuals = evaluate(bmnc)
+    gradient, jacobian = jax.jacrev(evaluate)(bmnc)
+    assert total == 0.0
+    np.testing.assert_array_equal(residuals, 0.0)
+    np.testing.assert_array_equal(gradient, 0.0)
+    np.testing.assert_array_equal(jacobian, 0.0)
+
+
+def test_exact_qi_match_has_zero_derivatives(constructed_j_inputs, monkeypatch):
+    bmnc, options = constructed_j_inputs
+
+    def identical_integrals(phi, b_input, b_target, bj_levels, gi_value, *, nphi_int):
+        # Identical integer J values on every field line give an exact QI match.
+        # Depend on the input field so AD traverses the zero-residual branch.
+        variation = b_input[0] - jax.lax.stop_gradient(b_input[0])
+        ji = jnp.broadcast_to(1.0 + variation, bj_levels.shape)
+        return ji, ji
+
+    monkeypatch.setattr(omnigenity, "_compute_j_pair", identical_integrals)
+
+    def evaluate(values):
+        result = vmex.j_invariant_qi_maxj_residual_from_boozer(
+            bmnc_b=values, **options, include_maxj=False,
+        )
+        return result["total"], result["residuals1d"]
+
+    total, residuals = evaluate(bmnc)
+    gradient, jacobian = jax.jacrev(evaluate)(bmnc)
+    assert total == 0.0
+    np.testing.assert_array_equal(residuals, 0.0)
+    np.testing.assert_array_equal(gradient, 0.0)
+    np.testing.assert_array_equal(jacobian, 0.0)
 
 
 def test_mercier_aggregate_preserves_weighted_residual_and_gradient(monkeypatch):
