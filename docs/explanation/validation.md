@@ -497,7 +497,7 @@ Figures carry their own provenance in
 `docs/_static/figures/figures.json`, generator, inputs, date, hardware, and
 two separate honesty fields: `reproducible` says what it takes to rebuild the
 figure, and `bytes_verified` says whether the committed pixels were actually
-re-derived and compared. A `command` figure with `bytes_verified` false can
-be rebuilt but its committed bytes predate the current renderer. `python
+re-derived and compared using the listed command. A `command` figure with
+`bytes_verified` false can be rebuilt with that command. `python
 tools/update_figure_manifest.py` refreshes the derived fields, and
 `tests/test_repo_consistency.py` fails when a figure and its row disagree.
