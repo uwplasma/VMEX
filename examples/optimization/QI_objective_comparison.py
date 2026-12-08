@@ -21,6 +21,7 @@ effective ripple needs the optional neoclassical extra and is NaN without it.
 """
 
 import os
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -29,15 +30,25 @@ import jax
 import numpy as np
 from scipy.optimize import least_squares
 
-try:
+if sys.version_info >= (3, 11):
     import tomllib
-except ModuleNotFoundError:  # Python 3.10
+else:  # Python 3.10
     import tomli as tomllib
 
 import vmex as vj
 from vmex import optimize as opt
 from vmex.core import omnigenity as omni
 from vmex.core.qi import ConstructedQIResidual
+
+# Gradient check: central finite difference of the confinement rows along a
+# random unit direction, with this step in units of the parameter scales:
+FD_STEP = 1e-5
+
+# Every output file name contains this:
+OUTPUT_NAME = "QI_objective_comparison"
+
+# Number of Boozer modes used to score every finished boundary:
+SCORE_MBOZ = 14
 
 # Seed and the radial grid every optimizer trial is solved on:
 INPUT_FILE = Path(__file__).resolve().parents[1] / "data" / "input.nfp3_QI_fixed_resolution_final"
@@ -55,21 +66,13 @@ MAX_MODE, MAX_NFEV, BOUNDARY_STEP = 2, 6, 0.05
 IOTA_FLOOR, MIRROR_LIMIT = 1.03, 0.35
 ASPECT_WEIGHT, IOTA_WEIGHT, MIRROR_WEIGHT = 1.0, 10.0, 100.0
 
-# Gradient check: central finite difference of the confinement rows along a
-# random unit direction, with this step in units of the parameter scales:
-FD_STEP = 1e-5
-
 # Common scoring grid for the finished boundaries, and the effective-ripple surfaces:
-SCORE_MBOZ = 14
 SCORE_QI = dict(nphi=101, nalpha=29, n_bounce=31)
 SCORE_J = dict(nphi=101, nalpha=12, n_bounce=24, nphi_int=96, target_maxj=-0.002)
 RIPPLE_SURFACES = (0.25, 0.5, 0.75)
 
 # Verification solve of every finished boundary:
 FINAL_NS, FINAL_FTOL, FINAL_NITER = 51, 1e-13, 8000
-
-# Every output file name contains this:
-OUTPUT_NAME = "QI_objective_comparison"
 
 # VMEX_EXAMPLES_CI=1 is the short smoke pass the test suite runs:
 ci_smoke = os.environ.get("VMEX_EXAMPLES_CI") == "1"
@@ -179,12 +182,13 @@ for name, variant in VARIANTS.items():
         return problem.residual(x), problem.residual_jac(x)
 
     _, cold = timed(rows_and_jacobian, x0)
-    (_, jacobian), warm = timed(rows_and_jacobian, x0 + 1e-6 * problem.scales)
+    center = x0 + 1e-6 * problem.scales
+    (_, jacobian), warm = timed(rows_and_jacobian, center)
 
     # Exact Jacobian against central finite differences along one direction:
     direction = rng.standard_normal(x0.size)
     direction *= FD_STEP * problem.scales / np.linalg.norm(direction)
-    fd = (problem.residual(x0 + direction) - problem.residual(x0 - direction)) / 2.0
+    fd = (problem.residual(center + direction) - problem.residual(center - direction)) / 2.0
     confinement = slice(None, -len(shape_terms))
     difference = (np.asarray(jacobian) @ direction - fd)[confinement]
     gradient_error = float(np.linalg.norm(difference) / max(np.linalg.norm(fd[confinement]), 1e-300))
