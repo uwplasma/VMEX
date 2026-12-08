@@ -505,7 +505,9 @@ finds high-n modes on single field lines, which can be unstable while the global
 a normalization other than AGNI's) and the most unstable eigenfunction, on 20-turn field lines, in about 5 s on these decks.
 `--stability-ballooning scan` adds `λ` against field line and ballooning parameter `ζ0` (where the radial wavenumber vanishes): 5 to 9 s in all.
 
-![vmex --stability ballooning check of the DSHAPE tokamak: lambda per surface, the eigenfunction at s = 0.2 and lambda against field line](docs/_static/figures/readme_stability_ballooning_tokamak.webp) ![vmex --stability ballooning check of the finite-beta NFP = 4 QI: lambda per surface, the eigenfunction at s = 0.8 and lambda against field line and zeta0](docs/_static/figures/readme_stability_ballooning_stellarator.webp)
+![vmex --stability ballooning check of the DSHAPE tokamak: lambda per surface, the eigenfunction at s = 0.2 on a linear and a log scale, and lambda against the ballooning angle](docs/_static/figures/readme_stability_ballooning_tokamak.webp) ![vmex --stability ballooning check of the finite-beta NFP = 4 QI: lambda per surface, the eigenfunction at s = 0.8 on a linear and a log scale, and lambda against field line and zeta0](docs/_static/figures/readme_stability_ballooning_stellarator.webp)
+
+Left `input.DSHAPE_iota_axis_098`, right `input.nfp4_QI_finite_beta`, both from `--stability-ballooning scan` at the defaults: 18 surfaces, 8 field lines at `ζ0 = 0`, 20 poloidal turns, 1281 points, then 33 (tokamak) or 17 x 17 (QI) lines on the most unstable surface. The tokamak is axisymmetric, so its `λ` does not depend on `θ_k`. The upper eigenfunction panel shows where `|X| > 1e-3`, the lower one the whole line. `λ` and AGNI's `gamma^2` above describe different modes in different normalizations and are not comparable.
 
 Checks against AGNI's own data, on the same basis and eigensolver (`gamma^2` per family; the DESC equilibria are
 solved by DESC from the same boundary and profiles):
