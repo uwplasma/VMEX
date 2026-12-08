@@ -110,18 +110,21 @@ The scan is off by default because on three-dimensional equilibria it about
 doubles the cost of the check.
 
 ```{figure} ../_static/figures/readme_stability_ballooning_tokamak.webp
-:alt: DSHAPE tokamak: lambda per surface, eigenfunction at s = 0.2 and lambda against field line
+:alt: DSHAPE tokamak: lambda per surface, eigenfunction at s = 0.2 on a linear and a log scale, and lambda against the ballooning angle
 
 AGNI's DSHAPE tokamak (`q(0) = 1.02`) is ballooning-unstable for `0.15 <= s <= 0.3`. The
-eigenfunction at `s = 0.2` spreads over more than ten poloidal turns on each side because the shear is low there.
+eigenfunction at `s = 0.2` spreads over more than ten poloidal turns on each side because the shear is low there,
+and is still near `1e-2` two turns from the ends of the 20-turn line (lower left), which is why it needs a long line. The tokamak is axisymmetric, so `λ` does not
+depend on the ballooning angle `θ_k` (lower right).
 `λ` is normalized to `a_N` and `B_N`, AGNI's `gamma^2` to `a` and `|Psi|/(pi a^2)`, and they
 describe different modes, so the two numbers are not directly comparable.
 ```
 
 ```{figure} ../_static/figures/readme_stability_ballooning_stellarator.webp
-:alt: NFP 4 QI at finite beta: lambda per surface, eigenfunction at s = 0.8 and lambda against field line and zeta0
+:alt: NFP 4 QI at finite beta: lambda per surface, eigenfunction at s = 0.8 on a linear and a log scale, and lambda against field line and zeta0
 
-The finite-beta NFP 4 QI is unstable on every surface scanned, most at `s = 0.8`. On that surface
+The finite-beta NFP 4 QI is unstable on every surface scanned, most at `s = 0.8`. Its eigenfunction is localized
+within about two poloidal turns (upper right, shown where `|X| > 1e-3`; lower left, the whole line). On that surface
 `λ` is positive for every `(α, ζ0)` and peaks along diagonal bands.
 ```
 
