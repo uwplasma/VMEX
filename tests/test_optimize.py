@@ -26,6 +26,7 @@ from vmex.core.input import VmecInput  # noqa: E402
 from vmex.core.errors import AdjointSolveError  # noqa: E402
 from vmex.core.problem import Evaluation, FunctionProblem  # noqa: E402
 from vmex.core.wout import read_wout  # noqa: E402
+from vmex.core import omnigenity  # noqa: E402
 from vmex.core import optimize as opt  # noqa: E402
 from vmex.core import qi  # noqa: E402
 
@@ -1121,11 +1122,74 @@ def test_uncertified_jacobian_falls_back_or_raises_with_evidence():
     )
 
 
+@pytest.mark.parametrize("ncurr", [0, 1], ids=["fixed-iota", "zero-current"])
+def test_confinement_residual_jacobian_matches_cold_solves(ncurr):
+    """Boundary and current perturbations exercise the iota and confinement rows."""
+    inp = VmecInput.from_file(DATA_DIR / "input.nfp2_QI").change_resolution(
+        mpol=3, ntor=1, ntheta=12, nzeta=10,
+    )
+    inp = dataclasses.replace(
+        inp, ncurr=ncurr, ai=np.array([0.4, 0.03]), ac=np.array([1.0, -0.25]), ns_array=np.array([7]),
+        ftol_array=np.array([1e-16]), niter_array=np.array([4000]),
+    )
+    spectrum = dict(surfaces=(0.25, 0.75), mboz=3, nboz=3)
+
+    def constructed_j(state, runtime):
+        booz = omnigenity.boozer_spectrum_state(state, runtime, **spectrum)
+        return omnigenity.j_invariant_qi_maxj_residual_from_boozer(
+            bmnc_b=booz["bmnc_b"], xm_b=booz["xm_b"], xn_b=booz["xn_b"],
+            iota_b=booz["iota_b"], gi_b=booz["G_b"] + booz["iota_b"] * booz["I_b"],
+            s_b=booz["s_b"], nfp=booz["nfp"], nphi=17, nalpha=3,
+            n_bounce=4, nphi_int=16, target_maxj=-1.0,
+        )["residuals1d"]
+
+    problem = opt.VmecProblem.from_tuples(
+        inp,
+        [(opt.min_abs_iota, opt.at_least(1.2), 1.0),
+         (qi.ConstructedQIResidual(**spectrum, nphi=17, nalpha=3, n_bounce=4), 0.0, 1.0),
+         (omnigenity.QIResidual(**spectrum, nphi=17, nalpha=3, n_levels=4), 0.0, 1.0),
+         (constructed_j, 0.0, 1.0)],
+        max_mode=1, current_dofs=1 if ncurr else None, use_ess=False,
+        warm_start=None, jacobian_adjoint_tol=1e-7,
+    )
+    residual, jacobian = problem.residual_and_jac(problem.x0)
+    assert residual[0] > 0.0 and residual[-1] > 0.0
+    assert np.all(np.isfinite(jacobian))
+    if ncurr == 0:
+        np.testing.assert_array_equal(jacobian[0], 0.0)
+    coordinates = ("RBC(1,0)", "CURTOR/1e6") if ncurr else ("RBC(1,0)",)
+    for coordinate in coordinates:
+        column = problem.dof_names.index(coordinate)
+        direction = np.zeros_like(problem.x0)
+        direction[column] = 1.0
+        # Keep the stencil within one constructed-well branch. Each endpoint
+        # starts from a cold solve independent of the Jacobian prediction.
+        step = 2e-6
+        plus = problem.residual(problem.x0 + step * direction)
+        minus = problem.residual(problem.x0 - step * direction)
+        fd = (plus - minus) / (2.0 * step)
+        if ncurr:
+            assert abs(fd[0]) > 0.1
+        else:
+            assert fd[0] == 0.0
+        assert abs(fd[-1]) > 0.1  # The max-J row itself responds to the perturbation.
+        for name, start, stop in problem.metadata["term_slices"]:
+            if start:
+                assert np.linalg.norm(fd[start:stop]) > 0.05, name
+            np.testing.assert_allclose(
+                jacobian[start:stop, column], fd[start:stop], rtol=1e-4, atol=2e-6,
+                err_msg=f"{name}, {coordinate}",
+            )
+    assert problem.metadata["holder"]["failed_trials"] == 0
+
+
 def test_least_squares_implicit_jac_solver_block(monkeypatch):
     """The R25.2 block-tridiagonal Jacobian (``jac_solver="block"``: colored
     jvp probes, one :func:`solvax.block_thomas_factor`, GMRES-certified
     columns) must agree with the per-dof GMRES path to the solver tolerance
     (``adjoint_tol = 1e-6``)."""
+    from vmex.core import implicit as implicit_module
+
     inp = VmecInput.from_file(DATA_DIR / "input.solovev")
     inp = inp.change_resolution(
         mpol=3, ntor=0, ntheta=12, nzeta=4,
@@ -1169,6 +1233,23 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
     monkeypatch.undo()
     jac_jit, jac_args = jac_calls[0]
     assert "callback" not in jac_jit.lower(*jac_args).as_text()
+
+    # A zero-step warm prediction must reproduce the Jacobian's refined
+    # equilibrium, including the correction to the solver's iterate.
+    predicted = []
+    host_solve_status = implicit_module._host_solve_and_mask_status
+
+    def record_prediction(cfg, params):
+        predicted.append(implicit_module._PERTURB_SEED[cfg])
+        return host_solve_status(cfg, params)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(implicit_module, "_host_solve_and_mask_status", record_prediction)
+        np.testing.assert_array_equal(problem.residual(problem.x0), residual)
+    seed, = predicted
+    for predicted_field, refined_field in zip(jax.tree.leaves(seed), jax.tree.leaves(jac_args[1]), strict=True):
+        np.testing.assert_allclose(predicted_field, refined_field, rtol=0.0, atol=2e-15)
+
     compiled = problem.compile_residual_and_jacobian(progress=False)
     got_jac = weighted_jac[0] / 2.0
     reverse = opt.least_squares(obj, inp, max_mode=1, jac="implicit",
@@ -1268,8 +1349,6 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
         problem.metadata["weight_description"]
         == "weight multiplies squared cost"
     )
-
-    from vmex.core import implicit as implicit_module
 
     config = problem.metadata["config"]
     # Cold trial/retry kernels must compile on the optimizer's host thread,
