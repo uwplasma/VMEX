@@ -69,7 +69,7 @@ BENCHMARK_PATH = re.compile(r"(?<![\w/])(?:\.\./)*(benchmarks/[A-Za-z0-9_./*-]+)
 
 # -- 5. media budget (bytes) -------------------------------------------------
 
-BUDGET_TOTAL = 886 * 1024  # 569 KB (550 KB + the exterior-field figure script and its manifest row, 19 KB) + the README --neoclassical (#548), VMEX/MRX (#569), wall-tracing (#572), ESSOS cross-code and exact-equilibria (#578) and position-control (#570, 32 KB) figures, plus the two QI bootstrap figures (#629, 79 KB), and the parallel-scaling figure script (4 KB), plus the optimize-coils figure and its script (63 KB), plus the stability figures' manifest rows (2 KB)
+BUDGET_TOTAL = 964 * 1024  # 569 KB (550 KB + the exterior-field figure script and its manifest row, 19 KB) + the README --neoclassical (#548), VMEX/MRX (#569), wall-tracing (#572), ESSOS cross-code and exact-equilibria (#578) and position-control (#570, 32 KB) figures, plus the two QI bootstrap figures (#629, 79 KB), and the parallel-scaling figure script (4 KB), plus the optimize-coils figure and its script (63 KB), plus the stability figures' manifest rows (2 KB), plus the two --stability ballooning figures, their script and manifest rows (78 KB)
 BUDGET_FILE = 150 * 1024
 
 # Frozen: files consumed by the top-level README.md and fetched reference
