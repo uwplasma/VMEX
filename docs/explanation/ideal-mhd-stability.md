@@ -74,7 +74,8 @@ A ballooning mode has a large toroidal mode number and is localized along a
 field line. In the limit `n -> infinity` the ideal-MHD energy principle reduces
 to an ordinary differential equation along each line (Connor, Hastie and
 Taylor 1978, 1979; for three-dimensional equilibria, Dewar and Glasser 1983).
-VMEX solves it in the form of Gaur et al. (2023, 2025):
+VMEX solves it in the form of Gaur et al. (2023), with the inertia of Gaur et
+al. (2025):
 
 $$
 \frac{d}{d\eta}\Big(g\,\frac{dX}{d\eta}\Big) + c\,X = \lambda\,f\,X,
@@ -82,17 +83,23 @@ $$
 $$
 
 Here `η = θ* - α` is the straight-field-line (PEST) poloidal angle along the
-line `α = θ* - ι (φ - ζ0)`, and `η_b = 5π` by default. With `B_N = 2|ψ_edge|/a_N²`
-and `a_N` the effective minor radius,
+line `α = θ* - ι (φ - ζ0)`, and `η_b = 5π` by default. With `b = B/B` the unit
+vector along the field, `s = ρ²` the normalized toroidal flux,
+`B_N = 2|ψ_edge|/a_N²` and `a_N` the effective minor radius (`Aminor_p`), the
+code builds
 
-- `g = |b·∇η| |∇α|² a_N³ B_N / B²` is field-line bending,
-- `c` is the pressure-curvature drive, proportional to `-dp/dρ` times the
+- `g = |b·∇η| s |∇α|² a_N³ B_N / B`, field-line bending,
+- `c`, the pressure-curvature drive, proportional to `-dp/dρ` times the
   curvature drift across the line; it vanishes when `p' = 0`,
-- `f = |∇α|² a_N B_N³ / (B² |B·∇η| B) > 0` is inertia.
+- `f = s |∇α|² a_N B_N³ / (B³ |b·∇η|) > 0`, inertia.
 
-`|∇α|²` contains the secular shear term `-ι'(s) (φ - ζ0) ∇s`, so `ζ0` is the
+The factor `s |∇α|² a_N²` is the normalized `|∇α|²` that flux-tube codes call
+`gds2`.
+
+`∇α` contains the secular shear term `-ι'(s) (φ - ζ0) ∇s`, so `ζ0` is the
 toroidal angle where the radial wavenumber of the mode vanishes (the ballooning
-parameter; `θ_k` in a tokamak, where it is the same as shifting `α`). The
+parameter). In an axisymmetric equilibrium `ζ0` drops out, and `α`, the poloidal
+angle where the radial wavenumber vanishes, is the ballooning angle `θ_k`. The
 largest eigenvalue is
 
 $$
@@ -108,18 +115,28 @@ spectra, read at any `s` from a degree-4 local polynomial in the radius.
 
 ## Checks
 
-- **COBRAVMEC.** `tests/test_stability.py::test_ballooning_matches_cobravmec`
-  runs COBRAVMEC on a VMEX WOUT of the Solovev deck at `pres_scale = 3e4` and
-  converts its growth rates to this normalization with no fitted factor. Four
-  of five surfaces agree within `rtol = 3e-3`; the innermost, where COBRA's
-  near-axis radial differencing dominates, within `6e-2`. The test also checks
-  that the array in the figure is the one compared. It needs `xcobravmec` on
-  `PATH` and `RUN_FULL=1`.
+- **COBRAVMEC, three-dimensional.**
+  `test_ballooning_matches_frozen_cobravmec_on_3d_qa_seed` compares `λ` on the
+  finite-beta QA seed (`ns = 71`, four lines on three surfaces) with COBRAVMEC
+  growth rates stored in the test, within `rtol = 2e-2`, using COBRA's
+  three-point radial stencil. It runs without the binary.
+- **COBRAVMEC, live.** `test_ballooning_matches_cobravmec` runs COBRAVMEC on a
+  VMEX WOUT of the Solovev deck at `pres_scale = 3e4` and converts its growth
+  rates to this normalization with no fitted factor. Four of five surfaces
+  agree within `rtol = 3e-3`; the innermost, where COBRA's near-axis radial
+  differencing dominates, within `6e-2`. It also checks that `run_ballooning`
+  returns the compared array. It needs `xcobravmec` on `PATH` and `RUN_FULL=1`
+  and is skipped otherwise, which includes CI.
+- **Not compared with COBRAVMEC:** the DSHAPE and QI decks of the figures, the
+  default fourth-order radial stencil there (2 to 6 % above the three-point
+  value on the QA seed), the eigenfunction panel and the `(α, ζ0)` scan. They
+  use the same `ballooning_lambda` path as the checks above.
 - **s-α model.** `test_s_alpha_stability_boundaries_match_a_shooting_code`
   solves the Connor-Hastie-Taylor equation at shear `s = 1` with the same
   stencil and extrapolation. The second stability boundary is at
   `α = 2.6041` against 2.605 from a shooting code (Bierwage and Chen 2008,
-  Table 2), within `rtol = 2e-3`. The first is at 0.611 against 0.608, within
+  Table 2), within `rtol = 2e-3`. This checks the eigensolver and the
+  extrapolation, not the VMEC geometry. The first is at 0.611 against 0.608, within
   `rtol = 1e-2`: its marginal mode decays slowly along the line, and the
   boundary falls from 0.628 to 0.611 as the domain grows from 5 to 40 turns.
 - **Gradients.** `jax.grad` of `ballooning_growth_rate` works through the
@@ -150,6 +167,8 @@ different questions, so their growth rates are not comparable in value
 - J. W. Connor, R. J. Hastie and J. B. Taylor, "High mode number stability of
   an axisymmetric toroidal plasma", Proc. R. Soc. Lond. A 365, 1 (1979),
   doi:10.1098/rspa.1979.0001.
+- W. A. Newcomb, "Magnetic differential equations", Phys. Fluids 2, 362
+  (1959), doi:10.1063/1.1724405.
 - R. L. Dewar and A. H. Glasser, "Ballooning mode spectrum in general toroidal
   systems", Phys. Fluids 26, 3038 (1983), doi:10.1063/1.864028.
 - R. Sanchez, S. P. Hirshman, J. C. Whitson and A. S. Ware, "COBRA: an

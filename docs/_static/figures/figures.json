@@ -942,8 +942,8 @@
     },
     {
       "path": "docs/_static/figures/readme_stability_ballooning_tokamak.webp",
-      "sha256": "0fd578748af36cb1e1545818a1955b464067a45dbaf61b4dd5c9446033829dbb",
-      "bytes": 28826,
+      "sha256": "1058dfc08533378ece73d1d1567769cc82c2ecb519fb5efe71b6f99309a2cec8",
+      "bytes": 28292,
       "generator": "docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "command": "python docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "inputs": [
@@ -962,8 +962,8 @@
     },
     {
       "path": "docs/_static/figures/readme_stability_ballooning_stellarator.webp",
-      "sha256": "4d96cb1c2372234d71f68db1c22b951e876cb099b520439e8bfb9448bd2a6401",
-      "bytes": 46898,
+      "sha256": "10f870340ea4784c8fe559285cc734c5af375c1af68f19a7816a6f7c74a1fbfb",
+      "bytes": 44610,
       "generator": "docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "command": "python docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "inputs": [

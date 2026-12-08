@@ -22,12 +22,13 @@ The coefficient arrays follow the (COBRA-validated) VMEC-coordinate geometry
 conventions of simsopt's ``vmec_fieldlines`` (Landreman) and of the adjoint
 ballooning solver of Gaur et al.:
 
-- ``g = |b·∇η| |∇α|² a_N³ B_N / B²`` (field-line bending),
+- ``g = |b·∇η| s |∇α|² a_N³ B_N / B`` (field-line bending),
 - ``c = -2 μ0 (dp/dρ) (b×κ·∇α)``-type pressure/curvature drive, assembled
   from ``B×∇|B|·∇α`` plus the ``μ0 dp/dψ`` force-balance correction,
-- ``f = |∇α|² a_N B_N³ / (B² |B·∇η| B)`` (inertia),
+- ``f = s |∇α|² a_N B_N³ / (B³ |b·∇η|)`` (inertia),
 
-with ``α = θ* - ι (φ - ζ0)`` the field-line label, ``∇α`` carrying the
+with ``b = B/|B|`` the unit vector, ``s = ρ²`` the normalized flux, and
+``α = θ* - ι (φ - ζ0)`` the field-line label, ``∇α`` carrying the
 secular magnetic-shear term ``-ι'(s) (φ - ζ0) ∇s`` (ballooning parameter
 ``ζ0``).  All geometry is evaluated spectrally from the converged state's
 physical Fourier coefficients: values and angular derivatives are exact

@@ -92,6 +92,7 @@ def _plot(out: dict, axisym: bool, path: Path) -> Path:
         ax.plot([out["s_top"]], [profile.max()], "*", color=_ORANGE, ms=11, label="most unstable")
         ax.set(xlabel="normalized toroidal flux s", ylabel=r"$\lambda = (\gamma a_N / v_A)^2$",
                title="most unstable line per surface", xlim=(0, 1))
+        ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 0))
         ax.legend(frameon=False)
         ax = axes[1]
         ax.plot(out["eta"] / np.pi, out["X"], color=_BLUE, lw=1.4)
@@ -101,10 +102,10 @@ def _plot(out: dict, axisym: bool, path: Path) -> Path:
         if panels == 3:
             ax = axes[2]
             lam = out["scan_lambda"]
-            if axisym:
+            if axisym:  # zeta0 drops out; alpha is the ballooning angle theta_k
                 ax.plot(out["scan_alpha"] / np.pi, lam[:, 0], "o-", color=_BLUE, ms=3, lw=1.4)
-                ax.axhline(0.0, color="k", lw=0.8)
-                ax.set(xlabel=r"field line $\alpha$ ($=\theta_k$)  [$\pi$]", ylabel=r"$\lambda$")
+                ax.set(xlabel=r"ballooning angle $\theta_k = \alpha$  [$\pi$]", ylabel=r"$\lambda$")
+                ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 0))
             else:
                 top = max(np.abs(lam).max(), 1e-12)
                 nfp = out["nfp"]
@@ -115,7 +116,7 @@ def _plot(out: dict, axisym: bool, path: Path) -> Path:
                                colors="k", linewidths=0.8)
                 fig.colorbar(mesh, ax=ax, label=r"$\lambda$")
                 ax.set(xlabel=r"field line $\alpha$  [$\pi$]", ylabel=r"$\zeta_0$  [$\pi/N_{fp}$]")
-            ax.set_title(f"lines on s = {out['s_top']:.2f}")
+            ax.set_title(f"λ on s = {out['s_top']:.2f}")
         for a in axes:
             a.spines[["top", "right"]].set_visible(False)
         fig.savefig(path, dpi=110, facecolor="white")
