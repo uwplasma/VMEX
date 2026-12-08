@@ -1,10 +1,15 @@
-# Run a global ideal-MHD stability analysis
+# Run an ideal-MHD stability analysis
 
-`vmex --stability` runs [AGNI](https://github.com/rahulgaur104/AGNI), a
-finite-n ideal-MHD stability solver, on a solved equilibrium. AGNI minimizes
-the energy principle with a conducting wall at the plasma boundary (fixed
-boundary) and returns, for each toroidal mode family, the most unstable
-displacement. It needs Python 3.12 or newer and AGNI:
+`vmex --stability` runs two ideal-MHD checks on a solved equilibrium:
+
+- the infinite-n ballooning check of VMEX itself (`vmex.core.stability`), one
+  eigenproblem along each field line, on a scan of flux surfaces;
+- a global check with [AGNI](https://github.com/rahulgaur104/AGNI), a finite-n
+  stability solver that minimizes the energy principle with a conducting wall
+  at the plasma boundary and returns, for each toroidal mode family, the most
+  unstable displacement.
+
+The command needs Python 3.12 or newer and AGNI:
 
 ```console
 pip install "vmex[stability]"                       # agnimhd from PyPI
@@ -12,7 +17,9 @@ pip install "agnimhd @ git+https://github.com/rahulgaur104/AGNI@8ce24d787b8737db
 ```
 
 The second line installs the AGNI commit that VMEX's CI tests. On Python 3.10
-and 3.11 the command stops with a message before solving anything.
+and 3.11 the command stops with a message before solving anything; the
+ballooning check alone runs from Python on any version (see the end of this
+page).
 
 ## Run it
 
@@ -21,10 +28,13 @@ vmex wout_case.nc --stability                           # every family
 vmex input.case --stability                             # solve first
 vmex wout_case.nc --stability --stability-families 0 1  # some families
 vmex wout_case.nc --stability --stability-resolution 10 6 5
+vmex wout_case.nc --stability --stability-ballooning scan  # add the field-line scan
+vmex wout_case.nc --stability --stability-ballooning off   # AGNI only
 ```
 
 A WOUT is first re-converged at its own `ns` (a few iterations for a WOUT
-written by VMEX; `--stability-no-reconverge` skips this). Each stage prints a
+written by VMEX; `--stability-no-reconverge` skips this). The ballooning check
+runs next and prints one row per surface (below). Each AGNI stage then prints a
 line: the re-convergence with its force residual before and after, the
 resolution with a memory estimate, the mapping to AGNI's nodes, the size and
 eigenvalue of each family's operator, and the figure. The output ends with one
@@ -65,6 +75,125 @@ phase are arbitrary.
   mode is solved again with 1.5 times the shells; when `gamma^2` falls below
   0.6 of its value (a continuum mode falls to 0.44) the result is
   `not converged in radial resolution (continuum)`.
+
+## The infinite-n ballooning check
+
+### Model
+
+A ballooning mode has a large toroidal mode number and is localized along a
+field line. In the limit `n -> infinity` the ideal-MHD energy principle reduces
+to an ordinary differential equation along each line (Connor, Hastie and
+Taylor 1978, 1979; for three-dimensional equilibria, Dewar and Glasser 1983).
+VMEX solves it in the form of Gaur et al. (2023, 2025):
+
+$$
+\frac{d}{d\eta}\Big(g\,\frac{dX}{d\eta}\Big) + c\,X = \lambda\,f\,X,
+\qquad X(\pm\eta_b) = 0 .
+$$
+
+Here `η = θ* - α` is the straight-field-line (PEST) poloidal angle along the
+line `α = θ* - ι (φ - ζ0)`, and `η_b = 5π` by default. With `B_N = 2|ψ_edge|/a_N²`
+and `a_N` the effective minor radius,
+
+- `g = |b·∇η| |∇α|² a_N³ B_N / B²` is field-line bending,
+- `c` is the pressure-curvature drive, proportional to `-dp/dρ` times the
+  curvature drift across the line; it vanishes when `p' = 0`,
+- `f = |∇α|² a_N B_N³ / (B² |B·∇η| B) > 0` is inertia.
+
+`|∇α|²` contains the secular shear term `-ι'(s) (φ - ζ0) ∇s`, so `ζ0` is the
+toroidal angle where the radial wavenumber of the mode vanishes (the ballooning
+parameter; `θ_k` in a tokamak, where it is the same as shifting `α`). The
+largest eigenvalue is
+
+$$
+\lambda = \left(\frac{\gamma\,a_N}{v_A}\right)^2,\qquad v_A = \frac{B_N}{\sqrt{\mu_0 \rho_m}},
+$$
+
+so a line is unstable when `λ > 0`; a stable line has `λ < 0`, and its value
+tends to `0⁻` as the domain grows. The equation is discretized with the
+three-point stencil, which gives a symmetric tridiagonal eigenproblem, and the
+largest eigenvalue is extrapolated in the step as `(4 λ_h - λ_2h)/3`, as in
+COBRAVMEC (Sanchez et al. 2000). Geometry and profiles come from the converged
+spectra, read at any `s` from a degree-4 local polynomial in the radius.
+
+### Outputs
+
+The command evaluates 18 surfaces, `s = 0.10, 0.15, ..., 0.95`, with eight
+field lines each at `ζ0 = 0` (`α` uniform in `[0, π]`, which covers every line
+under stellarator symmetry; `[0, 2π)` for `LASYM = T`). It prints `λ_max`, the
+line that reaches it and `stable` or `unstable` for each surface, and writes
+`case_ballooning.png` and `case_ballooning.npz` next to the AGNI figure:
+
+| array in `.npz` | shape | meaning |
+|---|---|---|
+| `s` | `(18,)` | normalized toroidal flux of each surface |
+| `alpha` | `(8,)` | field-line labels `α` [rad] |
+| `lambda` | `(18, 8)` | `λ` per surface and line, in `(v_A/a_N)²` |
+| `lambda_max` | `(18,)` | largest `λ` over the lines of each surface |
+| `s_top`, `alpha_top` | scalars | the most unstable line |
+| `eta`, `X` | `(321,)` | `η` [rad] and `X(η)/max|X|` on that line |
+| `scan_alpha`, `scan_zeta0`, `scan_lambda` | with `scan` | `λ(α, ζ0)` on `s_top`, `ζ0` [rad] |
+| `nfp` | scalar | field periods |
+
+The figure shows `λ_max` against `s` with the marginal line `λ = 0` and the
+unstable side shaded, and the eigenfunction of the most unstable line.
+`--stability-ballooning scan` adds a third panel on that surface: `λ` on 17 x 17
+lines in `α` and in `ζ0` over one field period, or `λ` on 33 lines in `α` for an
+axisymmetric equilibrium, where `ζ0` drops out. On a laptop (Apple M3 Max)
+the check takes 5.1 s on the DSHAPE WOUT below and 6.6 s on the QI one, and
+10.6 s and 15.2 s with `scan`. The scan is off by default because on the QI
+case it would take the whole command from 25 s to 46 s.
+
+```{figure} ../_static/figures/readme_stability_ballooning_tokamak.webp
+:alt: DSHAPE tokamak: lambda per surface, eigenfunction at s = 0.2 and lambda against field line
+
+AGNI's DSHAPE tokamak (`q(0) = 1.02`) is ballooning-unstable for `0.15 <= s <= 0.3`. The
+eigenfunction at `s = 0.2` spreads over several poloidal turns because the shear is low there.
+```
+
+```{figure} ../_static/figures/readme_stability_ballooning_stellarator.webp
+:alt: NFP 4 QI at finite beta: lambda per surface, eigenfunction at s = 0.8 and lambda against field line and zeta0
+
+The finite-beta NFP 4 QI is unstable on every surface scanned, most at `s = 0.8`. On that surface
+`λ` is positive for every `(α, ζ0)` and peaks along diagonal bands.
+```
+
+Both are drawn by
+[make_stability_ballooning_figures.py](https://github.com/uwplasma/VMEX/blob/main/docs/_static/figures/sources/make_stability_ballooning_figures.py)
+from `examples/data`, the decks of the README's AGNI figures.
+
+### Checks
+
+- **COBRAVMEC.** `tests/test_stability.py::test_ballooning_matches_cobravmec`
+  runs COBRAVMEC on a VMEX WOUT of the Solovev deck at `pres_scale = 3e4` and
+  converts its growth rates to this normalization with no fitted factor. Four
+  of five surfaces agree within `rtol = 3e-3`; the innermost, where COBRA's
+  near-axis radial differencing dominates, within `6e-2`. The test also checks
+  that the array in the figure is the one compared. It needs `xcobravmec` on
+  `PATH` and `RUN_FULL=1`.
+- **s-α model.** `test_s_alpha_stability_boundaries_match_a_shooting_code`
+  solves the Connor-Hastie-Taylor equation at shear `s = 1` with the same
+  stencil and extrapolation. The second stability boundary is at
+  `α = 2.6041` against 2.605 from a shooting code (Bierwage and Chen 2008,
+  Table 2), within `rtol = 2e-3`. The first is at 0.611 against 0.608, within
+  `rtol = 1e-2`: its marginal mode decays slowly along the line, and the
+  boundary falls from 0.628 to 0.611 as the domain grows from 5 to 40 turns.
+- **Gradients.** `jax.grad` of `ballooning_growth_rate` works through the
+  state and the pressure profile and matches central differences to
+  `rtol = 1e-6` (`test_grad_wrt_pressure_scale_matches_finite_differences`);
+  the s-α test checks `dλ/dα` the same way.
+
+### When to use which
+
+The ballooning check is local and cheap: it tests one high-n mode family on
+each surface, needs no wall, and its `λ` and gradient are what the
+optimization objectives `ballooning_residual` and `ballooning_growth_rate`
+use. It does not see low-n kinks or modes that couple surfaces. AGNI finds
+global modes of a given toroidal family, with a conducting wall at the
+boundary, but at a bandwidth that cannot represent large `n`. The two answer
+different questions, so their growth rates are not comparable in value
+(different `n`, different normalizations: `a_N` and `B_N` here, `a` and
+`|Psi|/(pi a²)` in AGNI). A configuration should pass both.
 
 ## The current density
 
@@ -177,10 +306,23 @@ at a higher bandwidth and with more shells.
   which ideal theory predicts stable. The command checks this itself for
   axisymmetric equilibria; for stellarators, where a second solve would double
   the cost, rerun with more shells by hand.
-- Only `LASYM = F`, `LFLIP = F` and the identity `APHI` map are supported. The
+- AGNI supports only `LASYM = F`, `LFLIP = F` and the identity `APHI` map. The
   mass density is uniform and the adiabatic index is 5/3.
+- The ballooning check needs `ι ≠ 0` and `ns >= 5`. Without `scan` it samples
+  `ζ0 = 0` only, which can under-report `λ_max` on a three-dimensional
+  equilibrium. Surfaces near the axis carry the radial noise of the
+  equilibrium; `λ` there converges with `ns`. Its domain is 5 poloidal turns:
+  an unstable mode is converged by about three, while a low-shear mode such as
+  the DSHAPE one above reaches the domain ends and moves with `nturns`.
 
 ## From Python
+
+`vmex.core.ballooning_run.run_ballooning(state, runtime, path, scan=False)`
+is the ballooning check of the command, with no AGNI needed; `path` is the
+file stem of the figure and arrays.
+`vmex.core.stability.ballooning_lambda` returns `λ` on any surfaces and lines
+and is traceable, and `ballooning_eigenfunction` returns `(η, X, λ)` for one
+line.
 
 `vmex.core.agni.run_stability` is the command as a function and returns one
 record per family. `vmex.core.agni.make_agni_map` maps a converged
@@ -191,3 +333,29 @@ traceable and differentiable, so it can be passed to
 `agnimhd.growth_rate(..., equilibrium_map=...)` for gradients of `gamma^2`;
 `force_balance=True` selects the force-balance current, which needs uniform
 angular nodes.
+
+## References
+
+- I. B. Bernstein, E. A. Frieman, M. D. Kruskal and R. M. Kulsrud, "An energy
+  principle for hydromagnetic stability problems", Proc. R. Soc. Lond. A 244,
+  17 (1958), doi:10.1098/rspa.1958.0023.
+- J. W. Connor, R. J. Hastie and J. B. Taylor, "Shear, periodicity, and plasma
+  ballooning modes", Phys. Rev. Lett. 40, 396 (1978),
+  doi:10.1103/PhysRevLett.40.396.
+- J. W. Connor, R. J. Hastie and J. B. Taylor, "High mode number stability of
+  an axisymmetric toroidal plasma", Proc. R. Soc. Lond. A 365, 1 (1979),
+  doi:10.1098/rspa.1979.0001.
+- R. L. Dewar and A. H. Glasser, "Ballooning mode spectrum in general toroidal
+  systems", Phys. Fluids 26, 3038 (1983), doi:10.1063/1.864028.
+- R. Sanchez, S. P. Hirshman, J. C. Whitson and A. S. Ware, "COBRA: an
+  optimized code for fast analysis of ideal ballooning stability of
+  three-dimensional magnetic equilibria", J. Comput. Phys. 161, 576 (2000),
+  doi:10.1006/jcph.2000.6514.
+- R. Gaur, S. Buller, M. E. Ruth, M. Landreman, I. G. Abel and W. D. Dorland,
+  "An adjoint-based method for optimizing MHD equilibria against the infinite-n,
+  ideal ballooning mode", J. Plasma Phys. 89, 905890518 (2023),
+  doi:10.1017/S0022377823000995; R. Gaur et al., Plasma Phys. Control. Fusion
+  67, 125015 (2025), arXiv:2410.04576.
+- A. Bierwage and L. Chen, "AWECS: a linear gyrokinetic δf particle-in-cell
+  simulation code for the study of Alfvénic instabilities in high-β tokamak
+  plasmas", Commun. Comput. Phys. 4, 457 (2008), doi:10.4208/cicp.2008.v4.p457.

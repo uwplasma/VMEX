@@ -941,6 +941,46 @@
       "note": "The *_finite_n.png of vmex --stability (the three distinct families, default resolution, agnimhd at the CI commit), resized to 900 px and converted to WebP (quality 72) with Pillow."
     },
     {
+      "path": "docs/_static/figures/readme_stability_ballooning_tokamak.webp",
+      "sha256": "0fd578748af36cb1e1545818a1955b464067a45dbaf61b4dd5c9446033829dbb",
+      "bytes": 28826,
+      "generator": "docs/_static/figures/sources/make_stability_ballooning_figures.py",
+      "command": "python docs/_static/figures/sources/make_stability_ballooning_figures.py",
+      "inputs": [
+        "examples/data/input.DSHAPE_iota_axis_098"
+      ],
+      "record": null,
+      "generated": "2026-12-08",
+      "hardware": "Apple M3 Max (arm64), macOS, CPU",
+      "reproducible": "command",
+      "bytes_verified": true,
+      "used_in": [
+        "README.md",
+        "docs/howto/global-stability.md"
+      ],
+      "note": "The *_ballooning.png of vmex --stability --stability-ballooning scan at the deck's own resolution: lambda per surface, the eigenfunction of the most unstable line and lambda against field line (zeta0 drops out in a tokamak). Resized to 900 px, 256-color lossless WebP; rerunning the command reproduces these bytes."
+    },
+    {
+      "path": "docs/_static/figures/readme_stability_ballooning_stellarator.webp",
+      "sha256": "4d96cb1c2372234d71f68db1c22b951e876cb099b520439e8bfb9448bd2a6401",
+      "bytes": 46898,
+      "generator": "docs/_static/figures/sources/make_stability_ballooning_figures.py",
+      "command": "python docs/_static/figures/sources/make_stability_ballooning_figures.py",
+      "inputs": [
+        "examples/data/input.nfp4_QI_finite_beta"
+      ],
+      "record": null,
+      "generated": "2026-12-08",
+      "hardware": "Apple M3 Max (arm64), macOS, CPU",
+      "reproducible": "command",
+      "bytes_verified": true,
+      "used_in": [
+        "README.md",
+        "docs/howto/global-stability.md"
+      ],
+      "note": "The *_ballooning.png of vmex --stability --stability-ballooning scan at the deck's own resolution: lambda per surface, the eigenfunction of the most unstable line and lambda against field line and zeta0 on that surface. Resized to 900 px, 256-color lossless WebP; rerunning the command reproduces these bytes."
+    },
+    {
       "path": "docs/_static/figures/readme_parallel_scaling.webp",
       "sha256": "77950d2aac6c3edd4cf40ec3be7430d153c0a24b30270843926d733a5ca24936",
       "bytes": 19468,

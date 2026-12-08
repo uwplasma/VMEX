@@ -52,7 +52,8 @@ supported; anything else raises at construction.
 
 :func:`run_stability` is the ``vmex --stability`` driver: it maps a WOUT to AGNI,
 finds the most unstable mode of each toroidal mode family by a dense
-eigensolve, prints a table and writes ``<case>_finite_n.png``.
+eigensolve, prints a table and writes ``<case>_finite_n.png``; before that it
+runs the infinite-n ballooning check of :mod:`vmex.core.ballooning_run`.
 """
 
 from __future__ import annotations
@@ -482,7 +483,8 @@ def _equilibrium(wout_path, reconverge: bool, emit):
     return inp, result.state, runtime
 
 
-def run_stability(wout_path, outdir, *, families=None, resolution=None, reconverge=True, emit=print) -> list[dict]:
+def run_stability(wout_path, outdir, *, families=None, resolution=None, reconverge=True, ballooning="profile",
+                  emit=print) -> list[dict]:
     """Solve the toroidal mode families of a WOUT with AGNI; print a table and write ``<case>_finite_n.png``.
 
     A stellarator with ``NFP`` field periods has ``NFP`` families, ``n = q + NFP k``;
@@ -493,6 +495,9 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     (default 1, 2, 3).  ``resolution`` is ``(n_rho, mpol, ntor)`` of the
     displacement (``DEFAULT_RESOLUTION``).  ``reconverge`` re-solves the WOUT at
     its own ``ns`` first; skip it for a WOUT this process has just solved.
+    ``ballooning`` runs the infinite-n check of :mod:`vmex.core.ballooning_run`
+    first: ``"profile"`` (default) writes ``<case>_ballooning.png`` and
+    ``.npz``, ``"scan"`` adds the ``(alpha, theta_k)`` scan, ``"off"`` skips it.
     Returns one record per distinct family.
 
     Raises ImportError if Python is older than 3.12 or agnimhd is missing.
@@ -501,7 +506,15 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     from agnimhd.plotting import mode_displacement
 
     t0 = time.perf_counter()
+    if ballooning not in ("off", "profile", "scan"):
+        raise ValueError(f"ballooning must be 'off', 'profile' or 'scan', got {ballooning!r}")
     inp, state, runtime = _equilibrium(wout_path, reconverge, emit)
+    Path(outdir).mkdir(parents=True, exist_ok=True)
+    stem = Path(outdir) / f"{Path(wout_path).stem.removeprefix('wout_')}"
+    if ballooning != "off":
+        from .ballooning_run import run_ballooning
+
+        run_ballooning(state, runtime, f"{stem}_ballooning", scan=ballooning == "scan", emit=emit)
     nfp, axisym = int(inp.nfp), int(inp.ntor) == 0
     resolution = tuple(resolution or DEFAULT_RESOLUTION["tokamak" if axisym else "stellarator"])
     if axisym:
@@ -560,9 +573,8 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     emit("   gamma^2 = (growth rate * a / v_A)^2, v_A from B = |Psi| / (pi a^2) and unit mass density. It depends "
          "on the resolution above and on the equilibrium's ns, mpol and ntor; no instability found is not a "
          "proof of stability.")
-    Path(outdir).mkdir(parents=True, exist_ok=True)
-    stem = Path(outdir) / f"{Path(wout_path).stem.removeprefix('wout_')}_finite_n"
-    figure = _plot_families(rows, np.asarray(extras["X"]).reshape(*shape, 3), nfp, axisym, stem.with_suffix(".png"))
+    figure = _plot_families(rows, np.asarray(extras["X"]).reshape(*shape, 3), nfp, axisym,
+                            Path(f"{stem}_finite_n.png"))
     emit(f" Wrote finite-n stability figure: {figure} ({time.perf_counter() - t0:.1f} s in all)")
     return [{k: v for k, v in row.items() if k != "xi_rho"} for row in rows]
 

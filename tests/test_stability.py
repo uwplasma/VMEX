@@ -594,6 +594,64 @@ def test_grad_wrt_state_is_finite(highbeta_eq):
     assert any(np.any(np.asarray(leaf) != 0.0) for leaf in leaves)
 
 
+def _s_alpha_lambda(alpha, shear=1.0, nturns=40):
+    """Largest eigenvalue of the Connor-Hastie-Taylor s-alpha ballooning equation.
+
+    ``d/dθ[(1 + Λ²) F'] + α (cos θ + Λ sin θ) F = λ (1 + Λ²) F`` with
+    ``Λ = s θ - α sin θ``, solved by the stencil and Richardson step of
+    :func:`ballooning_lambda`.  The marginal points do not depend on the inertia.
+    """
+    theta = jnp.linspace(-np.pi * nturns, np.pi * nturns, 128 * nturns + 1)
+    shear_term = shear * theta - alpha * jnp.sin(theta)
+    g = 1.0 + shear_term ** 2
+    c = alpha * (jnp.cos(theta) + shear_term * jnp.sin(theta))
+    return stab._richardson_eigenvalue(g, c, g, theta[1] - theta[0])
+
+
+def test_s_alpha_stability_boundaries_match_a_shooting_code():
+    """First and second stability boundaries of the s-alpha model at s = 1.
+
+    Reference: shooting-code values 0.608 and 2.605 in Table 2 of Bierwage and
+    Chen, Commun. Comput. Phys. 4, 457 (2008).  The second boundary is
+    converged here at 2.6041.  The first one has a marginal mode that decays
+    slowly along the line, so a finite domain moves it up: 0.628, 0.618, 0.613
+    and 0.611 at 5, 10, 20 and 40 poloidal turns.  The derivative in alpha is
+    the Hellmann-Feynman one of the optimization objectives.
+    """
+    from scipy.optimize import brentq
+
+    first = brentq(lambda a: float(_s_alpha_lambda(a)), 0.3, 1.2, xtol=1e-6)
+    second = brentq(lambda a: float(_s_alpha_lambda(a)), 1.5, 4.0, xtol=1e-6)
+    assert first == pytest.approx(0.608, rel=1e-2) and first > 0.608
+    assert second == pytest.approx(2.605, rel=2e-3)
+    grad = float(jax.grad(_s_alpha_lambda)(0.8))
+    fd = (float(_s_alpha_lambda(0.8 + 1e-5)) - float(_s_alpha_lambda(0.8 - 1e-5))) / 2e-5
+    assert grad == pytest.approx(fd, rel=1e-6)
+
+
+def test_ballooning_run_plots_the_objective_and_its_eigenfunction(highbeta_eq, tmp_path):
+    """``vmex --stability``'s ballooning figure shows :func:`ballooning_lambda` itself, and the
+    eigenfunction drawn solves the discretized equation of that line."""
+    from vmex.core.ballooning_run import run_ballooning
+
+    state, rt = highbeta_eq.state, highbeta_eq.runtime
+    surfaces = (0.3, 0.5, 0.7)
+    out = run_ballooning(state, rt, tmp_path / "case_ballooning", scan=True, surfaces=surfaces,
+                         emit=lambda *a: None, **FAST)
+    lam = np.asarray(stab.ballooning_lambda(state, rt, surfaces=surfaces, alphas=out["alpha"], **FAST))
+    np.testing.assert_array_equal(out["lambda_max"], lam.max(axis=(1, 2)))
+    assert out["lambda_max"].max() > 0.0 and out["scan_lambda"].shape == (33, 1)
+    eta, X, raw = stab.ballooning_eigenfunction(state, rt, surface=out["s_top"], alpha=out["alpha_top"], **FAST)
+    plain = stab.ballooning_lambda(state, rt, surfaces=[out["s_top"]], alphas=[out["alpha_top"]],
+                                   richardson=False, **FAST)
+    assert raw == pytest.approx(float(plain.ravel()[0]), rel=1e-10)
+    assert X[0] == X[-1] == 0.0 and X.max() == 1.0 and np.array_equal(eta, out["eta"])
+    with np.load(tmp_path / "case_ballooning.npz") as saved:
+        np.testing.assert_array_equal(saved["lambda"], out["lambda_"])
+        assert {"s", "alpha", "lambda_max", "eta", "X", "scan_alpha", "scan_zeta0"} <= set(saved)
+    assert (tmp_path / "case_ballooning.png").stat().st_size > 0
+
+
 def test_surface_index_validation(highbeta_eq):
     with pytest.raises(ValueError, match="out of range"):
         stab.ballooning_lambda(highbeta_eq.state, highbeta_eq.runtime, s_indices=(1,))
@@ -876,6 +934,14 @@ def test_ballooning_matches_cobravmec(tmp_path):
     # not formulation.  Outside it the two codes agree to 6e-4.
     np.testing.assert_allclose(lam[1:], expected[1:], rtol=3e-3)
     np.testing.assert_allclose(lam[0], expected[0], rtol=6e-2)
+
+    # The vmex --stability figure plots this same array.
+    from vmex.core.ballooning_run import run_ballooning
+
+    out = run_ballooning(eq.state, eq.runtime, tmp_path / "sol_ballooning", surfaces=[j / 48 for j in rows],
+                         alphas=[np.deg2rad(alpha_deg)], npoints=769, nturns=nturns, radial_order=2,
+                         emit=lambda *a: None)
+    np.testing.assert_allclose(out["lambda_max"], lam, rtol=1e-12)
 
 
 @pytest.mark.full  # one ns = 71 finite-beta solve

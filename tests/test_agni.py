@@ -54,6 +54,8 @@ def test_stability_flag_reaches_the_driver_and_names_a_missing_agnimhd(tmp_path,
     assert (tmp_path / "a" / "b").is_dir()  # created, as the other analyses do
     assert calls[0][0] == wout and calls[0][1]["families"] == [0, 2] and calls[0][1]["resolution"] == [8, 4, 3]
     assert [kw["reconverge"] for _, kw in calls] == [True, False]
+    assert main([str(wout), "--stability", "--stability-ballooning", "scan", "--quiet"]) == 0
+    assert [kw["ballooning"] for _, kw in calls] == ["profile", "profile", "scan"]
     monkeypatch.setattr(agni, "run_stability", lambda *a, **kw: (_ for _ in ()).throw(ValueError("families are 0 ... 3")))
     assert main([str(wout), "--stability", "--stability-families", "9"]) != 0
     assert "--stability: families are 0 ... 3" in capsys.readouterr().out
