@@ -11,22 +11,22 @@ Usage
 
 .. code-block:: text
 
-   vmex input.X                — solve (INDATA or structured JSON), write wout_X.nc
-   vmex desc_eq.h5             — convert a DESC equilibrium to input.desc_eq, solve it
-   vmex --plot wout_*.nc       — diagnostic plots from a WOUT file
-   vmex --plot mout_*.nc       — straight-axis mirror diagnostics
-   vmex --booz wout_*.nc       — run booz_xform_jax, write boozmn_*.nc
-   vmex --plot boozmn_*.nc     — Boozer contour/spectrum plots
-   vmex --trace wout_*.nc      — trace alpha particles (ESSOS), plot losses
-   vmex --neoclassical wout_*.nc — DKX neoclassical transport
-   vmex --turbulence input.X   — solve, then GKX linear and nonlinear turbulence
-   vmex --alfven wout_*.nc     — ALFVEX Alfven continuum gaps and a gap mode
+   vmex input.X                - solve (INDATA or structured JSON), write wout_X.nc
+   vmex desc_eq.h5             - convert a DESC equilibrium to input.desc_eq, solve it
+   vmex --plot wout_*.nc       - diagnostic plots from a WOUT file
+   vmex --plot mout_*.nc       - straight-axis mirror diagnostics
+   vmex --booz wout_*.nc       - run booz_xform_jax, write boozmn_*.nc
+   vmex --plot boozmn_*.nc     - Boozer contour/spectrum plots
+   vmex --trace wout_*.nc      - trace alpha particles (ESSOS), plot losses
+   vmex --neoclassical wout_*.nc - DKX neoclassical transport
+   vmex --turbulence input.X   - solve, then GKX linear and nonlinear turbulence
+   vmex --alfven wout_*.nc     - ALFVEX Alfven continuum gaps and a gap mode
    vmex --stability wout_*.nc  - AGNI finite-n ideal-MHD stability per mode family
-   vmex --coils wout_*.nc      — optimize coils for the equilibrium (ESSOS)
-   vmex --scale PATH [B R]     — dimensionally scale an input or WOUT
-   vmex --to-input wout_*.nc   — reconstruct input.* from a WOUT
-   vmex --doctor               — installation and JAX backend diagnostics
-   vmex --test                 — run and plot the bundled quick-start case
+   vmex --coils wout_*.nc      - optimize coils for the equilibrium (ESSOS)
+   vmex --scale PATH [B R]     - dimensionally scale an input or WOUT
+   vmex --to-input wout_*.nc   - reconstruct input.* from a WOUT
+   vmex --doctor               - installation and JAX backend diagnostics
+   vmex --test                 - run and plot the bundled quick-start case
 
 The positional argument is a VMEC input file (``input.*`` namelist or a
 structured-JSON ``.json`` deck), a DESC equilibrium (text deck, ``.h5``/``.hdf5``
