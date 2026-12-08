@@ -39,9 +39,9 @@ SURFACES = np.linspace(0.1, 1.0, 6)
 MAX_MODES = [1, 2]
 MAX_NFEV = [5, 8]
 
-# Ballooning field lines and surfaces. lambda is least stable at a
-# configuration-dependent zeta0 (Gaur et al. 2023, footnote 2), so zeta0 is
-# scanned as in DESC. The surfaces span the stable core and the unstable edge,
+# Ballooning field lines and surfaces. lambda depends on zeta0 on a
+# three-dimensional state, so zeta0 is scanned as in Gaur et al. 2025 (Sec. 4)
+# and DESC. The surfaces span the stable core and the unstable edge,
 # and the certificate reads the same normalized radii on the finer grid:
 ZETA0S = np.linspace(-0.5 * np.pi, 0.5 * np.pi, 5)
 LINES = dict(npoints=97, nturns=3.0, zeta0s=ZETA0S)

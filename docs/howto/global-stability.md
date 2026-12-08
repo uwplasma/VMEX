@@ -96,7 +96,7 @@ line that reaches it and `stable` or `unstable` for each surface, and writes
 | `lambda` | `(18, 8)` | `λ` per surface and line, in `(v_A/a_N)²` |
 | `lambda_max` | `(18,)` | largest `λ` over the lines of each surface |
 | `s_top`, `alpha_top` | scalars | the most unstable line |
-| `eta`, `X` | `(321,)` | `η` [rad] and `X(η)/max|X|` on that line |
+| `eta`, `X` | `(1281,)` | `η` [rad] and `X(η)/max|X|` on that line |
 | `scan_alpha`, `scan_zeta0`, `scan_lambda` | with `scan` | `λ(α, ζ0)` on `s_top`, `ζ0` [rad] |
 | `nfp` | scalar | field periods |
 
@@ -104,16 +104,17 @@ The figure shows `λ_max` against `s` with the marginal line `λ = 0` and the
 unstable side shaded, and the eigenfunction of the most unstable line.
 `--stability-ballooning scan` adds a third panel on that surface: `λ` on 17 x 17
 lines in `α` and in `ζ0` over one field period, or `λ` on 33 lines in `α` for an
-axisymmetric equilibrium, where `ζ0` drops out. On a laptop (Apple M3 Max)
-the check takes 5.1 s on the DSHAPE WOUT below and 6.6 s on the QI one, and
-10.6 s and 15.2 s with `scan`. The scan is off by default because on the QI
-case it would take the whole command from 25 s to 46 s.
+axisymmetric equilibrium, where `ζ0` drops out. On a laptop (Apple M4, fastest
+of three runs on a machine under other load) the check takes 4.8 s on the
+DSHAPE WOUT below and 5.2 s on the QI one, and 5.1 s and 9.4 s with `scan`.
+The scan is off by default because on three-dimensional equilibria it about
+doubles the cost of the check.
 
 ```{figure} ../_static/figures/readme_stability_ballooning_tokamak.webp
 :alt: DSHAPE tokamak: lambda per surface, eigenfunction at s = 0.2 and lambda against field line
 
 AGNI's DSHAPE tokamak (`q(0) = 1.02`) is ballooning-unstable for `0.15 <= s <= 0.3`. The
-eigenfunction at `s = 0.2` spreads over several poloidal turns because the shear is low there.
+eigenfunction at `s = 0.2` spreads over more than ten poloidal turns on each side because the shear is low there.
 ```
 
 ```{figure} ../_static/figures/readme_stability_ballooning_stellarator.webp
@@ -195,9 +196,12 @@ at a higher bandwidth and with more shells.
 - The ballooning check needs `ι ≠ 0` and `ns >= 5`. Without `scan` it samples
   `ζ0 = 0` only, which can under-report `λ_max` on a three-dimensional
   equilibrium. Surfaces near the axis carry the radial noise of the
-  equilibrium; `λ` there converges with `ns`. Its domain is 5 poloidal turns:
-  an unstable mode is converged by about three, while a low-shear mode such as
-  the DSHAPE one above reaches the domain ends and moves with `nturns`.
+  equilibrium; `λ` there converges with `ns`. Its domain is 20 poloidal
+  turns, which reads the largest `λ` of both decks above within 1.2e-3 and
+  every unstable surface within 2 %; a low-shear mode such as the DSHAPE one
+  spreads over many turns, and 5 turns read it up to 84 % low. The accuracy
+  section of {doc}`/explanation/ideal-mhd-stability` gives the error and
+  cost of each setting.
 
 ## From Python
 

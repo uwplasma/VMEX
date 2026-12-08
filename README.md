@@ -501,8 +501,8 @@ vmex examples/data/input.nfp4_QI_finite_beta --stability
 
 Before AGNI the command runs the [infinite-n ballooning check](#ballooning-stability) on 18 surfaces and writes
 `*_ballooning.png` and `.npz`: `λ = (γ a_N/v_A)²` per surface against the marginal line `λ = 0`, and the eigenfunction
-of the most unstable line. It adds 5 to 7 s on these decks; `--stability-ballooning scan` adds `λ` against field line
-and `ζ0` on that surface for 10 to 15 s.
+of the most unstable line, on field lines of 20 poloidal turns. It adds about 5 s on these decks; `--stability-ballooning
+scan` adds `λ` against field line and `ζ0` on that surface, 5 to 9 s in all.
 
 ![vmex --stability ballooning check of the DSHAPE tokamak: lambda per surface, the eigenfunction at s = 0.2 and lambda against field line](docs/_static/figures/readme_stability_ballooning_tokamak.webp) ![vmex --stability ballooning check of the finite-beta NFP = 4 QI: lambda per surface, the eigenfunction at s = 0.8 and lambda against field line and zeta0](docs/_static/figures/readme_stability_ballooning_stellarator.webp)
 

@@ -94,8 +94,13 @@ def _plot(out: dict, axisym: bool, path: Path) -> Path:
                title="most unstable line per surface", xlim=(0, 1))
         ax.legend(frameon=False)
         ax = axes[1]
-        ax.plot(out["eta"] / np.pi, out["X"], color=_BLUE, lw=1.4)
+        eta = out["eta"] / np.pi
+        ax.plot(eta, out["X"], color=_BLUE, lw=1.4)
         ax.axhline(0.0, color="k", lw=0.6)
+        # Show where the mode lives (|X| > 1e-3), at least two turns, not the whole line.
+        live = np.abs(out["X"]) > 1e-3
+        reach = max(1.1 * np.abs(eta[live]).max() if live.any() else 2.0, 2.0)
+        ax.set_xlim(-min(reach, eta[-1]), min(reach, eta[-1]))
         ax.set(xlabel=r"$\eta = \theta^* - \alpha$  [$\pi$]", ylabel=r"$X / \max|X|$",
                title=f"eigenfunction, s = {out['s_top']:.2f}, α = {out['alpha_top']:.2f}")
         if panels == 3:

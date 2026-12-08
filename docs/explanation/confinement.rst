@@ -794,9 +794,11 @@ so the extrapolation needs the grid to resolve them: on the bundled QA seed
 (:math:`n_{fp}=2`, :math:`\iota\approx0.42`) 32 points per turn read
 :math:`\lambda` 13 % low and 64 points 3 % low, while the extrapolation from
 128 points per turn is within 0.4 % of the converged value. The default
-``npoints=321`` over :math:`\eta\in[-5\pi,5\pi]` is 64 points per turn; raise it
-for that accuracy. An unstable mode is localized
-and converged in domain within three turns; a stable line tends to
+``npoints=1281`` over :math:`\eta\in[-20\pi,20\pi]` is 64 points per turn; raise it
+for that accuracy. The domain matters more than the grid: a low-shear mode
+spreads over many turns, and five turns read the unstable band of the DSHAPE
+tokamak up to 84 % low, twenty within 2 %
+(:doc:`ideal-mhd-stability`). A stable line tends to
 :math:`\lambda\to0^-` as the domain grows, so thresholds should not sit just
 below zero.
 

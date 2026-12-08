@@ -942,8 +942,8 @@
     },
     {
       "path": "docs/_static/figures/readme_stability_ballooning_tokamak.webp",
-      "sha256": "0fd578748af36cb1e1545818a1955b464067a45dbaf61b4dd5c9446033829dbb",
-      "bytes": 28826,
+      "sha256": "520ef17ee050872d06d0f4dd59062b3304107a6f6594a2ce8b09efc02107a1bb",
+      "bytes": 30224,
       "generator": "docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "command": "python docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "inputs": [
@@ -951,7 +951,7 @@
       ],
       "record": null,
       "generated": "2026-12-08",
-      "hardware": "Apple M3 Max (arm64), macOS, CPU",
+      "hardware": "Apple M4 (arm64), macOS, CPU",
       "reproducible": "command",
       "bytes_verified": true,
       "used_in": [
@@ -962,8 +962,8 @@
     },
     {
       "path": "docs/_static/figures/readme_stability_ballooning_stellarator.webp",
-      "sha256": "4d96cb1c2372234d71f68db1c22b951e876cb099b520439e8bfb9448bd2a6401",
-      "bytes": 46898,
+      "sha256": "48ac41c445ea9f10448b40a746993baeea576fa5e7d6e6b47cacc5d84b9b6ec4",
+      "bytes": 46884,
       "generator": "docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "command": "python docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "inputs": [
@@ -971,7 +971,7 @@
       ],
       "record": null,
       "generated": "2026-12-08",
-      "hardware": "Apple M3 Max (arm64), macOS, CPU",
+      "hardware": "Apple M4 (arm64), macOS, CPU",
       "reproducible": "command",
       "bytes_verified": true,
       "used_in": [
