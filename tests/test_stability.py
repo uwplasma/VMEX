@@ -398,6 +398,28 @@ def test_implicit_glasser_optimization_improves_margin_with_constraints():
     assert qa1 <= 1.05 * qa0
 
 
+def test_mercier_unstable_surfaces_are_ballooning_unstable_on_long_lines(finite_beta_3d_eq):
+    """Mercier is the long-line limit of the ballooning criterion (Dewar and Glasser 1983).
+
+    Where ``D_Merc < 0`` the largest ballooning eigenvalue on an unbounded
+    line is non-negative.  On li383 at ns = 16 the surfaces s = 0.867 and
+    0.933 are clearly Mercier-unstable and ballooning-unstable on any line
+    length.  The marginal surface s = 0.2 (``D_Merc = -1.5e-2``) has a slowly
+    decaying mode; there the finite line and the radial stencil decide the
+    sign, so it is only required to approach zero.
+    """
+    eq = finite_beta_3d_eq
+    dmerc = np.asarray(stab.d_merc_state(eq.state, eq.runtime))
+    rows = [j for j in range(3, dmerc.size - 1) if dmerc[j] < 0.0]
+    assert {13, 14} <= set(rows)
+    lam = np.asarray(stab.ballooning_lambda(
+        eq.state, eq.runtime, s_indices=rows, alphas=np.linspace(0.0, np.pi, 5),
+        nturns=48.0, npoints=64 * 48 + 1)).max(axis=(1, 2))
+    clear = np.isin(rows, [13, 14])
+    assert np.all(lam[clear] > 0.0)
+    assert np.all(lam[~clear] > -1e-5)
+
+
 def test_traceable_dmerc_matches_wout_in_3d(finite_beta_3d_eq):
     """The traceable current reconstruction retains toroidal-mode parity."""
     eq = finite_beta_3d_eq
@@ -887,61 +909,117 @@ def _cobra_growth_rates(wout_path: Path, rows, *, k_w: int, alpha_deg: float):
     return grate
 
 
-@pytest.mark.full  # external binary; solves at ns = 49
-@pytest.mark.skipif(_XCOBRA is None, reason="xcobravmec not on PATH")
-def test_ballooning_matches_cobravmec(tmp_path):
-    """Eigenvalue parity with COBRAVMEC through an analytic conversion.
+def _cobra_to_lambda(eq, grate):
+    """COBRAVMEC's signed growth rates as vmex ``lambda``.
 
-    COBRA's third column is a *signed* growth rate, ``+sqrt(-eigf)`` when
-    unstable and ``-sqrt(eigf)`` when stable (``get_ballooning_grate.f:313``),
-    so ``sign(grate) grate**2`` is its eigenvalue in COBRA's normalization
-    ``lambda = gamma**2 mu0 rho R0**2 / B0**2``.  vmex normalizes to
-    ``a_N`` and ``B_N``, so the two differ by ``(a_N B0 / (R0 B_N))**2`` --
-    a constant per equilibrium, with the density and COBRA's own ``amin``
-    cancelling.  Nothing here is fitted.
+    COBRA's third column is ``+sqrt(-eigf)`` when unstable and
+    ``-sqrt(eigf)`` when stable (``get_ballooning_grate.f:313``), so
+    ``sign(grate) grate**2`` is its eigenvalue in COBRA's normalization
+    ``gamma**2 mu0 rho R0**2 / B0**2``, with ``R0 = (rmax_surf + rmin_surf)/2``
+    and ``B0`` from ``betaxis`` and the axis pressure (``order_input.f:88,103``).
+    vmex normalizes to ``a_N`` and ``B_N``, so the two differ by
+    ``(a_N B0 / (R0 B_N))**2``; the density and COBRA's ``amin`` cancel.
+    Nothing here is fitted.
     """
+    ctx = stab._ballooning_context(eq.state, eq.runtime)
+    r0 = 0.5 * (float(eq.wout.rmax_surf) + float(eq.wout.rmin_surf))
+    hpres = 4.0e-7 * np.pi * np.asarray(eq.wout.pres)
+    b0 = np.sqrt((2.0 / float(eq.wout.betaxis)) * (1.5 * hpres[1] - 0.5 * hpres[2]))
+    factor = (float(ctx["L_ref"]) * b0 / (r0 * float(ctx["B_ref"]))) ** 2
+    grate = np.asarray(grate, dtype=float)
+    return np.sign(grate) * grate ** 2 * factor
+
+
+# Solovev at pres_scale = 3e4, ns = 49, rows 10, 17, 24, 31, 38 (s = 0.2 to
+# 0.8), alpha = 60 deg, k_w = 4: COBRAVMEC's signed growth rates on the vmex
+# wout, frozen so the fast lane checks the field-line geometry without it.
+_SOLOVEV_ROWS = (10, 17, 24, 31, 38)
+_SOLOVEV_COBRA = (0.24767194, 0.34315804, 0.41843238, 0.48231624, 0.5383625)
+
+
+def _solovev_cobra_case():
     inp = dataclasses.replace(
         VmecInput.from_file(DATA_DIR / "input.solovev"), pres_scale=3.0e4,
         ns_array=np.array([49]), ftol_array=np.array([1e-13]),
         niter_array=np.array([10000]))
     eq = opt.solve_equilibrium(inp, verbose=False)
     assert eq.result.converged
-    wout_path = Path(vj.write_wout(str(tmp_path / "wout_sol.nc"), eq.wout))
-
-    rows = [int(round(f * 48)) for f in (0.2, 0.35, 0.5, 0.65, 0.8)]
-    k_w, alpha_deg = 4, 60.0
-    grate = _cobra_growth_rates(wout_path, rows, k_w=k_w, alpha_deg=alpha_deg)
-
     # COBRA's half-width is pi(2 k_w - 1)/(2 nfp iota) in zeta, i.e. this many
     # poloidal turns for vmex, whose domain is in theta*.
-    nturns = (2 * k_w - 1) / (2 * int(eq.wout.nfp))
-    lam = np.asarray(stab.ballooning_lambda(
-        eq.state, eq.runtime, s_indices=rows, alphas=[np.deg2rad(alpha_deg)],
-        zeta0s=[0.0], npoints=769, nturns=nturns, radial_order=2)).ravel()
+    line = dict(s_indices=list(_SOLOVEV_ROWS), alphas=[np.deg2rad(60.0)], zeta0s=[0.0],
+                npoints=769, nturns=7 / (2 * int(eq.wout.nfp)), radial_order=2)
+    return eq, line
 
-    ctx = stab._ballooning_context(eq.state, eq.runtime)
-    r0 = 0.5 * (float(eq.wout.rmax_surf) + float(eq.wout.rmin_surf))
-    hpres = 4.0e-7 * np.pi * np.asarray(eq.wout.pres)      # order_input.f:88
-    b0 = np.sqrt((2.0 / float(eq.wout.betaxis))
-                 * (1.5 * hpres[1] - 0.5 * hpres[2]))      # order_input.f:103
-    factor = (float(ctx["L_ref"]) * b0 / (r0 * float(ctx["B_ref"]))) ** 2
-    expected = np.sign(grate) * grate ** 2 * factor
 
-    assert np.all(expected > 0.0)                          # the deck is unstable
-    np.testing.assert_array_equal(np.sign(lam), np.sign(expected))
-    # The innermost surface carries COBRA's near-axis radial differencing: it
-    # is 4.3e-2 here and falls to 6.9e-3 at ns = 99, so it is discretization,
-    # not formulation.  Outside it the two codes agree to 6e-4.
+def test_ballooning_matches_frozen_cobravmec_on_solovev():
+    """Fast-lane anchor for the geometry coefficients and the normalization.
+
+    The innermost row carries COBRA's near-axis radial differencing (2.9e-2
+    here, 6.9e-3 at ns = 99); the others agree within 2.9e-3, 3.7e-5, 5.4e-4
+    and 5.2e-4.  A factor-two error
+    in ``g``, ``c`` or ``f``, or in ``a_N`` or ``B_N``, fails this test.
+    """
+    eq, line = _solovev_cobra_case()
+    lam = np.asarray(stab.ballooning_lambda(eq.state, eq.runtime, **line)).ravel()
+    expected = _cobra_to_lambda(eq, _SOLOVEV_COBRA)
     np.testing.assert_allclose(lam[1:], expected[1:], rtol=3e-3)
     np.testing.assert_allclose(lam[0], expected[0], rtol=6e-2)
 
-    # The vmex --stability figure plots this same array.
+
+@pytest.mark.full  # external binary; solves at ns = 49
+@pytest.mark.skipif(_XCOBRA is None, reason="xcobravmec not on PATH")
+def test_ballooning_matches_cobravmec(tmp_path):
+    """Live COBRAVMEC on the Solovev wout: it reproduces the frozen rates, and vmex agrees.
+
+    The vmex --stability figure plots the array compared here.
+    """
+    eq, line = _solovev_cobra_case()
+    wout_path = Path(vj.write_wout(str(tmp_path / "wout_sol.nc"), eq.wout))
+    grate = _cobra_growth_rates(wout_path, list(_SOLOVEV_ROWS), k_w=4, alpha_deg=60.0)
+    np.testing.assert_allclose(grate, _SOLOVEV_COBRA, rtol=1e-6)
+    expected = _cobra_to_lambda(eq, grate)
+    assert np.all(expected > 0.0)                          # the deck is unstable
+    lam = np.asarray(stab.ballooning_lambda(eq.state, eq.runtime, **line)).ravel()
+    np.testing.assert_allclose(lam[1:], expected[1:], rtol=3e-3)
+    np.testing.assert_allclose(lam[0], expected[0], rtol=6e-2)
+
     from vmex.core.ballooning_run import run_ballooning
 
-    out = run_ballooning(eq.state, eq.runtime, tmp_path / "sol_ballooning", surfaces=[j / 48 for j in rows],
-                         alphas=[np.deg2rad(alpha_deg)], npoints=769, nturns=nturns, radial_order=2,
-                         emit=lambda *a: None)
+    grid = {key: line[key] for key in ("npoints", "nturns", "radial_order")}
+    out = run_ballooning(eq.state, eq.runtime, tmp_path / "sol_ballooning",
+                         surfaces=[j / 48 for j in _SOLOVEV_ROWS], alphas=line["alphas"],
+                         emit=lambda *a: None, **grid)
     np.testing.assert_allclose(out["lambda_max"], lam, rtol=1e-12)
+
+
+@pytest.mark.full  # DSHAPE to ns = 201 and the NFP 4 QI at ns = 51
+def test_ballooning_matches_frozen_cobravmec_on_the_stability_decks():
+    """The two ``vmex --stability`` decks against COBRAVMEC on a matched domain.
+
+    COBRAVMEC ran on vmex wouts of ``input.DSHAPE_iota_axis_098`` (ns = 201,
+    ``k_w`` = 4) and ``input.nfp4_QI_finite_beta`` (ns = 51, ``k_w`` = 16),
+    ``zeta_k`` = 0; vmex uses COBRA's domain, ``(2 k_w - 1)/(2 nfp)`` turns,
+    and its three-point radial difference.  The DSHAPE rows are the unstable
+    band (s = 0.2) and the stable core (s = 0.5); on the QI the alpha = 0
+    line crosses marginal between s = 0.24 and 0.30 in both codes, and
+    s = 0.74 is the peak of the alpha = 90 deg line.
+    """
+    cases = {
+        "input.DSHAPE_iota_axis_098": (4, 701, {(40, 90.0): (6.97844e-2, 2e-2), (100, 90.0): (-2.23906e-1, 3e-3)}),
+        "input.nfp4_QI_finite_beta": (16, 775, {(12, 0.0): (-3.71954e-2, None), (15, 0.0): (4.02432e-2, None),
+                                                (37, 90.0): (3.88122e-1, 1e-2)}),
+    }
+    for deck, (k_w, npoints, rows) in cases.items():
+        eq = opt.solve_equilibrium(VmecInput.from_file(DATA_DIR / deck), verbose=False)
+        assert eq.result.converged
+        nturns = (2 * k_w - 1) / (2 * int(eq.wout.nfp))
+        for (row, alpha), (grate, rtol) in rows.items():
+            lam = float(stab.ballooning_lambda(eq.state, eq.runtime, s_indices=[row], alphas=[np.deg2rad(alpha)],
+                                               npoints=npoints, nturns=nturns, radial_order=2)[0, 0, 0])
+            expected = float(_cobra_to_lambda(eq, [grate])[0])
+            assert np.sign(lam) == np.sign(expected), (deck, row, alpha)
+            if rtol is not None:
+                assert lam == pytest.approx(expected, rel=rtol), (deck, row, alpha)
 
 
 @pytest.mark.full  # one ns = 71 finite-beta solve
@@ -952,7 +1030,7 @@ def test_ballooning_matches_frozen_cobravmec_on_3d_qa_seed():
     the vmex wout, ``k_w`` = 8, ``zeta_k`` = 0, returned the signed growth
     rates below on 2026-10-15 (``k_w`` = 4 agrees to 3e-4 on the alpha = 0
     rows, so its domain is converged); the conversion of
-    :func:`test_ballooning_matches_cobravmec` (factor 3.2030e-2 on this wout)
+    :func:`_cobra_to_lambda` (factor 3.2030e-2 on this wout)
     turns them into lambda.  COBRA differentiates radially with three-point
     differences, so the parity runs at ``radial_order=2`` and agrees within
     1.7 %.  The default fourth-order stencil reads 2-6 % higher, and that is
@@ -966,14 +1044,13 @@ def test_ballooning_matches_frozen_cobravmec_on_3d_qa_seed():
         niter_array=np.array([20000]))
     eq = opt.solve_equilibrium(inp, verbose=False)
     assert eq.result.converged
-    factor = 3.2030e-2
     cobra = {(59, 0.0): 0.406020, (63, 0.0): 0.623218, (66, 0.0): 0.526767,
              (59, 45.0): 0.108173}
     for (row, alpha), grate in cobra.items():
         line = dict(s_indices=[row], alphas=[np.deg2rad(alpha)], npoints=1281, nturns=5.0)
         second = float(stab.ballooning_lambda(eq.state, eq.runtime, radial_order=2, **line)[0, 0, 0])
         fourth = float(stab.ballooning_lambda(eq.state, eq.runtime, **line)[0, 0, 0])
-        assert second == pytest.approx(grate**2 * factor, rel=2e-2)
+        assert second == pytest.approx(_cobra_to_lambda(eq, [grate])[0], rel=2e-2)
         assert 1.0 < fourth / second < 1.07
     # alpha = pi/2 on row 59 is stable in both (COBRAVMEC: -3.6e-2).
     assert float(stab.ballooning_lambda(
