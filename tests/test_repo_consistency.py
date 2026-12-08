@@ -562,7 +562,7 @@ def test_device_parity_driver_contracts(tmp_path) -> None:
 
 
 def test_tracked_text_has_no_machine_paths_or_ai_mentions():
-    """Tracked text must not contain machine paths or AI-assistant mentions."""
+    """Tracked text must not contain machine paths or assistant-tool mentions."""
     import re
     import subprocess
     from pathlib import Path
