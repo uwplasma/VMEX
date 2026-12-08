@@ -253,7 +253,9 @@ jobs:
           venv-path: ${{ runner.temp }}/venv
       - name: Install
         run: |
-          uv pip install ".[coils,turbulence,freeb,neoclassical]" pytest pytest-cov pytest-xdist
+          # AGNI is installed at a fixed commit of its main branch.
+          uv pip install ".[coils,turbulence,freeb,neoclassical,stability]" pytest pytest-cov pytest-xdist \
+            "agnimhd @ git+https://github.com/rahulgaur104/AGNI@8ce24d787b8737db3e17631670ec5d3144522d38"
       - name: Add XLA compile headroom
         if: runner.os == 'Linux'
         run: |

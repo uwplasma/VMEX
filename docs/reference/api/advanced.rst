@@ -198,6 +198,9 @@ that the objective modules share live in one place and are re-exported by
 .. automodule:: vmex.core.alfven_run
    :members:
 
+.. automodule:: vmex.core.agni
+   :members: make_agni_map, run_stability
+
 Outputs
 -------
 

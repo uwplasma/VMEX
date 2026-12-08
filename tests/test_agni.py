@@ -1,0 +1,357 @@
+"""The VMEX -> AGNI adapter (``vmex.core.agni``) and ``vmex --stability``.
+
+The adapter is checked against identities of the PEST chart (root residual,
+``psi_r``, the ``B`` representation, ``J^phi``), central differences of its own
+``sqrtg``, its jitted gradient, and the force-balance current against ``curl B``.
+The command is checked on a vacuum, which cannot be unstable; the ``full`` tests
+compare DSHAPE with AGNI's own benchmark and pin the finite-beta QI families.
+Everything that needs agnimhd skips without it.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import re
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+try:
+    import agnimhd
+except ImportError:  # optional dependency (Python >= 3.12): collect the tests, skip them
+    agnimhd = None
+
+import vmex as vj
+from vmex import _compat
+from vmex.core import agni
+from vmex.core.cli import main
+from vmex.core.input import VmecInput
+from vmex.core.solver import prepare_runtime, resolution_from_input
+
+jax.config.update("jax_enable_x64", True)
+
+needs_agni = pytest.mark.skipif(agnimhd is None, reason="needs agnimhd (pip install 'vmex[stability]')")
+DATA = Path(__file__).resolve().parents[1] / "examples" / "data"
+DECK = DATA / "input.nfp2_QA_finite_beta"
+AUTOMORPHISM = {"eps": 0.05, "x_0": 0.6, "m_1": 2.5, "m_2": 3.0}
+SHAPE = (6, 7, 5)
+
+
+def test_stability_flag_reaches_the_driver_and_names_a_missing_agnimhd(tmp_path, monkeypatch, capsys):
+    """A WOUT and the options reach the driver; a missing agnimhd stops ``--test`` before its solve."""
+    calls = []
+    monkeypatch.setattr(agni, "require_agnimhd", lambda: None)
+    monkeypatch.setattr(agni, "run_stability", lambda wout, outdir, **kw: calls.append((wout, kw)))
+    wout = tmp_path / "wout_case.nc"
+    wout.touch()  # the driver is stubbed, so the file is never read
+    assert main([str(wout), "--stability", "--stability-families", "0", "2", "--stability-resolution", "8", "4", "3",
+                 "--quiet"]) == 0
+    assert main([str(wout), "--stability", "--stability-no-reconverge", "--outdir", str(tmp_path / "a" / "b"),
+                 "--quiet"]) == 0
+    assert (tmp_path / "a" / "b").is_dir()  # created, as the other analyses do
+    assert calls[0][0] == wout and calls[0][1]["families"] == [0, 2] and calls[0][1]["resolution"] == [8, 4, 3]
+    assert [kw["reconverge"] for _, kw in calls] == [True, False]
+    monkeypatch.setattr(agni, "run_stability", lambda *a, **kw: (_ for _ in ()).throw(ValueError("families are 0 ... 3")))
+    assert main([str(wout), "--stability", "--stability-families", "9"]) != 0
+    assert "--stability: families are 0 ... 3" in capsys.readouterr().out
+    monkeypatch.setattr(agni, "run_stability", lambda *a, **kw: (_ for _ in ()).throw(ImportError("no agnimhd")))
+    assert main([str(wout), "--stability"]) != 0 and "OPTIONAL DEPENDENCY" in capsys.readouterr().out
+
+    monkeypatch.undo()
+    monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
+        _compat.importlib_metadata.PackageNotFoundError(name)))
+    monkeypatch.setattr(_compat, "_module_version", lambda name: None)  # not importable either
+    assert main(["--test", "--stability", "--outdir", str(tmp_path / "again")]) != 0
+    out = capsys.readouterr().out
+    assert "OPTIONAL DEPENDENCY" in out and "agnimhd" in out and not (tmp_path / "again").exists()
+
+
+def _figure_grid(monkeypatch) -> list:
+    """Record ``(rows, axes per row)`` of every figure the command saves."""
+    import matplotlib.figure
+
+    grids, save = [], matplotlib.figure.Figure.savefig
+
+    def record(fig, *args, **kwargs):
+        grids.append([len(sub.axes) for sub in fig.subfigs])
+        return save(fig, *args, **kwargs)
+
+    monkeypatch.setattr(matplotlib.figure.Figure, "savefig", record)
+    return grids
+
+
+def _solve(tmp_path, deck: Path, **overrides) -> Path:
+    inp = dataclasses.replace(VmecInput.from_file(deck), **overrides)
+    return vj.write_wout(tmp_path / f"wout_{deck.name.removeprefix('input.')}.nc",
+                         vj.wout_from_result(inp, vj.solve_multigrid(inp, verbose=False)))
+
+
+@needs_agni
+@pytest.mark.full  # JIT-bound: over a minute on a hosted runner
+def test_vacuum_stellarator_is_stable_in_every_family(tmp_path, monkeypatch, resolution=None):
+    """A vacuum has no current or pressure, so ``delta W = int |Q|^2 >= 0``: no family may be unstable.
+
+    The quick-start QH deck of ``vmex --test`` at the default resolution.
+    """
+    wout = _solve(tmp_path, Path(vj.__file__).parent / "resources" / "input.nfp4_QH_warm_start",
+                  ns_array=np.asarray([16]), ftol_array=np.asarray([1e-12]))  # J = 0 holds at any ns
+    grids = _figure_grid(monkeypatch)
+    rows = agni.run_stability(wout, tmp_path, resolution=resolution, reconverge=False, emit=lambda *a: None)
+    assert [row["label"] for row in rows] == ["family 0 (n = 0 + 4k)", "families 1 and 3 (n = ±1 + 4k)",
+                                              "family 2 (n = 2 + 4k)"]
+    assert all(abs(row["gamma2"]) < 1e-9 and row["result"].startswith("no instability") for row in rows)
+    assert grids == [[3, 3, 3]] and (tmp_path / "nfp4_QH_warm_start_finite_n.png").exists()
+
+
+@pytest.fixture(scope="module")
+def circular(tmp_path_factory) -> Path:
+    """The zero-pressure circular tokamak, ``q`` from 1.11 to 4."""
+    return _solve(tmp_path_factory.mktemp("circular"), DATA / "input.circular_tokamak")
+
+
+@needs_agni
+def test_force_balance_current_of_a_tokamak_is_curl_b(circular):
+    """On an axisymmetric equilibrium ``div J = 0`` with ``J x B = grad p`` fixes ``J`` from the
+    pressure and the current profile alone, so away from the axis and the edge it must agree
+    with ``curl B / mu0`` of the solved equilibrium.
+    """
+    inp, state, runtime = agni._equilibrium(circular, False, print)
+    nodes, _ = agni._basis((10, 6, 0)).nodes_and_diffmat(1, 0)
+    curl, balanced = (jax.jit(agni.make_agni_map(runtime, nodes, inp=inp, force_balance=fb))((state, runtime))
+                      for fb in (False, True))
+    J0, J1 = (np.asarray(eq.J_sup_zeta).reshape(10, -1)[2:-2] for eq in (curl, balanced))
+    np.testing.assert_allclose(J1, J0, rtol=0.02, atol=0.02 * np.abs(J0).max())
+
+
+@needs_agni
+@pytest.mark.full  # JIT-bound: over a minute on a hosted runner
+def test_tokamak_continuum_mode_is_not_reported_unstable(tmp_path, circular):
+    """Zero pressure, ``q > 1`` and a wall at the boundary: ideal theory says stable.  Its ``n = 1`` mode at
+    ``q = 2`` falls as ``1 / n_rho^2`` (2.6e-4 at 16 shells, 1.1e-4 at 24), a continuum mode."""
+    row, = agni.run_stability(circular, tmp_path, families=[1], resolution=(16, 6, 0), reconverge=False,
+                              emit=lambda *a: None)
+    assert row["gamma2"] == pytest.approx(2.6e-4, rel=0.1) and row["result"].endswith("(continuum)")
+
+
+@needs_agni
+@pytest.mark.full
+def test_dshape_matches_agni_benchmark(tmp_path, capsys):
+    """AGNI's DSHAPE case (``q(0) = 1.02``, ``input.DSHAPE_iota_axis_098``): ``gamma^2`` of ``n = 2, 3``
+    against AGNI's converged values on a 96 x 96 Zernike grid, 2.7706e-4 and 2.7911e-4."""
+    deck = tmp_path / "input.DSHAPE_iota_axis_098"
+    deck.write_text((DATA / deck.name).read_text())
+    assert main([str(deck), "--stability", "--stability-families", "2", "3"]) == 0
+    out = capsys.readouterr().out
+    gamma2 = [float(re.search(rf"^ n = {n}\s+(\S+)", out, re.M)[1]) for n in (2, 3)]
+    assert gamma2 == pytest.approx([2.7706e-4, 2.7911e-4], rel=0.05)
+
+
+@needs_agni
+@pytest.mark.full
+def test_finite_beta_qi_families(tmp_path):
+    """NFP = 4 QI at twice its pressure (beta 5 %): families 0 and 1 unstable, family 2 not, at the defaults."""
+    wout = _solve(tmp_path, DATA / "input.nfp4_QI_finite_beta", pres_scale=2.0, ns_array=np.asarray([13, 25, 45]),
+                  ftol_array=np.asarray([1e-10, 1e-11, 1e-12]), niter_array=np.asarray([5000, 10000, 40000]))
+    rows = agni.run_stability(wout, tmp_path, reconverge=False, emit=lambda *a: None)
+    gamma2 = [row["gamma2"] for row in rows]
+    assert gamma2[:2] == pytest.approx([5.509e-4, 7.680e-4], rel=0.02) and gamma2[2] < 1e-9
+    assert [row["result"] for row in rows] == ["unstable", "unstable", "no instability in the represented space"]
+
+
+@pytest.fixture(scope="module")
+def deck():
+    """Converged nfp=2 QA at about 2 % beta, its runtime, and the AGNI node set."""
+    inp = VmecInput.from_file(DECK)
+    inp = dataclasses.replace(inp, ns_array=np.asarray([21]), ftol_array=np.asarray([1e-12]),
+                              niter_array=np.asarray([8000]))
+    state = vj.solve_multigrid(inp, verbose=False).state
+    runtime = prepare_runtime(inp, resolution_from_input(inp, ns=21))
+    basis = agnimhd.Basis(*SHAPE, radial="lobatto", automorphism=AUTOMORPHISM, restrict=True)
+    nodes, diffmat = basis.nodes_and_diffmat(inp.nfp, 0)
+    return inp, state, runtime, nodes, diffmat
+
+
+@pytest.fixture(scope="module")
+def mapped(deck):
+    inp, state, runtime, nodes, _ = deck
+    emap = agni.make_agni_map(runtime, nodes, inp=inp)
+    eq, extras = jax.jit(lambda pair: emap(pair, extras=True))((state, runtime))
+    return eq, {k: np.asarray(v) for k, v in extras.items()}
+
+
+@needs_agni
+def test_nodes_are_rho_major_and_profiles_are_surface_functions(deck, mapped):
+    _, _, _, nodes, _ = deck
+    eq, extras = mapped
+    pts = extras["points"].reshape(*SHAPE, 3)
+    np.testing.assert_array_equal(pts[:, 0, 0, 0], np.asarray(nodes["rho"]))
+    np.testing.assert_array_equal(pts[0, :, 0, 1], np.asarray(nodes["theta"]))
+    np.testing.assert_array_equal(pts[0, 0, :, 2], np.asarray(nodes["zeta"]))
+    for name in ("iota", "p", "p_r", "psi_r"):
+        surface = np.asarray(getattr(eq, name)).reshape(SHAPE[0], -1)
+        assert np.ptp(surface, axis=1).max() == 0.0 or np.ptp(surface, axis=1).max() < 1e-13 * np.abs(surface).max()
+
+
+@needs_agni
+def test_pest_root_and_jacobian_sign(mapped):
+    eq, extras = mapped
+    assert np.abs(extras["root_residual"]).max() < 1e-12
+    sqrtg = np.asarray(eq.sqrtg)
+    assert np.all(sqrtg * sqrtg[0] > 0.0)
+    assert np.all(np.asarray(eq.g_sup_rr) > 0.0)
+    assert float(eq.a) > 0.0 and np.all(np.isfinite(eq.psi_rr))
+
+
+@needs_agni
+def test_flux_and_field_representations(deck, mapped):
+    inp, _, runtime, _, _ = deck
+    eq, extras = mapped
+    rho = extras["points"][:, 0]
+    Psi = float(inp.phiedge)
+    np.testing.assert_allclose(eq.psi_rr, Psi / np.pi, rtol=1e-14)
+    psi_r = np.asarray(eq.psi_r)
+    np.testing.assert_allclose(psi_r, rho * Psi / np.pi, rtol=1e-14)
+    sqrtg = np.asarray(eq.sqrtg)
+    np.testing.assert_allclose(extras["B_dot_grad_phi"] * sqrtg / psi_r, 1.0, rtol=1e-10)
+    e, iota = extras["e"], np.asarray(eq.iota)
+    B = (psi_r / sqrtg)[:, None] * (iota[:, None] * e[:, :, 1] + e[:, :, 2])
+    assert np.linalg.norm(B - extras["B"], axis=1).max() / np.linalg.norm(extras["B"], axis=1).max() < 1e-10
+
+
+@needs_agni
+def test_toroidal_current_is_j_dot_grad_phi(mapped):
+    eq, extras = mapped
+    contravariant = np.linalg.solve(extras["e"], extras["J"][..., None])[..., 0]
+    expected = np.asarray(eq.J_sup_zeta)
+    assert np.abs(contravariant[:, 2] - expected).max() < 1e-10 * np.abs(expected).max()
+    np.testing.assert_allclose(np.asarray(eq.abs_J), np.linalg.norm(extras["J"], axis=1), rtol=1e-13)
+
+
+@needs_agni
+def test_force_balance_current_keeps_the_current_profile(deck):
+    """``NCURR = 1``: the net current per surface taken from the deck's profile equals that of ``curl B``."""
+    inp, state, runtime, nodes, _ = deck
+    averages = [np.mean((np.asarray(eq.sqrtg) * np.asarray(eq.J_sup_zeta)).reshape(SHAPE[0], -1), axis=1)
+                for eq in (jax.jit(agni.make_agni_map(runtime, nodes, inp=inp, force_balance=fb))((state, runtime))
+                           for fb in (False, True))]
+    np.testing.assert_allclose(averages[1][1:-2], averages[0][1:-2], rtol=0.015)  # curl B errs near the edge
+
+
+@needs_agni
+def test_resonant_harmonics_keep_the_equilibrium_current(deck):
+    """A harmonic with ``m iota + n`` changing sign inside the plasma keeps ``curl B``; the others are solved.
+
+    Its force-balance Pfirsch-Schlueter amplitude would be ``1/(m iota + n)``, which a nested-surface
+    equilibrium cannot carry (Newcomb 1959).  Here ``(m, n) = (6, 2)`` is resonant across the shells.
+    """
+    inp, state, runtime, nodes, _ = deck
+    nodes = {**nodes, "theta": np.linspace(0, 2 * np.pi, 13, endpoint=False),
+             "zeta": np.linspace(0, np.pi, 5, endpoint=False)}
+    curl, balanced = (jax.jit(agni.make_agni_map(runtime, nodes, inp=inp, force_balance=fb))((state, runtime))
+                      for fb in (False, True))
+    F0, F1 = (np.fft.fft2((np.asarray(eq.sqrtg) * np.asarray(eq.J_sup_zeta)).reshape(SHAPE[0], 13, 5), axes=(1, 2))
+              for eq in (curl, balanced))
+    den = 6 * np.asarray(curl.iota).reshape(SHAPE[0], -1)[:, 0] + 2
+    assert den.min() < 0 < den.max()
+    np.testing.assert_allclose(F1[:, 6, 1], F0[:, 6, 1], rtol=1e-10)  # m = 6, n = 2 (k = 1 of nfp = 2)
+    assert np.abs(F1[:, 2, 1] - F0[:, 2, 1]).max() > 1e-3 * np.abs(F0[:, 2, 1]).max()  # (2, 2) is solved
+
+
+@needs_agni
+def test_validate_passes_on_the_concrete_output(mapped):
+    eq, _ = mapped
+    assert eq.validate() is eq
+
+
+@needs_agni
+def test_sqrtg_partials_match_central_differences(deck):
+    """One tensor grid holds two base points per axis and their +-h neighbours."""
+    inp, state, runtime, _, _ = deck
+    h = 1e-5
+
+    def stencil(c):
+        return np.array([c[0], c[0] + h, c[0] - h, c[1], c[1] + h, c[1] - h])
+
+    nodes = {"rho": stencil((0.4, 0.8)), "theta": stencil((0.3, 2.1)), "zeta": stencil((0.1, 0.7))}
+    eq = jax.jit(agni.make_agni_map(runtime, nodes, inp=inp, radius_quadrature=(4, 8, 2)))((state, runtime))
+    shape, base = (6, 6, 6), [0, 3]
+
+    def along(values, axis, indices):
+        picked = np.moveaxis(np.asarray(values).reshape(shape), axis, 0)[indices]
+        return picked[:, base][:, :, base]  # other axes at their base points
+
+    for axis, field in enumerate(("sqrtg_r", "sqrtg_v", "sqrtg_p")):
+        fd = (along(eq.sqrtg, axis, [1, 4]) - along(eq.sqrtg, axis, [2, 5])) / (2.0 * h)
+        np.testing.assert_allclose(along(getattr(eq, field), axis, base), fd, rtol=1e-6, atol=1e-8 * np.abs(fd).max())
+
+
+@needs_agni
+def test_eager_and_jit_agree(deck):
+    inp, state, runtime, _, _ = deck
+    nodes = {"rho": np.array([0.5]), "theta": np.array([0.4, 3.0]), "zeta": np.array([0.2])}
+    emap = agni.make_agni_map(runtime, nodes, inp=inp, radius_quadrature=(4, 8, 2))
+    jitted = jax.jit(emap)((state, runtime))
+    eager = emap((state, runtime))
+    for name in agnimhd.equilibrium.REQUIRED_ARRAYS + ("J_cross_grad_rho", "B_dot_grad_grad_rho"):
+        np.testing.assert_allclose(np.asarray(getattr(eager, name)), np.asarray(getattr(jitted, name)),
+                                   rtol=1e-12, atol=1e-12 * np.abs(np.asarray(getattr(jitted, name))).max())
+    assert float(eager.a) == pytest.approx(float(jitted.a), rel=1e-13)
+
+
+@needs_agni
+def test_jitted_value_and_grad_matches_finite_differences(deck):
+    """The map sits inside an optimization loop: its jitted reverse pass must be exact."""
+    inp, state, runtime, nodes, _ = deck
+    emap = agni.make_agni_map(runtime, nodes, inp=inp, radius_quadrature=(4, 8, 2))
+
+    def objective(pair):
+        eq = emap(pair)
+        return jnp.sum(eq.sqrtg * eq.p) + 1e-3 * jnp.sum(eq.sqrtg_r * eq.g_sup_rr) + jnp.sum(
+            eq.J_cross_grad_rho * eq.B_dot_grad_grad_rho) + eq.a
+
+    value, (grad_state, _) = jax.jit(jax.value_and_grad(objective, allow_int=True))((state, runtime))
+    shifted = lambda t: (dataclasses.replace(state, Z_sin=state.Z_sin * (1.0 + t)), runtime)  # noqa: E731
+    h = 1e-5
+    fd = (objective(shifted(h)) - objective(shifted(-h))) / (2.0 * h)
+    assert float(value) == pytest.approx(float(objective((state, runtime))), rel=1e-13)
+    assert float(jnp.vdot(grad_state.Z_sin, state.Z_sin)) == pytest.approx(float(fd), rel=1e-7)
+
+
+@needs_agni
+@pytest.mark.parametrize("shells", [True, False], ids=["shells", "no-shells"])
+def test_top_mode_is_the_lowest_eigenpair_of_the_restricted_operator(deck, mapped, shells, monkeypatch):
+    """``_top_mode`` against ``U^H A U`` written out from AGNI's own ``A`` and ``U`` and diagonalized by NumPy."""
+    from agnimhd.assemble import matfree_operator, represented_basis
+
+    eq, _ = mapped
+    basis = agnimhd.Basis(*SHAPE, radial="lobatto", automorphism=AUTOMORPHISM, restrict=True)
+    diffmat = basis.nodes_and_diffmat(eq.NFP, 1)[1]
+    U = np.asarray(represented_basis(matfree_operator(eq, diffmat), diffmat))
+    if not shells:  # without represented_shells, represented_basis writes U out
+        monkeypatch.delattr(agnimhd.assemble, "represented_shells", raising=False)
+        monkeypatch.setattr(agnimhd.assemble, "represented_basis", lambda op, diffmat: jnp.asarray(U))
+    gamma2, v, residual, op = agni._top_mode(eq, basis, 1, False, lambda *a: None)
+    A = np.asarray(jax.vmap(op["Ax"], out_axes=1)(jnp.eye(op["n_keep"], dtype=U.dtype)))
+    lam, y = np.linalg.eigh(U.conj().T @ A @ U)
+    assert gamma2 == pytest.approx(-lam[0], rel=1e-9, abs=1e-12) and residual < 1e-9 * np.abs(lam).max()
+    assert abs(np.vdot(U @ y[:, 0], v)) == pytest.approx(1.0, rel=1e-8)  # the same unit eigenvector
+
+
+@needs_agni
+def test_unsupported_inputs_are_rejected(deck):
+    inp, _, runtime, nodes, _ = deck
+    with pytest.raises(NotImplementedError, match="APHI"):
+        agni.make_agni_map(runtime, nodes, inp=dataclasses.replace(inp, aphi=np.r_[1.0, 0.1, np.zeros(18)]))
+    # Without inp the identity map is inferred from the runtime flux profiles.
+    warped = dataclasses.replace(inp, aphi=np.r_[0.9, 0.1, np.zeros(18)])
+    with pytest.raises(NotImplementedError, match="APHI"):
+        agni.make_agni_map(prepare_runtime(warped, resolution_from_input(warped, ns=21)), nodes)
+    for flag in ("lasym", "lflip"):
+        flagged = dataclasses.replace(runtime, setup=dataclasses.replace(runtime.setup, **{flag: True}))
+        with pytest.raises(NotImplementedError, match=flag):
+            agni.make_agni_map(flagged, nodes)
+    with pytest.raises(ValueError, match="field period"):
+        agni.make_agni_map(runtime, {**nodes, "zeta": np.asarray(nodes["zeta"]) + 2.0 * np.pi})

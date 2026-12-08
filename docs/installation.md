@@ -53,6 +53,7 @@ can reproduce each step yourself.
 | `vmex[freeb]` | `virtual-casing-jax` | virtual-casing exterior fields (`VmecExtender`) |
 | `vmex[neoclassical]` | `neo-jax`, `dkx` | effective ripple, `vmex --neoclassical` |
 | `vmex[alfven]` | `alfvex`, `matplotlib` | shear-Alfven continuum gaps and modes (`vmex --alfven`, via ALFVEX) |
+| `vmex[stability]` | `agnimhd` (Python 3.12 or newer) | global ideal-MHD stability (`vmex --stability`) |
 | `vmex[turbulence]` | `gkx` (and the JAX that GKX requires) | gyrokinetic turbulence proxies |
 | `vmex[optimizers]` | `jaxopt`, `optax` | the JAXopt and Optax example drivers |
 | `vmex[all]` | all of the above | every example |
