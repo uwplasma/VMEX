@@ -1057,9 +1057,11 @@ def test_selected_two_well_cluster_is_finite_in_reverse_mode():
     """
     n,h=201,.05
     x=np.linspace(-5,5,n)
-    well=lambda centre: np.exp(-((x-centre)/.5)**2)
+
+    def well(centre):
+        return np.exp(-((x-centre)/.5)**2)
     c=100*(well(-3)+well(3))
-    g=np.ones(n);f=np.ones(n)
+    g=np.ones(n)   # f = 1, so the stencil is already symmetric
     gh=.5*(g[1:]+g[:-1])/h**2
     d=(c[1:-1]-gh[1:]-gh[:-1]);e=gh[1:-1]
     w=np.linalg.eigvalsh(np.diag(d)+np.diag(e,1)+np.diag(e,-1))
