@@ -312,32 +312,3 @@ Piecewise omnigenity:
 
 57. P. Helander, J. Geiger, and H. Maaßberg, “On the bootstrap current in
     stellarators and tokamaks,” *Physics of Plasmas* 18, 092505 (2011).
-
-Ideal-MHD stability (:doc:`/howto/global-stability`):
-
-58. I. B. Bernstein, E. A. Frieman, M. D. Kruskal, and R. M. Kulsrud, “An
-    energy principle for hydromagnetic stability problems,” *Proceedings of
-    the Royal Society of London A* 244, 17 (1958), doi:10.1098/rspa.1958.0023,
-    the energy principle AGNI minimizes.
-
-59. J. W. Connor, R. J. Hastie, and J. B. Taylor, “Shear, periodicity, and
-    plasma ballooning modes,” *Physical Review Letters* 40, 396 (1978),
-    doi:10.1103/PhysRevLett.40.396, the ballooning transformation and the
-    s-α model.
-
-60. J. W. Connor, R. J. Hastie, and J. B. Taylor, “High mode number stability
-    of an axisymmetric toroidal plasma,” *Proceedings of the Royal Society of
-    London A* 365, 1 (1979), doi:10.1098/rspa.1979.0001, the infinite-n
-    ballooning equation of an axisymmetric equilibrium.
-
-61. R. L. Dewar and A. H. Glasser, “Ballooning mode spectrum in general
-    toroidal systems,” *Physics of Fluids* 26, 3038 (1983),
-    doi:10.1063/1.864028, the ballooning representation in three-dimensional
-    equilibria, with the field-line label and ballooning parameter scanned by
-    ``vmex --stability``.
-
-62. A. Bierwage and L. Chen, “AWECS: A linear gyrokinetic δf particle-in-cell
-    simulation code for the study of Alfvénic instabilities in high-β tokamak
-    plasmas,” *Communications in Computational Physics* 4, 457 (2008),
-    doi:10.4208/cicp.2008.v4.p457, Table 2: the s-α stability boundaries at
-    shear 1 used as a benchmark in ``tests/test_stability.py``.
