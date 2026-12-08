@@ -83,14 +83,14 @@ independent structural-zero oracle and handles coupled free-boundary maps.
 
 Gradient checking solver-sensitive metrics
 ------------------------------------------
-The adjoint gradient is the derivative of the fixed point of the *frozen*
-residual ``F`` — the preconditioner/``tcon``/m=1 branch/dof mask are captured
-once at the base parameters, not re-derived.
-:func:`frozen_path_directional_fd` reproduces the adjoint to solver accuracy.
-With the m=1 constrained family held on the input's guess, a cold re-solve
-FD is also the map the adjoint differentiates: on ``li383_low_res`` they agree
-to 3e-6 on mean iota and 1e-4 on an interior ``Z_sin`` objective, where the
-released family left 1-3 % and up to 140x
+The adjoint differentiates the fixed point on the base solve's evolved-dof
+subspace. The residual recomputes the fields, ``tcon`` and (in the
+preconditioned formulation) the preconditioner as the parameters vary.
+:func:`frozen_path_directional_fd` holds the same subspace and m=1 branch
+while solving for both finite-difference endpoints. Cold implicit re-solves
+with accurate anchors also reproduce the derivative. On ``li383_low_res``
+they agree to 3e-6 on mean iota and 1e-4 on an interior ``Z_sin`` objective,
+where releasing the m=1 family caused relative errors of 1-3 % and up to 140x
 (``test_li383_resolve_fd_matches_the_implicit_derivative``).
 
 Strict and optimization-safe callback lanes
@@ -3872,7 +3872,14 @@ def implicit_state_tangent_raw_block(
     *,
     probe_chunk_size: int = 1,
 ) -> SpectralState:
-    """Tangent of the state from the frozen raw-block inverse; no response refinement."""
+    """State tangent using the direct, unscaled raw-block inverse.
+
+    The right-hand side differentiates the full raw residual with respect to
+    the parameters. This includes the prescribed flux profiles at ``ncurr=0``
+    and the current-constrained recomputation of ``chips`` at ``ncurr=1``.
+    For an objective of ``(state, runtime)``, also differentiate its explicit
+    dependence on the runtime, such as the ``phips`` in ``chips / phips``.
+    """
     frozen = jax.lax.stop_gradient(x_star)
     project = _dof_projector(cfg, dof_mask)
     edge = _edge_mask(cfg)
@@ -4366,13 +4373,13 @@ def frozen_path_directional_fd(
     integral (``wb``, ``aspect``, for which a naive re-solve FD is already
     exact and :func:`jax.grad` matches it to ``rtol <= 1e-6``).
 
-    The implicit adjoint linearizes the fixed point of the **frozen** residual
-    ``F`` (preconditioner / mask / branch captured once at ``params``; see the
-    module docstring).  This helper captures ``F`` once at ``params`` and
-    Newton-solves ``F(z, params +/- h*tangent) = 0`` from the converged ``z*``
-    before central-differencing ``metric_fn``, so it equals :func:`jax.grad` of
-    the metric contracted with ``tangent`` to solver accuracy, independent of
-    where each re-solve's ``ftol`` crossing lands.  A naive re-solve once
+    This helper uses the base solve's dof mask and frozen entries of the
+    spectral state. It Newton-solves ``F(z, params +/- h*tangent) = 0`` from
+    the converged ``z*``, recomputing the fields and preconditioner at each
+    evaluation. Central-differencing ``metric_fn`` on those roots gives the
+    directional derivative from :func:`jax.grad` to finite-difference and
+    solver accuracy, independent of where the forward iterations cross
+    ``ftol``. A re-solve with the ordinary VMEC iteration once
     sign-flipped ``d(iota_edge)/d(RBC(-1,1))`` on ``li383_low_res`` (+0.045
     against -0.773) because the released m=1 family moved with the path;
     implicit solves now hold that family (module docstring).
