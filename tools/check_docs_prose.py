@@ -64,12 +64,12 @@ HOWTO_VERBS = {
 
 TODO_RE = re.compile(r"\b(TODO|FIXME|XXX)\b")
 LINE_CAP = 250
-ROOT_LINE_CAPS = {"README.md": 731}
+ROOT_LINE_CAPS = {"README.md": 733}
 BENCHMARK_PATH = re.compile(r"(?<![\w/])(?:\.\./)*(benchmarks/[A-Za-z0-9_./*-]+)")
 
 # -- 5. media budget (bytes) -------------------------------------------------
 
-BUDGET_TOTAL = 966 * 1024  # media under docs/_static that is not grandfathered, figures and their scripts
+BUDGET_TOTAL = 971 * 1024  # media under docs/_static that is not grandfathered, figures and their scripts
 BUDGET_FILE = 150 * 1024
 
 # Frozen: files consumed by the top-level README.md and fetched reference

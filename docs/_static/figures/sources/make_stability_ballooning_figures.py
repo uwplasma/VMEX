@@ -3,7 +3,7 @@
 
 Solves the two decks of the README's AGNI figures and writes the
 ``*_ballooning.png`` of ``vmex --stability --stability-ballooning scan`` for
-each, resized to 900 px and saved as 256-colour lossless WebP.  About a
+each, resized to 900 px and saved as WebP at quality 72, like the AGNI figures.  About a
 minute on a laptop.
 
 Usage::
@@ -38,6 +38,6 @@ for label, deck in CASES.items():
         image = Image.open(Path(tmp) / "case_ballooning.png").convert("RGB")
     image = image.resize((WIDTH, round(image.height * WIDTH / image.width)), Image.LANCZOS)
     path = REPO / "docs" / "_static" / "figures" / f"readme_stability_ballooning_{label}.webp"
-    image.quantize(256).save(path, lossless=True, method=6)
+    image.save(path, "WEBP", quality=72, method=6)   # the encoding of the AGNI figures beside them
     print(f"Wrote {path.name} ({path.stat().st_size} bytes); max lambda {np.max(out['lambda_max']):+.3e} "
           f"at s = {out['s_top']:.2f}")
