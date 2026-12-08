@@ -627,7 +627,14 @@ banded symmetric-tridiagonal solve (bisection for the top root, Hellmann--Feynma
   unstable, with ``λ = (γ a_N/v_A)²``;
 - :func:`~vmex.core.stability.ballooning_residual`, one limit row
   ``max(λ - threshold, 0)`` per line, the least-squares form of Gaur
-  *et al.* (2025) and DESC's ``BallooningStability``;
+  *et al.* (2025) and DESC's ``BallooningStability``.  Also exported as
+  :func:`~vmex.core.optimize.ballooning_residual`.  ``worst_weight=w > 0``
+  appends the row ``w max_lines max(λ - threshold, 0)``; the solver squares
+  every row, so the objective is ``Σ max(λ - λ0, 0)² + w² m²`` with ``m``
+  the largest ``max(λ - λ0, 0)`` over all surfaces and lines.  It is the
+  least-squares counterpart of the worst-line term of DESC (``w1``, default
+  10) and Gaur *et al.*, who take the maximum per surface and add the terms
+  before squaring;
 - :func:`~vmex.core.stability.ballooning_growth_rate`, the largest ``λ``
   over all lines (``reduction="softmax"`` gives the bound
   ``T log Σ exp(λ/T)``, within ``T log N`` above it).
@@ -761,7 +768,7 @@ Which objectives differentiate how
      - yes
      - yes
      - dual lane (wout parity / traceable)
-   * - :func:`~vmex.core.stability.ballooning_residual`
+   * - :func:`~vmex.core.optimize.ballooning_residual`
      - yes
      - yes
      - all-JAX eigenproblem, one limit row per field line

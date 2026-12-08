@@ -584,6 +584,27 @@ def test_grad_wrt_pressure_scale_matches_finite_differences(highbeta_eq):
     assert float(grad) == pytest.approx(float(fd), rel=1e-6)
 
 
+def test_ballooning_residual_worst_line_row(highbeta_eq):
+    """``worst_weight`` appends one row: the weight times the largest other row."""
+    state, rt = highbeta_eq.state, highbeta_eq.runtime
+    lines = dict(surfaces=[0.5, 0.8], **FAST)
+    plain = np.asarray(stab.ballooning_residual(state, rt, threshold=-1.0e-4, **lines))
+    assert plain.max() > 0.0
+    weighted = np.asarray(stab.ballooning_residual(
+        state, rt, threshold=-1.0e-4, worst_weight=10.0, **lines))
+    assert weighted.shape == (plain.size + 1,)
+    np.testing.assert_allclose(weighted[:-1], plain)
+    assert weighted[-1] == pytest.approx(10.0 * plain.max())
+
+    # The new row alone carries a gradient, and stays finite when every line is stable.
+    for threshold, nonzero in ((-1.0e-4, True), (1.0, False)):
+        grad = jax.grad(lambda st: stab.ballooning_residual(
+            st, rt, threshold=threshold, worst_weight=10.0, **lines)[-1])(state)
+        leaves = [np.asarray(leaf) for leaf in jax.tree.leaves(grad)]
+        assert all(np.all(np.isfinite(leaf)) for leaf in leaves)
+        assert any(np.any(leaf != 0.0) for leaf in leaves) == nonzero
+
+
 def test_grad_wrt_state_is_finite(highbeta_eq):
     """The state gradient the implicit-gradient lane composes with is finite."""
     rt = highbeta_eq.runtime
