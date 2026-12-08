@@ -10,8 +10,8 @@ terms, trust region and evaluation budget. For each variant the script prints:
 - cold and warm time of one residual + Jacobian pair (the cold time includes
   JIT compilation),
 - residual and Jacobian evaluations used and the optimization wall time,
-- the VMEX exact Jacobian of the confinement rows against central finite
-  differences (informational; the forward-solve tolerance sets its floor),
+- the directional Jacobian of the confinement rows against independent, cold
+  central differences at three step sizes on the same equilibrium branch,
 - the finished boundary re-scored on one common fine grid: constructed QI,
   the maximum-J slope statistics, the effective ripple, the aspect ratio and
   the rotational transform.
@@ -40,9 +40,8 @@ from vmex import optimize as opt
 from vmex.core import omnigenity as omni
 from vmex.core.qi import ConstructedQIResidual
 
-# Gradient check: central finite difference of the confinement rows along a
-# random unit direction, with this step in units of the parameter scales:
-FD_STEP = 1e-5
+# Central-difference step sizes in units of the boundary parameter scales:
+FD_STEPS = (1e-5, 3e-6, 1e-6)
 
 # Every output file name contains this:
 OUTPUT_NAME = "QI_objective_comparison"
@@ -171,9 +170,8 @@ rng = np.random.default_rng(0)
 for name, variant in VARIANTS.items():
     print(f"\n===== {name}: {variant['kind']}, weight {variant['weight']:g} =====")
     terms = [(confinement_term(variant), 0.0, variant["weight"]), *shape_terms]
-    problem = opt.VmecProblem.from_tuples(
-        inp, terms, max_mode=MAX_MODE, use_ess=True, restart_from=seed,
-        progress=False, evaluation_progress=False)
+    options = dict(max_mode=MAX_MODE, use_ess=True, progress=False, evaluation_progress=False)
+    problem = opt.VmecProblem.from_tuples(inp, terms, restart_from=seed, **options)
 
     # Cold (compile + run) and warm timings of one residual + Jacobian pair:
     x0 = problem.x0
@@ -181,17 +179,25 @@ for name, variant in VARIANTS.items():
     def rows_and_jacobian(x):
         return problem.residual(x), problem.residual_jac(x)
 
-    _, cold = timed(rows_and_jacobian, x0)
-    center = x0 + 1e-6 * problem.scales
-    (_, jacobian), warm = timed(rows_and_jacobian, center)
+    (_, jacobian), cold = timed(rows_and_jacobian, x0)
+    _, warm = timed(rows_and_jacobian, x0 + 1e-6 * problem.scales)
 
-    # Exact Jacobian against central finite differences along one direction:
+    # Keep trial-state predictions out of the reference: solve both perturbed
+    # equilibria from scratch, with the same constraints as the Jacobian.
+    reference = opt.VmecProblem.from_tuples(inp, terms, warm_start=None, **options)
     direction = rng.standard_normal(x0.size)
-    direction *= FD_STEP * problem.scales / np.linalg.norm(direction)
-    fd = (problem.residual(center + direction) - problem.residual(center - direction)) / 2.0
+    direction *= problem.scales / np.linalg.norm(direction)
+    predicted = np.asarray(jacobian) @ direction
     confinement = slice(None, -len(shape_terms))
-    difference = (np.asarray(jacobian) @ direction - fd)[confinement]
-    gradient_error = float(np.linalg.norm(difference) / max(np.linalg.norm(fd[confinement]), 1e-300))
+    fd_errors = {}
+    for h in FD_STEPS:
+        fd = (reference.residual(x0 + h * direction)
+              - reference.residual(x0 - h * direction)) / (2.0 * h)
+        error = np.linalg.norm((predicted - fd)[confinement])
+        norm = np.linalg.norm(fd[confinement])
+        fd_errors[h] = float(error / norm) if norm else float("nan")
+        print(f"h={h:g} confinement |AD-FD|={error:.4e}, relative={fd_errors[h]:.4e}; "
+              f"iota-floor row AD={predicted[-2]:.8g}, FD={fd[-2]:.8g}")
 
     step = BOUNDARY_STEP * problem.scales
     start = time.perf_counter()
@@ -205,7 +211,7 @@ for name, variant in VARIANTS.items():
         final_input, initial_state=problem.equilibrium_from_x(result.x).solution,
         verbose=False, raise_on_max_iterations=True)
     summary[name] = {"cold [s]": cold, "warm [s]": warm, "nfev": result.nfev, "njev": result.njev,
-                     "run [s]": wall, "Jacobian vs FD": gradient_error, **score(final)}
+                     "run [s]": wall, "Jacobian vs FD": fd_errors[FD_STEPS[-1]], **score(final)}
     vj.write_wout(f"wout_{OUTPUT_NAME}_{name}.nc", final.wout)
     final_input.to_indata(f"input.{OUTPUT_NAME}_{name}")
 
