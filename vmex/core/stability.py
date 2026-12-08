@@ -921,11 +921,11 @@ def _scaled(d, e):
     return jnp.where(scale > 0, scale, 1.0)
 
 
-def _top_eigenvalue(d, e, index=-1):
-    """Eigenvalue ``index`` (from the top) of the symmetric tridiagonal ``(d, e)``."""
+def _top_eigenvalue(d, e):
+    """Largest eigenvalue of the symmetric tridiagonal ``(d, e)`` (bisection)."""
     n = d.shape[0]
     return jax.scipy.linalg.eigh_tridiagonal(
-        d, e, eigvals_only=True, select="i", select_range=(n + index, n + index))[0]
+        d, e, eigvals_only=True, select="i", select_range=(n - 1, n - 1))[0]
 
 
 @jax.custom_jvp
@@ -935,15 +935,31 @@ def _selected_tridiagonal_value(d, e):
     return scale * _top_eigenvalue(d / scale, e / scale)
 
 
+_CLUSTER_BLOCK = 4  # Ritz vectors kept for the top cluster
+
+
 @_selected_tridiagonal_value.defjvp
 def _selected_tridiagonal_jvp(primals, tangents):
-    """Hellmann--Feynman ``d lambda = u^T dA u`` with ``u`` from inverse iteration.
+    """Hellmann--Feynman ``d lambda = u^T dA u``, averaged over a near-degenerate top cluster.
 
-    The derivative is NaN when the top eigenvalue is not numerically isolated
-    (gap below ``256 eps``, a non-positive shifted LDL pivot) or when the
-    eigenvector misses its Rayleigh-residual/gap bound of ``sqrt(eps)/8``
-    after 32 iterations.  These are floating-point checks, not interval
-    enclosures.
+    Block inverse iteration at the shift ``root + 64 eps`` followed by a
+    Rayleigh--Ritz step gives the Ritz pairs of the top ``_CLUSTER_BLOCK``
+    eigenvalues of the matrix scaled to unit max entry.  A Ritz vector with
+    residual ``r`` is fixed to an angle near ``r / gap``, so the top cluster
+    holds every Ritz value whose gap to the largest is below
+    ``2 r_top / sqrt(eps)`` (and at least ``64 eps``); the derivative is
+    the mean of ``u^T dA u`` over its vectors.  With converged residuals of
+    a few ``eps`` that width is about ``1e-8`` of the largest entry.  A root
+    farther than that from the others gets the usual Hellmann--Feynman
+    derivative with an error below ``sqrt(eps) |dA|``.  For a cluster it is the average of the derivatives
+    of its members, an element of the Clarke subdifferential of the largest
+    eigenvalue, which is the convention ``jnp.max`` follows for tied lines.
+    Ballooning operators produce such clusters on stable lines, where the
+    top eigenfunctions sit in separate wells of a long domain and are split
+    only by tunnelling.  The derivative is NaN only when the shifted matrix
+    is not positive definite, the cluster's Ritz residuals stay above
+    ``1024 eps`` after 32 iterations, or the cluster fills the block (four or
+    more roots tied with the largest).
     """
     d, e = _first_order_coefficients(primals)
     dd, de = tangents
@@ -955,42 +971,47 @@ def _selected_tridiagonal_jvp(primals, tangents):
     # Bisection brackets the root to a few eps; 64 eps above it the shifted
     # matrix is positive definite iff every LDL pivot is positive.
     shift = root + 64 * epsilon
-    signs = jnp.concatenate([jnp.ones(1, d.dtype), jnp.cumprod(jnp.where(e < 0, -1., 1.))])
-    positive = jnp.abs(e)
 
     def pivot(previous, pair):
         current = pair[0] - pair[1] ** 2 / previous
         return current, current
-    _, pivots = jax.lax.scan(pivot, shift - d[0], (shift - d[1:], positive))
-    gap = root - _top_eigenvalue(d, e, -2)
-    resolved = (shift - d[0] > 0) & jnp.all(pivots > 0) & (gap > 256 * epsilon)
-    angle_tolerance = jnp.sqrt(epsilon) / 8
+    _, pivots = jax.lax.scan(pivot, shift - d[0], (shift - d[1:], jnp.abs(e)))
+    definite = (shift - d[0] > 0) & jnp.all(pivots > 0)
+    width = jnp.sqrt(epsilon)
+    block = min(_CLUSTER_BLOCK, n)
 
-    def rayleigh_residual(u):
-        # Subtract the root first (no cancellation against a large diagonal)
-        # and remove the Rayleigh shift, so root error is not read as
-        # eigenvector error.
-        r = (d - root) * u + jnp.pad(positive * u[1:], (0, 1)) + jnp.pad(positive * u[:-1], (1, 0))
-        return r - u * jnp.dot(u, r)
+    def apply(x):
+        return (d[:, None] * x + jnp.pad(e[:, None] * x[1:], ((0, 1), (0, 0)))
+                + jnp.pad(e[:, None] * x[:-1], ((1, 0), (0, 0))))
 
-    def angle(u):
-        return jnp.linalg.norm(rayleigh_residual(u)) / jnp.maximum(gap, epsilon)
+    def ritz(q):
+        aq = apply(q)
+        theta, v = jnp.linalg.eigh(q.T @ aq)
+        u = q @ v
+        residual = jnp.linalg.norm(aq @ v - u * theta, axis=0)
+        # The top Ritz vector is fixed to an angle near r_top/gap, so roots
+        # closer than 2 r_top/sqrt(eps) are not told apart from it.
+        member = theta[-1] - theta <= jnp.maximum(64 * epsilon, 2 * residual[-1] / width)
+        return u, member, jnp.max(jnp.where(member, residual, 0.0))
 
     def step(carry):
-        iteration, u = carry
-        # (sub, diag, super) of shift - |A|; the sign pattern is restored below.
-        u = tridiagonal_solve(jnp.pad(-positive, (1, 0)), shift - d, jnp.pad(-positive, (0, 1)),
-                              u[:, None])[:, 0]
-        return iteration + 1, u / jnp.linalg.norm(u)
-    _, unsigned = jax.lax.while_loop(
-        lambda c: resolved & (c[0] < 32) & (angle(c[1]) > angle_tolerance), step,
-        (0, jnp.ones_like(d) / jnp.sqrt(n)))
-    u = signs * unsigned
-    residual = (d - root) * u + jnp.pad(e * u[1:], (0, 1)) + jnp.pad(e * u[:-1], (1, 0))
-    good = (resolved & (angle(unsigned) <= angle_tolerance)
-            & (jnp.linalg.norm(residual) < 1024 * epsilon))
-    weights_d = jnp.where(good, u * u, jnp.nan)
-    weights_e = jnp.where(good, 2 * u[:-1] * u[1:], jnp.nan)
+        iteration, q = carry
+        x = tridiagonal_solve(jnp.pad(-e, (1, 0)), shift - d, jnp.pad(-e, (0, 1)), q)
+        return iteration + 1, jnp.linalg.qr(x)[0]
+
+    # Fixed start vectors: the cluster mean is trace(U^T dA U)/k, which does
+    # not depend on the basis the iteration converges to.
+    start = jnp.asarray(np.random.default_rng(0).standard_normal((n, block)), dtype=d.dtype)
+    _, q = jax.lax.while_loop(
+        lambda c: definite & (c[0] < 32) & ((c[0] < 2) | (ritz(c[1])[2] > 64 * epsilon)), step,
+        (0, jnp.linalg.qr(start)[0]))
+    u, member, residual = ritz(q)
+    # A cluster that fills the block may extend past it; its average would
+    # then depend on the starting vectors.
+    good = definite & (residual <= 1024 * epsilon) & ((jnp.sum(member) < block) | (block == n))
+    share = jnp.where(member, 1.0, 0.0) / jnp.sum(member)
+    weights_d = jnp.where(good, (u * u) @ share, jnp.nan)
+    weights_e = jnp.where(good, (2 * u[:-1] * u[1:]) @ share, jnp.nan)
     return value, jnp.sum(weights_d * dd) + jnp.sum(weights_e * de)
 
 
