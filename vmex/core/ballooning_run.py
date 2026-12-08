@@ -92,6 +92,7 @@ def _plot(out: dict, axisym: bool, path: Path) -> Path:
         ax.plot([out["s_top"]], [profile.max()], "*", color=_ORANGE, ms=11, label="most unstable")
         ax.set(xlabel="normalized toroidal flux s", ylabel=r"$\lambda = (\gamma a_N / v_A)^2$",
                title="most unstable line per surface", xlim=(0, 1))
+        ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 0))
         ax.legend(frameon=False)
         ax = axes[1]
         eta = out["eta"] / np.pi
@@ -106,10 +107,14 @@ def _plot(out: dict, axisym: bool, path: Path) -> Path:
         if panels == 3:
             ax = axes[2]
             lam = out["scan_lambda"]
-            if axisym:
+            if axisym:  # zeta0 drops out; alpha is the ballooning angle theta_k
                 ax.plot(out["scan_alpha"] / np.pi, lam[:, 0], "o-", color=_BLUE, ms=3, lw=1.4)
                 ax.axhline(0.0, color="k", lw=0.8)
-                ax.set(xlabel=r"field line $\alpha$ ($=\theta_k$)  [$\pi$]", ylabel=r"$\lambda$")
+                low, high = min(lam.min(), 0.0), max(lam.max(), 0.0)
+                pad = 0.1 * (high - low) or 1e-12   # keep 0 in view: lambda barely moves with theta_k
+                ax.set(xlabel=r"ballooning angle $\theta_k = \alpha$  [$\pi$]", ylabel=r"$\lambda$",
+                       ylim=(low - pad, high + pad))
+                ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 0), useOffset=False)
             else:
                 top = max(np.abs(lam).max(), 1e-12)
                 nfp = out["nfp"]
@@ -120,7 +125,7 @@ def _plot(out: dict, axisym: bool, path: Path) -> Path:
                                colors="k", linewidths=0.8)
                 fig.colorbar(mesh, ax=ax, label=r"$\lambda$")
                 ax.set(xlabel=r"field line $\alpha$  [$\pi$]", ylabel=r"$\zeta_0$  [$\pi/N_{fp}$]")
-            ax.set_title(f"lines on s = {out['s_top']:.2f}")
+            ax.set_title(f"λ on s = {out['s_top']:.2f}")
         for a in axes:
             a.spines[["top", "right"]].set_visible(False)
         fig.savefig(path, dpi=110, facecolor="white")

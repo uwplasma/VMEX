@@ -141,9 +141,10 @@ Options
      - Global ideal-MHD stability with AGNI on a ``wout_*.nc`` input (re-converged
        at its own ``ns`` first) or after solving an input file: the most unstable
        mode of each distinct toroidal mode family with a conducting wall at the
-       boundary, after the infinite-n ballooning check below. Prints ``gamma^2``, the eigen-residual and the radial peak per
-       family and writes ``*_finite_n.png`` (``xi^rho`` at three planes, one row
-       per family). Requires ``pip install "vmex[stability]"`` and Python 3.12 or
+       boundary, after the infinite-n ballooning check below. Prints
+       ``gamma^2``, the eigen-residual and the radial peak per family and
+       writes ``*_finite_n.png`` (``xi^rho`` at three planes, one row per
+       family). Requires ``pip install "vmex[stability]"`` and Python 3.12 or
        newer. See :doc:`/howto/global-stability`.
    * - ``--stability-families Q ...`` / ``--stability-resolution NRHO MPOL NTOR``
      - Families ``q`` of ``n = q + NFP k`` (toroidal mode numbers ``n`` when
@@ -155,7 +156,8 @@ Options
        prints ``lambda = (gamma a_N/v_A)^2`` on 18 surfaces and writes
        ``*_ballooning.png`` and ``*_ballooning.npz``: ``lambda`` per surface and
        the eigenfunction of the most unstable line. ``scan`` adds ``lambda``
-       against field line and ``zeta0`` on that surface; ``off`` skips the check.
+       against field line and ``zeta0`` on that surface; ``off`` skips the
+       check.
    * - ``--stability-no-reconverge``
      - Use a ``wout_*.nc`` as written instead of re-converging it first.
    * - ``--trace-no-scale``

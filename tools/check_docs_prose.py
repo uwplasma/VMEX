@@ -69,7 +69,7 @@ BENCHMARK_PATH = re.compile(r"(?<![\w/])(?:\.\./)*(benchmarks/[A-Za-z0-9_./*-]+)
 
 # -- 5. media budget (bytes) -------------------------------------------------
 
-BUDGET_TOTAL = 966 * 1024  # non-grandfathered docs/_static media, figures, figure scripts and manifest rows
+BUDGET_TOTAL = 966 * 1024  # media under docs/_static that is not grandfathered, figures and their scripts
 BUDGET_FILE = 150 * 1024
 
 # Frozen: files consumed by the top-level README.md and fetched reference

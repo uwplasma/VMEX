@@ -499,10 +499,11 @@ vmex examples/data/input.nfp4_QI_finite_beta --stability
 
 ![vmex --stability: xi^rho of the n = 1, 2, 3 modes of AGNI's DSHAPE tokamak at three toroidal angles](docs/_static/figures/readme_stability_tokamak.webp) ![vmex --stability: xi^rho of the three distinct toroidal families of the finite-beta NFP = 4 QI at three planes of a field period](docs/_static/figures/readme_stability_stellarator.webp)
 
-Before AGNI the command runs the [infinite-n ballooning check](#ballooning-stability) on 18 surfaces and writes
-`*_ballooning.png` and `.npz`: `λ = (γ a_N/v_A)²` per surface against the marginal line `λ = 0`, and the eigenfunction
-of the most unstable line, on field lines of 20 poloidal turns. It adds about 5 s on these decks; `--stability-ballooning
-scan` adds `λ` against field line and `ζ0` on that surface, 5 to 9 s in all.
+Before AGNI the command runs the [infinite-n ballooning check](#ballooning-stability) on 18 surfaces. It is local: it
+finds high-n modes on single field lines, which can be unstable while the global `n = 1` to `3` modes are stable. It writes
+`*_ballooning.png` and `.npz` with `λ = (γ a_N/v_A)²` per surface (`a_N` the effective minor radius; `λ > 0` is unstable,
+a normalization other than AGNI's) and the most unstable eigenfunction, on 20-turn field lines, in about 5 s on these decks.
+`--stability-ballooning scan` adds `λ` against field line and ballooning parameter `ζ0` (where the radial wavenumber vanishes): 5 to 9 s in all.
 
 ![vmex --stability ballooning check of the DSHAPE tokamak: lambda per surface, the eigenfunction at s = 0.2 and lambda against field line](docs/_static/figures/readme_stability_ballooning_tokamak.webp) ![vmex --stability ballooning check of the finite-beta NFP = 4 QI: lambda per surface, the eigenfunction at s = 0.8 and lambda against field line and zeta0](docs/_static/figures/readme_stability_ballooning_stellarator.webp)
 

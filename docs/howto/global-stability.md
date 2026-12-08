@@ -82,7 +82,6 @@ The equations, normalizations, checks against COBRAVMEC and the s-α model,
 and when to use this check or AGNI are in
 {doc}`/explanation/ideal-mhd-stability`.
 
-
 The command evaluates 18 surfaces, `s = 0.10, 0.15, ..., 0.95`, with eight
 field lines each at `ζ0 = 0` (`α` uniform in `[0, π]`, which covers every line
 under stellarator symmetry; `[0, 2π)` for `LASYM = T`). It prints `λ_max`, the
@@ -115,6 +114,8 @@ doubles the cost of the check.
 
 AGNI's DSHAPE tokamak (`q(0) = 1.02`) is ballooning-unstable for `0.15 <= s <= 0.3`. The
 eigenfunction at `s = 0.2` spreads over more than ten poloidal turns on each side because the shear is low there.
+`λ` is normalized to `a_N` and `B_N`, AGNI's `gamma^2` to `a` and `|Psi|/(pi a^2)`, and they
+describe different modes, so the two numbers are not directly comparable.
 ```
 
 ```{figure} ../_static/figures/readme_stability_ballooning_stellarator.webp
