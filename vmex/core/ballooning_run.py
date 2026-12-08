@@ -127,8 +127,8 @@ def _plot(out: dict, axisym: bool, path: Path) -> Path:
             low, high = min(lam.min(), 0.0), max(lam.max(), 0.0)
             pad = 0.1 * (high - low) or 1e-12
             ax.set(xlabel=r"ballooning angle $\theta_k = \alpha$  [$\pi$]", ylabel=f"λ  [1e{exponent}]",
-                   ylim=(low - pad, high + pad), title=f"λ against θ_k on s = {out['s_top']:.2f}")
-            ax.text(0.5, 0.45, "axisymmetric: λ does not\ndepend on θ_k", transform=ax.transAxes,
+                   ylim=(low - pad, high + pad), title=rf"λ against $\theta_k$ on s = {out['s_top']:.2f}")
+            ax.text(0.5, 0.45, "axisymmetric: λ does not\n" + r"depend on $\theta_k$", transform=ax.transAxes,
                     ha="center", va="center")
         else:
             lam, nfp = out["scan_lambda"], out["nfp"]

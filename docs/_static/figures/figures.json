@@ -942,8 +942,8 @@
     },
     {
       "path": "docs/_static/figures/readme_stability_ballooning_tokamak.webp",
-      "sha256": "7911f81bb1d990c06e642de5b30d1989855f97799c78d73f4c84be4fec9a741a",
-      "bytes": 42448,
+      "sha256": "879288b9740b0e54bace10aff339fe8e27728c43a13a3038c079e8820b32c021",
+      "bytes": 42438,
       "generator": "docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "command": "python docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "inputs": [
