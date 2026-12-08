@@ -121,24 +121,39 @@ spectra, read at any `s` from a degree-4 local polynomial in the radius.
   growth rates stored in the test, within `rtol = 2e-2`, using COBRA's
   three-point radial stencil. It runs without the binary.
 - **COBRAVMEC, live.** `test_ballooning_matches_cobravmec` runs COBRAVMEC on a
-  VMEX WOUT of the Solovev deck at `pres_scale = 3e4` and converts its growth
-  rates to this normalization with no fitted factor. Four of five surfaces
+  VMEX WOUT of the Solovev deck at `pres_scale = 3e4`. Four of five surfaces
   agree within `rtol = 3e-3`; the innermost, where COBRA's near-axis radial
   differencing dominates, within `6e-2`. It also checks that `run_ballooning`
-  returns the compared array. It needs `xcobravmec` on `PATH` and `RUN_FULL=1`
-  and is skipped otherwise, which includes CI.
-- **Not compared with COBRAVMEC:** the DSHAPE and QI decks of the figures, the
-  default fourth-order radial stencil there (2 to 6 % above the three-point
-  value on the QA seed), the eigenfunction panel and the `(α, ζ0)` scan. They
-  use the same `ballooning_lambda` path as the checks above.
+  returns the compared array. Run it with `xcobravmec` on `PATH` and
+  `RUN_FULL=1`; without the binary it is skipped, as in CI. It passes with the
+  binary.
+- **COBRAVMEC on the decks of the figures.** COBRAVMEC was run on VMEX WOUTs of
+  `input.DSHAPE_iota_axis_098` (`ns = 201`) and `input.nfp4_QI_finite_beta`
+  (`ns = 51`) on the 18 default surfaces, `α = 0` and `π/2`, `ζ0 = 0`. To match
+  COBRA, VMEX used its domain (`k_w = 4` and `16`, so
+  `nturns = (2 k_w - 1)/(2 NFP)` = 3.5 and 3.875) and its three-point radial
+  stencil (`radial_order=2`); the command's default is the five-point stencil.
+  On DSHAPE the two codes agree within 0.7 % for `s >= 0.35` and within 3.5 %
+  at `s = 0.1`, and both find the same unstable band, `s = 0.2` to `0.25`. On
+  QI they agree within 0.5 % (`α = 0`, `s >= 0.36`) and 0.6 % (`α = π/2`,
+  `s >= 0.5`). For `s <= 0.3`, where `λ` is about `1e-5`, the relative
+  differences are of order one, and VMEX's own three- and five-point values
+  differ by as much. COBRA writes no eigenfunction, so the eigenfunction
+  shapes are not compared. These runs are not part of the test suite.
+- **Conversion.** COBRA writes a signed growth rate `g` (positive when
+  unstable) normalized as `g² = γ² μ0 ρ R0² / B0²`, so
+  `λ = sign(g) g² (a_N B0 / (R0 B_N))²`, with `R0` the mean of `rmax_surf` and
+  `rmin_surf` and `B0` from `betaxis` and the axis pressure, as COBRA computes
+  it. Nothing is fitted; the factor is `7.0773e-2` on DSHAPE and `4.5341e-2`
+  on QI.
 - **s-α model.** `test_s_alpha_stability_boundaries_match_a_shooting_code`
   solves the Connor-Hastie-Taylor equation at shear `s = 1` with the same
   stencil and extrapolation. The second stability boundary is at
   `α = 2.6041` against 2.605 from a shooting code (Bierwage and Chen 2008,
-  Table 2), within `rtol = 2e-3`. This checks the eigensolver and the
-  extrapolation, not the VMEC geometry. The first is at 0.611 against 0.608, within
-  `rtol = 1e-2`: its marginal mode decays slowly along the line, and the
+  Table 2), within `rtol = 2e-3`. The first is at 0.611 against 0.608,
+  within `rtol = 1e-2`: its marginal mode decays slowly along the line, and the
   boundary falls from 0.628 to 0.611 as the domain grows from 5 to 40 turns.
+  This checks the eigensolver and the extrapolation, not the VMEC geometry.
 - **Gradients.** `jax.grad` of `ballooning_growth_rate` works through the
   state and the pressure profile and matches central differences to
   `rtol = 1e-6` (`test_grad_wrt_pressure_scale_matches_finite_differences`);
