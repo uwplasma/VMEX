@@ -71,15 +71,15 @@ def test_stability_flag_reaches_the_driver_and_names_a_missing_agnimhd(tmp_path,
     assert "OPTIONAL DEPENDENCY" in out and "agnimhd" in out and not (tmp_path / "again").exists()
 
 
-def _figure_grid(monkeypatch) -> list:
-    """Record ``(rows, axes per row)`` of every figure the command saves."""
+def _figure_grid(monkeypatch) -> dict:
+    """Record the axes per subfigure row of every figure the command saves, keyed by file name."""
     import matplotlib.figure
 
-    grids, save = [], matplotlib.figure.Figure.savefig
+    grids, save = {}, matplotlib.figure.Figure.savefig
 
-    def record(fig, *args, **kwargs):
-        grids.append([len(sub.axes) for sub in fig.subfigs])
-        return save(fig, *args, **kwargs)
+    def record(fig, path, *args, **kwargs):
+        grids[Path(path).name] = [len(sub.axes) for sub in fig.subfigs]
+        return save(fig, path, *args, **kwargs)
 
     monkeypatch.setattr(matplotlib.figure.Figure, "savefig", record)
     return grids
@@ -105,7 +105,9 @@ def test_vacuum_stellarator_is_stable_in_every_family(tmp_path, monkeypatch, res
     assert [row["label"] for row in rows] == ["family 0 (n = 0 + 4k)", "families 1 and 3 (n = ±1 + 4k)",
                                               "family 2 (n = 2 + 4k)"]
     assert all(abs(row["gamma2"]) < 1e-9 and row["result"].startswith("no instability") for row in rows)
-    assert grids == [[3, 3, 3]] and (tmp_path / "nfp4_QH_warm_start_finite_n.png").exists()
+    assert grids["nfp4_QH_warm_start_finite_n.png"] == [3, 3, 3]
+    assert sorted(grids) == ["nfp4_QH_warm_start_ballooning.png", "nfp4_QH_warm_start_finite_n.png"]
+    assert all((tmp_path / name).exists() for name in grids)
 
 
 @pytest.fixture(scope="module")
