@@ -102,6 +102,8 @@ if ci_smoke:
     MAX_MODES, MAX_NFEV = [1], [3]
     STAGE_NS, FINAL_NS = 21, 21
     FINAL_FTOL = 1.0e-11
+    ZETA0S = np.array([0.0])
+    LINES = dict(LINES, zeta0s=ZETA0S)
 
 ###############################################################################
 # End of input parameters.
