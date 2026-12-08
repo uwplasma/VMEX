@@ -43,10 +43,13 @@ MAX_NFEV = [5, 8]
 
 # Ballooning field lines and surfaces. lambda depends on zeta0 on a
 # three-dimensional state, so zeta0 is scanned as in Gaur et al. 2025 (Sec. 4)
-# and DESC. The surfaces span the stable core and the unstable edge,
-# and the certificate reads the same normalized radii on the finer grid:
+# and DESC. The surfaces span the stable core and the unstable edge. The
+# optimizer uses 3 poloidal turns at the documented 64 points per turn: each
+# residual evaluation and its Jacobian cover 240 lines, and the 20-turn default
+# would multiply that cost by about seven. The unstable modes of this seed are
+# localized within a turn or two, and the result is reported at the default too:
 ZETA0S = np.linspace(-0.5 * np.pi, 0.5 * np.pi, 5)
-LINES = dict(npoints=97, nturns=3.0, zeta0s=ZETA0S)
+LINES = dict(npoints=193, nturns=3.0, zeta0s=ZETA0S)
 BALLOONING_S = [0.3, 0.5, 0.7, 0.8, 0.9, 0.95]
 
 # A line contributes max(lambda - BALLOONING_THRESHOLD, 0), and one more row,
@@ -125,8 +128,9 @@ def lambdas(state, runtime):
 
 
 def surface_lambda(eq):
-    """Largest lambda over the lines of each BALLOONING_S surface."""
-    values = np.asarray(lambdas(eq.solution, eq.solver_context))
+    """Largest lambda of each BALLOONING_S surface on the default 20-turn lines."""
+    values = np.asarray(ballooning_lambda(eq.solution, eq.solver_context, surfaces=BALLOONING_S,
+                                          zeta0s=ZETA0S))
     return values.reshape(len(BALLOONING_S), -1).max(axis=1)
 
 
@@ -234,6 +238,7 @@ print(f"\nOn one grid (NS = {FINAL_NS}), same field lines, seed -> final:\n"
       f"min PHIEDGE^2 DMerc {seed['min PHIEDGE^2 DMerc']:+.3e} -> "
       f"{final['min PHIEDGE^2 DMerc']:+.3e}, "
       f"beta {seed['beta']:.3%} -> {final['beta']:.3%}")
+print("lambda per surface on the default lines (20 turns, 1281 points), seed -> final:")
 for s_value, before, after in zip(BALLOONING_S, surface_lambda(seed_equilibrium),
                                   surface_lambda(final_equilibrium)):
     print(f"lambda at s = {s_value:.2f}: {before:+.3e} -> {after:+.3e}")
