@@ -1173,3 +1173,27 @@ def test_linearize_workaround_preserves_primal_and_tangent(monkeypatch, capsys, 
     np.testing.assert_array_equal(primal, [4.0, 9.0])
     np.testing.assert_array_equal(jax.jit(push)(direction), [16.0, 30.0])
     assert bool(calls) is (not direct)
+
+
+def test_configure_stabilizes_pallas_trace_context_before_jit():
+    """Configuring VMEX loads Pallas up front so SOLVAX tridiagonal traces do not invalidate JIT caches."""
+    probe = (
+        "import sys, vmex.core, jax, jax.numpy as jnp, solvax\n"
+        "assert 'jax.experimental.pallas' in sys.modules\n"
+        "traces = [0, 0]\n"
+        "@jax.jit\n"
+        "def early(x):\n"
+        "    traces[0] += 1\n"
+        "    return x + 1.0\n"
+        "@jax.jit\n"
+        "def solve_tri(l, d, u, r):\n"
+        "    traces[1] += 1\n"
+        "    return solvax.tridiagonal_solve_checked(l, d, u, r, method='thomas').solution\n"
+        "early(jnp.ones(4)).block_until_ready()\n"
+        "a = jnp.ones((6, 4))\n"
+        "solve_tri(0.1 * a, 2.0 * a, 0.2 * a, a).block_until_ready()\n"
+        "solve_tri(0.1 * a, 2.0 * a, 0.2 * a, a).block_until_ready()\n"
+        "early(jnp.ones(4)).block_until_ready()\n"
+        "print(traces[0], traces[1])\n"
+    )
+    assert _fresh(probe, JAX_PLATFORMS="cpu", VMEX_COMPILATION_CACHE="disabled") == "1 1"

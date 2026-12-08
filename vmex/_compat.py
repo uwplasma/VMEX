@@ -885,6 +885,17 @@ def configure(*, x64: bool = True, compilation_cache: bool = True,
     os.environ.setdefault("ESSOS_CPU_DEVICES", str(cpus))
     import jax
 
+    # SOLVAX >= 0.40 imports Equinox lazily, so SOLVAX's tridiagonal CUDA
+    # branch would otherwise import jax.experimental.pallas mid-trace.  That
+    # import registers Pallas trace-context keys in JAX's global config,
+    # invalidating earlier JIT cache entries and compiling the first block
+    # lane twice.  Loading Pallas here fixes the trace context up front
+    # without initializing any backend.
+    try:
+        import jax.experimental.pallas  # noqa: F401
+    except ImportError:  # pragma: no cover - absent in minimal JAX builds
+        pass
+
     jax.config.update("jax_enable_x64", bool(x64))
     if cpu_async_dispatch is None:
         cpu_async_dispatch = os.environ.get("JAX_CPU_ENABLE_ASYNC_DISPATCH", "false").strip().lower() \
