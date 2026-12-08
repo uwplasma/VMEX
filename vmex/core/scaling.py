@@ -116,7 +116,7 @@ class ScaleProbe:
         :func:`aries_cs_input_scales` replaces it with the exact boundary
         quadrature of :func:`input_minor_radius`.
     b0_relative_change:
-        ``|b0_coarse - b0_fine| / |b0_fine|`` — dimensionless.
+        ``|b0_coarse - b0_fine| / |b0_fine|``, dimensionless.
     aminor_relative_change:
         The same relative change for ``Aminor_p``, and ``0.0`` when the two
         probe resolutions coincide.
@@ -203,7 +203,7 @@ def scale_input(
     Returns
     -------
     A copy of ``inp`` with the dimensional entries above rescaled.  Free
-    boundary decks additionally need :func:`scale_mgrid` applied to their
+    boundary decks need :func:`scale_mgrid` applied to their
     mgrid sidecar, otherwise ``extcur`` and the tabulated vacuum field no
     longer describe the same coil set.
     """
@@ -228,8 +228,8 @@ def scale_mgrid(
     rescaled so that the pair (deck, mgrid) still describes one coil set:
 
     - ``rmin``, ``rmax``, ``zmin``, ``zmax`` (m): ``r_scale``.  The grid
-      *dimensions* ``ir``, ``jz``, ``kp`` and the sample count are unchanged —
-      the same samples simply sit at scaled cylindrical coordinates, so no
+      *dimensions* ``ir``, ``jz``, ``kp`` and the sample count are unchanged.
+      The same samples sit at scaled cylindrical coordinates, so no
       field is re-tabulated or interpolated.
     - ``raw_coil_cur``, the currents the file was computed with (A):
       ``b_scale * r_scale``, matching the ``extcur`` factor of
@@ -298,36 +298,36 @@ def scale_wout(
     Each field named in the module's power table is multiplied by
     ``b_scale**p * r_scale**q``; every field *not* named is passed through
     untouched.  Applying this to the wout of the original deck must give the
-    same numbers as re-converging the deck scaled by :func:`scale_input` —
-    that commutation is the validation contract of the transform.
+    same numbers as re-converging the deck scaled by :func:`scale_input`.
+    That equality is the validation contract of the transform.
 
     Scaled quantities, by power of ``(b_scale, r_scale)``:
 
-    - ``(0, 1)`` lengths in m — ``Aminor_p``, ``Rmajor_p``, ``rmin_surf``,
+    - ``(0, 1)`` lengths in m, ``Aminor_p``, ``Rmajor_p``, ``rmin_surf``,
       ``rmax_surf``, ``zmax_surf``, the axis arrays
       ``raxis_cc``/``zaxis_cs``/``raxis_cs``/``zaxis_cc``, and the geometry
       harmonics ``rmnc``/``zmns``/``rmns``/``zmnc``;
-    - ``(1, 0)`` fields in T — ``b0``, ``volavgB``, and the ``|B|`` harmonics
+    - ``(1, 0)`` fields in T, ``b0``, ``volavgB``, and the ``|B|`` harmonics
       ``bmnc``/``bmns`` (half mesh, Nyquist mode set);
-    - ``(1, 1)`` covariant field and currents — ``buco``, ``bvco``,
+    - ``(1, 1)`` covariant field and currents, ``buco``, ``bvco``,
       ``rbtor``, ``rbtor0`` (T m); ``ctor``, ``extcur``, ``jcuru``, ``jcurv``
       (A); the ``bsubumnc``/``bsubvmnc``/``bsubsmns`` families with their
       ``lasym`` partners and ``_sur`` surface variants; the ``currumnc`` /
       ``currvmnc`` families; and the NESTOR potential ``potsin``/``potcos``;
-    - ``(1, 2)`` fluxes in Wb — ``phi``, ``chi`` and their radial derivatives
+    - ``(1, 2)`` fluxes in Wb, ``phi``, ``chi`` and their radial derivatives
       ``phipf``, ``chipf``, ``phips``;
-    - ``(2, 0)`` pressure-like quantities — ``presf``, ``pres`` (Pa), and
+    - ``(2, 0)`` pressure-like quantities, ``presf``, ``pres`` (Pa), and
       ``bdotb`` (T^2); ``mass = pres * V'**gamma`` scales as
       ``b_scale**2 * r_scale**(3 * gamma)``, and the ``am_aux_f`` knots as
       ``b_scale**(2 - gamma)`` like ``am`` (below);
-    - ``(0, 3)`` volumes in m^3 — ``volume_p``, ``vp``, and the Jacobian
+    - ``(0, 3)`` volumes in m^3, ``volume_p``, ``vp``, and the Jacobian
       harmonics ``gmnc``/``gmns``;
-    - ``(2, 3)`` energies — ``wb``, ``wp``;
-    - ``(1, -1)`` contravariant field — ``bdotgradv`` and the
+    - ``(2, 3)`` energies, ``wb``, ``wp``;
+    - ``(1, -1)`` contravariant field, ``bdotgradv`` and the
       ``bsupumnc``/``bsupvmnc`` families with their ``_sur`` variants;
     - ``(2, -1)`` ``jdotb``, the flux-surface-averaged ``<J.B>``;
     - ``(-1, 0)`` ``IonLarmor``: at fixed particle energy a Larmor radius goes
-      as ``1 / B`` and does not care about machine size — the reason this
+      as ``1 / B`` and does not care about machine size, the reason this
       transform is used for 3.5 MeV alpha studies;
     - ``(0, -1)`` ``over_r``, the surface-averaged ``<1/R>``;
     - ``(-2, -4)`` the Mercier terms ``DMerc``, ``DShear``, ``DWell``,
@@ -650,7 +650,7 @@ def aries_cs_scales(data: WoutData, target: str = "volavgB") -> tuple[float, flo
     the ARIES-CS wout's own values, so the reference reactor-scale wouts map
     to factors of 1; ``"axis"`` maps Boozer ``B00`` on the axis
     (:func:`b00_axis`) to 5.7 T and ``Aminor_p`` to 1.7 m.  A wout stores
-    everything needed, so the factors are exact — no probe solve is needed,
+    everything needed, so the factors are exact. No probe solve is needed,
     unlike :func:`aries_cs_input_scales`.  The field is taken in magnitude,
     so :func:`scale_wout` never flips the flux direction.
 
@@ -683,7 +683,7 @@ def probe_input(
 
     An input deck has no axis field: ``b0`` only exists once the equilibrium
     is converged.  Rather than run the deck's own ``ns_array`` ladder, this
-    solves it twice at reduced radial resolution — ``ns = min(ns_final, 9)``
+    solves it twice at reduced radial resolution, ``ns = min(ns_final, 9)``
     at ``ftol = 1e-8``, then ``ns = min(ns_final, 17)`` at ``ftol = 1e-10``,
     the second warm-started by radial interpolation of the first
     (:func:`vmex.core.multigrid.interpolate_state`) unless the two
@@ -828,7 +828,7 @@ def aries_cs_input_scales(
     Returns
     -------
     ``(b_scale, r_scale, probe)``, with ``probe`` the :class:`ScaleProbe`
-    the factors were derived from — report its relative changes alongside
+    the factors were derived from, report its relative changes alongside
     any scaled result.
 
     Raises

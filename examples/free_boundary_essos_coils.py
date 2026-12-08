@@ -134,6 +134,7 @@ for target in TARGET_BETAS:
     ps = target / SLOPE
     for attempt in range(CALIBRATION_ATTEMPTS):  # solve, read beta, rescale
         inp_i = replace(current, pres_scale=ps)
+        print("Running the free-boundary equilibrium solve")
         res = vj.solve_free_boundary(inp_i, external_field=coil_field,
                                      error_on_no_convergence=False)
         wout = vj.wout_from_state(

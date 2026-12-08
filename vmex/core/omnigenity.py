@@ -4,23 +4,23 @@ A quasi-isodynamic (QI) omnigenity residual evaluated as a pure, traceable
 function of a converged ``(SpectralState, SolverRuntime)`` pair, so it
 composes with the implicit-gradient least-squares lane
 (``vmex.core.optimize.least_squares(..., jac="implicit")``) exactly like
-:class:`~vmex.core.optimize.QuasisymmetryRatioResidual` — no wout tables,
+:class:`~vmex.core.optimize.QuasisymmetryRatioResidual`, no wout tables,
 no host booz_xform round-trip.
 
 Two pieces:
 
-1. :func:`boozer_spectrum_state` — a *traceable* Boozer ``|B|`` transform.
+1. :func:`boozer_spectrum_state`, a *traceable* Boozer ``|B|`` transform.
    vmex owns only the equilibrium side: snapping requested surfaces to the
    half mesh and building wout-convention single-surface spectral tables
    from the live state (:func:`vmex.core.boozer_tables.boozer_input_tables`).
-   The Boozer transform itself — generating potential, Boozer angles, and
-   the angle-transform quadrature — executes in ``booz_xform_jax``'s
+   The Boozer transform itself, generating potential, Boozer angles, and
+   the angle-transform quadrature, executes in ``booz_xform_jax``'s
    jittable kernel (``booz_xform_jax.jax_api.booz_xform_jax_impl``) for
    symmetric and ``lasym`` states alike, so vmex carries no second
    implementation of the transform and the whole chain stays end-to-end
    differentiable.
 
-2. :func:`omnigenity_residual` / :class:`QIResidual` — a smooth, lightweight
+2. :func:`omnigenity_residual` / :class:`QIResidual`, a smooth, lightweight
    surrogate for poloidally-closed-contour (``M = 0, N = 1``) omnigenity.
    It distills conditions used in the constructed-QI target of
    **Goodman et al., "Constructing precisely quasi-isodynamic magnetic
@@ -32,16 +32,16 @@ Two pieces:
    - **bounce-distance uniformity** (``well_weight``): for every trapping
      level ``B*``, the bounce distance ``delta(alpha, B*)`` between the two
      monotone branches of the magnetic well (smooth occupancy integrals of
-     the running-maximum branch envelopes) minus its field-line average —
+     the running-maximum branch envelopes) minus its field-line average, as required by
      the Cary–Shasharina omnigenity condition (Cary & Shasharina, PRL 78,
      674 (1997)) that Goodman's "shuffle" step enforces;
    - **extremum alignment** (``extremum_weight``): the per-field-line
-     ``B_min``/``B_max`` minus their field-line averages — poloidal closure
+     ``B_min``/``B_max`` minus their field-line averages, poloidal closure
      of the extremal ``|B|`` contours (Goodman's "align the maxima" step;
      also the flat-``B_max`` condition of Dudt et al., J. Plasma Phys. 90,
      905900120 (2024), arXiv:2305.08026);
    - **single-well monotonicity** (``squash_weight``): the pointwise distance
-     between ``|B|`` and its monotone branch envelopes — Goodman's "squash"
+     between ``|B|`` and its monotone branch envelopes, Goodman's "squash"
      distance, penalizing side extrema (multiple wells per period).
 
    Each piece is an exact zero of an exactly QI field, every operation is
@@ -57,7 +57,7 @@ Scope notes
 - Symmetric and non-stellarator-symmetric (``lasym``) states are supported;
   the latter retain both cosine and sine Boozer ``|B|`` harmonics.
 - Requested surfaces are snapped to the *nearest half-mesh surface* (the
-  Boozer transform is a per-surface construction — same convention as
+  Boozer transform is a per-surface construction, same convention as
   :func:`vmex.core.qi.boozer_modes_from_wout`), not interpolated.
 - The wout-engine analogue for cross-checks is
   :func:`vmex.core.qi.quasi_isodynamic_residual_from_wout`
@@ -67,7 +67,6 @@ Scope notes
 from __future__ import annotations
 
 import dataclasses
-import inspect
 from typing import Any, Iterable
 
 import numpy as np
@@ -158,6 +157,7 @@ def _boozer_kernel_state(state, rt, *, rows, s_half, mboz, nboz, oversample,
     states add the independent sine families.
     """
     from booz_xform_jax.jax_api import (
+        BoozerConfig,
         booz_xform_jax_impl,
         prepare_booz_xform_constants,
     )
@@ -176,9 +176,8 @@ def _boozer_kernel_state(state, rt, *, rows, s_half, mboz, nboz, oversample,
     xm, xn = np.asarray(xm), np.asarray(xn)
     # An axisymmetric state (no toroidal input harmonics) has exactly no
     # n != 0 Boozer content -- the Boozer relabelling of an axisymmetric
-    # field is axisymmetric -- so drop the toroidal band outright.  This
-    # keeps the historical mode-list contract (tokamak decks return no
-    # toroidal harmonics) and skips the dead quadrature.
+    # field is axisymmetric -- so drop the toroidal band outright: tokamak
+    # decks return no toroidal harmonics and skip the dead quadrature.
     if not np.any(xn):
         nboz = 0
     # booz_xform's convenience wrapper prepares shape constants with Python
@@ -192,10 +191,12 @@ def _boozer_kernel_state(state, rt, *, rows, s_half, mboz, nboz, oversample,
             constants, grids, oversample, rt.resolution.nfp)
         xm_b = np.asarray(grids.xm_b, dtype=float)
         xn_b = np.asarray(grids.xn_b, dtype=float)
-    magnetic_only = not geometry and (
-        "magnetic_only" in inspect.signature(booz_xform_jax_impl).parameters)
+    # Blocks of 8 surfaces bound memory by the block instead of the surface
+    # count; with 8 or fewer surfaces this is the single unblocked batch.
     out = booz_xform_jax_impl(
-        **({"magnetic_only": True} if magnetic_only else {}),
+        magnetic_only=not geometry,
+        config=dataclasses.replace(BoozerConfig.from_env(
+            mboz=int(mboz), nboz=int(nboz)), surface_chunk=8),
         rmnc=stack("rmnc"), zmns=stack("zmns"), lmns=stack("lmns"),
         bmnc=stack("bmnc"), bsubumnc=stack("bsubumnc"),
         bsubvmnc=stack("bsubvmnc"), iota=stack("iota"),
@@ -233,10 +234,10 @@ def boozer_spectrum_high_order(
     The continuous-state counterpart of :func:`boozer_spectrum_state`.  Where
     that route reads the solver's discrete radial mesh and can only evaluate
     *half-mesh* surfaces, this one takes a
-    :class:`~vmex.core.strong_force.HighOrderEquilibriumState` — the spline
+    :class:`~vmex.core.strong_force.HighOrderEquilibriumState`, the spline
     reconstruction produced by
     :func:`~vmex.core.strong_force.lift_high_order_state` or
-    :func:`~vmex.core.strong_force.high_order_state_from_wout` — and evaluates
+    :func:`~vmex.core.strong_force.high_order_state_from_wout`, and evaluates
     *any* surface exactly, with no radial mesh, no interpolation, and no
     snapping.
 
@@ -247,7 +248,7 @@ def boozer_spectrum_high_order(
     covariant field are Fourier-projected from the analytic field evaluator on
     a uniform ``(theta, zeta)`` grid.  ``booz_xform_jax``'s jittable kernel
     then performs the Boozer construction itself.  The whole chain is
-    jit/grad-transparent — ``jax.grad`` through a returned ``bmnc_b`` entry
+    jit/grad-transparent, ``jax.grad`` through a returned ``bmnc_b`` entry
     back to the state's spline coefficients is exercised by the test suite.
 
     Parameters
@@ -260,7 +261,7 @@ def boozer_spectrum_high_order(
         Normalized toroidal flux values ``s = psi/psi_edge``, each in
         ``(0, 1]``; ``s = 0`` (the magnetic axis) and ``s > 1`` are rejected
         with :exc:`ValueError`.  Scalars are promoted to a one-element array.
-        Values are used verbatim — unlike :func:`boozer_spectrum_state`, they
+        Values are used verbatim, unlike :func:`boozer_spectrum_state`, they
         are never snapped to a mesh.
     mboz, nboz:
         Poloidal and toroidal Boozer mode bounds.  They fix the output mode
@@ -274,7 +275,7 @@ def boozer_spectrum_high_order(
         real content.
     ntheta, nzeta:
         Size of the uniform angular grid used to project ``|B|`` and the
-        covariant field onto the Nyquist mode set — *not* the Boozer
+        covariant field onto the Nyquist mode set, *not* the Boozer
         quadrature, which ``mboz``/``nboz`` set.  Both angles are in radians;
         ``theta`` spans ``[0, 2*pi)`` and ``zeta`` spans one field period.
         Defaults are ``max(12, 2*(max_m + 1))`` and ``max(8, 2*(max_n + 1))``
@@ -287,7 +288,7 @@ def boozer_spectrum_high_order(
     the mode lists ``xm_b``/``xn_b`` as ``numpy`` float arrays with ``xn_b``
     in physical units (already multiplied by ``nfp``), the per-surface
     ``iota_b``, the Boozer covariant coefficients ``G_b`` (``B_zeta``) and
-    ``I_b`` (``B_theta``) in T m, the integer ``nfp``, and ``s_b`` — the
+    ``I_b`` (``B_theta``) in T m, the integer ``nfp``, and ``s_b``, the
     requested ``surfaces`` themselves.  Note the difference from
     :func:`boozer_spectrum_state`: there is no ``psi_b``/``psi_edge`` here,
     and ``G_b``/``I_b`` are the transform's own ``bvco_b``/``buco_b`` rather
@@ -329,9 +330,8 @@ def boozer_spectrum_high_order(
         xm_nyq=first["xm_nyq"],
         xn_nyq=first["xn_nyq"],
     )
-    magnetic_only = "magnetic_only" in inspect.signature(booz_xform_jax_impl).parameters
     out = booz_xform_jax_impl(
-        **({"magnetic_only": True} if magnetic_only else {}),
+        magnetic_only=True,
         rmnc=stack("rmnc"),
         zmns=stack("zmns"),
         lmns=stack("lmns"),
@@ -382,15 +382,15 @@ def boozer_spectrum_state(
     builds the wout-convention single-surface spectral tables from the
     solver's internal state (:func:`vmex.core.boozer_tables
     .boozer_input_tables`), then ``booz_xform_jax``'s jittable kernel runs
-    the Boozer construction itself — generating potential, Boozer angles,
-    and the angle-transform quadrature — for symmetric and ``lasym`` states
+    the Boozer construction itself, generating potential, Boozer angles,
+    and the angle-transform quadrature, for symmetric and ``lasym`` states
     through the same code path.
 
     ``surfaces`` are normalized-flux values snapped to the nearest half-mesh
     surfaces (one Boozer construction per requested value, duplicates kept so
     outputs align with ``surfaces``).  ``oversample`` refines booz_xform's
     pinned ``(theta, zeta)`` quadrature grid by an integer factor before the
-    angle transform, reducing the aliasing of ``cos(m theta_B - n zeta_B)``
+    angle transform to reduce aliasing in ``cos(m theta_B - n zeta_B)``
     products.
 
     Returns ``{bmnc_b (nsurf, nmodes), bmns_b, xm_b, xn_b (physical),
@@ -456,10 +456,10 @@ def omnigenity_residual(
     - ``well``: bounce distance ``delta(alpha, B*) = d_left + d_right``
       (sigmoid occupancy integrals of the branch envelopes at ``n_levels``
       trapping levels, in field-period fraction units) minus its
-      ``alpha``-average — Cary–Shasharina bounce-distance omnigenity;
+      ``alpha``-average, Cary–Shasharina bounce-distance omnigenity;
     - ``extremum``: per-line min/max of ``|B|`` minus their
-      ``alpha``-averages — poloidally closed extremal contours;
-    - ``squash``: pointwise ``envelope - |B|`` monotonicity defect —
+      ``alpha``-averages, poloidally closed extremal contours;
+    - ``squash``: pointwise ``envelope - |B|`` monotonicity defect for
       one magnetic well per field period.
 
     All three vanish on an exactly QI field.
@@ -475,7 +475,7 @@ def omnigenity_residual(
         stellarator-symmetric field and is treated as zeros.
     xm_b, xn_b:
         Boozer poloidal and toroidal mode numbers, shape ``(nmodes,)``.
-        ``xn_b`` is in physical units — already multiplied by ``nfp``, as
+        ``xn_b`` is in physical units, already multiplied by ``nfp``, as
         :func:`boozer_spectrum_state` and
         :func:`boozer_spectrum_high_order` return it.
     iota_b:
@@ -652,7 +652,7 @@ class QIResidual(_ResidualTerm):
     interface mirrors
     :class:`~vmex.core.optimize.QuasisymmetryRatioResidual`: the instance
     is a :func:`~vmex.core.optimize.least_squares` objective term for
-    both gradient modes — ``jac=None`` calls :meth:`J` on the converged
+    both gradient modes, ``jac=None`` calls :meth:`J` on the converged
     :class:`~vmex.core.optimize.Equilibrium`, ``jac="implicit"`` picks up
     the traceable :meth:`residuals_state` vector (full pointwise
     Gauss-Newton geometry, exact implicit gradients).  Use
@@ -673,7 +673,7 @@ class QIResidual(_ResidualTerm):
         the poloidal and toroidal mode bounds, and the integer refinement of
         booz_xform's pinned angle-transform quadrature.
     nphi, nalpha, n_levels, softness:
-        Field-line sampling of :func:`omnigenity_residual` — points per field
+        Field-line sampling of :func:`omnigenity_residual`, points per field
         period, field-line labels, trapping levels, and the sigmoid width in
         normalized ``|B|`` units.
     well_weight, extremum_weight, squash_weight:

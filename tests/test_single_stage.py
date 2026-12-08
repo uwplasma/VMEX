@@ -263,26 +263,23 @@ def test_batched_coil_field_preserves_point_shape(harness, monkeypatch):
 
 
 def test_total_normal_field_uses_equilibrium_strength_and_the_frozen_precision(monkeypatch):
-    monkeypatch.setattr(ss, "jnp", np)
-    data = NS(B_total=np.array([[[0., 0.]], [[0., 0.]], [[3., 4.]]]))
-    field, weights, calls = object(), np.array([[.25, .75]]), []
-
-    def residual(external_field):
-        assert external_field is field
-        return np.array([[.3, .8]])
-
-    interface = NS(weights=weights, bnormal_residual=residual,
-                   pressure_balance_residual=lambda external_field: np.array([[.9, 3.2]]))
-    monkeypatch.setattr(ss, "coil_field", lambda coils: field)
+    data = NS(B_total=jnp.array([[[0., 0.]], [[0., 0.]], [[3., 4.]]]))
+    weights, calls, fields = jnp.array([[.25, .75]]), [], []
+    interface = NS(
+        weights=weights, normal=jnp.array([[[0., 0.]], [[0., 0.]], [[1., 1.]]]),
+        B_plasma=jnp.zeros((3, 1, 2)), Bn_plasma=jnp.zeros((1, 2)), Bin_mag2=jnp.array([[9., 16.]]),
+        p_edge=0.0, external_B=lambda field: fields.append(field) or jnp.ones((3, 1, 2)))
+    monkeypatch.setattr(ss, "coil_field", lambda coils: "coil field")
     monkeypatch.setattr(ss.vc, "surface_field_data_from_state", lambda *a, **kw: data)
     monkeypatch.setattr(ss.vc, "PlasmaVacuumInterface", NS(from_surface_data=lambda *a, **kw: (
         calls.append(kw) or interface)))
     normal, actual_weights, jump = ss.total_normal_field(Deck(), "coils", "state", "context", 1, 2,
                                                       "caller precision", digits=5)
-    np.testing.assert_allclose(normal, [[.1, .2]])
-    np.testing.assert_allclose(jump, [[.1, .2]])
+    np.testing.assert_allclose(normal, [[1 / 3, 1 / 4]])
+    np.testing.assert_allclose(jump, [[(3 - 9) / 9, (3 - 16) / 16]])
     assert actual_weights is weights
     assert calls == [{"digits": 5, "precision": "caller precision"}]
+    assert fields == ["coil field"]  # one Biot-Savart evaluation serves both residuals
 
 
 def test_common_current_scale_fits_external_target_with_area_weights():
@@ -574,6 +571,7 @@ def test_coils_around_boundary_offsets_the_cross_section_outward(monkeypatch):
     modules["essos.coils"].Coils = lambda curves, currents: NS(curves=curves, currents=currents)
     for name, module in modules.items():
         monkeypatch.setitem(sys.modules, name, module)
+    modules["essos"].__version__ = "99.0"  # no distribution metadata: require_optional reads __version__
     # R = 3 + cos(theta), Z = sin(theta) with the usual R(m, n) = rbc[n + ntor, m] layout.
     rbc, zbs = np.zeros((3, 2)), np.zeros((3, 2))
     rbc[1, 0], rbc[1, 1], zbs[1, 1] = 3., 1., 1.

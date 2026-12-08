@@ -119,6 +119,7 @@ inp = replace(inp, rbc=rbc, zbs=zbs, delt=0.5, pmass_type="power_series", am=am,
               pcurr_type="power_series", ac=ac, curtor=0.0)
 
 # One seed solve calibrates the profile amplitude to the requested beta.
+print("Running the equilibrium solve")
 seed = opt.solve_equilibrium(inp)
 profile_scale = TARGET_BETA / float(seed.wout.betatotal)
 n0 *= profile_scale ** (1 / 3)
@@ -136,12 +137,6 @@ picard = self_consistent_bootstrap(inp, profiles, 0, n_iter=PICARD_ITERATIONS,
 inp, equilibrium = picard.input, picard.equilibrium
 
 ### Set up the objective ######################################################
-
-def iota_floor(equilibrium_state, solver_context):
-    """Hinge on the profile minimum of |iota|: a mean target can hide a near-zero surface."""
-    return jnp.maximum(
-        IOTA_FLOOR - opt.min_abs_iota(equilibrium_state, solver_context), 0.0)
-
 
 def redl_j_dot_B(equilibrium_state, solver_context):
     """Redl <j.B> on SURFACES in MA T/m^2, the units of DKX's mismatch=False row."""
@@ -168,7 +163,7 @@ objective_function_terms = [
     (qs, 0.0, 1.0), (bootstrap, 0.0, 1.0),
     (bootstrap_current, 0.0, BOOTSTRAP_WEIGHT),
     (opt.aspect_ratio, ASPECT_TARGET, 1.0),
-    (iota_floor, 0.0, 10.0),
+    (opt.min_abs_iota, opt.at_least(IOTA_FLOOR), 10.0),
     (opt.volume_average_beta, TARGET_BETA, BETA_WEIGHT),
 ]
 
@@ -215,6 +210,7 @@ for max_mode, max_nfev, n_spline in zip(MAX_MODES, MAX_NFEV, N_CURRENT_SPLINE):
 # on a finer radial grid to a tighter tolerance and quote that.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
 

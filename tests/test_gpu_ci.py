@@ -196,6 +196,33 @@ def test_trapped_fraction_value_and_gradient_cpu_gpu_parity():
 
 
 @_requires_gpu
+def test_max_elongation_forward_and_reverse_agree_on_gpu():
+    """<grad f, v> equals the JVP of f along v for the hard maximum elongation.
+
+    With ``jnp.max`` the compiled JVP on a GPU returned exactly zero on this
+    boundary while the reverse derivative and the CPU gave 1.34e-2.
+    """
+    inp = VmecInput.from_file(DATA_DIR / "input.nfp2_QA_finite_beta")
+    with device_policy.device_scope(_gpu()):
+        runtime = solver.prepare_runtime(inp)
+        state = solver._initial_state(runtime.setup)
+        rng = np.random.default_rng(1)
+        direction = jax.tree.map(
+            lambda a: jax.numpy.asarray(1e-3 * rng.standard_normal(a.shape)), state)
+
+        def elongation(x):
+            return optimize.max_elongation(x, runtime)
+
+        gradient = jax.jit(jax.grad(elongation))(state)
+        reverse = sum(float(jax.numpy.vdot(a, b)) for a, b in zip(
+            jax.tree.leaves(gradient), jax.tree.leaves(direction)))
+        forward = float(jax.jit(
+            lambda x, t: jax.jvp(elongation, (x,), (t,))[1])(state, direction))
+    assert abs(forward) > 1e-3
+    np.testing.assert_allclose(forward, reverse, rtol=1e-12)
+
+
+@_requires_gpu
 def test_lasym_jdotb_implicit_cpu_gpu_parity():
     inp = VmecInput.from_file(DATA_DIR / "input.up_down_asymmetric_tokamak")
     inp = dataclasses.replace(
@@ -344,7 +371,8 @@ def test_multigrid_auto_moves_state_across_policy_threshold(monkeypatch):
         ftol_array=np.asarray([1e-9, 1e-12]),
         niter_array=np.asarray([1000, 1000]),
     )
-    monkeypatch.setattr(device_policy, "GPU_MIN_ITERATION_WORK", 500)
+    monkeypatch.setattr(device_policy, "recommended_device",
+                        lambda res: "gpu" if device_policy.iteration_work(res) >= 500 else "cpu")
     seen = []
     solve_stage = multigrid._solve_stage
 
@@ -576,7 +604,8 @@ def test_free_boundary_multigrid_auto_relocates_every_carry(monkeypatch):
     inp = VmecInput.from_file(DATA_DIR / "input.cth_like_free_bdy_lasym_small")
     resolutions = [solver.resolution_from_input(inp, ns=ns) for ns in (7, 15)]
     work = [device_policy.iteration_work(resolution) for resolution in resolutions]
-    monkeypatch.setattr(device_policy, "GPU_MIN_ITERATION_WORK", sum(work) // 2)
+    monkeypatch.setattr(device_policy, "recommended_device",
+                        lambda res: "gpu" if device_policy.iteration_work(res) >= sum(work) // 2 else "cpu")
     # kp equal to the deck's toroidal grid: the mgrid angular-compatibility
     # rule (kp divisible by NZETA) must hold for the ladder to reach the
     # (mocked) stages at all.
@@ -866,6 +895,36 @@ def test_block_response_cpu_gpu_parity():
         )
 
 
+@pytest.mark.full
+@_requires_gpu
+def test_free_boundary_edge_response_cpu_gpu_parity():
+    """NESTOR's dense edge response is the same on the CPU and the GPU.
+
+    The response needs no equilibrium, so the initial guess serves.  Built
+    with ``jax.linearize`` on JAX 0.11 GPU builds, it is 5 % off here.
+    """
+    from vmex.core import freeboundary_implicit as fbi
+
+    inp = dataclasses.replace(
+        lasym_free_input(DATA_DIR).change_resolution(mpol=3, ntor=0, ntheta=10, nzeta=1),
+        ns_array=np.array([5]))
+    field = lasym_free_field()
+    params = im.params_from_input(inp)
+    responses = []
+    for device in (jax.devices("cpu")[0], _gpu()):
+        cfg = fbi.make_free_boundary_config(
+            inp, field, ns=5, device=device,
+            field_from_parameters=lambda c: dataclasses.replace(field, extcur=c))
+        with jax.default_device(device):
+            rt = im.runtime_from_params(params, cfg.implicit)
+            state = solver._initial_state(rt.setup)
+            responses.append(fbi._edge_response(
+                cfg, params, jnp.asarray(field.extcur), state, rt.rcon0, rt.zcon0))
+    for cpu, gpu in zip(*responses, strict=True):
+        cpu, gpu = np.asarray(cpu), np.asarray(gpu)
+        np.testing.assert_allclose(gpu, cpu, rtol=0.0, atol=1.0e-10 * np.abs(cpu).max())
+
+
 @_requires_gpu
 def test_implicit_grad_on_explicit_gpu_does_not_deadlock():
     """A GPU compile inside a GPU-dispatched callback hangs; the gradient must match CPU."""
@@ -964,7 +1023,10 @@ def test_second_gpu_runtime_profiles_preserve_values():
     for device in gpus[:2]:
         with jax.default_device(device):
             runtime = solver.prepare_runtime(inp, resolution)
-        assert {leaf.device for leaf in jax.tree.leaves(runtime)} == {device}
+        leaves = jax.tree.leaves(runtime)
+        # Loop-control counters such as max_iterations are host integers.
+        assert all(isinstance(leaf, (jax.Array, int)) for leaf in leaves)
+        assert {leaf.device for leaf in leaves if isinstance(leaf, jax.Array)} == {device}
         runtimes.append(runtime)
     assert np.any(np.asarray(runtimes[0].setup.icurv) != 0.0)
     for left, right in zip(

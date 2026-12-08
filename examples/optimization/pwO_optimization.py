@@ -185,6 +185,7 @@ monitor = opt.OptimizationMonitor()
 ### Run the optimization ######################################################
 
 seed_input = inp
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 report("seed", equilibrium)
 # Stages that share a boundary resolution and objective share ONE problem, as in
@@ -243,11 +244,13 @@ final_resolution = dict(ftol_array=np.array([FINAL_FTOL]), niter_array=np.array(
 final_equilibrium = equilibrium
 for ns in FINAL_NS:
     final_input = replace(inp, ns_array=np.array([ns]), **final_resolution)
+    print("Running the equilibrium solve")
     final_equilibrium = opt.solve_equilibrium(
         final_input, initial_state=final_equilibrium.solution,
         verbose=not ci_smoke, raise_on_max_iterations=True)
 
 # Matched NEO: the seed on the same radial grid, the same half-mesh surfaces.
+print("Running the equilibrium solve")
 seed_equilibrium = opt.solve_equilibrium(
     replace(seed_input, ns_array=np.array([FINAL_NS[-1]]), **final_resolution),
     verbose=False, raise_on_max_iterations=True)

@@ -66,6 +66,7 @@ reached only at ns = 257.
 
 ## Versions and limits
 
-VMEX 0.11.10 on JAX 0.11.2; DESC 0.17.3 on JAX 0.9.2 (DESC requires
+VMEX 0.11.10 on JAX 0.11.2; DESC 0.17.3 on JAX 0.9.2 (DESC 0.17.3 requires
 `jax<0.10`); VMEC++ 0.9.1; VMEC2000 at hiddenSymmetries `70c637a`. GVEC 1.5.0
 writes no `wout`, so it is not scored. The cross-code driver is out of tree.
+DESC 0.17.4 allows JAX up to 0.12.0.1.

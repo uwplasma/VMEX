@@ -1,4 +1,4 @@
-"""``vmex --turbulence``: a quick gyrokinetic look at a solved equilibrium.
+"""``vmex --turbulence``: a gyrokinetic look at a solved equilibrium.
 
 Samples one flux tube of a WOUT (default ``s = 0.5``, ``alpha = 0``) and runs
 `GKX <https://github.com/uwplasma/GKX>`_ (``pip install 'vmex[turbulence]'``)
@@ -251,24 +251,18 @@ def saturated_mean(t, q, *, t_start: float | None = None, batches: int = 8) -> t
 
 
 class _Stages:
-    """Print stage banners, elapsed time and a running ETA."""
+    """Print stage banners with the elapsed time (the nonlinear stage prints GKX's own estimate of the time left)."""
 
-    def __init__(self, emit, weights: dict[str, float]):
-        self.emit, self.weights, self.done, self.start = emit, weights, 0.0, time.perf_counter()
-        self.total = sum(weights.values())
+    def __init__(self, emit):
+        self.emit, self.start = emit, time.perf_counter()
         self.t_stage = self.start
 
-    def begin(self, key: str, text: str) -> None:
-        elapsed = time.perf_counter() - self.start
-        eta = ""
-        if self.done > 0:
-            eta = f", about {elapsed * (self.total - self.done) / self.done:.0f} s left"
-        self.emit(f" [{elapsed:6.1f} s{eta}] {text}")
-        self.t_stage, self.key = time.perf_counter(), key
+    def begin(self, text: str) -> None:
+        self.emit(f" [{time.perf_counter() - self.start:6.1f} s] {text}")
+        self.t_stage = time.perf_counter()
 
     def end(self, text: str = "") -> float:
         dt = time.perf_counter() - self.t_stage
-        self.done += self.weights[self.key]
         self.emit(f"          done in {dt:.1f} s{('  ' + text) if text else ''}")
         return dt
 
@@ -323,7 +317,7 @@ def settings_block(wout: Path, cfg: TurbulenceSettings, *, backend: str, out: Pa
         f"   box       : Lx = {lx:.1f}, Ly = {box['ly']:.1f} (ky_min = {cfg.ky_min:g}, y0 = {box['y0']:g}), "
         f"jtwist = {jt}" + ("" if box["jtwist"] is not None else " (GKX default rule)"),
         f"   grid      : Nx x Ny x Nz = {cfg.nx} x {cfg.ny} x {cfg.ntheta} ({cfg.nz} points per turn x {cfg.npol:g} turns), ions (Nl, Nm) = ({cfg.nl}, {cfg.nm})",
-        f"   time      : GKX CFL-controlled stepper, cap t_max = {cfg.t_max:g} a/v_ti; {stop}; {window}",
+        f"   time      : GKX CFL-controlled stepper, cap t_max = {cfg.t_max:g} a/v_ti (--turbulence-tmax); {stop}; {window}",
         f"   collisions: nu_i = {_NU_ION:g}; hypercollisions on; k_perp hyperdiffusion D = {cfg.d_hyper:g} "
         "(normalized to the grid cutoff)",
         f"   output    : {out}",
@@ -347,11 +341,12 @@ def run_turbulence(wout_path: Path, outdir: Path, cfg: TurbulenceSettings = Turb
 def _run(wout_path: Path, outdir: Path, cfg: TurbulenceSettings, emit) -> dict:
     import dataclasses
 
-    from gkx.config import TimeConfig
-
     from .turbulence import gk_fieldline_geometry_from_wout
 
     gkx = _gkx()
+    from gkx.config import TimeConfig
+    from gkx.core_grid import build_spectral_grid
+    from gkx.runtime import run_runtime_linear
     import jax
 
     wout_path = Path(wout_path).resolve()
@@ -359,9 +354,9 @@ def _run(wout_path: Path, outdir: Path, cfg: TurbulenceSettings, emit) -> dict:
     outdir.mkdir(parents=True, exist_ok=True)
     label = wout_path.stem.removeprefix("wout_")
     out = Path(cfg.out) if cfg.out else outdir / f"{label}_turbulence.out.nc"
-    stages = _Stages(emit, {"geom": 1.0, "scan": 3.0, "mode": 1.0, "nl": 6.0})
+    stages = _Stages(emit)
 
-    stages.begin("geom", "Sampling field-line geometry")
+    stages.begin("Sampling field-line geometry")
     geom = {k: v if isinstance(v, dict) else np.asarray(v) for k, v in gk_fieldline_geometry_from_wout(
         wout_path, s=cfg.s, alpha=cfg.alpha, ntheta=128, equal_arc=False).items()}
     stages.end(f"q={float(geom['q']):.3f}, s_hat={float(geom['s_hat']):.3f}")
@@ -386,19 +381,20 @@ def _run(wout_path: Path, outdir: Path, cfg: TurbulenceSettings, emit) -> dict:
     ky = ky_grid(cfg)
     lin_nm = _ELECTRON_MOMENTS[1] if cfg.kinetic_electrons else max(cfg.nm, 8)
     lin_nl = max(cfg.nl, 4)
-    stages.begin("scan", f"Linear ky scan ({ky.size} points)")
+    stages.begin(f"Linear ky scan ({ky.size} points)")
     with _gkx_warnings(emit):
         scan = gkx.scan(lin_case, ky, Nl=lin_nl, Nm=lin_nm)
     gamma, omega = np.asarray(scan.gamma, float), np.asarray(scan.omega, float)
     ipk = int(np.nanargmax(gamma))
     stages.end(f"peak gamma={gamma[ipk]:.4f} at ky={ky[ipk]:.3g} (omega={omega[ipk]:.4f})")
 
-    stages.begin("mode", f"Linear eigenfunction at ky={ky[ipk]:.3g}")
+    stages.begin(f"Linear eigenfunction at ky={ky[ipk]:.3g}")
     with _gkx_warnings(emit):
-        mode = gkx.run_runtime_linear(lin_case, ky_target=float(ky[ipk]), Nl=lin_nl, Nm=lin_nm)
+        mode = run_runtime_linear(lin_case, ky_target=float(ky[ipk]), Nl=lin_nl, Nm=lin_nm)
     stages.end(f"gamma={float(mode.gamma):.4f}")
 
-    stages.begin("nl", f"Nonlinear run to saturation or t={cfg.t_max:g}")
+    stages.begin(f"Nonlinear run to saturation or t={cfg.t_max:g}: the longest stage, its cost grows with t_max "
+                 "(--turbulence-tmax); GKX estimates the time left after its first chunk")
     with _gkx_warnings(emit):
         try:  # GKX >= the progress reporter (GKX #495); older GKX gets its raw status lines
             from gkx.workflows.runtime.chunks import ProgressReporter
@@ -409,7 +405,7 @@ def _run(wout_path: Path, outdir: Path, cfg: TurbulenceSettings, emit) -> dict:
         nl = gkx.solve(nl_case, Nl=cfg.nl, Nm=_ELECTRON_MOMENTS[1] if cfg.kinetic_electrons else cfg.nm, return_state=True, status_callback=rep)
         if hasattr(rep, "finish"):  # summary line and Q(t) / Q(ky) plots next to the output file
             rep.finish(nl, plot=str(out).removesuffix(".out.nc").removesuffix(".nc"),
-                       ky=np.asarray(gkx.build_spectral_grid(nl_case.grid).ky))
+                       ky=np.asarray(build_spectral_grid(nl_case.grid).ky))
     d = nl.diagnostics
     t = np.asarray(d.t, float)
     # GKX's own decision (window, mean, SEM, status); the last half of the run when it made none.
@@ -442,7 +438,7 @@ def _run(wout_path: Path, outdir: Path, cfg: TurbulenceSettings, emit) -> dict:
         "status": status, "saturation": nl.saturation, "output": str(out),
         "steps": int(getattr(nl.diagnostics, "n_steps", 0) or 0), "wall_time_s": time.perf_counter() - stages.start,
     }
-    grid = gkx.build_spectral_grid(nl_case.grid)
+    grid = build_spectral_grid(nl_case.grid)
     written = plot_turbulence(summary, geom, mode, nl, np.asarray(grid.ky), outdir, name=label)
     path = outdir / f"{label}_turbulence.json"
     path.write_text(json.dumps(summary, indent=2, default=str) + "\n")

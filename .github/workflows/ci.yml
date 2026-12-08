@@ -5,8 +5,8 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  # The manifest parity lanes and the combined coverage gate are too heavy to
-  # repeat on every pull-request push. They run on main, nightly and on demand.
+  # Pull requests run the fast manifest selection, including CLI and solver
+  # input contracts. The full parity matrix runs on main, nightly and dispatch.
   schedule:
     - cron: "17 7 * * *"
   workflow_dispatch:
@@ -92,7 +92,7 @@ jobs:
         name: Select the parity lanes this change needs
         shell: bash
         env:
-          ALL: '[{"lane":"c2-mirror-eq","selector":"pr-parity-c2","parallel":"-n 4","serial":"pr-mirror-equilibrium","serial_parallel":""},{"lane":"misc-a-core","selector":"pr-examples pr-external pr-full-only pr-gradient-fd pr-parity-a2 pr-parity-b","parallel":"-n 4"},{"lane":"c6-gradient","selector":"pr-parity-c6 pr-gradient","parallel":"-n 4"},{"lane":"c3-c7","selector":"pr-parity-c3 pr-parity-c7","parallel":"-n 4"},{"lane":"a-free-c5","selector":"pr-parity-c5 pr-parity-e","parallel":"-n 4","serial":"pr-parity-a1","serial_parallel":"-n 2"},{"lane":"c4-mirror-spline","selector":"pr-parity-c4 pr-parity-f","parallel":"-n 4","serial":"pr-mirror-spline","serial_parallel":""},{"lane":"c1-d-mirror-field","selector":"pr-parity-c1 pr-parity-d","parallel":"-n 4","serial":"pr-mirror-field","serial_parallel":""}]'
+          ALL: '[{"lane":"c2-mirror-eq","selector":"pr-parity-c2","parallel":"-n 4","serial":"pr-mirror-equilibrium","serial_parallel":""},{"lane":"misc-a-core","selector":"pr-examples pr-external pr-full-only pr-gradient-fd pr-parity-a2 pr-parity-b pr-parity-e","parallel":"-n 4"},{"lane":"c6-gradient","selector":"pr-parity-c6 pr-gradient","parallel":"-n 4"},{"lane":"c3-c7","selector":"pr-parity-c3 pr-parity-c7","parallel":"-n 4"},{"lane":"a-free","selector":"pr-parity-a1","parallel":"-n 2"},{"lane":"c4-c5-mirror-spline","selector":"pr-parity-c4 pr-parity-c5 pr-parity-f","parallel":"-n 4","serial":"pr-mirror-spline","serial_parallel":""},{"lane":"c1-d-mirror-field","selector":"pr-parity-c1 pr-parity-d","parallel":"-n 4","serial":"pr-mirror-field","serial_parallel":""}]'
         run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             git diff --name-only -z "origin/${GITHUB_BASE_REF}...HEAD" |
@@ -230,8 +230,9 @@ jobs:
     runs-on: *runner
     # Real polish and free-boundary adjoint solves run in Nightly. Keep the
     # PR partition bounded; a timeout is a failure, never a passing benchmark.
-    # Seven lanes of 10-12 warm minutes each (2026-10-15); a cold compilation
-    # cache roughly doubles a lane.
+    # Hosted runners land on several CPU models and the compilation cache is
+    # per CPU, so lanes are sized on a cold cache on the slowest model (an
+    # AMD EPYC 7763): about 25 minutes at most, 6-15 warm.
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -252,8 +253,7 @@ jobs:
           venv-path: ${{ runner.temp }}/venv
       - name: Install
         run: |
-          # AGNI is pinned to a commit of its main branch; the stability extra's
-          # PyPI floor (agnimhd 0.3.1) is the release the code also supports.
+          # AGNI is installed at a fixed commit of its main branch.
           uv pip install ".[coils,turbulence,freeb,neoclassical,stability]" pytest pytest-cov pytest-xdist \
             "agnimhd @ git+https://github.com/rahulgaur104/AGNI@8ce24d787b8737db3e17631670ec5d3144522d38"
       - name: Add XLA compile headroom

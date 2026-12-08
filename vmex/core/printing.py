@@ -32,7 +32,7 @@ FORCE_ITERATIONS_BANNER = (
 
 def _fortran_positional(value: float) -> str:
     """One double in Fortran list-directed style: 17 significant digits,
-    positional (no exponent), signed zero preserved — the gfortran
+    positional (no exponent), signed zero preserved, the gfortran
     ``WRITE(*,*)`` rendering of the axis coefficients."""
     value = float(value)
     if value == 0.0:
@@ -96,7 +96,7 @@ def compile_notice(ns: int, *, lane: str | None = None,
     the multigrid compile-overlap thread.  ``lane`` tags the free-boundary
     lanes (entry iteration, pre-vacuum loop, NESTOR full/skip updates,
     vacuum turn-on, steady vacuum loop), which compile as several distinct
-    programs per rung — a large-grid free run pauses several times, and a
+    programs per rung, a large-grid free run pauses several times, and a
     file-redirected cluster log must show which program each pause builds.
     """
     suffix = " (prefetched)" if prefetched else ""
@@ -221,7 +221,7 @@ def force_error_rows(
     as ``final`` for a single-state report.  ``window`` appends the flux
     window the volume averages cover, because a volume average over the
     whole domain is dominated by the coordinate-singular axis and the edge.
-    A ``nan`` prints as ``n/a`` — the Panici ratio is undefined in vacuum
+    A ``nan`` prints as ``n/a``. The Panici ratio is undefined in vacuum
     and a floored stand-in would read as a real measurement.
     """
     rows = [_measure_row(label, initial, final) for label, initial, final in measures]
@@ -247,8 +247,8 @@ def polish_certificate_summary(
     CERTIFIED``, ``FAILED``); ``failed_checks`` names each independent check
     that rejected the state so a failure is diagnosable from the console
     alone.  ``measures`` carries the non-saturating quantities that make the
-    ``eps_F`` pair readable — the dimensional ``<|F|>`` and the
-    volume-averaged normalizations — and is printed under an explicit
+    ``eps_F`` pair readable, the dimensional ``<|F|>`` and the
+    volume-averaged normalizations, and is printed under an explicit
     statement of the ``eps_F`` ceiling.  ``tolerance=None`` omits the
     tolerance when ``eps_F`` is reported but not the acceptance test.
     """

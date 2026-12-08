@@ -24,7 +24,7 @@ or as a spline:
 ```
 
 `PRES_SCALE` multiplies either representation, so profile *shape* and
-*amplitude* stay separate — beta scans ramp `PRES_SCALE` and keep `AM`
+*amplitude* stay separate, beta scans ramp `PRES_SCALE` and keep `AM`
 fixed (`examples/finite_beta_scan.py`).
 
 ## Current or iota (`NCURR`)
@@ -42,9 +42,10 @@ fixed (`examples/finite_beta_scan.py`).
   AI = 0.9  -0.65                ! iota(s) = AI(0) + AI(1)*s + ...
 ```
 
-Both accept the `cubic_spline` form with `AC_AUX_S/AC_AUX_F` and
-`AI_AUX_S/AI_AUX_F`. At `NCURR=1` the transform is an output — read `iotaf`
-from the wout.
+Splines use `AI_AUX_S/AI_AUX_F` with `PIOTA_TYPE = 'cubic_spline'`, and
+`AC_AUX_S/AC_AUX_F` with `PCURR_TYPE = 'cubic_spline_ip'` (`I'`) or
+`'cubic_spline_i'` (`I`). At `NCURR=1` the transform is an output: read
+`iotaf` from the wout.
 
 ## Same equilibrium, both representations
 
@@ -57,19 +58,18 @@ spline profiles and shows they agree:
 
 ## Pitfalls
 
-- **`SPRES_PED`** — pressure pedestal location: pressure is held constant
-  for `s > SPRES_PED`. The default 1.0 disables it; a stale value from a
-  copied deck silently flattens your edge pressure.
-- **`BLOAT`** — expands the pressure and current profile domain (`x = min(|s BLOAT|, 1)`; iota is not affected, as in VMEC2000); nonzero values
-  change where profiles are evaluated. Leave at 1.0 unless you are matching
-  a VMEC2000 run that used it.
+- **`SPRES_PED`**. Pressure is held constant for `s > SPRES_PED`. The
+  default 1.0 disables it; a stale value silently flattens the edge pressure.
+- **`BLOAT`**. Rescales where the pressure and current profiles are
+  evaluated (`x = min(|s BLOAT|, 1)`; iota is not affected, as in VMEC2000).
+  Leave it at 1.0 unless you are matching a VMEC2000 run that used it.
 - **Ascending coefficients.** `AM/AC/AI` are ascending powers of `s`
   (`AM(0)` the axis value), matching VMEC2000 and simsopt
   `ProfilePolynomial`.
 - **Spline knots trim at the first non-increasing entry.** Following
   VMEC2000 `profile_functions.f`, the `*_AUX_S` vector is cut to its
   strictly increasing leading segment (unset entries default to -1), so a
-  mis-ordered knot silently shortens the profile — check the parsed
+  mis-ordered knot silently shortens the profile, check the parsed
   {class}`~vmex.core.input.VmecInput` if a spline looks truncated.
 
 `sum_atan` is available for `PCURR_TYPE` and `PIOTA_TYPE` (VMEC2000 offers it
@@ -82,12 +82,13 @@ f(x) = c_0 + \frac{2}{\pi}\sum_{k=0}^{4} c_{1+4k}
 $$
 
 using `AC[0:21]` or `AI[0:21]`. Each group of four is an amplitude, a scale,
-and the two exponents, so one group already gives a tunable edge-localized
-step — the shape used for tokamak-like current profiles that rise sharply
-near the boundary. At `x >= 1` VMEC2000 substitutes the hardcoded sum
-$c_0 + c_1 + c_5 + c_9 + c_{13} + c_{17}$, which is the limit only when the
-scales and the $(1-x)$ exponents are positive; vmex reproduces that as
-written.
+and two exponents. One group gives a tunable step near the edge for
+tokamak-like current profiles that rise sharply there. At `x >= 1`, VMEX
+takes the limit of each arctangent as `x` approaches 1 from below. For a
+scale $s$ and an exponent $q$ of $(1-x)$, the limit is
+$\operatorname{sign}(s)\pi/2$ for $q>0$, $\arctan(s)$ for $q=0$, and $0$
+for $q<0$. With positive scales and positive edge exponents, this gives
+the same sum of amplitudes plus $c_0$ as VMEC2000.
 
 vmex implements every parameterization VMEC2000 offers: ten for
 `PMASS_TYPE`, seven for `PIOTA_TYPE`, seventeen for `PCURR_TYPE`. A name

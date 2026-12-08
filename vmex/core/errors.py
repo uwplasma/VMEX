@@ -14,6 +14,8 @@ VMEC2000 counterpart: the ``ier_flag`` error codes defined in
 
 from __future__ import annotations
 
+import sys
+import threading
 from dataclasses import dataclass
 
 # VMEC2000 ier_flag values (Sources/General/vmec_params.f).
@@ -76,8 +78,8 @@ class VmecError(Exception):
     def __post_init__(self) -> None:
         super().__init__(self.message)
 
-    def __str__(self) -> str:  # pragma: no cover - trivial
-        return self.message
+    def __str__(self) -> str:
+        return f"{self.message}\nHINT: {self.hint}" if self.hint else self.message
 
 
 @dataclass
@@ -218,8 +220,8 @@ class AdjointSolveError(VmecNumericalError):
     Raised by the reverse pass of :func:`vmex.core.implicit.solve_implicit`
     (and the multi-RHS pullback) when the GCROT(m, k) adjoint solve exhausts
     its budget with a residual above the acceptance threshold.  An
-    unconverged adjoint is a *silently wrong* gradient — plausible magnitude,
-    wrong value — so it is never returned: host-eager reverse passes raise
+    unconverged adjoint is a *silently wrong* gradient, plausible magnitude,
+    wrong value, so it is never returned: host-eager reverse passes raise
     this typed error; traced reverse passes (a ``jax.jit`` around the whole
     gradient) NaN-poison the adjoint instead, which the optimize drivers'
     finite-gradient guards catch.
@@ -296,3 +298,32 @@ class MgridNotFoundError(VmecError):
 
     ier_flag: int = INPUT_ERROR_FLAG
     path: str = ""
+
+
+_NOTICED: set[str] = set()
+_NOTICE_LOCK = threading.Lock()
+
+_COMPILE_FALLBACK = ("VMEX could not use a cached or ahead-of-time compiled solver lane ({}); "
+                     "the solve continues by compiling it, with identical results")
+
+
+def caller_level() -> int:
+    """``stacklevel`` that points a warning, raised by the calling function, at the first frame outside vmex."""
+    frame, level = sys._getframe(1), 1
+    while frame.f_back is not None and frame.f_globals.get("__name__", "").startswith("vmex."):
+        frame, level = frame.f_back, level + 1
+    return level
+
+
+def notice_once(key: str, message: str) -> None:
+    """Print an informational message once per process about a runtime fallback."""
+    with _NOTICE_LOCK:
+        if key in _NOTICED:
+            return
+        _NOTICED.add(key)
+    print(f"VMEX: {message}")
+
+
+def notice_compile_fallback(error: BaseException) -> None:
+    """Say once per process that a compiled lane was replaced by compiling on demand, and why."""
+    notice_once("compile-fallback", _COMPILE_FALLBACK.format(f"{type(error).__name__}: {error}"))

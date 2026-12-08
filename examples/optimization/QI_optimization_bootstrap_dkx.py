@@ -5,7 +5,7 @@ QI_optimization_bootstrap.py with the drift-kinetic current in place of Redl.
 The seed is made self-consistent by the cheap Redl Picard loop; the
 optimization then varies the boundary and a current spline with DKX's kinetic
 mismatch row (dkx.bootstrap.KineticBootstrapMismatch, the Redl f_boot form
-with DKX's <j.B>; pip install "dkx>=2.12.0") on a few kinetic surfaces, so the
+with DKX's <j.B>; pip install "vmex[neoclassical]") on a few kinetic surfaces, so the
 current the optimizer certifies is the kinetic one. Redl and DKX <j.B> are
 printed side by side at the seed and the optimum.
 
@@ -129,6 +129,7 @@ inp = replace(inp, rbc=rbc, zbs=zbs, delt=0.5, pmass_type="power_series", am=am,
               pcurr_type="power_series", ac=ac, curtor=0.0)
 
 # One seed solve calibrates the profile amplitude to the requested beta.
+print("Running the equilibrium solve")
 seed = opt.solve_equilibrium(inp)
 profile_scale = TARGET_BETA / float(seed.wout.betatotal)
 n0 *= profile_scale ** (1 / 3)
@@ -146,18 +147,6 @@ picard = self_consistent_bootstrap(inp, profiles, 0, n_iter=PICARD_ITERATIONS,
 inp, equilibrium = picard.input, picard.equilibrium
 
 ### Set up the objective ######################################################
-
-def iota_floor(equilibrium_state, solver_context):
-    """Hinge on the profile minimum of |iota|: a mean target can hide a near-zero surface."""
-    return jnp.maximum(
-        IOTA_FLOOR - opt.min_abs_iota(equilibrium_state, solver_context), 0.0)
-
-
-def mirror_excess(equilibrium_state, solver_context):
-    """Hinge on the mirror ratio above its limit; zero while the limit holds."""
-    return jnp.maximum(
-        opt.mirror_ratio(equilibrium_state, solver_context) - MIRROR_LIMIT, 0.0)
-
 
 def redl_j_dot_B(equilibrium_state, solver_context):
     """Redl <j.B> on SURFACES in MA T/m^2, the units of DKX's mismatch=False row."""
@@ -192,8 +181,8 @@ qi = ConstructedQIResidual(SURFACES, **QI_OPTIONS)
 objective_function_terms = [
     (qi, 0.0, 10.0), (kinetic, 0.0, 1.0),
     (opt.aspect_ratio, ASPECT_TARGET, 0.005),
-    (iota_floor, 0.0, 10.0),
-    (mirror_excess, 0.0, 10.0),
+    (opt.min_abs_iota, opt.at_least(IOTA_FLOOR), 10.0),
+    (opt.mirror_ratio, opt.at_most(MIRROR_LIMIT), 10.0),
     (opt.volume_average_beta, TARGET_BETA, BETA_WEIGHT),
 ]
 
@@ -241,6 +230,7 @@ for max_mode, max_nfev, n_spline in zip(MAX_MODES, MAX_NFEV, N_CURRENT_SPLINE):
 # on a finer radial grid to a tighter tolerance and quote that.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
 

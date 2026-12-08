@@ -108,6 +108,7 @@ if ci_smoke:
 ### Set up the equilibrium ####################################################
 
 inp = replace(vj.VmecInput.from_file(INPUT_FILE), **STAGE_OVERRIDES)
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 state0, rt0 = equilibrium.solution, equilibrium.solver_context
 
@@ -224,6 +225,7 @@ def monitor_y(intermediate_result):
 
 
 evaluation_costs = []
+print("Starting optimization")
 result = minimize(
     value_and_gradient, np.zeros_like(x0), jac=True, method="L-BFGS-B",
     bounds=[(-MAX_PARAMETER_CHANGE, MAX_PARAMETER_CHANGE)] * x0.size,

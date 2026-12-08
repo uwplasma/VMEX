@@ -41,7 +41,7 @@ REFERENCE_NS = [51, 101, 201]
 REFERENCE_MODES = [(2, 2), (8, 8), (12, 12)]     # mnmax 8, 128, 288
 REFERENCE_LANES = ("multigrid", "single_cli")
 REFERENCE_FREE_NS = [15, 25, 51]
-REFERENCE_HIGH_MODE = (51, 19, 14)               # mnmax 537 > GPU_MAX_SPECTRAL_MODES
+REFERENCE_HIGH_MODE = (51, 19, 14)               # mnmax 537 > FFT_SYNTHESIS_MODES: FFT synthesis
 
 TRIDIAG_NS = [16, 35, 75, 151, 301, 601]
 TRIDIAG_NCOLS = [30, 150, 600, 2400]

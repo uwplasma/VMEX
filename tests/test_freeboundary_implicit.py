@@ -29,7 +29,7 @@ from vmex.core.freeboundary_implicit import (
 from vmex.core import freeboundary_implicit as fbi
 from vmex.core.freeboundary import solve_free_boundary
 from vmex.core.errors import (
-    AdjointSolveError, VmecConvergenceError, VmecJacobianError)
+    AdjointSolveError, VmecConvergenceError, VmecInputError, VmecJacobianError)
 
 
 DATA = Path(__file__).resolve().parents[1] / "examples" / "data"
@@ -117,6 +117,53 @@ def test_axisymmetric_cold_solve_converges_at_any_nzeta():
     assert not np.any(wout_from_state(
         inp=inp, state=result.state, fsqr=result.fsqr, fsqz=result.fsqz,
         fsql=result.fsql, vacuum_output=result.vacuum).xn_nyq)
+
+
+def test_lasym_free_boundary_under_the_implicit_hold_keeps_the_vmec2000_root():
+    """A free-boundary run releases the lasym m = 1, n = 0 entry as VMEC2000 ``residue.f90`` does.
+
+    The implicit lanes hold the m = 1 constrained family on the guess
+    (``HOLD_M1``); at fixed boundary that is a gauge choice.  Held at free
+    boundary, the edge stays on the input's ``RBS(0,1) - ZBC(0,1)`` and the
+    root moves by 1.3e-5 (edge m = 1 coefficients); on the shipped up-down
+    asymmetric PF-coil tokamak (ns 16, mpol 8) the iteration stalls.
+    """
+    from vmex.core.solver import HOLD_M1
+
+    inp = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]))
+    field, results = lasym_free_field(), []
+    for hold in (False, True):
+        token = HOLD_M1.set(hold)
+        try:
+            results.append(solve_free_boundary(inp, external_field=field, ftol=1.0e-11, max_iterations=4000))
+        finally:
+            HOLD_M1.reset(token)
+    plain, held = (np.asarray(r.state.Z_cos) for r in results)
+    assert abs(plain[-1, 1]) > 1.0e-6  # the edge left the guess's R- = 1e-4 ...
+    np.testing.assert_allclose(held, plain, rtol=0, atol=1.0e-12)  # ... in both lanes
+    # VMEC2000 on the same deck and generated mgrid, ns 8, ftol 1e-11: edge zmnc(m=0),
+    # rmns(m=1), zmnc(m=1), rmnc(m=0) and the axis zmnc(m=0).
+    r = results[1]
+    xm = np.asarray(r.xm)
+    k0, k1 = int(np.flatnonzero(xm == 0)[0]), int(np.flatnonzero(xm == 1)[0])
+    got = [np.asarray(r.zmnc)[-1, k0], np.asarray(r.rmns)[-1, k1], np.asarray(r.zmnc)[-1, k1],
+           np.asarray(r.rmnc)[-1, k0], np.asarray(r.zmnc)[0, k0]]
+    vmec2000 = [4.0508437644753e-3, -6.840914830186e-4, -6.953288829707e-4, 1.6040238847235, 3.39631030408e-3]
+    np.testing.assert_allclose(got, vmec2000, rtol=0, atol=1.0e-11)
+
+
+def test_fixed_boundary_implicit_solve_holds_the_n0_entry():
+    """The fixed-boundary solve holds the asymmetric m = 1, n = 0 entry on its guess."""
+    inp = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]), lfreeb=False)
+    state = im.solve_implicit(im.params_from_input(inp), im.make_config(inp, ftol=1.0e-11, max_iterations=3000))
+    assert np.max(np.abs(np.asarray(state.Z_cos)[:, 1])) < 1.0e-15
+
+
+def test_fixed_boundary_implicit_solve_rejects_free_boundary_without_mgrid():
+    deck = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]), lfreeb=True)
+    with pytest.raises(VmecInputError) as err:
+        im.solve_implicit(im.params_from_input(deck), im.make_config(deck, ftol=1.0e-11, max_iterations=3000))
+    assert "solve_free_boundary" in err.value.hint and "lfreeb=False" in err.value.hint
 
 
 def test_free_boundary_config_rejects_fixed_boundary_input():
@@ -497,7 +544,7 @@ def test_traced_adjoint_linearizes_inside_an_outer_jit(monkeypatch):
     monkeypatch.setattr(fbi, "_projected_residual", lambda *_args, **_kwargs: residual)
     monkeypatch.setattr(im, "_dof_projector", lambda *_args: (lambda tree: tree))
     monkeypatch.setattr(im, "runtime_from_params", lambda p, _cfg: p)
-    monkeypatch.setattr(im, "_held", lambda state, _p: state)
+    monkeypatch.setattr(im, "_held", lambda state, _p, **_: state)
     cfg = SimpleNamespace(
         implicit=SimpleNamespace(adjoint_tol=1e-12, adjoint_gcrot_m=2,
                                  adjoint_gcrot_k=1, adjoint_maxiter=10),
@@ -664,7 +711,7 @@ def test_traced_pullback_runs_the_host_schur_lane(monkeypatch):
     monkeypatch.setattr(fbi, "_host_boundary_schur_adjoint", schur)
     monkeypatch.setattr(im, "_dof_projector", lambda *_args: (lambda x: x.at[2].set(0.)))
     monkeypatch.setattr(im, "runtime_from_params", lambda p, _cfg: p)
-    monkeypatch.setattr(im, "_held", lambda state, p: state.at[2].set(p**2))
+    monkeypatch.setattr(im, "_held", lambda state, p, **_: state.at[2].set(p**2))
     saved = (jnp.asarray(0.5), jnp.asarray(0.25), jnp.asarray([2., 3., 0.25]),
              None, None, None)
     bar = jnp.asarray([1., -2., 3.])
@@ -679,7 +726,8 @@ def test_traced_pullback_runs_the_host_schur_lane(monkeypatch):
     monkeypatch.setattr(fbi, "_host_boundary_schur_adjoint",
                         lambda *_a, **_k: (_ for _ in ()).throw(failure))
     with pytest.raises(Exception, match="AdjointSolveError: stalled"):
-        jax.jit(lambda value: fbi._solve_bwd_impl(cfg, saved, value))(2.0 * bar)
+        # Blocks: an accelerator dispatches asynchronously and raises on use.
+        jax.block_until_ready(jax.jit(lambda value: fbi._solve_bwd_impl(cfg, saved, value))(2.0 * bar))
     assert im._HOST_ERROR == [failure]
     im._HOST_ERROR.clear()
 
@@ -710,7 +758,7 @@ def test_unplaced_config_on_an_accelerator_names_the_default_device(monkeypatch)
     inp = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]))
     field = lasym_free_field()
     monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
-    monkeypatch.setattr(fbi, "resolve_implicit_device", lambda *_a: None)
+    monkeypatch.setattr(fbi, "free_boundary_devices", lambda *_a: (None, None))
     for device in (None, "auto"):
         cfg = make_free_boundary_config(inp, field, ns=8, device=device)
         assert cfg.implicit.device == next(iter(jnp.zeros(()).devices()))
@@ -1143,6 +1191,7 @@ def _toy_anchor(monkeypatch, *, jacobian_sign=1.0, refine_tol=1.0e-10):
     monkeypatch.setattr(fbi, "_anchor_factor", lambda *_a, **_k: "factors")
     monkeypatch.setattr(fbi, "_anchor_coupling", lambda *_a, **_k: "coupling")
     monkeypatch.setattr(fbi, "_edge_response", response)
+    monkeypatch.setattr(fbi, "_FREE_LAST_BULK", {})
 
     def run(patient=True):
         return fbi._anchor_root(cfg, im.params_from_input(inp), field.extcur,
@@ -1166,6 +1215,12 @@ def test_newton_anchor_lands_on_the_root_and_reports_what_it_did(
         rtol=0.0, atol=1.0e-12)
     assert report.displacement > 0.0
     assert "[vmex anchor] step 1" in capsys.readouterr().out
+
+    # The next anchor of this config starts from that preconditioner, the only one kept.
+    assert list(fbi._FREE_LAST_BULK) == [cfg]
+    calls.update(response=0, factor=0)
+    _, report = run()
+    assert report.certified and report.factorizations == 0 and calls["factor"] == 0
 
     # A stale factorization is rebuilt before the next step.
     monkeypatch.setattr(fbi, "_ANCHOR_REFACTOR_KRYLOV", 0)
@@ -1989,3 +2044,56 @@ def test_anchor_factor_backends_invert_the_scaled_bulk_bands(block_factor):
         np.testing.assert_allclose(
             np.asarray(got).ravel(), np.linalg.solve(matrix, rhs.ravel()),
             rtol=1.0e-10, atol=1.0e-12)
+
+
+def test_auto_gpu_gradient_returns_input_cotangents_on_the_config_device():
+    """Inputs used beside the solved state get one cotangent device.
+
+    The GPU sibling's adjoint returns cotangents on the GPU; an objective that
+    also uses the coil parameters with the returned CPU state adds a CPU
+    cotangent to them, which failed with "incompatible devices" in the
+    free-boundary single-stage examples on a GPU host.  A second host device
+    stands in for the GPU.
+    """
+    home, *others = jax.devices("cpu")
+    gpu = ([d for d in jax.devices() if d.platform == "gpu"] or others or [None])[0]
+    if gpu is None:
+        pytest.skip("needs a GPU or two host devices (--xla_force_host_platform_device_count=2)")
+
+    @jax.custom_vjp
+    def solve(u):
+        return jax.device_put(2.0 * u, gpu)
+
+    solve.defvjp(lambda u: (solve(u), None), lambda _, ct: (jax.device_put(2.0 * ct, gpu),))
+    sibling = SimpleNamespace(concrete=None, implicit=SimpleNamespace(device=gpu))
+    cfg = type("Auto", (), {"concrete": sibling, "implicit": SimpleNamespace(device=home)})()
+    placed = fbi._auto_placed(lambda u, _field, c: solve(u))
+    runtime = jax.device_put(jnp.ones(3), home)
+    value, grad = jax.value_and_grad(
+        lambda u: jnp.sum(jax.jit(jnp.multiply)(placed(u, None, cfg), runtime) + u))(jnp.ones(3))
+    assert value == 9.0 and list(grad.devices()) == [home]
+    np.testing.assert_array_equal(grad, 3.0)
+
+
+def test_host_solve_runs_on_the_config_device():
+    """The forward solve meets the pinned field on ``cfg.implicit.device``.
+
+    On a GPU host the forward solve's own ``auto`` choice is the GPU while the
+    field is pinned to the configuration's CPU; an outer context on a second
+    host device stands in for that choice.
+    """
+    cpus = jax.devices("cpu")
+    if len(cpus) < 2:
+        pytest.skip("needs two host devices (--xla_force_host_platform_device_count=2)")
+    inp = dataclasses.replace(
+        lasym_free_input(DATA).change_resolution(mpol=3, ntor=0, ntheta=10, nzeta=1),
+        ns_array=np.array([5]), ftol_array=np.array([1.0e-6]), niter_array=np.array([400]))
+    field = lasym_free_field()
+    cfg = make_free_boundary_config(
+        inp, field, ns=5, ftol=1.0e-6, max_iterations=400, refine_tol=np.inf,
+        field_from_parameters=lambda current: dataclasses.replace(field, extcur=current),
+        device=cpus[0])
+    with jax.default_device(cpus[1]):
+        state, *_ = fbi._host_solve_and_mask_impl(
+            cfg, jax.tree.map(np.asarray, im.params_from_input(inp)), np.asarray(field.extcur))
+    assert np.all(np.isfinite(state.R_cos))

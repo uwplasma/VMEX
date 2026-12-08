@@ -355,10 +355,11 @@ def test_cth_fixture_below_onset_and_bit_identical(cth_vacuum_inputs, monkeypatc
         )
 
 
-def test_solver_dataclass_unchanged():
-    """The public surface is untouched: same signature, same closures."""
-    fields = {f.name for f in dataclasses.fields(V.VacuumSolver)}
-    assert fields == {"basis", "signgs", "full", "skip", "assemble"}
+def test_solver_dataclass_positional_signature_unchanged():
+    """Existing closures retain their constructor positions."""
+    assert V.VacuumSolver.__match_args__ == ("basis", "signgs", "full", "skip", "assemble")
+
+
 @pytest.mark.parametrize("include_kernel", [False, True])
 def test_analytic_mode_projection_boundary_derivative(cth_vacuum_inputs, include_kernel):
     """Signed Fourier projection retains the boundary response in both lanes."""

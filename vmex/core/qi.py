@@ -249,13 +249,13 @@ def quasi_isodynamic_residual(
     - **branch width variance** (``branch_width_weight``): each field line is
       split at its ``|B|`` minimum, both branches are made monotone with a
       running maximum, and the (smooth) level-crossing distances of the two
-      branches are summed — the trapped-well bounce width, whose variance
+      branches are summed, the trapped-well bounce width, whose variance
       over ``alpha`` is the classic omnigenity error.
     - **profile consistency** (``profile_weight``): small penalty on the
       variance of ``bnorm`` itself over ``alpha`` at fixed ``phi``, which
       keeps degenerate QH-like candidates from gaming the width terms.
     - **branch-shuffle profile** (``shuffle_profile_weight``): the "squash and
-      shuffle" comparison — each well's branch crossings are shifted so every
+      shuffle" comparison, each well's branch crossings are shifted so every
       field line has the *mean* bounce width, the shuffled well is
       reinterpolated onto the original grid and compared pointwise to the
       original ``bnorm`` (the closest smooth analogue of Goodman et al.'s
@@ -334,15 +334,9 @@ def boozer_modes_from_wout(
     Returns ``{bmnc_b, bmns_b, xm_b, xn_b, iota_b, nfp, s_b}`` with the
     spectra shaped ``(nsurf, nmodes)``. ``bmns_b`` is zero for symmetric
     equilibria and contains the independent sine spectrum for ``lasym``.
-
-    ``booz_xform_jax`` is an optional dependency (soft import).
     """
-    try:
-        from booz_xform_jax import Booz_xform
-    except Exception as exc:  # pragma: no cover - optional dependency
-        raise ImportError(
-            "Boozer-based objectives require booz_xform_jax; "
-            "run `pip install booz_xform_jax`.") from exc
+    from booz_xform_jax import Booz_xform
+
     from .optimize import Equilibrium  # lazy: optimize re-exports this module
 
     if isinstance(wout, Equilibrium):

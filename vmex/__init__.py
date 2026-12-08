@@ -9,34 +9,34 @@ links to the module that documents it.
 
 **Inputs and run controls**
 
-- :class:`~vmex.core.input.VmecInput` — INDATA / VMEC++-JSON input pytree
+- :class:`~vmex.core.input.VmecInput`, INDATA / VMEC++-JSON input pytree
 - :class:`~vmex.core.run_options.RunOptions` /
   :class:`~vmex.core.run_options.InputRequest` /
-  :func:`~vmex.core.run_options.read_input_request` — ``!@VMEX`` directives
+  :func:`~vmex.core.run_options.read_input_request`, ``!@VMEX`` directives
   and the JSON ``_vmex`` section (execution metadata, never physics)
 
 **Solvers**
 
-- :func:`~vmex.core.solver.solve` — single-grid fixed-boundary solve
-- :func:`~vmex.core.multigrid.solve_multigrid` — NS_ARRAY ladder (runvmec.f)
-- :func:`~vmex.core.multigrid.solve_file` — run a deck the way the CLI does
+- :func:`~vmex.core.solver.solve`, single-grid fixed-boundary solve
+- :func:`~vmex.core.multigrid.solve_multigrid`, NS_ARRAY ladder (runvmec.f)
+- :func:`~vmex.core.multigrid.solve_file`. Run a deck the way the CLI does
   (directives honored, ``wout_<case>.nc`` written)
-- :func:`~vmex.core.freeboundary.solve_free_boundary` — NESTOR free boundary
-- :func:`~vmex.core.freeboundary.relax_free_boundary_constraint` — remove the constraint bias of a free-boundary LCFS
-- :func:`~vmex.core.multigrid.solve_free_boundary_multigrid` — free-boundary ladder
-- :func:`~vmex.core.freeboundary.solve_phiedge` — PHIEDGE whose free-boundary
+- :func:`~vmex.core.freeboundary.solve_free_boundary`, NESTOR free boundary
+- :func:`~vmex.core.freeboundary.relax_free_boundary_constraint`, remove the constraint bias of a free-boundary LCFS
+- :func:`~vmex.core.multigrid.solve_free_boundary_multigrid`, free-boundary ladder
+- :func:`~vmex.core.freeboundary.solve_phiedge`, PHIEDGE whose free-boundary
   LCFS meets a target outboard radius or volume
-- :func:`~vmex.core.freeboundary_implicit.phiedge_root` — that PHIEDGE with
+- :func:`~vmex.core.freeboundary_implicit.phiedge_root`, that PHIEDGE with
   its implicit-function-theorem gradient
 - :func:`~vmex.core.freeboundary_implicit.make_free_boundary_config` /
   :func:`~vmex.core.freeboundary_implicit.solve_free_boundary_implicit` /
   :func:`~vmex.core.freeboundary_implicit.solve_free_boundary_implicit_status`
-  — coupled NESTOR/VMEC implicit derivative
+  - coupled NESTOR/VMEC implicit derivative
 - :func:`~vmex.core.newton.solve_free_boundary_newton` →
-  :class:`~vmex.core.newton.NewtonResult` — opt-in Newton polish of a
+  :class:`~vmex.core.newton.NewtonResult`, opt-in Newton polish of a
   free-boundary equilibrium on its coupled root
 - :func:`~vmex.core.restart.state_from_wout` /
-  :func:`~vmex.core.restart.restart_state` — hot restart from any wout
+  :func:`~vmex.core.restart.restart_state`, hot restart from any wout
   (also ``solve*(..., restart_from=...)``)
 
 **Outputs and scaling**
@@ -44,22 +44,22 @@ links to the module that documents it.
 - :class:`~vmex.core.wout.WoutData` / :func:`~vmex.core.wout.read_wout` /
   :func:`~vmex.core.wout.write_wout` / :func:`~vmex.core.wout.wout_from_state`
   / :func:`~vmex.core.wout.wout_from_result` (the one-call form: deck + solve result)
-- :func:`~vmex.core.statephysics.wout_tables_from_state` — the wout radial and Fourier
+- :func:`~vmex.core.statephysics.wout_tables_from_state`, the wout radial and Fourier
   tables of a state, traceable (gradients flow)
-- :func:`~vmex.core.turbulence.gk_fieldline_geometry_from_wout` — GK
+- :func:`~vmex.core.turbulence.gk_fieldline_geometry_from_wout`, GK
   field-line geometry from any compatible wout, without a solve
 - :func:`~vmex.core.scaling.scale_input` / :func:`~vmex.core.scaling.scale_wout`
-  / :func:`~vmex.core.scaling.scale_mgrid` — dimensional similarity transforms
-- :func:`~vmex.core.scaling.axis_field` / :func:`~vmex.core.scaling.match_b0` —
+  / :func:`~vmex.core.scaling.scale_mgrid`, dimensional similarity transforms
+- :func:`~vmex.core.scaling.axis_field` / :func:`~vmex.core.scaling.match_b0`.
   ``|B|`` on the magnetic axis, and the scaled deck that sets it
-- :func:`~vmex.core.setup.boundary_volume` — input-boundary volume, the
+- :func:`~vmex.core.setup.boundary_volume`, input-boundary volume, the
   ``TVOLUME`` that holds an optimized plasma at its seed size
 
 **High-order reconstruction and strong-force certificate**
 
 - :class:`~vmex.core.strong_force.HighOrderEquilibriumState` /
   :func:`~vmex.core.strong_force.high_order_state_from_wout` /
-  :func:`~vmex.core.strong_force.lift_high_order_state` — axis-regular
+  :func:`~vmex.core.strong_force.lift_high_order_state`, axis-regular
   continuous reconstruction
   (:func:`~vmex.core.strong_force.traced_lift` is its traceable form)
 - :func:`~vmex.core.strong_force.evaluate_high_order_fields` →
@@ -72,76 +72,80 @@ links to the module that documents it.
   :class:`~vmex.core.strong_force.StrongForceReport` (carrying two
   :class:`~vmex.core.strong_force.ForceErrorNormalizations`, whole-domain
   and windowed) /
-  :func:`~vmex.core.strong_force.plot_strong_force_report` — independent
+  :func:`~vmex.core.strong_force.plot_strong_force_report`, independent
   strong-force certificate
 - :func:`~vmex.core.omnigenity.boozer_spectrum_state` /
-  :func:`~vmex.core.omnigenity.boozer_spectrum_high_order` — Boozer ``|B|``
+  :func:`~vmex.core.omnigenity.boozer_spectrum_high_order`, Boozer ``|B|``
   spectrum without a sampled radial mesh
 
 **Force-balance polishing**
 
 - :class:`~vmex.core.polish.PolishConfig` /
   :class:`~vmex.core.polish.PolishResult` /
-  :class:`~vmex.core.polish.PolishReport` — certified native force
+  :class:`~vmex.core.polish.PolishReport`, certified native force
   balance of axisymmetric fixed-boundary decks (``solve*(..., polish=...)``)
 
 **Optimization**
 
-- ``vmex.optimize`` — objectives + least-squares driver (module)
-- ``vmex.implicit`` — implicit differentiation of the equilibrium (module)
-- ``vmex.parallel`` — concurrent ensembles of independent solves (module)
+- ``vmex.optimize``, objectives + least-squares driver (module)
+- ``vmex.implicit``, implicit differentiation of the equilibrium (module)
+- ``vmex.parallel``, concurrent ensembles of independent solves (module)
 - :class:`~vmex.core.problem.VmecProblem` /
   :class:`~vmex.core.problem.FunctionProblem` /
-  :class:`~vmex.core.problem.Evaluation` — optimizer-neutral value,
+  :class:`~vmex.core.problem.Evaluation`, optimizer-neutral value,
   residual, and derivative callables
 - :class:`~vmex.core.monitoring.OptimizationMonitor` /
-  :class:`~vmex.core.monitoring.OptimizationRecord` — accepted iterations;
-  :class:`~vmex.core.monitoring.EquilibriumReporter` — compact diagnostics
+  :class:`~vmex.core.monitoring.OptimizationRecord`, accepted iterations;
+  :class:`~vmex.core.monitoring.EquilibriumReporter`, compact diagnostics
 
 **Post-processing and plotting**
 
-- :func:`~vmex.core.boozer.run_booz_xform` — Boozer transform (booz_xform_jax)
+- :func:`~vmex.core.boozer.run_booz_xform`, Boozer transform (booz_xform_jax)
 - :func:`~vmex.core.neoclassical.epsilon_effective_3_2_from_state` /
-  :func:`~vmex.core.neoclassical.epsilon_effective_3_2_from_wout` — differentiable
+  :func:`~vmex.core.neoclassical.epsilon_effective_3_2_from_wout`, differentiable
   effective-ripple profile ``epsilon_eff**(3/2)`` (Nemov bounce integrals)
-- :func:`~vmex.core.fastion.fast_ion_from_wout` — fast-ion ``Gamma_c`` / ``Gamma_alpha``
+- :func:`~vmex.core.fastion.fast_ion_from_wout`, fast-ion ``Gamma_c`` / ``Gamma_alpha``
   from any compatible wout, without a solve
-- :func:`~vmex.core.tracing.essos_vmec_field` — hand a solved equilibrium to
+- :func:`~vmex.core.tracing.essos_vmec_field`, hand a solved equilibrium to
   ESSOS as an ``essos.fields.Vmec`` (optional ESSOS dependency);
   :func:`~vmex.core.tracing.essos_tracing_fields` adds the exterior field and
   wall for ``essos.dynamics.Tracing``
 - :func:`~vmex.core.tracing.trace_alphas` →
   :class:`~vmex.core.tracing.AlphaTracingResult` /
-  :func:`~vmex.core.plotting.plot_tracing` — optional alpha-particle
+  :func:`~vmex.core.plotting.plot_tracing`, optional alpha-particle
   tracing in Boozer coordinates (ESSOS; also ``vmex --trace``)
+- :func:`~vmex.core.coils.optimize_coils` →
+  :class:`~vmex.core.coils.CoilResult` /
+  :func:`~vmex.core.plotting.plot_coils`, optional coil optimization for the
+  boundary of a wout (ESSOS; also ``vmex --coils``)
 - :func:`~vmex.core.plotting.plot_wout` / :func:`~vmex.core.plotting.plot_boozmn`
   / :func:`~vmex.core.plotting.plot_bootstrap_current`
   / :func:`~vmex.core.plotting.plot_optimization_movie`
-  / :func:`~vmex.core.plotting.plot_optimization_objects` — wout, boozmn,
+  / :func:`~vmex.core.plotting.plot_optimization_objects`, wout, boozmn,
   bootstrap, optimization-history, and surfaces-and-coils plots
 
 **External fields**
 
 - :class:`~vmex.core.mgrid.MgridData` / :class:`~vmex.core.mgrid.MgridField`
   / :func:`~vmex.core.mgrid.read_mgrid` / :func:`~vmex.core.mgrid.write_mgrid`
-  / :func:`~vmex.core.mgrid.tabulate_cartesian_field` — mgrid or tabulated
+  / :func:`~vmex.core.mgrid.tabulate_cartesian_field`, mgrid or tabulated
   direct field (``MgridField.from_coils`` tabulates an ESSOS coil set)
-- :class:`~vmex.core.position_control.PositionControl` — opt-in feedback on a
+- :class:`~vmex.core.position_control.PositionControl`, opt-in feedback on a
   vertical field that holds a plasma at a target radius in a free-boundary
   solve (``position_control=`` of the free-boundary solvers)
-- :class:`~vmex.core.extender.MagneticField` — base JAX field with explicit
+- :class:`~vmex.core.extender.MagneticField`, base JAX field with explicit
   and stored-point evaluation;
-  :class:`~vmex.core.extender.VmecInteriorField` — field inside the plasma;
-  :class:`~vmex.core.extender.VmecExtender` — field outside the plasma surface
+  :class:`~vmex.core.extender.VmecInteriorField`, field inside the plasma;
+  :class:`~vmex.core.extender.VmecExtender`, field outside the plasma surface
 - :class:`~vmex.core.virtual_casing.PlasmaVacuumInterface` /
   :func:`~vmex.core.virtual_casing.surface_field_data_from_state` /
   :func:`~vmex.core.virtual_casing.surface_field_data_from_high_order` /
-  :func:`~vmex.core.virtual_casing.surface_field_data_from_wout` —
-  virtual-casing diagnostics on a prescribed plasma-vacuum interface
+  :func:`~vmex.core.virtual_casing.surface_field_data_from_wout`.
+  Provides virtual-casing diagnostics on a prescribed plasma-vacuum interface
 
 **Errors, diagnostics, and modules**
 
-- ``vmex.errors`` — typed zero-crash exceptions (module); also exported
+- ``vmex.errors``, typed zero-crash exceptions (module); also exported
   directly: :class:`~vmex.core.errors.VmecError`,
   :class:`~vmex.core.errors.VmecInputError`,
   :class:`~vmex.core.errors.VmecJacobianError`,
@@ -149,8 +153,8 @@ links to the module that documents it.
   :class:`~vmex.core.errors.VmecNumericalError`,
   :class:`~vmex.core.errors.MgridNotFoundError`,
   :class:`~vmex.core.errors.StrongForceCertificationError`
-- ``vmex.doctor`` — installation diagnostics behind ``vmex --doctor`` (module)
-- ``vmex.core`` — the solver internals (module)
+- ``vmex.doctor``, installation diagnostics behind ``vmex --doctor`` (module)
+- ``vmex.core``, the solver internals (module)
 
 The ``vmex`` console entry point (``vmec`` is an alias) lives in
 :mod:`vmex.core.cli`.
@@ -159,74 +163,34 @@ The ``vmex`` console entry point (``vmec`` is an alias) lives in
 from importlib import import_module as _import_module
 from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
 from importlib.metadata import version as _package_version
-import os as _os
-from pathlib import Path as _Path
 import sys as _sys
 
 from packaging.version import Version as _Version
 
-# Oldest supported versions, equal to the pyproject.toml floors.  SciPy 1.16
-# added the least_squares(callback=) that the optimization examples pass.
-# SciPy 1.16 and JAX 0.7+ need Python 3.11, so Python 3.10 has lower floors.
-_MINIMUM_VERSIONS = (
-    {"scipy": (1, 16), "jax": (0, 9, 2), "jaxlib": (0, 9, 2),
-     "booz_xform_jax": (0, 5, 2), "solvax": (0, 37, 0)}
-    if _sys.version_info >= (3, 11) else
-    {"scipy": (1, 15), "jax": (0, 6, 2), "jaxlib": (0, 6, 2),
-     "booz_xform_jax": (0, 5, 2), "solvax": (0, 37, 0)})
+from ._compat import configure as configure  # public: vmex.configure()
+from ._compat import declared as _declared
+from ._compat import floors as _floors
 
 
 def _check_supported_versions() -> None:
-    """Fail at import, not deep inside an example, on an unsupported stack."""
+    """Fail at import, not deep inside an example, on a core dependency below its pyproject.toml floor."""
     if _sys.version_info < (3, 10):
         raise ImportError(
             f"vmex requires Python >= 3.10 (found {_sys.version.split()[0]}); "
             "install vmex in a Python 3.10+ environment.")
-    for name, minimum in _MINIMUM_VERSIONS.items():
+    for name, required in _floors().items():
         try:
             found = _package_version(name)
         except _PackageNotFoundError:
             continue  # the import below reports a missing package itself
-        if _Version(found).release < minimum:
-            required = ".".join(map(str, minimum))
+        if _Version(found).release < _Version(required).release:
             raise ImportError(
                 f"vmex requires {name} >= {required} (found {found}); "
                 f'run: pip install -U "{name}>={required}"')
 
 
 _check_supported_versions()
-
-from ._compat import configure as configure  # public: vmex.configure()
-
-
-def _source_tree_version() -> str | None:
-    pyproject = _Path(__file__).resolve().parents[1] / "pyproject.toml"
-    if not pyproject.exists():
-        return None
-    in_project = False
-    for raw_line in pyproject.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if line == "[project]":
-            in_project = True
-            continue
-        if in_project and line.startswith("["):
-            return None
-        if in_project and line.startswith("version"):
-            return line.split("=", 1)[1].strip().strip('"')
-    return None
-
-
-try:
-    __version__ = _source_tree_version() or _package_version("vmex")
-except _PackageNotFoundError:  # pragma: no cover - source tree without installed metadata.
-    __version__ = "0+unknown"
-
-# Suppress noisy XLA/PjRt C++ logs (see _compat._configure_jax_environment).
-# Must be set before *any* ``import jax`` in the process; setdefault keeps
-# user overrides working.
-_os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
-_os.environ.setdefault("ABSL_MIN_LOG_LEVEL", "2")
-_os.environ.setdefault("GLOG_minloglevel", "2")
+__version__ = _declared()[0]
 
 # ``import vmex`` changes no ``jax.config`` setting: :func:`configure` applies
 # them, explicitly or on first use of ``vmex.core`` / ``vmex.mirror``.
@@ -308,6 +272,10 @@ _LAZY_ATTRS: dict[str, tuple[str, str | None]] = {
     "essos_tracing_fields": (".core.tracing", "essos_tracing_fields"),
     "trace_alphas": (".core.tracing", "trace_alphas"),
     "plot_tracing": (".core.plotting", "plot_tracing"),
+    # coil optimization (ESSOS)
+    "CoilResult": (".core.coils", "CoilResult"),
+    "optimize_coils": (".core.coils", "optimize_coils"),
+    "plot_coils": (".core.plotting", "plot_coils"),
     # optimizer-neutral problem callables
     "Evaluation": (".core.problem", "Evaluation"),
     "FunctionProblem": (".core.problem", "FunctionProblem"),

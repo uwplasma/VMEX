@@ -228,7 +228,7 @@ def sample_high_order_state(
     ``phipf/lamscale`` lambda scaling.  Unlike :meth:`HighLowTransfer.restrict`
     this samples a full equilibrium rather than a correction, so the boundary
     row and the non-evolved degrees of freedom are kept, not zeroed.  The
-    target mesh is whatever ``runtime`` was prepared with — it does not have
+    target mesh is whatever ``runtime`` was prepared with. It does not have
     to match the mesh the native state was lifted from.
     """
 
@@ -677,10 +677,7 @@ def native_tangential_gauge_matrix(
     physical R/Z tangent motion.
     """
 
-    try:
-        from scipy import sparse
-    except ImportError as error:  # pragma: no cover - SciPy is a VMEX dependency
-        raise ImportError("native sparse gauge assembly requires SciPy") from error
+    from scipy import sparse
 
     plan = gauge.variational
     scale = np.asarray(coordinate_scale, dtype=float)
@@ -1428,7 +1425,7 @@ def polish_prescribed_current(state, inp, *, max_iterations=3000, radial_order=6
     axis/bulk/edge grids, current quadrature, knot/angular refinement and
     stationarity separately. The certified axisymmetric and implicit solve
     APIs deliberately keep their existing scope. ``callback(geometry)`` runs
-    after each accepted optimizer iteration, allowing caller-owned checkpoints.
+    after each accepted optimizer iteration so the caller can save checkpoints.
     """
     from .profiles import current
     from scipy.optimize import minimize

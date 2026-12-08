@@ -118,9 +118,11 @@ am[:2] = [1.0, -1.0]  # p(s) = PRES_SCALE * (1 - s)
 inp = replace(inp, lasym=True, rbc=rbc, zbs=zbs, rbs=rbs, zbc=zbc,
     pmass_type="power_series", am=am, pres_scale=PRES_SCALE,
     phiedge=closed_form_phiedge)
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 closed_form_beta = float(equilibrium.wout.betatotal)
 inp = replace(inp, phiedge=closed_form_phiedge * np.sqrt(closed_form_beta / TARGET_BETA))
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp, initial_state=equilibrium.solution)
 print(f"PHIEDGE: closed form {closed_form_phiedge:.6f} Wb gives beta "
       f"{closed_form_beta:.4%}; corrected {inp.phiedge:.6f} Wb gives beta "
@@ -175,6 +177,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 # on a finer radial grid to a tighter tolerance and quote that.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution, verbose=not ci_smoke,
     raise_on_max_iterations=True)

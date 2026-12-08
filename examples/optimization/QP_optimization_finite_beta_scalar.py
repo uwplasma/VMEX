@@ -103,12 +103,14 @@ am = np.zeros(21)
 am[:2] = [1.0, -1.0]  # p(s) = PRES_SCALE * (1 - s)
 inp = replace(inp, rbc=rbc, zbs=zbs, pmass_type="power_series", am=am,
               pres_scale=PRES_SCALE, phiedge=closed_form_phiedge)
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 closed_form_beta = float(equilibrium.wout.betatotal)
 inp = replace(inp, phiedge=closed_form_phiedge * np.sqrt(closed_form_beta / TARGET_BETA))
 # Hold the seed's plasma volume at fixed major radius (TVOLUME with
 # LVOLUME_RFIX), so the optimizer cannot change the plasma size:
 inp = replace(inp, tvolume=vj.boundary_volume(inp), lvolume_rfix=True)
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp, initial_state=equilibrium.solution)
 print(f"PHIEDGE: closed form {closed_form_phiedge:.6f} Wb gives beta "
       f"{closed_form_beta:.4%}; corrected {inp.phiedge:.6f} Wb gives beta "
@@ -120,26 +122,14 @@ stability_weights = np.where(
     STABILITY_WEIGHT * (1.0 + (EDGE_WEIGHT_FACTOR - 1.0) * stability_s**4), 0.0)
 
 
-def mirror_excess(state, runtime):
-    return jnp.maximum(opt.mirror_ratio(state, runtime) - MIRROR_LIMIT, 0.0)
-
-
-def iota_floor(state, runtime):
-    return jnp.maximum(IOTA_FLOOR - opt.min_abs_iota(state, runtime), 0.0)
-
-
-def elongation_excess(state, runtime):
-    return jnp.maximum(opt.max_elongation(state, runtime) - ELONGATION_LIMIT, 0.0)
-
-
 ### Set up the objective ######################################################
 
 
 qs = opt.QuasisymmetryRatioResidual(SURFACES, helicity_m=0, helicity_n=1)
 objective_terms = [
     (qs, 0.0, 1.0), (opt.aspect_ratio, ASPECT_TARGET, 1.0),
-    (iota_floor, 0.0, 100.0), (mirror_excess, 0.0, 10.0),
-    (elongation_excess, 0.0, 10.0),
+    (opt.min_abs_iota, opt.at_least(IOTA_FLOOR), 100.0), (opt.mirror_ratio, opt.at_most(MIRROR_LIMIT), 10.0),
+    (opt.max_elongation, opt.at_most(ELONGATION_LIMIT), 10.0),
     (opt.volume_average_beta, TARGET_BETA, 1.0 / TARGET_BETA**2),
     (opt.mercier_stability_residual, 0.0, stability_weights),
     (opt.glasser_stability_residual, 0.0, stability_weights)]
@@ -154,34 +144,43 @@ monitor = opt.OptimizationMonitor()
 
 ### Run the optimization ######################################################
 
+def loss(state, runtime, terms=objective_terms):
+    """The scalar that is differentiated: 0.5 * r.T @ r over all residual rows."""
+    rows = opt.residuals_from_tuples(state, runtime, terms)
+    return 0.5 * jnp.vdot(rows, rows)
+
+
+# Stages that share a boundary resolution share one problem, built at the
+# group's largest max_mode; problem.subproblem() frees one stage's harmonics
+# and holds the rest, so the value-and-gradient graph compiles once per group.
+resolution_of = {max_mode: max(max_mode + 2, MINIMUM_MPOL) for max_mode in MAX_MODES}
+problem, mpol = None, None
 for max_mode, maxiter in zip(MAX_MODES, MAXITER):
     print(f"\n===== scalar finite-beta QP stage, max_mode = {max_mode} =====")
-    mpol = max(max_mode + 2, MINIMUM_MPOL)
-    inp = replace(inp, delt=0.5).change_resolution(
-        mpol=mpol, ntor=mpol, ntheta=2 * mpol + 6, nzeta=2 * mpol + 4)
-
-    def loss(state, runtime, terms=objective_terms):
-        """The scalar that is differentiated: 0.5 * r.T @ r over all residual rows."""
-        rows = opt.residuals_from_tuples(state, runtime, terms)
-        return 0.5 * jnp.vdot(rows, rows)
-
-    problem = opt.VmecProblem.from_loss(
-        inp, loss, max_mode=max_mode, vary_major_radius=VARY_MAJOR_RADIUS,
-        use_ess=True, ess_alpha=ESS_ALPHA, restart_from=equilibrium,
-        progress=False, evaluation_progress=False)
-    print(f"dof_names = {problem.dof_names}")
-    monitor.problem = problem
-    if not ci_smoke:
-        problem.compile_value_and_gradient()
+    if resolution_of[max_mode] != mpol:
+        mpol = resolution_of[max_mode]
+        inp = replace(inp, delt=0.5).change_resolution(
+            mpol=mpol, ntor=mpol, ntheta=2 * mpol + 6, nzeta=2 * mpol + 4)
+        problem = opt.VmecProblem.from_loss(
+            inp, loss, max_mode=max(m for m in MAX_MODES if resolution_of[m] == mpol),
+            vary_major_radius=VARY_MAJOR_RADIUS,
+            use_ess=True, ess_alpha=ESS_ALPHA, restart_from=equilibrium,
+            progress=False, evaluation_progress=False)
+        x = problem.x0
+        monitor.problem = problem
+        if not ci_smoke:
+            problem.compile_value_and_gradient()
+    stage = problem.subproblem(max_mode=max_mode, x=x)
+    print(f"dof_names = {stage.dof_names}")
 
     # SciPy works in dimensionless increments y, with x = x0 + step * y, so
     # every coefficient moves on a similar scale.
-    x0 = problem.x0
-    step = PARAMETER_STEP * problem.scales
+    x0 = stage.x0
+    step = PARAMETER_STEP * stage.scales
 
     def value_and_gradient(y):
         """What SciPy calls.  The monitor caches it, so its callback never re-solves."""
-        value, gradient = problem.value_and_grad(x0 + step * y)
+        value, gradient = stage.value_and_grad(x0 + step * y)
         return monitor.cache_evaluation(x0 + step * y, value, step * gradient)
 
     def record(intermediate_result):
@@ -189,6 +188,7 @@ for max_mode, maxiter in zip(MAX_MODES, MAXITER):
         monitor({"x": x0 + step * intermediate_result.x, "fun": intermediate_result.fun})
 
     initial_value = float(value_and_gradient(np.zeros_like(x0))[0])
+    print("Starting optimization")
     result = minimize(
         value_and_gradient, np.zeros_like(x0), jac=True, method="L-BFGS-B",
         bounds=[(-MAX_PARAMETER_CHANGE, MAX_PARAMETER_CHANGE)] * x0.size,
@@ -196,7 +196,7 @@ for max_mode, maxiter in zip(MAX_MODES, MAXITER):
         options={"maxiter": maxiter, "gtol": 1e-6, "ftol": 1e-12,
                  "maxls": 20, "maxcor": 20})
     print(f"scalar cost: {initial_value:.12e} -> {float(result.fun):.12e}")
-    x = x0 + step * result.x
+    x = stage.embed(x0 + step * result.x)
     inp = problem.input_from_x(x)
     equilibrium = problem.equilibrium_from_x(x)
     report(f"mode {max_mode}", equilibrium)
@@ -208,6 +208,7 @@ for max_mode, maxiter in zip(MAX_MODES, MAXITER):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)

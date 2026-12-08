@@ -14,6 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import json
+import warnings
 
 import numpy as np
 import pytest
@@ -312,11 +313,11 @@ def test_active_unsupported_indata_modes_fail_in_production_parser(
     assert caught.value.code == code
 
 
-def test_vacuum_selector_is_accepted() -> None:
-    """educational_VMEC decks may carry VAC_1_2; only a non-default value warns."""
+def test_vacuum_selector_is_accepted(recwarn) -> None:
+    """educational_VMEC decks carrying VAC_1_2 parse quietly without RuntimeWarning."""
     VmecInput.from_indata_text("&INDATA\nVAC_1_2 = 1\n/\n")
-    with pytest.warns(RuntimeWarning, match="VAC_1_2"):
-        VmecInput.from_indata_text("&INDATA\nVAC_1_2 = 2\n/\n")
+    VmecInput.from_indata_text("&INDATA\nVAC_1_2 = 2\n/\n")
+    assert len(recwarn) == 0
 
 
 def test_neutral_legacy_modes_remain_accepted() -> None:
@@ -355,10 +356,10 @@ def test_time_slice_reaches_vmec_style_run_header() -> None:
     )
 
 
-def test_unimplemented_legacy_artifact_request_warns() -> None:
-    """An output-only compatibility flag is allowed but never silently ignored."""
-    with pytest.warns(RuntimeWarning, match="LDIAGNO.*not implemented"):
-        VmecInput.from_indata_text("&INDATA\nLDIAGNO=T\n/\n")
+def test_unimplemented_legacy_artifact_request_is_quiet(recwarn) -> None:
+    """Legacy VMEC2000 auxiliary output flags are accepted quietly without RuntimeWarning."""
+    VmecInput.from_indata_text("&INDATA\nLDIAGNO=T\nLOLDOUT=T\nLWOUTTXT=T\n/\n")
+    assert len(recwarn) == 0
 
 
 def test_structured_json_modes_and_unknown_keys_are_not_ignored() -> None:
@@ -370,7 +371,7 @@ def test_structured_json_modes_and_unknown_keys_are_not_ignored() -> None:
         VmecInput.from_json_text('{"free_boundary_method": "only_coils"}')
     assert caught.value.code == "D00K_FREE_BOUNDARY_METHOD_UNSUPPORTED"
 
-    with pytest.raises(ValueError, match="unknown structured JSON input key"):
+    with pytest.raises(ValueError, match=r"unknown structured JSON input key\(s\): mpoll \(did you mean mpol\?\)"):
         VmecInput.from_json_text('{"free_boundary_method": "nestor", "mpoll": 6}')
 
 
@@ -399,10 +400,33 @@ def test_cxx_vmec_json_defaults_are_accepted_and_others_raise() -> None:
         assert caught.value.code == "D00L_JSON_KEY_UNSUPPORTED"
 
 
-def test_unknown_indata_name_is_not_ignored() -> None:
-    """A misspelled physics control cannot become an accidental default."""
-    with pytest.raises(ValueError, match="unknown INDATA variable.*PHIEDG"):
-        VmecInput.from_indata_text("&INDATA\nPHIEDG = 0.5\n/\n")
+@pytest.mark.parametrize("text, message", [
+    ("&INDATA\nPHIEDG = 0.5\n/\n", r"unknown INDATA variable\(s\): PHIEDG \(did you mean PHIEDGE\?\)"),
+    ("&INDATA\nPMASS_TYPE = 'two_pwr'\n/\n", "PMASS_TYPE = 'two_pwr' is not implemented; supported: .*two_power"),
+])
+def test_unknown_or_unsupported_indata_fails_with_the_alternative(text, message, monkeypatch, capsys) -> None:
+    """A misspelled or unsupported control fails before setup and names what to write instead."""
+    import re
+    from vmex.core import errors
+
+    with pytest.raises(ValueError, match=message):
+        VmecInput.from_indata_text(text)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert not VmecInput.from_indata_text("&INDATA\nLFREEB = T\nMGRID_FILE = 'NONE'\n/\n").lfreeb
+        VmecInput.from_indata_text("&INDATA\nLFREEB = T\nMGRID_FILE = ''\n/\n")
+    monkeypatch.setattr(errors, "_NOTICED", set())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        VmecInput.from_indata_text("&INDATA\n/\n&BOOZ_XFORM_JAX\n  LBOOZ = T\n/\n")
+    assert re.search(r"VMEX: LBOOZ = T .* vmex --booz", capsys.readouterr().out)
+    monkeypatch.setattr(errors, "_NOTICED", set())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # a commented-out LBOOZ = T is not read
+        VmecInput.from_indata_text("&INDATA\n/\n&BOOZ_XFORM_JAX\n  ! LBOOZ = T runs booz_xform\n  LBOOZ = F\n/\n")
+    assert capsys.readouterr().out == ""
+    with pytest.raises(ValueError, match="ESSOS coils file.*--coils"):
+        VmecInput.from_json_text('{"nfp": 2, "dofs_curves": []}')
 
 
 def test_indexed_indata_vectors_overlay_vmec_defaults() -> None:

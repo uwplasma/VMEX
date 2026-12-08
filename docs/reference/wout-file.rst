@@ -10,7 +10,7 @@ wout files
 
 :mod:`vmex.core.wout` writes the VMEC2000 netCDF schema with the names,
 dimensions, dtypes and units expected by simsopt, booz_xform and other
-VMEC-ecosystem tools.  A declared variable may be fill-valued where its
+tools that read VMEC output.  A declared variable may be fill-valued where its
 producer is not implemented; see :doc:`vmec2000-compatibility`.
 
 Build a wout from a solve in one call, then write it:
@@ -114,9 +114,9 @@ on-axis field gives zero trapped fraction while a QI :math:`B_0(\varphi)`
 with a finite mirror ratio stays finite.  Symmetric and LASYM equilibria use
 their own full-surface angular grids.
 
-Reading an older WOUT sets ``vmex_diagnostics_schema`` to zero and
-``vmex_trapped_fraction`` to ``None``; rewriting that object does not add the
-extension.
+Reading a WOUT without these names sets ``vmex_diagnostics_schema`` to zero
+and ``vmex_trapped_fraction`` to ``None``; rewriting that object does not add
+the extension.
 
 Parity with VMEC2000
 ~~~~~~~~~~~~~~~~~~~~

@@ -48,8 +48,11 @@ def test_cache_dir_env_precedence(clean_cache_env):
     path = _compat._default_compilation_cache_dir()
     assert path is not None and "vmex" in path and "jax_cache" in path
 
-    # explicit JAX var wins verbatim; 'disabled' turns it off
     fingerprint = _compat._cache_machine_fingerprint()
+    mp.setenv("XDG_CACHE_HOME", "/tmp/xdg")
+    assert _compat._default_compilation_cache_dir() == f"/tmp/xdg/vmex/jax_cache/{fingerprint}"
+
+    # explicit JAX var wins verbatim; 'disabled' turns it off
     mp.setenv("JAX_COMPILATION_CACHE_DIR", "/tmp/jaxcache")
     assert _compat._default_compilation_cache_dir() == f"/tmp/jaxcache/{fingerprint}"
     mp.setenv("JAX_COMPILATION_CACHE_DIR", "disabled")
@@ -117,19 +120,30 @@ def test_machine_scoped_never_nests_machines():
     assert _compat._machine_scoped(f"/shared/c/{other}") == f"/shared/c/{fingerprint}"
 
 
-def test_fingerprint_separates_hosts(monkeypatch):
-    """Two cluster nodes never share a cache directory, whatever their
-    /proc/cpuinfo says: XLA:CPU loads an entry built for other CPU features
-    after only logging the mismatch."""
-    real = _compat._host_identity()
-    assert real and real == _compat._host_identity()
-    monkeypatch.setattr(_compat.platform, "system", lambda: "Darwin")
-    assert _compat._host_identity()        # hardware UUID, or the hostname
-    monkeypatch.undo()
-    monkeypatch.setattr(_compat, "_host_identity", lambda: "node001")
-    first = _compat._cache_machine_fingerprint()
-    monkeypatch.setattr(_compat, "_host_identity", lambda: "node002")
-    assert _compat._cache_machine_fingerprint() != first
+def test_fingerprint_follows_the_cpu_not_the_host(monkeypatch, tmp_path):
+    """Nodes with one CPU description share a cache; any CPU difference
+    splits it, because XLA:CPU loads an entry built for other CPU features
+    after only logging the mismatch.  The hostname keys it only when no CPU
+    description is readable."""
+    monkeypatch.setattr(_compat.platform, "system", lambda: "Linux")
+    cpuinfo = tmp_path / "cpuinfo"
+    monkeypatch.setattr(_compat, "_CPUINFO_FILE", str(cpuinfo))
+
+    def fingerprint(node, flags):
+        monkeypatch.setattr(_compat.platform, "node", lambda: node)
+        cpuinfo.write_text("" if flags is None else
+                           f"model name\t: EPYC 7763\nflags\t\t: {flags}\n")
+        return _compat._cache_machine_fingerprint()
+
+    assert fingerprint("nid001", "avx2 fma") == fingerprint("nid002", "avx2 fma")
+    assert fingerprint("nid001", "avx2 fma") != fingerprint("nid001", "avx2 fma avx512f")
+    assert fingerprint("nid001", None) != fingerprint("nid002", None)
+    # every distinct per-core value counts (hybrid and big.LITTLE parts)
+    one = fingerprint("nid001", "avx2 fma")
+    cpuinfo.write_text(cpuinfo.read_text() * 2)
+    assert _compat._cache_machine_fingerprint() == one
+    cpuinfo.write_text(cpuinfo.read_text() + "flags\t\t: avx2\n")
+    assert _compat._cache_machine_fingerprint() != one
 
 
 class _PolicyConfig:
@@ -478,9 +492,7 @@ def test_configure_compilation_cache_wiring(monkeypatch):
 
 def test_compilation_cache_defaults_are_bounded_and_selective(monkeypatch, tmp_path):
     monkeypatch.delenv("VMEX_CACHE_MIN_COMPILE_TIME_SECS", raising=False)
-    monkeypatch.delenv("VMEC_JAX_CACHE_MIN_COMPILE_TIME_SECS", raising=False)
     monkeypatch.delenv("VMEX_COMPILATION_CACHE_MAX_SIZE", raising=False)
-    monkeypatch.delenv("VMEC_JAX_COMPILATION_CACHE_MAX_SIZE", raising=False)
     fake = types.SimpleNamespace(config=_FakeConfig())
     _compat._configure_compilation_cache(fake, str(tmp_path))
     # Floor 0: storing the polish path's many sub-second programs halves the
@@ -590,8 +602,8 @@ def test_machine_fingerprint_is_stable_and_platform_scoped(monkeypatch):
 
 
 def test_configure_compilation_cache_applies_and_survives_failures(monkeypatch):
-    """Every cache knob is applied to a healthy config and every failing
-    knob is swallowed (the import path must never break over tuning)."""
+    """Every cache knob is applied to a healthy config; a failing knob is
+    skipped with one notice (the import path must never break over tuning)."""
     from vmex import _compat
 
     class Config:
@@ -634,7 +646,8 @@ def test_configure_compilation_cache_applies_and_survives_failures(monkeypatch):
     assert ups.get("jax_explain_cache_misses") is True
     assert ups.get("jax_persistent_cache_enable_xla_caches") == "all"
 
-    # Every knob failing individually must not raise.
+    # Every knob failing individually must not raise, and is said once.
+    monkeypatch.setattr("vmex.core.errors._NOTICED", set())
     jx = Jax(fail_keys={
         "jax_enable_compilation_cache", "jax_compilation_cache_dir",
         "jax_persistent_cache_min_compile_time_secs",
@@ -644,6 +657,13 @@ def test_configure_compilation_cache_applies_and_survives_failures(monkeypatch):
     })
     _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
     assert jx.config.updates == {}
+
+    # A malformed variable is skipped with the same notice; the other knobs apply.
+    monkeypatch.setattr("vmex.core.errors._NOTICED", set())
+    monkeypatch.setenv("VMEX_CACHE_MIN_ENTRY_SIZE_BYTES", "1kB")
+    jx = Jax()
+    _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
+    assert jx.config.updates["jax_compilation_cache_dir"] == "/tmp/vmex-cache-test"
 
 
 # ---------------------------------------------------------------------------
@@ -726,7 +746,6 @@ def test_prune_cache_entries_enforces_the_byte_bound(tmp_path):
 
 def test_configure_compilation_cache_bounds_resident_entries(tmp_path, monkeypatch):
     monkeypatch.delenv("VMEX_CACHE_MAX_ENTRIES", raising=False)
-    monkeypatch.delenv("VMEC_JAX_CACHE_MAX_ENTRIES", raising=False)
     _seed_cache(tmp_path, _compat._CACHE_MAX_ENTRIES + 7)
     fake = types.SimpleNamespace(config=_FakeConfig())
     _compat._configure_compilation_cache(fake, str(tmp_path))
@@ -843,6 +862,7 @@ def test_import_points_jax_at_the_single_scoped_default(tmp_path):
         key: value
         for key, value in os.environ.items()
         if "COMPILATION_CACHE" not in key and not key.startswith("VMEX_")
+        and key != "XDG_CACHE_HOME"
     }
     env["HOME"] = str(tmp_path)
     env["VMEX_COMPILATION_CACHE"] = "1"  # jaxlib < 0.10 keeps the cache off unless asked
@@ -941,6 +961,7 @@ def test_explicit_float32_choice_is_respected_and_refused_by_the_solver():
 @pytest.mark.parametrize("cpus, pool", [(3, "3"), (500, str(_compat._MAX_THREADS))])
 def test_configure_sizes_thread_pools_and_keeps_user_values(monkeypatch, cpus, pool):
     monkeypatch.setattr("solvax.available_cpus", lambda: cpus)
+    monkeypatch.setattr(_compat, "_one_cache_domain", lambda: None)
     monkeypatch.setitem(_compat._CONFIGURED, "x64", True)
     for name in ("NPROC", "ESSOS_CPU_DEVICES"):
         monkeypatch.setenv(name, "1")
@@ -950,3 +971,205 @@ def test_configure_sizes_thread_pools_and_keeps_user_values(monkeypatch, cpus, p
     assert os.environ["NPROC"] == pool
     assert os.environ["ESSOS_CPU_DEVICES"] == str(cpus)
     assert os.environ["OPENBLAS_NUM_THREADS"] == "7"
+
+
+def test_one_cache_domain_picks_physical_cores_of_the_largest_l3(monkeypatch, tmp_path):
+    """Two L3 domains of four cores with SMT siblings 8..15; this thread may use 0-5 and 8-13."""
+    for cpu in range(16):
+        base = tmp_path / f"cpu{cpu}"
+        (base / "topology").mkdir(parents=True)
+        (base / "cache" / "index3").mkdir(parents=True)
+        core = cpu % 8
+        (base / "topology" / "thread_siblings_list").write_text(f"{core},{core + 8}\n")
+        (base / "cache" / "index3" / "shared_cpu_list").write_text(
+            "0-3,8-11\n" if core < 4 else "4-7,12-15\n")
+    monkeypatch.setattr(_compat, "_SYS_CPU", str(tmp_path))
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {*range(6), *range(8, 14)}, raising=False)
+    assert _compat._one_cache_domain() == [0, 1, 2, 3]
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {0, 1, 8, 9}, raising=False)
+    assert _compat._one_cache_domain() is None          # already inside one domain
+
+
+def test_cli_pins_only_small_cpu_solves(monkeypatch, tmp_path):
+    from vmex.core import cli
+
+    if not hasattr(os, "sched_getaffinity"):
+        pytest.skip("no CPU affinity interface on this platform")
+    deck = tmp_path / "input.small"
+    deck.write_text("&INDATA\n MPOL = 5\n NTOR = 5\n NS_ARRAY = 7 16\n RBC(0,0) = 1.0\n"
+                    " RBC(0,1) = 0.1\n ZBS(0,1) = 0.1\n/\n")
+    monkeypatch.setenv("JAX_PLATFORMS", "cpu")
+    monkeypatch.setenv("SLURM_JOB_ID", "1")
+    args = cli.build_parser().parse_args([str(deck)])
+    assert cli._cpu_cache_domain_pays(args)
+    monkeypatch.setattr(cli, "_CACHE_DOMAIN_MAX_SIZE", 100)
+    assert not cli._cpu_cache_domain_pays(args)                    # too large to pay
+    monkeypatch.setattr(cli, "_CACHE_DOMAIN_MAX_SIZE", 100_000)
+    assert not cli._cpu_cache_domain_pays(cli.build_parser().parse_args([str(deck), "--device", "gpu"]))
+    assert not cli._cpu_cache_domain_pays(cli.build_parser().parse_args([str(deck), "--neoclassical"]))
+    monkeypatch.setenv("SLURM_NTASKS", "4")
+    assert not cli._cpu_cache_domain_pays(args)                    # MPI-style launch
+
+
+@pytest.mark.parametrize(("dxg", "platforms", "platform_name", "device", "pins"), [
+    (True, "", "", "auto", False),
+    (True, "", "", "none", False),
+    (True, "", "", "cpu", True),
+    (True, "cpu", "", "auto", True),
+    (False, "", "", "auto", True),
+    (False, "cuda,cpu", "", "auto", False),
+    (False, "", "gpu", "auto", False),
+])
+def test_cli_cache_domain_respects_wsl2_and_jax_placement(
+    monkeypatch, tmp_path, dxg, platforms, platform_name, device, pins,
+):
+    from vmex.core import cli
+
+    deck = tmp_path / "input.small"
+    deck.write_text("&INDATA\n MPOL = 5, NTOR = 0, NS_ARRAY = 7, "
+                    "RBC(0,0) = 1.0, RBC(0,1) = 0.1, ZBS(0,1) = 0.1\n/\n")
+    for name in ("OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "PMIX_RANK", "SLURM_NTASKS",
+                 "VMEX_CPU_CACHE_DOMAIN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SLURM_JOB_ID", "1")
+    monkeypatch.setenv("JAX_PLATFORMS", platforms)
+    monkeypatch.setenv("JAX_PLATFORM_NAME", platform_name)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {0}, raising=False)
+    exists = os.path.exists
+    devices = {"/dev/nvidiactl": False, "/dev/kfd": False, "/dev/dxg": dxg}
+
+    def exists_with_devices(path):
+        if path in devices:
+            return devices[path]
+        return exists(path)
+
+    monkeypatch.setattr(os.path, "exists", exists_with_devices)
+    args = cli.build_parser().parse_args([str(deck), "--device", device])
+    assert cli._cpu_cache_domain_pays(args) is pins
+
+
+def test_cache_domain_opt_in_starts_the_backend_after_vmex_settings(monkeypatch):
+    """The pin starts the CPU client, which reads the dispatch mode and x64: it must come last."""
+    import jax
+    from jax._src import xla_bridge
+
+    flag = getattr(xla_bridge, "_CPU_ENABLE_ASYNC_DISPATCH", None)
+    if flag is None:
+        pytest.skip("this JAX has no CPU dispatch flag")
+    before = flag.value
+    seen = []
+    monkeypatch.setattr(_compat, "_pin_cache_domain",
+                        lambda explicit=False: seen.append((flag.value, jax.config.jax_enable_x64, explicit)))
+    monkeypatch.delenv("JAX_CPU_ENABLE_ASYNC_DISPATCH", raising=False)
+    monkeypatch.setitem(_compat._CONFIGURED, "x64", True)
+    try:
+        jax.config.update("jax_cpu_enable_async_dispatch", True)
+        _compat.configure(cpu_cache_domain=True)
+        assert seen == [(False, True, True)]       # configure set sync dispatch first
+        seen.clear()
+        monkeypatch.setenv("VMEX_CPU_CACHE_DOMAIN", "1")
+        _compat.configure(cpu_cache_domain=False)          # an explicit False wins over the variable
+        assert seen == []
+    finally:
+        jax.config.update("jax_cpu_enable_async_dispatch", before)
+
+
+def test_explicit_cache_domain_request_says_why_it_cannot_apply(monkeypatch):
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    with pytest.warns(RuntimeWarning, match="has no effect: NPROC, PJRT_NPROC or OMP_NUM_THREADS is set"):
+        assert _compat._pin_cache_domain(explicit=True) is None
+
+
+def test_unreadable_cache_entry_is_replaced(tmp_path):
+    """A truncated entry (a job killed mid-write) is deleted when it fails to
+    load, so the recompile writes it again and the next process hits."""
+    import warnings
+
+    import jax
+    import jax.numpy as jnp
+    from jax._src import compilation_cache
+
+    saved = {k: getattr(jax.config, k) for k in (
+        "jax_compilation_cache_dir", "jax_enable_compilation_cache",
+        "jax_persistent_cache_min_compile_time_secs",
+        "jax_persistent_cache_min_entry_size_bytes")}
+    try:
+        _compat._configure_compilation_cache(jax, str(tmp_path))
+        compilation_cache.reset_cache()
+
+        def run():
+            jax.clear_caches()
+            return jax.jit(lambda x: jnp.sin(x) * 3.0 + 1.0)(jnp.arange(5.0))
+
+        want = run()
+        for entry in tmp_path.glob("*-cache"):
+            entry.write_bytes(entry.read_bytes()[: entry.stat().st_size // 2])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            assert (run() == want).all()
+        assert any("compilation cache" in str(w.message) for w in caught)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            assert (run() == want).all()          # rewritten: a clean hit
+        assert not any("compilation cache" in str(w.message) for w in caught)
+    finally:
+        for k, v in saved.items():
+            jax.config.update(k, v)
+        compilation_cache.reset_cache()
+
+
+def test_jax_011_notice_fires_once_on_a_gpu_compile_only(monkeypatch, capsys, recwarn):
+    """JAX 0.11.x: configure() arms a compile listener that prints once on a GPU backend, never on the CPU."""
+    import jax
+
+    from vmex.core import errors
+
+    listeners = []
+    monkeypatch.setattr(jax.monitoring, "register_event_duration_secs_listener", listeners.append)
+    monkeypatch.setitem(_compat._MAP_STATE, "gpu-notice", False)
+    monkeypatch.setattr(errors, "_NOTICED", set())
+    monkeypatch.setattr(jax, "__version__", "0.12.1")
+    _compat.configure(x64=jax.config.jax_enable_x64)
+    assert listeners == []
+    monkeypatch.setattr(jax, "__version__", "0.11.1")
+    _compat.configure(x64=jax.config.jax_enable_x64)
+    assert listeners == [_compat._jax_011_gpu_notice]
+    compiled = "/jax/core/compile/backend_compile_duration"
+    _compat._jax_011_gpu_notice(compiled, 0.1)  # this process: CPU
+    assert capsys.readouterr().out == ""
+    monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
+    for _ in range(2):
+        _compat._jax_011_gpu_notice(compiled, 0.1)
+    out = capsys.readouterr().out
+    assert out.strip() == f"VMEX: {_compat._JAX_011_GPU}" and len(recwarn) == 0
+
+
+@pytest.mark.parametrize("version, platform, direct", [
+    ("0.11.1", "gpu", True), ("0.11.2.dev0", "rocm", True),
+    ("0.11.1", "cpu", False), ("0.12.1", "gpu", False),
+])
+def test_linearize_workaround_preserves_primal_and_tangent(monkeypatch, capsys, recwarn, version, platform, direct):
+    import jax
+    import jax.numpy as jnp
+    import numpy as np
+
+    point = {"x": jnp.asarray([2.0, 3.0])}
+    direction = {"x": jnp.asarray([4.0, 5.0])}
+    fun = jax.jit(lambda z: z["x"] ** 2)
+    original = jax.linearize
+    calls = []
+
+    def linearize(*args):
+        calls.append(True)
+        return original(*args)
+
+    monkeypatch.setattr(jax, "__version__", version)
+    monkeypatch.setattr(jax, "default_backend", lambda: "gpu" if platform == "cpu" else "cpu")
+    monkeypatch.setattr(jax, "linearize", linearize)
+    monkeypatch.setattr("vmex.core.errors._NOTICED", set())
+    primal, push = _compat._linearize_with_gpu_workaround(fun, point, device=platform)
+    out = capsys.readouterr().out
+    assert ("JAX 0.11 on a GPU" in out) is direct and len(recwarn) == 0
+    np.testing.assert_array_equal(primal, [4.0, 9.0])
+    np.testing.assert_array_equal(jax.jit(push)(direction), [16.0, 30.0])
+    assert bool(calls) is (not direct)

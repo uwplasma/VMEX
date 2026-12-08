@@ -14,7 +14,7 @@ Four options shape the physics, and any of them works alone:
   loop alternates hot-restarted VMEC solves with Redl fits until the two agree
   at every new beta, and the Redl mismatch is a residual row. "dkx" swaps in
   DKX's drift-kinetic current for the last DKX_FINAL_STAGES stages (pip install
-  "dkx>=2.14.0"): the row is the absolute difference between the equilibrium's
+  "vmex[neoclassical]"): the row is the absolute difference between the equilibrium's
   <j.B> and DKX's, in MA T/m^2, because the self-normalized form cannot ask for
   less current when DKX's is near zero, as it is for a QI field.
 - MAGNETIC_WELL_FLOOR: a limit holding the well proxy (V'(0) - V'(1)) / V'(0)
@@ -188,8 +188,10 @@ inp = replace(inp, ns_array=np.array([STAGE_NS]), ftol_array=np.array([STAGE_FTO
               am=am, pres_scale=2 * ELEMENTARY_CHARGE * n0 * T0, ncurr=1,
               pcurr_type="power_series", ac=ac, curtor=0.0)
 # The limits below come from the vacuum design.
+print("Running the equilibrium solve")
 vacuum = opt.solve_equilibrium(replace(inp, pres_scale=0.0))
 seed_state, seed_context = vacuum.solution, vacuum.solver_context
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 if ASPECT_TARGET is None:
     ASPECT_TARGET = float(opt.aspect_ratio(seed_state, seed_context))
@@ -271,6 +273,7 @@ for stage, (beta, max_mode, max_nfev, n_spline) in enumerate(STAGES):
     # Solve at the new pressure before anything reads the equilibrium: a
     # stage's hot start from the old pressure is not a converged state, and the
     # Redl current of an unconverged state is wrong.
+    print("Running the equilibrium solve")
     equilibrium = opt.solve_equilibrium(inp, initial_state=equilibrium.solution)
     use_dkx = BOOTSTRAP == "dkx" and stage >= len(STAGES) - DKX_FINAL_STAGES
     if BOOTSTRAP != "none" and not (use_dkx and stage > 0):
@@ -330,6 +333,7 @@ for stage, (beta, max_mode, max_nfev, n_spline) in enumerate(STAGES):
     current_dofs = 0
     if BOOTSTRAP != "none":
         inp = opt.resample_current_profile(inp, n_spline)
+        print("Running the equilibrium solve")
         equilibrium = opt.solve_equilibrium(inp, initial_state=equilibrium.solution)
         current_dofs = n_spline - 1
     # A RuntimeWarning about uncertified Jacobian columns is expected once the
@@ -343,6 +347,7 @@ for stage, (beta, max_mode, max_nfev, n_spline) in enumerate(STAGES):
     step = PARAMETER_STEP * problem.scales
     if BOOTSTRAP != "none":
         step[-n_spline:] = CURRENT_PARAMETER_STEP  # n-1 spline shapes plus CURTOR
+    print("Starting least-squares optimization")
     result = least_squares(
         problem.residual, problem.x0, jac=problem.residual_jac, x_scale=step,
         bounds=(problem.x0 - MAX_PARAMETER_CHANGE * step,
@@ -357,6 +362,7 @@ for stage, (beta, max_mode, max_nfev, n_spline) in enumerate(STAGES):
     # tolerance, and save it so each beta of the ladder has its own deck.
     final_input = replace(inp, ns_array=np.array([FINAL_NS]),
         ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+    print("Running the equilibrium solve")
     final_equilibrium = opt.solve_equilibrium(
         final_input, initial_state=equilibrium.solution, verbose=not ci_smoke,
         raise_on_max_iterations=False)

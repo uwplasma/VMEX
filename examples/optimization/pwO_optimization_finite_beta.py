@@ -239,6 +239,7 @@ monitor = opt.OptimizationMonitor()
 
 # The plain seed carries no pressure: it cannot hold the target beta, so the NEO comparison is in vacuum.
 seed_input = inp
+print("Running the equilibrium solve")
 equilibrium = seed_vacuum = opt.solve_equilibrium(inp)
 report("seed", equilibrium)
 # Stages that share a boundary resolution and beta share ONE problem, as in
@@ -257,6 +258,7 @@ for i, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
         mpol = group[0]
         inp = inp.change_resolution(mpol=mpol, ntor=mpol, ntheta=2 * mpol + 6, nzeta=2 * mpol + 4)
         if beta > 0:  # pressure that gives this beta on the current boundary
+            print("Running the equilibrium solve")
             unit = opt.solve_equilibrium(replace(inp, pres_scale=1.0), initial_state=restart_state(equilibrium.wout, inp))
             inp = replace(inp, pres_scale=beta / float(unit.wout.betatotal))
         last = max(j for j in range(n_stage) if group_of[j] == group)
@@ -276,6 +278,7 @@ for i, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
     # Map variables are sigmoid-scaled, so a unit step spans their bounds.
     step = np.concatenate((PARAMETER_STEP * stage.scales, np.ones(len(FREE_MAP))))
     change = np.concatenate((MAX_PARAMETER_CHANGE * step[:joint.nx], np.full(len(FREE_MAP), np.inf)))
+    print("Starting least-squares optimization")
     result = least_squares(
         joint.residual, joint.x0, jac=joint.residual_jac,
         x_scale=step, max_nfev=max_nfev, bounds=(joint.x0 - change, joint.x0 + change),
@@ -297,9 +300,11 @@ final_resolution = dict(ftol_array=np.array([FINAL_FTOL]), niter_array=np.array(
 final_equilibrium, seed = equilibrium, seed_vacuum
 for ns in FINAL_NS:
     final_input = replace(inp, ns_array=np.array([ns]), **final_resolution)
+    print("Running the equilibrium solve")
     final_equilibrium = opt.solve_equilibrium(
         final_input, initial_state=final_equilibrium.solution,
         verbose=not ci_smoke, raise_on_max_iterations=True)
+    print("Running the equilibrium solve")
     seed = opt.solve_equilibrium(
         replace(seed_input, ns_array=np.array([ns]), **final_resolution),
         initial_state=seed.solution, verbose=False, raise_on_max_iterations=True)

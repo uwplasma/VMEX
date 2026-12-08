@@ -3,7 +3,7 @@ Basic API
 
 The API you use daily: the lazily imported ``vmex`` top-level exports
 (``import vmex as vj``) plus the three modules behind gradient-based work.
-Everything else — the per-module solver internals and the mirror lane — is
+Everything else (the per-module solver internals and the mirror lane) is
 in :doc:`advanced`.
 
 Top-level package
@@ -78,4 +78,10 @@ Optional alpha-particle tracing
 -------------------------------
 
 .. automodule:: vmex.core.tracing
+   :members:
+
+Optional coil optimization
+--------------------------
+
+.. automodule:: vmex.core.coils
    :members:

@@ -63,6 +63,7 @@ def test_stability_flag_reaches_the_driver_and_names_a_missing_agnimhd(tmp_path,
     monkeypatch.undo()
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
         _compat.importlib_metadata.PackageNotFoundError(name)))
+    monkeypatch.setattr(_compat, "_module_version", lambda name: None)  # not importable either
     assert main(["--test", "--stability", "--outdir", str(tmp_path / "again")]) != 0
     out = capsys.readouterr().out
     assert "OPTIONAL DEPENDENCY" in out and "agnimhd" in out and not (tmp_path / "again").exists()
@@ -320,7 +321,7 @@ def test_jitted_value_and_grad_matches_finite_differences(deck):
 
 
 @needs_agni
-@pytest.mark.parametrize("shells", [True, False], ids=["shells", "agnimhd-0.3.1"])
+@pytest.mark.parametrize("shells", [True, False], ids=["shells", "no-shells"])
 def test_top_mode_is_the_lowest_eigenpair_of_the_restricted_operator(deck, mapped, shells, monkeypatch):
     """``_top_mode`` against ``U^H A U`` written out from AGNI's own ``A`` and ``U`` and diagonalized by NumPy."""
     from agnimhd.assemble import matfree_operator, represented_basis
@@ -329,8 +330,8 @@ def test_top_mode_is_the_lowest_eigenpair_of_the_restricted_operator(deck, mappe
     basis = agnimhd.Basis(*SHAPE, radial="lobatto", automorphism=AUTOMORPHISM, restrict=True)
     diffmat = basis.nodes_and_diffmat(eq.NFP, 1)[1]
     U = np.asarray(represented_basis(matfree_operator(eq, diffmat), diffmat))
-    if not shells:  # agnimhd 0.3.1: no represented_shells, and represented_basis writes U out
-        monkeypatch.delattr(agnimhd.assemble, "represented_shells")
+    if not shells:  # without represented_shells, represented_basis writes U out
+        monkeypatch.delattr(agnimhd.assemble, "represented_shells", raising=False)
         monkeypatch.setattr(agnimhd.assemble, "represented_basis", lambda op, diffmat: jnp.asarray(U))
     gamma2, v, residual, op = agni._top_mode(eq, basis, 1, False, lambda *a: None)
     A = np.asarray(jax.vmap(op["Ax"], out_axes=1)(jnp.eye(op["n_keep"], dtype=U.dtype)))

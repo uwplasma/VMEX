@@ -133,6 +133,52 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     terminalreporter.write_line(f"VMEX test report: {path} ({len(slowest)} timings, {len(skips)} skips)")
 
 
+_REVISION: list[str] = []
+
+
+def _revision() -> str:
+    """``git describe`` plus a hash of the uncommitted changes, once per session."""
+    if not _REVISION:
+        import hashlib
+        import subprocess
+
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=_ROOT, capture_output=True,
+                                  text=True, timeout=10, check=True).stdout
+
+        try:
+            revision, diff = git("describe", "--always").strip(), git("diff", "HEAD")
+            if diff:
+                revision += "-" + hashlib.sha256(diff.encode()).hexdigest()[:12]
+        except Exception:
+            revision = "nogit"
+        _REVISION.append(revision)
+    return _REVISION[0]
+
+
+def result_cache(name: str) -> Path:
+    """Directory for solves a test module keeps between runs.
+
+    Keyed on the code (revision and uncommitted changes), JAX, x64 and the
+    default backend, so a GPU run never reads results a CPU run left.  The
+    files are unpickled, so the parent must be this user's own directory: in
+    a shared ``/tmp`` that someone else created (or a symlink), nothing is
+    reused and an empty private directory is returned.
+    """
+    import tempfile
+
+    key = (f"{name}-{_revision()}-jax{jax.__version__}-{jax.default_backend()}"
+           f"-x64{int(jax.config.jax_enable_x64)}")
+    root = Path(tempfile.gettempdir()) / f"vmex-tests-{os.getuid() if hasattr(os, 'getuid') else 0}"
+    root.mkdir(mode=0o700, exist_ok=True)
+    if root.is_symlink() or (hasattr(os, "getuid") and root.lstat().st_uid != os.getuid()):
+        return Path(tempfile.mkdtemp())
+    root.chmod(0o700)
+    path = root / "".join(c if c.isalnum() or c in "._-" else "_" for c in key)
+    path.mkdir(mode=0o700, exist_ok=True)
+    return path
+
+
 # ---------------------------------------------------------------------------
 # Golden VMEC2000 parity fixtures (stdout, threed1, wout, timings for the
 # benchmark decks).  Resolution order:
@@ -188,3 +234,61 @@ def golden_dir() -> Path:
     return path
 
 
+
+
+# ---------------------------------------------------------------------------
+# Shared helpers and equilibria (solved once per test process)
+# ---------------------------------------------------------------------------
+
+
+def run_cli(argv: list[str]) -> tuple[int, str]:
+    """Run ``vmex.core.cli.main`` in-process; return ``(exit code, stdout)``."""
+    import contextlib
+    import io
+
+    from vmex.core import cli
+
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        rc = cli.main(argv)
+    return int(rc), buffer.getvalue()
+
+
+@pytest.fixture(scope="session")
+def vmec2000_executable(pytestconfig) -> Path:
+    """The ``xvmec2000`` of ``--vmec2000-executable`` or ``PATH``."""
+    import shutil
+
+    configured = str(pytestconfig.getoption("--vmec2000-executable")).strip()
+    for candidate in (configured, shutil.which("xvmec2000")):
+        if candidate and Path(candidate).is_file():
+            return Path(candidate).resolve()
+    pytest.fail("--run-vmec2000 requested but xvmec2000 was not found; pass "
+                "--vmec2000-executable PATH")
+
+
+def _solved(deck: str, **overrides):
+    import dataclasses
+
+    from vmex.core.input import VmecInput
+    from vmex.core.optimize import solve_equilibrium
+
+    inp = VmecInput.from_file(_ROOT / "examples" / "data" / deck)
+    eq = solve_equilibrium(dataclasses.replace(inp, **overrides))
+    assert eq.result.converged
+    return eq
+
+
+@pytest.fixture(scope="session")
+def circular_tokamak_eq():
+    """Zero-pressure circular tokamak: ballooning-stable, ``cvdrift = gbdrift``, far from omnigenous."""
+    return _solved("input.circular_tokamak")
+
+
+@pytest.fixture(scope="session")
+def shaped_tokamak_eq():
+    """Finite-beta shaped tokamak, one 13-surface stage."""
+    import numpy as np
+
+    return _solved("input.shaped_tokamak_pressure", ns_array=np.array([13]),
+                   ftol_array=np.array([1e-12]), niter_array=np.array([2000]))

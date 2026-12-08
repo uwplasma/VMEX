@@ -1,41 +1,28 @@
 """Environment diagnostics behind ``vmex --doctor``.
 
-The module answers one question: *is this interpreter able to run VMEX, and
-which accelerator will it use?*  It never installs, upgrades, or configures
-anything — :func:`collect_report` only reads, and the two subprocesses it
-starts (``python -m pip --version``, and ``nvidia-smi`` on WSL2 only) are
-read-only queries with short timeouts.
-
-Three pieces:
-
-- :class:`DoctorReport` — the structured, immutable snapshot: interpreter
-  identity and prefixes, virtualenv/conda/user-site layout, the versions of
-  the packages in ``_CORE_PACKAGES``, the live JAX backend and device list
-  with the result of a real jitted device probe, and the accumulated
-  ``warnings``.
-- :func:`collect_report` — builds one, applying the warning heuristics.
-- :func:`format_report` / :func:`main` — render it as the fixed-width block
-  the CLI prints.
-
-The warning heuristics target the failure modes that actually strand a VMEX
-install: a missing ``setuptools``/``packaging``/``pip`` (source and editable
-installs need them), user-site packages leaking onto ``sys.path`` outside a
-virtual environment, a ``pip`` that belongs to a different prefix than the
-running interpreter, a JAX import or backend failure, and — on WSL2 with a
-GPU backend — a ``jaxlib`` older than 0.10.1 or an ``nvidia-smi`` that
-disagrees with the backend JAX chose.
-
-An empty ``warnings`` tuple is the healthy state and prints as a single
-status line.  Warnings are advisory only: :func:`main` returns ``0``
-unconditionally, so ``vmex --doctor`` exits ``0`` even when it reports
-problems — read the printed text, not the exit status.
+:func:`collect_report` reads the interpreter, package versions and the JAX
+backend without changing anything (its only subprocesses are
+``python -m pip --version`` and ``nvidia-smi``, with short timeouts) and
+applies warning heuristics for the failures that strand an install: missing
+``setuptools``/``packaging``/``pip``, user-site packages outside a virtual
+environment, a ``pip`` from another prefix, a failing JAX probe, and on WSL2
+an old ``jaxlib`` or an ``nvidia-smi`` that disagrees with JAX.
+:func:`format_report` adds what VMEX will do on this machine: the CPUs and
+threads it uses, every local device with its memory, ``jax.distributed``
+state, the compile cache, what ``device="auto"`` picks and why, the
+environment variables that steer JAX and VMEX, and (from :func:`main`) a small
+solve on every device.  The text hides the home directory, the user name and
+secret-looking variables so it can be pasted into an issue.  :func:`main`
+always returns ``0``: read the text, not the exit status.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+import getpass
 import os
 import platform
+import re
 import shutil
 import site
 import subprocess
@@ -47,85 +34,39 @@ from packaging.version import InvalidVersion, Version
 
 
 _CORE_PACKAGES = (
-    "vmex",
-    "numpy",
-    "jax",
-    "jaxlib",
-    "scipy",
-    "netCDF4",
-    "matplotlib",
-    "booz_xform_jax",
-    "setuptools",
-    "packaging",
-    "pip",
+    "vmex", "numpy", "jax", "jaxlib", "jax-cuda12-plugin", "jax-cuda12-pjrt",
+    "jax-cuda13-plugin", "jax-cuda13-pjrt", "solvax", "scipy", "netCDF4", "matplotlib",
+    "booz_xform_jax", "essos", "virtual-casing-jax", "neo-jax", "dkx", "gkx", "alfvex",
+    "psutil", "setuptools", "packaging", "pip",
 )
+#: Environment variables that steer JAX, XLA, CUDA, threads and VMEX (and every VMEX_*).
+_ENV_NAMES = ("JAX_PLATFORMS", "JAX_PLATFORM_NAME", "JAX_ENABLE_X64", "JAX_DEFAULT_MATMUL_PRECISION",
+              "JAX_COMPILATION_CACHE_DIR", "JAX_COORDINATOR_ADDRESS", "JAX_NUM_PROCESSES", "JAX_PROCESS_ID",
+              "XLA_FLAGS", "XLA_PYTHON_CLIENT_PREALLOCATE", "XLA_PYTHON_CLIENT_MEM_FRACTION",
+              "XLA_PYTHON_CLIENT_ALLOCATOR", "NCCL_DEBUG", "CUDA_VISIBLE_DEVICES", "CUDA_VERSION",
+              "CUDA_DRIVER_VERSION", "NVIDIA_TF32_OVERRIDE", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "NPROC", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+              "ESSOS_CPU_DEVICES", "SLURM_JOB_ID", "SLURM_JOB_NUM_NODES", "SLURM_NTASKS",
+              "SLURM_CPUS_PER_TASK", "SLURM_GPUS_PER_NODE", "SLURM_GPUS_PER_TASK",
+              "SLURM_STEP_NUM_TASKS", "SLURM_PROCID", "SLURM_LOCALID")
+_SECRET = ("TOKEN", "KEY", "SECRET", "PASS", "CRED", "AUTH")
+#: A circular tokamak small enough for the self-test solve on every device.
+_SELF_TEST_DECK = """&INDATA
+  NFP = 1, MPOL = 4, NTOR = 0, NS_ARRAY = 9, FTOL_ARRAY = 1e-12, NITER_ARRAY = 2000,
+  DELT = 0.9, TCON0 = 2., PHIEDGE = 67.86, CURTOR = 1.0, NCURR = 0, AM = 0.0,
+  AI = 0.9 -0.65, RBC(0,0) = 6.0, RBC(0,1) = 2.0, ZBS(0,1) = 2.0
+/
+"""
 
 
 @dataclass(frozen=True)
 class DoctorReport:
-    """Immutable snapshot of one interpreter, as :func:`collect_report` saw it.
+    """What :func:`collect_report` observed; an unavailable probe is ``None`` or a message.
 
-    Every field is observed, never assumed: an unavailable probe is recorded
-    as ``None`` or as an explicit ``"not installed"`` / ``"unavailable: ..."``
-    string rather than being guessed or silently defaulted.
-
-    Attributes
-    ----------
-    python:
-        ``sys.version`` with newlines flattened to spaces.
-    executable:
-        ``sys.executable`` — the interpreter that ran the check.
-    prefix, base_prefix:
-        ``sys.prefix`` and ``sys.base_prefix``.  They differ exactly when a
-        virtual environment is active.
-    platform:
-        ``"<system> <release> <machine>"`` from :mod:`platform`.
-    in_virtualenv:
-        ``prefix != base_prefix``.
-    conda_prefix:
-        ``$CONDA_PREFIX``, or ``None`` when no conda environment is active.
-    user_site:
-        ``site.getusersitepackages()``, or ``None`` if it could not be
-        resolved.
-    user_site_on_path:
-        Whether that directory is actually on ``sys.path``.
-    pip_report:
-        The one-line output of ``python -m pip --version`` for *this*
-        interpreter, or a message explaining why it could not be obtained.
-    versions:
-        ``{distribution name: version}`` for ``_CORE_PACKAGES``
-        (``vmex``, ``numpy``, ``jax``, ``jaxlib``, ``scipy``, ``netCDF4``,
-        ``matplotlib``, ``booz_xform_jax``, ``setuptools``, ``packaging``,
-        ``pip``), read from installed distribution metadata — not from
-        importing the packages.  A missing distribution reads
-        ``"not installed"``.
-    wsl2:
-        Whether this process is running under Windows Subsystem for Linux
-        (detected from the kernel release/version string or
-        ``$WSL_INTEROP``).
-    nvidia_smi:
-        ``"<gpu name>, <driver version>"`` rows joined by ``"; "``, collected
-        only on WSL2.  ``None`` elsewhere, and ``None`` on WSL2 when the
-        utility is absent or failed (the reason then appears in
-        ``warnings``).
-    jax_backend:
-        ``jax.default_backend()`` — typically ``"cpu"``, ``"gpu"``/``"cuda"``,
-        or ``"tpu"``.  ``None`` when JAX could not be imported or queried.
-    jax_default_device:
-        ``jax.config.jax_default_device`` as a string, or ``None`` when no
-        device has been pinned (the usual case, printed as ``automatic``).
-    jax_devices:
-        String form of every device ``jax.devices()`` reports.
-    jax_probe:
-        Result of a live end-to-end check — ``jnp.arange(4)`` is placed on the
-        first device, a jitted ``vdot`` is compiled and run, and the value is
-        verified against the exact answer, ``14.0``.  Reads
-        ``"passed on <device> (<seconds> s)"``, whose timing is dominated by
-        JAX import plus that first compilation.  ``None`` if any step raised;
-        the exception text is then in ``warnings``.
-    warnings:
-        Advisory messages, empty when nothing suspicious was found.  They do
-        not affect the process exit status.
+    ``versions`` maps each name in ``_CORE_PACKAGES`` to its installed version
+    or ``"not installed"``.  ``nvidia_smi`` holds the ``nvidia-smi`` rows (name,
+    driver, memory used and total) when the tool is present.  ``jax_probe``
+    reads ``"passed on <device> (<s> s)"`` after a jitted ``vdot`` returned the
+    exact value.  ``warnings`` is empty when no heuristic fired.
     """
 
     python: str
@@ -148,27 +89,137 @@ class DoctorReport:
     warnings: tuple[str, ...]
 
 
-def _compilation_cache_line() -> str:
-    """Report the persistent compilation cache's directory, size, and bound.
+def _tidy(text: str) -> str:
+    """Show the home directory as ``~`` and the user name as ``<user>``."""
+    home = os.path.expanduser("~")
+    text = text.replace(home, "~") if home not in ("", "/") else text
+    try:
+        user = getpass.getuser()
+    except Exception:  # no user name in the environment or the password database
+        return text
+    return re.sub(rf"\b{re.escape(user)}\b", "<user>", text)
 
-    A cache sitting at its bound is the visible symptom of eviction churn:
-    every run then recompiles what the previous one stored.
-    """
+
+def _gib(value: int | None) -> str:
+    """``value`` bytes in GiB, or TiB/PiB for large file systems."""
+    if value is None:
+        return "?"
+    power = next(p for p in (5, 4, 3) if value >= 1024**p or p == 3)
+    return f"{value / 1024**power:.1f} {'GTP'[power - 3]}iB"
+
+
+def _cpu_line() -> str:
+    """CPU model, logical CPUs, and the CPUs and XLA threads VMEX uses."""
+    from solvax import available_cpus
+
+    from ._compat import _MAX_THREADS
+
+    try:
+        with open("/proc/cpuinfo") as handle:
+            model = next(line.split(":", 1)[1].strip() for line in handle if line.startswith("model name"))
+    except (OSError, StopIteration):
+        model = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
+                               text=True, timeout=5).stdout.strip() if sys.platform == "darwin" else ""
+    cpus = available_cpus()
+    return (f"CPU:         {model or platform.processor() or 'unknown'}, {os.cpu_count()} logical; "
+            f"VMEX uses {cpus} (XLA threads {os.environ.get('NPROC') or min(cpus, _MAX_THREADS)}, "
+            f"ensemble and finite-difference workers {cpus})")
+
+
+def _compilation_cache_line() -> str:
+    """The persistent compile cache: directory, size against its bound, free disk."""
     from ._compat import _default_cache_max_size, _default_compilation_cache_dir
 
     directory = _default_compilation_cache_dir()
     if not directory:
         return "VMEX compile cache:    disabled"
     try:
-        used = sum(entry.stat().st_size for entry in os.scandir(directory)
-                   if entry.is_file())
+        used = sum(entry.stat().st_size for entry in os.scandir(directory) if entry.is_file())
     except OSError:
         return f"VMEX compile cache:    {directory} (not yet created)"
     cap = _default_cache_max_size(directory)
-    note = "  [at the bound: raise VMEX_COMPILATION_CACHE_MAX_SIZE]" if (
-        used >= 0.95 * cap) else ""
-    return (f"VMEX compile cache:    {used / 2**30:.2f} of "
-            f"{cap / 2**30:.2f} GiB in {directory}{note}")
+    note = "  [at the bound: raise VMEX_COMPILATION_CACHE_MAX_SIZE]" if used >= 0.95 * cap else ""
+    return (f"VMEX compile cache:    {used / 2**30:.2f} of {cap / 2**30:.2f} GiB in {directory}, "
+            f"{_gib(shutil.disk_usage(directory).free)} free on disk{note}")
+
+
+def _device_lines() -> list[str]:
+    """Process and device view, and what ``device="auto"`` picks for a small and a large solve."""
+    import jax
+
+    from solvax import available_memory
+
+    from .core import device as policy
+    from .core.input import VmecInput
+    from .core.solver import resolution_from_input
+
+    from ._compat import _JAX_011_GPU, _jax_011_gpu
+
+    lines = [f"JAX x64: {jax.config.jax_enable_x64}; jax.distributed "
+             f"{'running' if jax.process_count() > 1 else 'not running'}, process "
+             f"{jax.process_index()} of {jax.process_count()}", "Local devices:"]
+    devices = _local_devices()
+    for dev in devices:
+        limit = (dev.memory_stats() or {}).get("bytes_limit") if dev.platform != "cpu" else (
+            os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
+        cc = getattr(dev, "compute_capability", None)
+        lines.append(f"  - {dev} {dev.device_kind}{f' (cc {cc})' if cc else ''}: {_gib(limit)} {'host RAM' if dev.platform == 'cpu' else 'JAX pool'}, "
+                     f"{_gib(available_memory(dev))} free")
+    if any(_jax_011_gpu(jax, device) for device in devices):
+        lines.append(f"WARNING: {_JAX_011_GPU}")
+    user = policy._user_selected_placement()
+    for label, mpol, ns in (("small", 4, 9), ("large", 12, 101)):
+        res = resolution_from_input(VmecInput.from_indata_text(_SELF_TEST_DECK).change_resolution(
+            mpol=mpol, ntor=mpol), ns=ns)
+        kind, why = policy._recommendation(res)
+        place = ((jax.config.jax_default_device or jax.local_devices()[0]) if user or kind == "gpu" or jax.default_backend() == "cpu"
+                 else jax.local_devices(backend="cpu")[0])
+        lines.append(f"auto, {label} solve (ns {ns}, {res.mnmax} modes): {place}; " + (
+            "JAX placement chosen by the user" if user else "no accelerator" if jax.default_backend() == "cpu"
+            else why))
+    return lines
+
+
+def _local_devices() -> list:
+    """This process's devices, plus its first CPU when the default backend is an accelerator."""
+    import jax
+
+    try:
+        cpu = [] if jax.default_backend() == "cpu" else jax.local_devices(backend="cpu")[:1]
+    except RuntimeError:  # JAX_PLATFORMS without cpu
+        cpu = []
+    return jax.local_devices() + cpu
+
+
+def _environment_lines() -> list[str]:
+    """The steering variables; values VMEX set itself are marked, secrets and host names hidden."""
+    from ._compat import _USER_ENVIRONMENT
+
+    def value(name: str) -> str:
+        text = "<hidden>" if any(word in name for word in _SECRET) else os.environ[name]
+        text = re.sub(r"^[^:/]+(?=:\d+$)", "<host>", text) if name.endswith("_ADDRESS") else text
+        return text + ("" if name in _USER_ENVIRONMENT else "  (set by VMEX)")
+
+    names = sorted(n for n in os.environ if n in _ENV_NAMES or n.startswith("VMEX_"))
+    return ["Environment:"] + [f"  {n}={value(n)}" for n in names]
+
+
+def _self_test_lines() -> list[str]:
+    """Solve a small circular tokamak on the CPU and the first accelerator: wall time and residual."""
+    from .core.input import VmecInput
+    from .core.solver import solve
+
+    devices = _local_devices()
+    lines = ["Self-test solve (ns 9, mpol 4; time includes compilation):"]
+    for dev in [d for d in devices if d.platform != "cpu"][:1] + [d for d in devices if d.platform == "cpu"][:1]:
+        started = perf_counter()
+        try:
+            r = solve(VmecInput.from_indata_text(_SELF_TEST_DECK), device=dev, verbose=False)
+            lines.append(f"  - {dev}: {perf_counter() - started:.1f} s, {r.iterations} iterations, residual "
+                         f"{max(r.fsqr, r.fsqz, r.fsql):.1e}{'' if r.converged else ' NOT CONVERGED'}")
+        except Exception as exc:
+            lines.append(f"  - {dev}: FAILED {type(exc).__name__}: {str(exc).splitlines()[0][:160]}")
+    return lines
 
 
 def _package_version(name: str) -> str:
@@ -189,13 +240,8 @@ def _version_at_least(version_text: str, minimum: str) -> bool:
 
 def _pip_report() -> str:
     try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "pip", "--version"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
+        proc = subprocess.run([sys.executable, "-m", "pip", "--version"], check=False,
+                              capture_output=True, text=True, timeout=15)
     except Exception as exc:  # pragma: no cover - depends on local interpreter.
         return f"unavailable: {exc}"
     return (proc.stdout or proc.stderr or "").strip() or f"pip exited with code {proc.returncode}"
@@ -210,31 +256,24 @@ def _user_site() -> str | None:
 
 def _is_wsl2() -> bool:
     """Return whether this process is running under Windows Subsystem for Linux."""
-
     marker = f"{platform.release()} {platform.version()}".lower()
     return "microsoft" in marker or bool(os.environ.get("WSL_INTEROP"))
 
 
-def _nvidia_smi() -> tuple[str | None, str | None]:
-    """Return GPU/driver rows from the Windows-provided WSL NVIDIA utility."""
+def _nvidia_smi_path() -> str | None:
+    path = shutil.which("nvidia-smi")
+    return path or ("/usr/lib/wsl/lib/nvidia-smi" if os.path.isfile("/usr/lib/wsl/lib/nvidia-smi") else None)
 
-    executable = shutil.which("nvidia-smi")
-    if executable is None and os.path.isfile("/usr/lib/wsl/lib/nvidia-smi"):
-        executable = "/usr/lib/wsl/lib/nvidia-smi"
+
+def _nvidia_smi() -> tuple[str | None, str | None]:
+    """GPU name, driver and memory rows from ``nvidia-smi``, or an error message."""
+    executable = _nvidia_smi_path()
     if executable is None:
         return None, "nvidia-smi was not found (also checked /usr/lib/wsl/lib)."
     try:
         proc = subprocess.run(
-            [
-                executable,
-                "--query-gpu=name,driver_version",
-                "--format=csv,noheader",
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
+            [executable, "--query-gpu=name,driver_version,memory.used,memory.total",
+             "--format=csv,noheader"], check=False, capture_output=True, text=True, timeout=10)
     except Exception as exc:  # pragma: no cover - host utility failure.
         return None, f"nvidia-smi could not run: {exc}"
     output = (proc.stdout or "").strip()
@@ -251,7 +290,7 @@ def _jax_info() -> tuple[str | None, tuple[str, ...], str | None, str | None]:
 
         started = perf_counter()
         backend = str(jax.default_backend())
-        live_devices = tuple(jax.devices())
+        live_devices = tuple(jax.local_devices())
         devices = tuple(str(device) for device in live_devices)
         if not live_devices:
             raise RuntimeError("JAX returned no devices")
@@ -283,31 +322,8 @@ def _jax_default_device() -> str | None:
 def collect_report() -> DoctorReport:
     """Collect installation diagnostics without modifying the environment.
 
-    Observes, in order: distribution versions for ``_CORE_PACKAGES``, the
-    user-site directory and whether it is on ``sys.path``, ``pip --version``
-    for this interpreter, the virtualenv/conda layout, whether the host is
-    WSL2 (and only then, ``nvidia-smi``), and the live JAX backend, devices,
-    and jitted device probe.  Nothing is installed, upgraded, or configured;
-    the only side effects are the two short-lived read-only subprocesses and
-    importing JAX.
-
-    It then applies the warning heuristics, each of which fires on exactly one
-    condition: ``setuptools`` missing; ``packaging`` missing or older than
-    24.2; ``pip`` missing; user-site on ``sys.path`` while neither a
-    virtualenv nor a conda environment is active; a ``pip --version`` whose
-    reported location matches neither ``sys.prefix`` nor ``$CONDA_PREFIX``;
-    the JAX probe raising; and, on WSL2 with a GPU backend, ``jaxlib`` older
-    than 0.10.1 or a failing ``nvidia-smi``.  One further heuristic fires the
-    other way round: on WSL2, ``nvidia-smi`` seeing a GPU while JAX selected a
-    non-GPU backend.
-
-    Never raises for a broken environment — a failure becomes a field value
-    and a warning string, which is the point of a doctor.
-
-    Returns
-    -------
-    The :class:`DoctorReport` snapshot; an empty ``warnings`` tuple means no
-    heuristic fired.
+    Never raises for a broken environment: a failure becomes a field value and
+    a warning string.
     """
     versions = {name: _package_version(name) for name in _CORE_PACKAGES}
     user_site = _user_site()
@@ -316,7 +332,7 @@ def collect_report() -> DoctorReport:
     conda_prefix = os.environ.get("CONDA_PREFIX")
     user_site_on_path = bool(user_site and user_site in sys.path)
     wsl2 = _is_wsl2()
-    nvidia_smi, nvidia_error = _nvidia_smi() if wsl2 else (None, None)
+    nvidia_smi, nvidia_error = _nvidia_smi() if wsl2 or _nvidia_smi_path() else (None, None)
     backend, devices, jax_probe, jax_error = _jax_info()
 
     warnings: list[str] = []
@@ -375,32 +391,12 @@ def collect_report() -> DoctorReport:
     )
 
 
-def format_report(report: DoctorReport) -> str:
-    """Render a :class:`DoctorReport` as the plain-text block the CLI prints.
+def format_report(report: DoctorReport, self_test: bool = False) -> str:
+    """Render ``report`` and this machine's VMEX view as the text the CLI prints.
 
-    The layout is fixed: a header, the interpreter/platform/prefix block (with
-    a ``Conda env`` line only when one is active), the aligned package-version
-    table in ``_CORE_PACKAGES`` order, the JAX backend / default device /
-    JIT-probe lines and the device list (``- none detected`` when empty), a
-    ``WSL2 NVIDIA`` line only on WSL2, VMEX's three device-placement defaults
-    (forward, implicit-gradient, mirror lanes), and one line for the
-    persistent JAX compilation cache — its directory, used size and bound in
-    GiB, flagged when it sits within 5 % of the bound, since a cache at its
-    bound evicts what the next run needs.
-
-    The last block is either ``Warnings:`` with one bullet per entry followed
-    by the recommended clean-install commands, or, when ``report.warnings`` is
-    empty, the single line ``Status: no obvious installation problems
-    detected.``
-
-    Parameters
-    ----------
-    report:
-        Snapshot to render, normally straight from :func:`collect_report`.
-
-    Returns
-    -------
-    The report as one newline-joined string, without a trailing newline.
+    ``self_test`` adds a small solve on every local device.  The text ends
+    with the warnings and a clean-install hint, or with one status line when
+    there are none.
     """
     lines = [
         "vmex installation doctor",
@@ -410,6 +406,7 @@ def format_report(report: DoctorReport) -> str:
         f"Prefix:      {report.prefix}",
         f"Base prefix: {report.base_prefix}",
         f"Platform:    {report.platform}",
+        _cpu_line(),
         f"WSL2:        {'yes' if report.wsl2 else 'no'}",
         f"Virtualenv:  {'yes' if report.in_virtualenv else 'no'}",
     ]
@@ -440,16 +437,20 @@ def format_report(report: DoctorReport) -> str:
         lines.extend(f"  - {device}" for device in report.jax_devices)
     else:
         lines.append("  - none detected")
-    if report.wsl2:
-        lines.append(f"WSL2 NVIDIA: {report.nvidia_smi or 'unavailable'}")
-    lines.extend(
-        [
-            "VMEX forward default:  automatic work/mode-based CPU/GPU policy",
-            "VMEX implicit default: CPU on accelerator hosts (explicit device= overrides)",
-            "VMEX mirror default:   CPU for host-SciPy/JAX callback solves",
-        ]
-    )
-    lines.append(_compilation_cache_line())
+    if report.wsl2 or report.nvidia_smi:
+        lines.append(f"nvidia-smi:  {report.nvidia_smi or 'unavailable'}")
+    try:
+        import vmex
+
+        lines.append(f"VMEX imported:         {vmex.__version__} from {os.path.dirname(vmex.__file__)}")
+        lines += ["VMEX forward default:  CPU or GPU from problem size; CPU if the GPU runs out of memory",
+                  "VMEX implicit default: CPU on accelerator hosts; the least-squares block Jacobian "
+                  "stays on the GPU",
+                  "VMEX mirror default:   CPU for host-SciPy/JAX callback solves",
+                  _compilation_cache_line()]
+        lines += _device_lines() + _environment_lines() + (_self_test_lines() if self_test else [])
+    except Exception as exc:
+        lines.append(f"VMEX checks failed: {type(exc).__name__}: {exc}")
     lines.append("")
     if report.warnings:
         lines.append("Warnings:")
@@ -464,21 +465,10 @@ def format_report(report: DoctorReport) -> str:
         )
     else:
         lines.append("Status: no obvious installation problems detected.")
-    return "\n".join(lines)
+    return _tidy("\n".join(lines))
 
 
 def main() -> int:
-    """Run the installation doctor: collect, format, print.
-
-    This is the entry point ``vmex --doctor`` dispatches to (see
-    :mod:`vmex.core.cli`), which returns this value as the process exit code.
-
-    Returns
-    -------
-    Always ``0``.  The exit status reports that the diagnostics ran, not that
-    the environment is healthy — a report full of warnings still exits ``0``,
-    so scripts must parse the printed text (or call :func:`collect_report` and
-    inspect ``warnings``) rather than test the status.
-    """
-    print(format_report(collect_report()))
+    """Print the report with a self-test solve on every device; always returns ``0``."""
+    print(format_report(collect_report(), self_test=True))
     return 0

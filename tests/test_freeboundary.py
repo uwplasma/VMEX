@@ -119,6 +119,79 @@ def test_nestor_skip_branch_matches_full_solve(ab_inputs):
     np.testing.assert_allclose(np.asarray(rhs_skip), np.asarray(rhs), rtol=1e-12, atol=1e-14)
 
 
+@pytest.mark.parametrize("lasym", [False, True])
+def test_nestor_cached_skip_matches_refactor_and_transpose(lasym):
+    ntheta = 8 if lasym else 5
+    basis = V.vacuum_basis(
+        mf=2, nf=1, ntheta3=ntheta, nzeta=4, nfp=2, lasym=lasym,
+        wint=np.full(ntheta * 4, 1.0 / (ntheta * 4)),
+    )
+    theta = jnp.asarray(basis.theta).reshape(ntheta, 4)
+    zeta = jnp.asarray(basis.zeta).reshape(ntheta, 4)
+    c, s = jnp.cos(theta), jnp.sin(theta)
+    zero = jnp.zeros_like(theta)
+    source = 0.03 * s + 0.02 * jnp.sin(theta - zeta)
+    solver = V.make_vacuum_solver(basis)
+    tilt = 0.02 if lasym else 0.0
+
+    def boundary(a):
+        z = a * s + tilt * c
+        return V.VacuumBoundary(
+            R=2.0 + a * c, Z=z, Ru=-a * s, Zu=a * c - tilt * s, Rv=zero, Zv=zero,
+            ruu=-a * c, zuu=-z, ruv=zero, zuv=zero, rvv=zero, zvv=zero,
+        )
+
+    start, refresh = boundary(0.3), boundary(0.4)
+    full, cache = solver.full_cached(start, source)
+    for actual, expected in zip(full, solver.full(start, source)):
+        np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-14)
+    np.testing.assert_allclose(full[0], np.linalg.solve(full[1], full[3]), rtol=1e-12, atol=1e-14)
+    fresh, fresh_cache = solver.full_cached(refresh, 2.0 * source)
+    assert np.linalg.norm(np.asarray(full[1] - fresh[1])) > 1e-6
+
+    # Interleave the two schedules with independent full-update caches.
+    for result, saved, step_boundary in (
+        (full, cache, refresh), (fresh, fresh_cache, refresh), (full, cache, start),
+    ):
+        matrix, nonsing = result[1:3]
+        step_source = 1.1 * source
+        q, rhs = solver.skip_cached(step_boundary, step_source, saved)
+        q_ref, rhs_ref = solver.skip(step_boundary, step_source, nonsing, matrix)
+        np.testing.assert_allclose(rhs, rhs_ref, rtol=1e-12, atol=1e-14)
+        np.testing.assert_allclose(q, q_ref, rtol=1e-12, atol=1e-14)
+        np.testing.assert_allclose(matrix @ q, rhs, rtol=1e-12, atol=1e-14)
+
+    def cached(radius):
+        _, saved = solver.full_cached(boundary(radius), source)
+        return solver.skip_cached(refresh, 1.1 * source, saved)[0]
+
+    def refactor(radius):
+        _, matrix, nonsing, *_ = solver.full(boundary(radius), source)
+        return solver.skip(refresh, 1.1 * source, nonsing, matrix)[0]
+
+    def full_direct(radius):
+        matrix, rhs, *_ = solver.assemble(boundary(radius), source)
+        return jnp.linalg.solve(matrix, rhs)
+
+    def full_shared(radius):
+        return solver.full(boundary(radius), source)[0]
+
+    q, cached_vjp = jax.vjp(cached, 0.3)
+    _, refactor_vjp = jax.vjp(refactor, 0.3)
+    cotangent = jnp.linspace(0.1, 1.0, q.size)
+    np.testing.assert_allclose(
+        cached_vjp(cotangent), refactor_vjp(cotangent), rtol=1e-10, atol=1e-13,
+    )
+    _, shared_jvp = jax.jvp(full_shared, (0.3,), (1.0,))
+    _, direct_jvp = jax.jvp(full_direct, (0.3,), (1.0,))
+    np.testing.assert_allclose(shared_jvp, direct_jvp, rtol=1e-10, atol=1e-13)
+    _, shared_apply = jax.vjp(full_shared, 0.3)
+    _, direct_apply = jax.vjp(full_direct, 0.3)
+    np.testing.assert_allclose(
+        shared_apply(cotangent), direct_apply(cotangent), rtol=1e-10, atol=1e-13,
+    )
+
+
 @pytest.mark.full
 def test_live_nestor_residual_differentiates_a_tabulated_coil_control():
     """A live, small LASYM NESTOR equation differentiated w.r.t. a coil control."""
@@ -554,7 +627,7 @@ def test_jac75_retry_rebuilds_vacuum_and_converges(capsys):
     supplies the vacuum.  ``DELT = 1e4`` is the same forcing the CTH case
     used and reproduces the same ceiling here (a decade lower, ``1e3``,
     never trips it).  Measured: 75 resets, recovery at ``DELT = 0.5``,
-    vacuum on at 51, converged in 958 iterations at ``fsq = 9.9e-11``.
+    vacuum on at 51, converged (fsq <= 1e-10) in 1130 iterations.
     """
     inp = dataclasses.replace(
         lasym_free_input(REPO / "examples" / "data"),
@@ -586,6 +659,9 @@ def test_jac75_retry_rebuilds_vacuum_and_converges(capsys):
     assert "VACUUM PRESSURE TURNED ON" in output
     assert result.converged
     assert max(result.fsqr, result.fsqz, result.fsql) <= 1.0e-10
+    # pressure balance across the edge, B_vac^2/2 = B^2/2 + p (DEL-BSQ): 3.754e-3
+    # at this converged state (half-grid extrapolation); a 3 % vacuum term gives 2.88e-2
+    assert result.vacuum.delbsq < 1.0e-2
 
 
 def test_vacuum_step_skip_reuses_cached_matrix(ab_inputs):
@@ -711,9 +787,11 @@ def test_cached_vacuum_executable_rechecks_dynamic_axis(monkeypatch):
     axis_r = jnp.asarray([1.0])
     axis_z = jnp.asarray([0.0])
     device = next(iter(axis_r.devices()))
+    # A GPU plasma solves its vacuum on the host CPU, which is part of the key.
+    solve = jax.local_devices(backend="cpu")[0] if device.platform == "gpu" else None
     monkeypatch.setitem(
         FB._VACUUM_EXECUTABLE_CACHE,
-        (resolution, 1, 2, 3, False, False, str(device), "None"),
+        (resolution, 1, 2, 3, False, False, str(device), str(solve)),
         cached,
     )
     seen = []

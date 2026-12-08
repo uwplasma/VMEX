@@ -76,8 +76,8 @@ with the VMEC2000 cadence:
   ``rbsq = (bsqvac + presf_ns) * R(edge) / hs`` at ``js = ns``, and the
   constraint reference surfaces ``rcon0, zcon0`` ramp by 0.9 per iteration.
 
-The multigrid form of this coupling — carried vacuum state, per-stage NESTOR
-rebuilds, one activation across the ladder — is described in
+The multigrid form of this coupling (carried vacuum state, per-stage NESTOR
+rebuilds, one activation across the ladder) is described in
 :doc:`iteration`.
 
 External fields
@@ -128,9 +128,8 @@ In the BIEST convention, its layer densities on :math:`\partial\Omega` are
 enclosed plasma currents is the internal branch
 :math:`-\nabla G[\sigma]-\mathrm{BiotSavart}[\mathbf{J}]`, evaluated with an
 accurate singular quadrature (reused from the optional
-``virtual_casing_jax`` package,
-required as ``virtual-casing-jax >= 0.0.8`` from the canonical
-``uwplasma/virtual_casing_jax`` repository;
+``virtual_casing_jax`` package from the canonical
+``uwplasma/virtual_casing_jax`` repository, ``vmex[freeb]``);
 :func:`~vmex.core.virtual_casing.surface_field_data_from_wout`
 adapts a converged boundary + field, and
 :func:`~vmex.core.virtual_casing.plasma_field_on_boundary` evaluates
@@ -143,7 +142,7 @@ smooth JAX function of the external-field dofs alone (coil Fourier
 coefficients/currents of a callable ESSOS coil field via
 :func:`~vmex.core.virtual_casing.external_B_cartesian`, or
 ``extcur``), so ``jax.value_and_grad`` returns gradients validated against
-finite differences — no NESTOR adjoint is required.
+finite differences. No NESTOR adjoint is required.
 
 The finite-beta single-stage example uses a pressure profile that vanishes at
 the LCFS. It therefore needs no prescribed physical sheet current in the jump
@@ -236,8 +235,8 @@ vacuum deck ``input.LandremanPaul2021_QA_lowres`` (``ctor`` of order
 :math:`10^{-11}` A, so the exact plasma field outside is zero) the returned
 field has these median | maximum errors relative to ``volavgB``, for 40
 targets along the outward normal, ``digits = 4``, versus distance in minor
-radii :math:`a` and per-period source grid ``nphi = ntheta = N``. The runs
-date from 2026-09-13, before the grid was sized from the boundary:
+radii :math:`a` and per-period source grid ``nphi = ntheta = N`` fixed by
+hand (measured 2026-09-13):
 
 .. list-table::
    :header-rows: 1
@@ -275,9 +274,8 @@ three finest-level spacings.
 Eager :meth:`~vmex.core.extender.VmecExtender.B` calls therefore check an
 estimate of the returned error,
 :meth:`~vmex.core.extender.VmecExtender.B_error_estimate`
-(:func:`~vmex.core.virtual_casing.offsurface_error_estimate`). Since
-virtual-casing-jax 0.0.6 the same estimate also chooses the schedule's level,
-so the two can no longer disagree; it reports, per point, the larger of the
+(:func:`~vmex.core.virtual_casing.offsurface_error_estimate`). The same
+estimate also chooses the schedule's level, so the two agree; it reports, per point, the larger of the
 returned level's double-layer error and the square of the relative change
 between the last two levels (halving the spacing squares the trapezoid error
 factor). Errors are relative to the RMS of :math:`|B|` on the surface. When any point exceeds :math:`10^{-\mathrm{digits}}`,
@@ -293,10 +291,7 @@ six distances, and the torus oracle on two schedules from 0.25 to 4 finest
 spacings) no target that passed the estimate had an error above
 :math:`1.5\times10^{-4}`, no target with an error below :math:`3\times10^{-5}`
 was flagged, and the error was within 1.7 times the estimate for nine targets
-in ten and within 21 times for 99 in 100. The double-layer self-test that
-chose the level before virtual-casing-jax 0.0.6 passed 11 of the same targets
-with errors above :math:`3\times10^{-4}`, one of them at 0.30, which is why
-the estimate now chooses the level. The estimate does not see truncation of the source data on the finest
+in ten and within 21 times for 99 in 100. The estimate does not see truncation of the source data on the finest
 grid itself: at d = a with N = 64 the error reached 26 times the estimate for
 one target in ten, while staying below :math:`3\times10^{-4}`.
 
@@ -324,8 +319,7 @@ same rule on four times the nodes to 1e-14..1e-11 in the field and 1e-12..4e-8
 in its gradient from one minor radius to the surface, on both sides, and at 128
 x 128 to 6e-13 and 6e-10 on the surface; the direct path on the same data is
 off by 1e-5..1e-3. On the two-source torus it reproduces the filament field
-outside and minus the applied field inside. It costs about 7 ms per point on a
-laptop CPU. Its error estimate is the largest of the change from every second
+outside and minus the applied field inside. Its error estimate is the largest of the change from every second
 node, the last Taylor term and the field data's own spectrum at the edge of what
 the samples resolve. ``near_surface="direct"`` restores the direct path everywhere;
 ``near_surface="graded"`` or
@@ -335,20 +329,10 @@ numerically against the closed forms and analytic oracles, not taken from a
 reference.
 
 Spatial derivatives of the direct path come from the same closed-form
-kernels on the finest schedule level, where nested ``jacfwd`` through the
-schedule used to differentiate the quadrature: the values agree to 1e-12. On
-a 36-core CPU host (A/B/A/B, 2026-09-23) the first ``B`` to ``gradgradgradB``
-calls at 16 targets took 2.9 s against 6.0 s, and a warm ``gradgradgradB``
-took 0.09 s against 0.50 s at 16 targets and 0.47 s against 1.98 s at 128.
-At 16 targets 0.05 minor radii out the default settings now cost 0.42 s warm
-(3.4 s first) where the direct path took 0.04 s, and returned a field 25
-times too large.
-
-The first-order near-surface continuation that preceded it has been removed:
-with a 32 x 32 grid it was off by 1.6--2.4 % of the plasma field (about 1e-3
-of :math:`|B|`) at every distance from 0.01 a to 0.1 a, a floor set by its
-bilinear on-surface table, and preparing it took 196--397 s and 18.5 GB of
-memory.
+kernels on the finest schedule level; they agree with nested ``jacfwd``
+through the schedule to 1e-12. At 16 targets 0.05 minor radii out the direct
+path alone returns a field 25 times too large, which is why the default
+switches to the graded rule there.
 
 Use the direct path's estimate, and refine the source data separately: the
 estimates do not bound source-data truncation.
@@ -369,7 +353,7 @@ VMEX solves
 :func:`~vmex.core.freeboundary_implicit.solve_free_boundary_implicit` keeps
 the host-driven forward iterations off the AD tape, re-evaluates the complete
 VMEC--NESTOR residual at the converged state, and solves this transpose system
-with one matrix-free GCROT adjoint. A direct ESSOS ``BiotSavart.b_cyl`` field
+(by default with the boundary-Schur elimination below). A direct ESSOS ``BiotSavart.b_cyl`` field
 retains coil shape/current derivatives without writing an mgrid file.
 
 The public construction is explicit: create
@@ -378,19 +362,17 @@ coil vector to a field with ``field_from_parameters``, call the implicit solve,
 stack physics rows with :func:`vmex.core.optimize.residuals_from_tuples`, and
 apply ``jax.value_and_grad``. ``take_free_boundary_gradients.py`` certifies
 one direction by comparing the coupled GCROT adjoint with the boundary-Schur
-adjoint, two independent solvers of the same linear system; a central
-difference of re-solves has no usable step on this free boundary. The
-free-boundary single-stage
+adjoint, two independent solvers of the same linear system, and prints a
+central difference of anchored re-solves, which agrees to its own truncation
+error. The free-boundary single-stage
 previews pass the same scalar pair to SciPy. These examples need ESSOS
 (``pip install "vmex[coils]"``).
 
-Accuracy scope. Against finite differences of re-solves anchored by Newton
-steps on the same projected coupled residual, the adjoint agreed to
-1e-9--6e-7 on the 0.5 % beta single-stage objective. The forward solve does
-not apply that anchoring. A status-0 solve at ``ftol = 1e-12`` sat about 1.2e-2
-from the root in coefficient norm, and restarts from different references
-returned values differing by up to 12 %. The gradient is exact for the root;
-the value belongs to a nearby unanchored state. A zero-beta, zero-current
+Accuracy scope. VMEC's ``ftol`` test does not put a free-boundary state on
+the root of the projected coupled residual, so the implicit solve
+Newton-anchors every certifiable state on that root (``refine_tol``, default
+1e-10; ``inf`` skips it) and returns the value and the derivative there. A
+state the anchor cannot land is a failed trial (status 3). A zero-beta, zero-current
 free boundary exists only when a nested flux surface of the coil field
 encloses PHIEDGE. When an island chain or stochastic layer sits at that flux
 (a 4/9 chain in one optimized coil set, confirmed by field-line tracing),
@@ -398,12 +380,11 @@ VMEX, VMEC2000 and VMEC++ limit-cycle instead of converging. Small beta does
 not regularize it. Keep the transform away from the resonance, or reduce
 PHIEDGE inside the good surfaces.
 
-This path is currently limited to reverse mode. Its low-memory host Krylov
-lane peaks near 3--5 GB on the bundled coarse examples, but the first coupled
-transpose still takes about one to two minutes to compile on the reference
-CPU and is not yet a practical GPU path. Its ``device="auto"`` policy therefore
-uses the CPU on an accelerator host unless the process already pins JAX
-placement, while retaining an explicit per-call GPU override.
+This path is reverse mode only, and its first coupled transpose has a long
+compile. On a GPU host ``device="auto"`` runs eager values and gradients on
+the GPU when :func:`~vmex.core.device.recommended_device` does and on the CPU
+otherwise; under ``jax.jit`` it stays on the CPU, and a solve that runs out of
+GPU memory reruns on the CPU. An explicit ``device=`` overrides this.
 Three transpose solvers are available through ``adjoint_solver``:
 ``"boundary_schur"``, the default, and two advanced settings:
 ``"coupled_gcrot"``, the matrix-free cross-check for a suspect gradient, and
@@ -418,8 +399,7 @@ solved and back-substituted, then checked against the original coupled
 residual; a failed certificate is refined on that exact operator, then continues
 there with Krylov. No dense full-state Jacobian is formed.
 
-Promotion to default rested on agreement with the coupled solver on the NCSX,
+The boundary-Schur solver agrees with the coupled solver on the NCSX,
 CTH-like, LASYM DIII-D and single-stage decks. Against re-solve finite
-differences both solvers carry the same error, because they solve one system. Local-force and vacuum-response compilation remain the cold-cost
-targets. Timings belong in the resource harness, not committed
-JSON files.
+differences both carry the same error, because they solve one system.
+Local-force and vacuum-response compilation dominate the cold cost.

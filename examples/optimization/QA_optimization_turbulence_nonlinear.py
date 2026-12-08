@@ -44,9 +44,13 @@ from jax.scipy.special import logsumexp
 from scipy.optimize import minimize
 
 try:
-    import gkx
+    from gkx.config import GridConfig
+    from gkx.core_grid import build_spectral_grid
     from gkx.diagnostics.saturation import SaturationStopConfig, assess_saturation
+    from gkx.operators.linear.params import LinearParams
     from gkx.solvers.nonlinear.diagnostics import prepare_nonlinear_explicit_diagnostics
+    from gkx.solvers.nonlinear.transport_window import nonlinear_heat_flux_window
+    from gkx.terms.config import TermConfig
 except ImportError:
     raise SystemExit("This example needs GKX 2.10 or later: pip install 'gkx>=2.10.0'")
 import vmex as vj
@@ -131,10 +135,10 @@ inp = replace(inp, rbc=rbc, zbs=zbs)
 ### Set up the gyrokinetic model ##############################################
 
 TUBES = [(s, alpha) for s in TUBE_S for alpha in TUBE_ALPHAS]
-grid = gkx.build_spectral_grid(gkx.GridConfig(Nx=NX, Ny=NY, Nz=NZ, Lx=LX, Ly=LY,
-                                                  ky_layout="full"))  # the state below holds both signs of ky
-terms = gkx.TermConfig(collisions=1.0, hypercollisions=1.0, hyperdiffusion=1.0,
-                       end_damping=1.0, nonlinear=1.0, apar=0.0, bpar=0.0)
+grid = build_spectral_grid(GridConfig(Nx=NX, Ny=NY, Nz=NZ, Lx=LX, Ly=LY,
+                                      ky_layout="full"))  # the state below holds both signs of ky
+terms = TermConfig(collisions=1.0, hypercollisions=1.0, hyperdiffusion=1.0,
+                   end_damping=1.0, nonlinear=1.0, apar=0.0, bpar=0.0)
 
 
 def tube_geometry(state, runtime, tube):
@@ -144,7 +148,7 @@ def tube_geometry(state, runtime, tube):
 
 def gk_parameters(geometry):
     """Ion drive plus the velocity-space and grid-scale dissipation GKX needs."""
-    return gkx.LinearParams(
+    return LinearParams(
         tprim=A_OVER_LT, fprim=A_OVER_LN, nu=0.01,
         kpar_scale=geometry.gradpar_value, nu_hermite=1.0, nu_laguerre=2.0,
         p_hyper_m=float(min(20, max(N_HERMITE // 2, 1))),
@@ -165,7 +169,7 @@ def noise_seed():
 
 
 def window_flux(saturated_state, geometry, steps):
-    return gkx.nonlinear_heat_flux_window(
+    return nonlinear_heat_flux_window(
         saturated_state, grid, geometry, gk_parameters(geometry), DT, steps,
         terms=terms, method="rk3")
 
@@ -219,11 +223,6 @@ def saturate(equilibrium, seeds, label):
 
 ### Set up the objective ######################################################
 
-def iota_floor(state, runtime):
-    """Hinge on the profile minimum of |iota|."""
-    return jnp.maximum(IOTA_FLOOR - opt.min_abs_iota(state, runtime), 0.0)
-
-
 def heat_flux(state, runtime):
     """Post-saturation window heat flux, reduced over the flux tubes."""
     fluxes = jnp.stack([
@@ -251,7 +250,7 @@ flux_scale = max(abs(seed_flux), 1.0e-6)
 objective_terms = [
     (qs, 0.0, 1.0),
     (opt.aspect_ratio, ASPECT_TARGET, 1.0),
-    (iota_floor, 0.0, 10.0),
+    (opt.min_abs_iota, opt.at_least(IOTA_FLOOR), 10.0),
     (heat_flux, 0.0, FLUX_WEIGHT / flux_scale**2),
 ]
 

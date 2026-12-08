@@ -1,7 +1,7 @@
 # Run a free-boundary equilibrium
 
-Set `LFREEB = T` and supply the external field — a MAKEGRID `mgrid` file
-with `EXTCUR` currents, or ESSOS coils directly — and VMEC finds the plasma
+Set `LFREEB = T` and supply the external field, a MAKEGRID `mgrid` file
+with `EXTCUR` currents, or ESSOS coils directly, and VMEC finds the plasma
 boundary that balances against it: the last closed flux surface is an
 output, not an input.
 
@@ -34,9 +34,9 @@ fetch it first with `python tools/fetch_assets.py --bundle reference-nc`:
 
 ## From ESSOS coils (no mgrid file)
 
-VMEX is coil-agnostic: the solver consumes only a magnetic field. Set
+The solver consumes only a magnetic field. Set
 `MGRID_FILE = 'DIRECT_COILS'` and pass an ESSOS coils file
-(requires `pip install essos`):
+(`pip install "vmex[coils]"`):
 
 ```console
 vmex input.case --coils coils.json
@@ -44,7 +44,7 @@ vmex input.case --coils coils.json
 
 The coils' Biot-Savart field is tabulated once into an in-memory
 {class}`~vmex.core.mgrid.MgridField` via
-{meth}`~vmex.core.mgrid.MgridField.from_coils` — no temporary mgrid file.
+{meth}`~vmex.core.mgrid.MgridField.from_coils`, no temporary mgrid file.
 In Python the same call takes an `essos.coils.Coils` object directly
 ({doc}`use-essos-fields-and-coils`). The underlying
 {meth}`~vmex.core.mgrid.MgridField.from_cartesian_field` adapter also accepts
@@ -58,27 +58,29 @@ Landreman-Paul precise-QA coil set this way:
 :language: python
 ```
 
-## Mgrid interpolation order
+## Interpolation order of the tabulated field
 
-{class}`~vmex.core.mgrid.MgridField` interpolates the tabulated field with
-one of two kernels, selected by `order`:
+Every tabulated field ({meth}`~vmex.core.mgrid.MgridField.from_file`,
+{meth}`~vmex.core.mgrid.MgridField.from_mgrid_data`,
+{meth}`~vmex.core.mgrid.MgridField.from_coils`,
+{meth}`~vmex.core.mgrid.MgridField.from_cartesian_field` and
+{meth}`~vmex.core.mgrid.MgridField.from_input`) takes `order`:
 
 | `order` | Kernel | Smoothness | Use |
 |---|---|---|---|
 | `1` (default) | trilinear | C0 value, piecewise-constant gradient | VMEC2000 / MAKEGRID parity; reproduces reference wouts |
-| `3` | tricubic Catmull-Rom | C1, third-order accurate | accuracy on a given table |
+| `3` | tricubic Catmull-Rom | C1, third-order accurate | coarse tables, coil optimization, tracing that needs a continuous grad B |
 
-Measured on the Landreman-Paul precise-QA coils tabulated on a
-181 x 201 x 64 grid, the error against direct Biot-Savart is rms 1.8e-5 /
-max 1.1e-4 (relative) for trilinear and about 8e-8 for tricubic. On the
-CTH-like deck one tricubic field evaluation costs 4.2x a trilinear one, and a
-full free-boundary solve takes 12% longer (1.63 s to 1.83 s). The trilinear
-kink matters on coarse tables: on a 1 cm table two converged tokamak
-equilibria differed by 7 mm in axis position; the tricubic kernel or a finer
-table removes the discrepancy.
+The table is the same; only the kernel changes. On the Landreman-Paul QA
+coils tabulated on a 181 x 201 x 64 grid, the error inside the plasma against
+direct Biot-Savart is rms 1.8e-5 (max 1.1e-4) trilinear and about 8e-8
+tricubic; on a 1 cm tokamak table the trilinear kink gave two converged
+boundaries 7 mm apart ({class}`~vmex.core.mgrid.MgridField`). On the
+CTH-like deck a tricubic free-boundary solve converges in the same iterations
+and takes about 12 % longer.
 
-The CLI and `solve_file` always use `order=1`. To solve a deck with the
-tricubic kernel, build its field and pass it as `external_field`:
+The CLI and `solve_file` use `order=1`. For the tricubic kernel, build the
+field and pass it as `external_field`:
 
 ```python
 import vmex as vj
@@ -86,59 +88,25 @@ import vmex as vj
 inp = vj.VmecInput.from_file("input.case")
 field = vj.MgridField.from_input(inp, order=3)   # MGRID_FILE scaled by EXTCUR
 result = vj.solve_free_boundary(inp, external_field=field)
-```
-
-{meth}`~vmex.core.mgrid.MgridField.from_file` and
-{meth}`~vmex.core.mgrid.MgridField.from_mgrid_data` take the same `order`
-keyword. {meth}`~vmex.core.mgrid.MgridField.from_coils` and
-{meth}`~vmex.core.mgrid.MgridField.from_cartesian_field` return an
-`order=1` field; switch the kernel with
-`dataclasses.replace(field, order=3)`.
-
-## Interpolation order of the tabulated field
-
-Every tabulated field ({meth}`~vmex.core.mgrid.MgridField.from_file`,
-{meth}`~vmex.core.mgrid.MgridField.from_coils`,
-{meth}`~vmex.core.mgrid.MgridField.from_cartesian_field` and
-{meth}`~vmex.core.mgrid.MgridField.from_input`) takes `order=1` (trilinear,
-the default) or `order=3` (tricubic, C1). The table itself is the same.
-`MgridField.from_input(inp, mgrid_path=None, *, order=1)` builds a deck's
-field with the deck's `EXTCUR` (each coil group's table times its current, as
-VMEC2000 does in every `mgrid_mode`), so it is the way
-to get the tricubic version of the field a deck would use.
-
-Trilinear stays the default because it is the VMEC2000 parity kernel that
-every parity test and reference wout is pinned to. Tricubic is the better
-choice for coarse tables, coil optimization, and orbit tracing that needs a
-continuous grad B:
-
-- Landreman-Paul QA coils, 181x201x64 table, inside the LCFS against
-  Biot-Savart: trilinear rms 1.8e-5, max 1.1e-4; tricubic 8e-8.
-- Same coils, 96x96x32 table, 64 points 2 cm outside a free-boundary LCFS:
-  max |B| error 2.1e-3 (trilinear) vs 1.9e-4 (tricubic); max grad|B| error
-  3.1e-2 vs 7.2e-3.
-- CTH-like free-boundary deck (ftol 1e-12, CPU): `b_cyl` at 20k points
-  1.46 ms vs 6.17 ms (4.2x); full solve 1.63 s vs 1.83 s (+12%), with
-  volume and edge R00 agreeing to about 1e-5.
-
-```python
-field = vj.MgridField.from_input(inp, order=3)          # deck + mgrid file
 coil_field = vj.MgridField.from_coils(coils, order=3)   # ESSOS coils
 ```
 
+`MgridField.from_input` applies the deck's `EXTCUR` to each coil group's
+table, as VMEC2000 does in every `mgrid_mode`.
+
 ## Key knobs
 
-- `EXTCUR` — coil-group currents scaling the mgrid field. Entries missing
+- `EXTCUR`, coil-group currents scaling the mgrid field. Entries missing
   for the mgrid's coil groups count as zero, as in VMEC2000; a nonzero entry
   beyond them (a deck written for another mgrid) stops the run, where
   VMEC2000 would silently ignore it. When the first NESTOR update finds the
   vacuum field's circulation differing from the toroidal current by more than
   1 % of R*BTOR (VMEC++'s `I_TOR` check), VMEX warns: the boundary may enclose
   a coil, or the table is not a pure vacuum field.
-- `NVACSKIP` — iterations between full NESTOR solves; between them, cheap
+- `NVACSKIP`, iterations between full NESTOR solves; between them, cheap
   incremental updates reuse the factored potential matrix, and the cadence
   adapts toward convergence ({doc}`/explanation/nestor-vacuum`).
-- `--jacobian-retries` — free-boundary recovery after the 75-reset condition
+- `--jacobian-retries`, free-boundary recovery after the 75-reset condition
   rebuilds the axis filament and NESTOR structures before continuing
   ({doc}`troubleshoot`).
 
@@ -201,9 +169,7 @@ deficit makes the uncontrolled solve fail and a 40 mT excess carries the axis
 58 cm outboard, while with control the axis stays within 3.5 mm of its target,
 every solve converges, and `B_Z^ctrl` reports the missing field to 0.7 mT.
 
-The default is off: without the deck flag or the argument the code path and
-results are unchanged, and with all gains zero a controlled run is bitwise
-identical to the plain one. A coil set that needs a large correction is a
+Control is off by default. A coil set that needs a large correction is a
 poor coil set, not a solved one.
 
 ## Convergence differences from fixed boundary
@@ -229,12 +195,15 @@ A converged LCFS balances VMEC's spectral-condensation force as well as the vacu
 Coil/`extcur` gradients on a specified boundary use the virtual-casing
 residual. The coupled NESTOR fixed point is differentiated by
 {func}`vmex.core.freeboundary_implicit.solve_free_boundary_implicit`, which
-reverse-differentiates the reconverged plasma--vacuum root against plasma
-profiles and direct coil variables. This path is experimental; with the
-default `device="auto"` it runs on the CPU even on a GPU host.
-Its coil examples need ESSOS (`pip install "vmex[coils]"`). Scope is in
-{doc}`/reference/capabilities` and the mechanism in
-{doc}`/explanation/nestor-vacuum`.
+Newton-anchors each converged solve on the coupled plasma--vacuum root
+(`refine_tol=1e-10`) and reverse-differentiates there against plasma profiles
+and direct coil variables. With `device="auto"` on a GPU host, eager values
+and gradients run on the GPU when the solve size favours it and on the CPU
+otherwise; under `jax.jit` they run on the CPU. The support contract grades
+the path `limited` (no forward JVP; cold compile time, GPU memory and
+failed-trial recovery are not ready for routine use): see
+{doc}`/reference/capabilities`, and {doc}`/explanation/nestor-vacuum` for the
+mechanism. Its coil examples need ESSOS (`pip install "vmex[coils]"`).
 
 ## Model and references
 

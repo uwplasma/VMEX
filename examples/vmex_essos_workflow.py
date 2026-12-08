@@ -10,8 +10,8 @@ The seams are directional, and this script walks both of them once:
    ``d(theta)/d(phi)`` is the rotational transform, compared against the wout
    ``iotaf`` vmex computed independently.
 2. **ESSOS -> vmex.**  ``vj.MgridField.from_coils`` tabulates an ESSOS coil
-   set's Biot-Savart field onto a cylindrical grid, giving the external field
-   a free-boundary solve consumes.  We measure the tabulation error against
+   set's Biot-Savart field onto the cylindrical grid a free-boundary solve
+   uses as its external field.  We measure the tabulation error against
    direct Biot-Savart, then solve a vacuum free boundary with it -- the LCFS
    is found by the coils rather than prescribed.
 
@@ -140,12 +140,7 @@ traj_fixed = report_handoff(fixed, "fixed")
 
 # --------------------------- 2. ESSOS -> vmex -------------------------------
 print("\n2. essos.coils.Coils -> vj.MgridField -> vmex free boundary")
-if hasattr(Coils, "from_json"):
-    coils = Coils.from_json(str(COILS_JSON))
-else:  # legacy ESSOS predating the Coils.from_json classmethod
-    from essos.coils import Coils_from_json
-
-    coils = Coils_from_json(str(COILS_JSON))
+coils = Coils.from_json(str(COILS_JSON))
 coil_field = vj.MgridField.from_coils(coils, **GRID)
 print(f"  {np.asarray(coils.currents).size} filaments tabulated onto "
       f"{GRID['ir']}x{GRID['kp']}x{GRID['jz']} (R, phi, Z)")

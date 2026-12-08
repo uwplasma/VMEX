@@ -14,9 +14,14 @@ jax.config.update("jax_enable_x64", True)
 
 import jax.numpy as jnp  # noqa: E402
 
-pytest.importorskip("neo_jax.fastion")
-
-from neo_jax.fastion import FastIonBudget  # noqa: E402
+# A module-level importorskip would leave this manifest-owned module with no
+# collected tests; without neo-jax every test collects and skips instead.
+try:
+    from neo_jax.fastion import FastIonBudget
+except ImportError:
+    FastIonBudget = None
+pytestmark = pytest.mark.skipif(
+    FastIonBudget is None, reason='needs neo-jax with neo_jax.fastion (pip install "vmex[neoclassical]")')
 
 from vmex.core import fastion  # noqa: E402
 from vmex.core import implicit as im  # noqa: E402
@@ -24,7 +29,8 @@ from vmex.core import optimize as opt  # noqa: E402
 from vmex.core.input import VmecInput  # noqa: E402
 
 DATA = Path(__file__).resolve().parents[1] / "examples" / "data"
-FAST = FastIonBudget(n_lines=8, n_transits=2, nodes_per_period=16, n_panel=16, n_level=24, n_well=24, n_dense=48)
+FAST = FastIonBudget and FastIonBudget(
+    n_lines=8, n_transits=2, nodes_per_period=16, n_panel=16, n_level=24, n_well=24, n_dense=48)
 
 
 @pytest.fixture(scope="module")
@@ -44,7 +50,7 @@ def test_adapter_values_ordering_and_bounds(li383):
     assert np.all(np.asarray(out["gamma_alpha"]) <= np.asarray(out["f_trapped"]) + 1e-9)
 
 
-@pytest.mark.full  # 7 min and 12 GB at peak: too large for a shared PR runner
+@pytest.mark.full  # several minutes and 5 to 7 GB at peak: too large for a shared PR runner
 @pytest.mark.parametrize("proxy, tolerance", [("gamma_c", 0.01), ("gamma_alpha", 0.05)])
 def test_gradient_through_the_solve_matches_converged_finite_differences(proxy, tolerance):
     """Reverse mode vs central differences of the re-solved value on nfp4_QH_warm_start (ns = 31, iota -1.05).
@@ -105,6 +111,13 @@ def test_guards_reject_non_finite_data_and_lines_that_miss_the_surface(li383):
         fastion._proxies(dataclasses.replace(data, bmnc=np.full(np.shape(data.bmnc), np.nan)), FAST, 0.5)
     with pytest.raises(ValueError, match="max_wells"):
         fastion._proxies(data, dataclasses.replace(FAST, max_wells=1), 0.5)
+    # A 10% (m, n) = (0, 4 nfp) ripple puts about four wells in each field period, twice the default slots:
+    # unsized slots are raised to the field, and the values are those of a budget sized by hand.
+    bmnc = np.array(data.bmnc)
+    bmnc[:, (np.asarray(data.ixm) == 0) & (np.asarray(data.ixn) == 4 * data.nfp)] = 0.1 * bmnc[:, :1]
+    rippled = dataclasses.replace(data, bmnc=bmnc)
+    np.testing.assert_allclose(fastion._proxies(rippled, FAST, 0.5),
+                               fastion._proxies(rippled, dataclasses.replace(FAST, max_wells=64), 0.5), rtol=1e-12)
     seed = opt.solve_equilibrium(VmecInput.from_file(DATA / "input.nfp2_QA"))
     with pytest.raises(ValueError, match="do not sample the surface"):
         fastion.fast_ion_from_state(seed.state, seed.runtime, (0.5,), budget=FAST)

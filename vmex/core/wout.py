@@ -648,7 +648,7 @@ def _wout_field_state_lane(state, s_full, phips, phipf, chips, mass, icurv,
 
     Module-level ``jax.jit`` (the ``solver._while_lane`` idiom): eager, this
     totzsps/jacobian/bcovar chain on the Nyquist-extended trig tables
-    dispatches hundreds of single-op XLA programs — the largest remaining
+    dispatches hundreds of single-op XLA programs, the largest remaining
     eager block (~1-3 s) of every cold CLI run that writes a WOUT file.
     ``res`` is the solver :class:`~vmex.core.fourier.Resolution` (hashable
     static key); the mode table and the grid-Nyquist trig extension are
@@ -739,8 +739,8 @@ def wout_from_state(
 
     ``inp`` is the parsed :class:`vmex.core.input.VmecInput` deck and
     ``state`` the converged :class:`vmex.core.solver.SpectralState`
-    (internal normalization, m = 1-constrained, odd-m without ``scalxc``) —
-    the exact representation the core solver evolves.  The geometry/field
+    (internal normalization, m = 1-constrained, odd-m without ``scalxc``).
+    This is the representation the core solver evolves. The geometry/field
     state is re-evaluated on the Nyquist-extended internal grid with the core
     pipeline (:mod:`~vmex.core.geometry` / :mod:`~vmex.core.fields`),
     the Nyquist/jxbforce/Mercier tables come from
@@ -758,10 +758,10 @@ def wout_from_state(
     ``extcur`` is the input EXTCUR array in Amperes, as ``wrout.f`` writes
     it).  Pass the public ``result.vacuum`` as ``vacuum_output`` to populate
     NESTOR ``potsin``/``xmpot``/``xnpot`` and ``*_sur`` tables.  LASYM runs
-    additionally populate ``potcos`` and the four sine ``*_sur`` partners.
+    populate ``potcos`` and the four sine ``*_sur`` partners.
     """
     from . import nyquist as _nyq
-    from .setup import boundary_from_input, flux_profiles, radial_grids
+    from .setup import run_setup
     from .solver import resolution_from_input
     from .transforms import physical_to_internal_scale
 
@@ -779,22 +779,18 @@ def wout_from_state(
     nnyq_grid = max(nzeta // 2, ntor)
     trig = trig_tables(Resolution(mpol=mnyq_grid + 1, ntor=nnyq_grid, ntheta=ntheta,
                                   nzeta=nzeta, nfp=nfp, lasym=lasym, ns=ns))
-    grids = radial_grids(ns)
-    s = np.asarray(grids.s_full, dtype=float)
     gamma = float(inp.gamma)
     ncurr = int(inp.ncurr)
 
-    # -- profil1d.f profiles / readin.f boundary metadata -------------------
-    boundary = boundary_from_input(inp, modes=modes, trig=trig, lconm1=True)
-    signgs = int(boundary.signgs)
-    prof = flux_profiles(inp, grids, r00=boundary.r00, signgs=signgs,
-                         lflip=boundary.lflip)
+    # -- profil1d.f profiles: the solver's own setup lane (one program) -----
+    prof = run_setup(inp, res, infer_axis_if_missing=False)
+    s = np.asarray(prof.s_full, dtype=float)
+    signgs = int(prof.signgs)
 
     # -- geometry + half-mesh field state (totzsps/jacobian/bcovar) ---------
     (geometry, jacobian, metrics, fields, norms, R_cos_p, Z_sin_p, R_sin_p,
      Z_cos_p, trapped_fraction) = jax.device_get(_wout_field_state_lane(
-        state, grids.s_full, prof["phips"], prof["phipf"], prof["chips"],
-        prof["mass"], prof["icurv"],
+        state, prof.s_full, prof.phips, prof.phipf, prof.chips, prof.mass, prof.icurv,
         res=res, signgs=signgs, gamma=gamma, ncurr=ncurr))
 
     # -- 1D profiles in file conventions ------------------------------------
@@ -806,16 +802,16 @@ def wout_from_state(
     pres_int[0] = 0.0
     pres_pa = pres_int / MU0
     presf_pa = _pp.full_mesh_from_half(pres_int) / MU0
-    phips = np.asarray(prof["phips"], dtype=float).copy()
+    phips = np.asarray(prof.phips, dtype=float).copy()
     phips[0] = 0.0
-    phipf_int = np.asarray(prof["phipf"], dtype=float)
+    phipf_int = np.asarray(prof.phipf, dtype=float)
     chips = np.asarray(fields.chips, dtype=float)
     chipf_int = _pp.chipf_from_chips(chips)
     if ncurr == 1:
         # add_fluxes.f90: the current-constrained chips defines iota/chipf.
         iotas = np.divide(chips, phips, out=np.zeros_like(chips), where=phips != 0.0)
     else:
-        iotas = np.asarray(prof["iotas"], dtype=float).copy()
+        iotas = np.asarray(prof.iotas, dtype=float).copy()
     iotas[0] = 0.0
     iotaf = _pp.iotaf_from_iotas(iotas)
     two_pi_sg = 2.0 * np.pi * float(signgs)
@@ -849,7 +845,7 @@ def wout_from_state(
     zaxis_cc = zmnc[0, :n_axis].copy() if lasym else None
 
     # -- eqfor.f / aspectratio.f scalars -------------------------------------
-    sqrts_edge = np.asarray(grids.sqrts, dtype=float)[-1]
+    sqrts_edge = np.asarray(prof.sqrts, dtype=float)[-1]
     r_boundary = np.asarray(geometry.R_even, dtype=float)[-1] + sqrts_edge * np.asarray(
         geometry.R_odd, dtype=float)[-1]
     zu_boundary = np.asarray(geometry.dZ_dtheta_even, dtype=float)[-1] + sqrts_edge * np.asarray(

@@ -382,7 +382,7 @@ class ForceErrorNormalizations:
     quadrature nodes and the same ``|sqrt(g)|`` volume weights as the
     pointwise certificate, and they do not saturate:
 
-    * ``relative_force_error`` is ``<|F|> / <|grad(p)|>`` — the
+    * ``relative_force_error`` is ``<|F|> / <|grad(p)|>``, the
       volume-averaged relative force error of Panici, Conlin, Dudt, Unalmis
       and Kolemen, *J. Plasma Phys.* **89** (2023) 955890303, Eqs. (32)-(34b).
       It is genuinely undefined in vacuum, so it is reported as ``nan``
@@ -421,7 +421,7 @@ class StrongForceReport:
     """Independent overintegrated certificate for one continuous state.
 
     ``normalized_*`` are the pointwise certificate ``eps_F``, which is the
-    acceptance criterion and is **bounded above by 2 by construction** — see
+    acceptance criterion and is **bounded above by 2 by construction**, see
     :data:`_SATURATION`, carried on every report as ``saturation``.  Read
     ``global_normalizations`` (full domain) and ``window_normalizations``
     (the stated ``s`` window, away from the axis and the edge, where the raw
@@ -448,7 +448,7 @@ class StrongForceReport:
     ----------
     absolute_l2:
         Volume-weighted RMS of ``|J x B - grad(p)|``, N/m^3.  This is the
-        headline residual.
+        main residual reported by this diagnostic.
     absolute_p99:
         Volume-weighted 99th percentile of ``|J x B - grad(p)|``, N/m^3.
     absolute_linf:
@@ -972,7 +972,7 @@ def _constrained_spline_fit(
     For a regular Fourier mode the fitted matrix is
     ``rho**abs(m) * B(s)``.  Fitting this matrix directly is important:
     dividing the samples by ``rho**abs(m)`` gives tiny, noisy near-axis
-    amplitudes unbounded leverage.  The solve uses radial cell weights and
+    amplitudes unbounded influence on the fit.  The solve uses radial cell weights and
     column equilibration, and can return the rank/conditioning diagnostics
     used by reconstruction tests and benchmark records.  The optional
     dimensionless second-derivative penalty is for controlled source-noise
@@ -1609,7 +1609,8 @@ def certify_strong_force(
         which ``window_normalizations`` is averaged.
     theta_shift, zeta_shift:
         Fractions of one angular cell used to shift the independent uniform
-        validation grid.  Defaults preserve the historical certificate.
+        validation grid; the defaults ``(0.5, 0.375)`` place its nodes between
+        the points of an unshifted uniform grid of the same size.
 
     Returns
     -------

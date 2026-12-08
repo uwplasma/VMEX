@@ -1,4 +1,4 @@
-"""Clean-room core of vmex (§5) — will replace the legacy modules.
+"""Clean-room core of vmex (§5), will replace the legacy modules.
 
 Module map (each header docstring names its VMEC2000 counterpart):
 

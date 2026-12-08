@@ -33,7 +33,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-          cache: pip
+          # No pip cache: each pull request would save its own copy (about
+          # 600 MB, readable only by that pull request) into the 10 GB
+          # repository budget the CI compilation caches depend on.
       - name: Install
         run: |
           python -m pip install -U pip

@@ -3,19 +3,19 @@
 This module is the clean-core home of the VMEC free-boundary external-field
 inputs:
 
-- :class:`MgridData` — an immutable snapshot of a VMEC2000/MAKEGRID mgrid
+- :class:`MgridData`, an immutable snapshot of a VMEC2000/MAKEGRID mgrid
   netCDF file (grid extents, dimensions, per-coil-group cylindrical field
   tables, coil-group labels, raw currents).
-- :func:`read_mgrid` / :func:`write_mgrid` — netCDF round-trip in the exact
+- :func:`read_mgrid` / :func:`write_mgrid`, netCDF round-trip in the exact
   MAKEGRID layout consumed by VMEC2000's ``read_mgrid`` (NETCDF3 classic,
   ``br_001``/``bp_001``/``bz_001``… variables on ``(phi, zee, rad)``).
-- :class:`MgridField` — a JAX pytree wrapping the field tables plus external
-  currents, providing extcur-scaled trilinear interpolation of
+- :class:`MgridField`, a JAX pytree wrapping the field tables plus external
+  currents with extcur-scaled trilinear interpolation of
   ``B(r, phi, z)`` that is jit- and grad-compatible.
-- :func:`tabulate_cartesian_field` — sample an ESSOS-, SIMSOPT-, or plain
+- :func:`tabulate_cartesian_field`, sample an ESSOS-, SIMSOPT-, or plain
   callable Cartesian Biot--Savart field into the same one-group mgrid
   representation used by the fused free-boundary solver.
-- :meth:`MgridField.from_coils` — the ESSOS-to-vmex seam in one call: an
+- :meth:`MgridField.from_coils`, the ESSOS-to-vmex seam in one call: an
   ``essos.coils.Coils`` set becomes the external field of a free-boundary
   solve, with grid bounds defaulted from the coil bounding box.
 

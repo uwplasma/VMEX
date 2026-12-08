@@ -130,15 +130,6 @@ inp = replace(inp, rbc=rbc, zbs=zbs)
 
 ### Set up the objective ######################################################
 
-def iota_floor(equilibrium_state, solver_context):
-    """Hinge on the profile minimum of |iota|: a mean target can hide a near-zero surface.
-
-    opt.mean_iota targets the average instead; opt.soft_min_abs_iota is the smooth minimum.
-    """
-    return jnp.maximum(
-        IOTA_FLOOR - opt.min_abs_iota(equilibrium_state, solver_context), 0.0)
-
-
 def heat_flux(state, runtime):
     """Mixing-length quasilinear heat flux, reduced over the flux tubes."""
     fluxes = jnp.stack([
@@ -161,6 +152,7 @@ monitor = opt.OptimizationMonitor()
 
 ### Run the optimization ######################################################
 
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 seed_flux = report("seed", equilibrium)["QL heat flux"]
 
@@ -169,7 +161,7 @@ seed_flux = report("seed", equilibrium)["QL heat flux"]
 objective_function_terms = [
     (qs, 0.0, 1.0),
     (opt.aspect_ratio, ASPECT_TARGET, 1.0),
-    (iota_floor, 0.0, 10.0),
+    (opt.min_abs_iota, opt.at_least(IOTA_FLOOR), 10.0),
     (opt.magnetic_well, MAGNETIC_WELL_TARGET, 1.0),
     (heat_flux, 0.0, FLUX_WEIGHT / max(abs(seed_flux), 1.0e-6) ** 2),
 ]
@@ -230,6 +222,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)

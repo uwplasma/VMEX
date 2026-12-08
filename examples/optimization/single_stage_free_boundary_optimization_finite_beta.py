@@ -454,9 +454,11 @@ free_result = vj.solve_free_boundary_multigrid(
     final_input, external_field=field_final, verbose=not ci_smoke,
     raise_on_max_iterations=False)
 final_converged = bool(np.all(np.asarray(free_result.converged)))
+# The targets are evaluated on the device the re-solve ran on (a GPU, if any).
 final_context = im.runtime_from_params(
     im.params_from_input(final_input),
-    vj.make_free_boundary_config(final_input, field_final, ns=final_ns[-1]).implicit)
+    vj.make_free_boundary_config(final_input, field_final, ns=final_ns[-1],
+                                 device=next(iter(free_result.state.R_cos.devices()))).implicit)
 final_values = {
     "QA total": float(qs.total_state(free_result.state, final_context)),
     "beta": float(opt.volume_average_beta(free_result.state, final_context)),
@@ -507,7 +509,8 @@ print(f"Minimum coil-coil distance = {coil_distance:.4f} m "
 print(f"Maximum curvature = {maximum_curvature:.4f} 1/m "
       f"(target <= {CURVATURE_LIMIT:.4f} 1/m)")
 print(f"Peak |B| on the wall shell = {peak_wall_field:.4f} T (target <= {WALL_FIELD_LIMIT:.4f} T); "
-      f"shell is {wall_boundary_distance:.3f} m from the free boundary and {wall_coil_distance:.3f} m from the coils")
+      f"shell is {wall_boundary_distance:.3f} m from the free boundary "
+      f"and {wall_coil_distance:.3f} m from the coils")
 print(f"Minimum |iota| = {minimum_iota:.4f} (target >= {IOTA_FLOOR:.4f})")
 print(f"Aspect ratio = {final_aspect:.4f} (target <= {ASPECT_LIMIT:.4f})")
 print(f"Volume-average beta = {100 * final_beta:.4f}% (target {100 * TARGET_BETA:.2f}% "

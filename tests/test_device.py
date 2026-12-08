@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 from vmex.core import device as dev
-from vmex.core import freeboundary, multigrid, solver, wout as wout_module
+from vmex.core import errors, freeboundary, multigrid, solver, wout as wout_module
 from vmex.core.fourier import Resolution
 from vmex.core.input import VmecInput
 
@@ -33,16 +33,53 @@ def _res(ns: int, mpol: int, ntor: int, nfp: int = 1) -> Resolution:
                       lasym=False, ns=ns)
 
 
-def test_iteration_work_and_recommendation_threshold():
-    small = _res(ns=11, mpol=6, ntor=0)          # tiny tokamak-like
-    big = _res(ns=101, mpol=12, ntor=12, nfp=4)  # reactor-scale 3D
-    high_mode = _res(ns=101, mpol=18, ntor=24, nfp=4)
-    assert dev.iteration_work(small) < dev.GPU_MIN_ITERATION_WORK
-    assert dev.iteration_work(big) >= dev.GPU_MIN_ITERATION_WORK
-    assert high_mode.mnmax > dev.GPU_MAX_SPECTRAL_MODES
-    assert dev.recommended_device(small) == "cpu"
-    assert dev.recommended_device(big) == "gpu"
-    assert dev.recommended_device(high_mode) == "cpu"
+def test_recommendation_follows_the_measured_crossover():
+    """Cases the A100 measurements decide clearly (warm and filled-cache first solves, 16 host threads).
+
+    CPU: 3-D at ns = 16 with 72 modes (1.4x faster there) and axisymmetric at
+    ns = 51 with 24 modes (1.5x).  GPU: 3-D at ns = 51 with 128 modes (2.5x), at
+    ns = 16 with 512 modes (2.4x) and at ns = 501 with 32 modes (5x), and
+    axisymmetric at ns = 201 and 501 with 24 modes (1.2-3.6x).
+    """
+    for ns, mpol, ntor in ((16, 6, 6), (51, 24, 0)):
+        assert dev.recommended_device(_res(ns=ns, mpol=mpol, ntor=ntor)) == "cpu"
+    for ns, mpol, ntor in ((51, 8, 8), (16, 16, 16), (501, 4, 4), (201, 24, 0), (501, 24, 0)):
+        assert dev.recommended_device(_res(ns=ns, mpol=mpol, ntor=ntor)) == "gpu"
+
+
+def test_auto_reruns_on_the_cpu_when_the_gpu_is_full(monkeypatch):
+    """A GPU held by another process fails at allocation; ``auto`` reruns on the CPU and keeps it."""
+    calls = []
+
+    def solve(inp, device="auto"):
+        calls.append(device)
+        if device == "auto":
+            raise RuntimeError("INTERNAL: Failed to create cuFFT batched plan with scratch allocator")
+        return device
+
+    monkeypatch.setattr(dev.jax, "default_backend", lambda: "gpu")
+    monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
+    monkeypatch.setattr(dev, "_GPU_FULL_SEEN", [])
+    monkeypatch.setattr(errors, "_NOTICED", set())
+    placed = dev.cpu_if_gpu_full(solve)
+    assert placed("deck") == "cpu"
+    assert placed("deck") == "cpu" and calls == ["auto", "cpu", "cpu"]  # the GPU is not retried
+    outer = dev.cpu_if_gpu_full(lambda inp, device="auto": placed(inp, device=device))
+    monkeypatch.setattr(dev, "_GPU_FULL_SEEN", [])
+    calls.clear()
+    assert outer("deck") == "cpu" and calls == ["auto", "cpu"]  # one rerun level
+    for device, error in (("gpu", "RESOURCE_EXHAUSTED"), ("auto", "cuFFT error: invalid value")):
+        monkeypatch.setattr(dev, "_GPU_FULL_SEEN", [])
+        with pytest.raises(RuntimeError):
+            dev.cpu_if_gpu_full(lambda inp, device: (_ for _ in ()).throw(RuntimeError(error)))("d", device=device)
+
+    def both(inp, device="auto"):
+        raise RuntimeError("RESOURCE_EXHAUSTED: gpu" if device == "auto" else "cpu failed")
+
+    monkeypatch.setattr(dev, "_GPU_FULL_SEEN", [])
+    with pytest.raises(RuntimeError, match="cpu failed") as raised:
+        dev.cpu_if_gpu_full(both)("deck")
+    assert "RESOURCE_EXHAUSTED" in str(raised.value.__cause__)
 
 
 @pytest.mark.parametrize("key", ["jax_platforms", "jax_platform_name"])
@@ -59,20 +96,21 @@ def test_selected_jax_platform_is_never_overridden(key):
 
 
 def test_none_leaves_placement_to_jax(monkeypatch):
-    monkeypatch.setattr(dev, "recommended_device", lambda _: pytest.fail("auto policy ran"))
+    monkeypatch.setattr(dev, "_recommendation", lambda _: pytest.fail("auto policy ran"))
     assert dev.resolve_device(None, _res(ns=11, mpol=6, ntor=0)) is None
     assert dev.resolve_implicit_device(None, None) is None
     assert dev.resolve_mirror_device(None) is None
 
 
-def test_omitted_device_uses_auto_policy(monkeypatch):
+def test_omitted_device_uses_auto_policy(monkeypatch, recwarn, capsys):
     seen = []
     # A platform or default device another test left in the JAX config would
     # stand the auto policy down; this test is about the policy itself.
     monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
-    monkeypatch.setattr(dev, "recommended_device", lambda res: seen.append(res) or "cpu")
-    dev.resolve_device(resolution=_res(ns=11, mpol=6, ntor=0))
-    assert len(seen) == 1
+    monkeypatch.setattr(dev, "_recommendation", lambda res: seen.append(res) or ("cpu", "why"))
+    monkeypatch.setattr(dev.jax, "default_backend", lambda: "gpu")
+    assert dev.resolve_device(resolution=_res(ns=11, mpol=6, ntor=0)).platform == "cpu"
+    assert len(seen) == 1 and len(recwarn) == 0 and capsys.readouterr() == ("", "")
 
 
 def test_auto_without_resolution_has_a_clear_error(monkeypatch):
@@ -138,6 +176,18 @@ def test_explicit_cpu_returns_a_cpu_device():
     assert resolved is not None and resolved.platform == "cpu"
 
 
+def test_named_devices_are_this_process_devices(monkeypatch):
+    # Under jax.distributed, jax.devices() lists every process's devices and its
+    # first entry belongs to process 0; other ranks must get one of their own.
+    monkeypatch.setattr(jax, "devices", lambda *_: pytest.fail("global device list"))
+    cpu = jax.local_devices(backend="cpu")[0]
+    assert dev.resolve_device("cpu") == cpu
+    assert dev.resolve_mirror_device("cpu") == cpu
+    # A small stage on a GPU host resolves to the host CPU; elsewhere to the first local device.
+    small = _res(ns=11, mpol=6, ntor=0)
+    assert dev._placement_device(dev.AUTO, small) == (dev.resolve_device(dev.AUTO, small) or jax.local_devices()[0])
+
+
 def test_explicit_jax_device_is_returned_unchanged():
     cpu0 = jax.devices("cpu")[0]
     assert dev.resolve_device(cpu0, _res(ns=11, mpol=6, ntor=0)) is cpu0
@@ -151,8 +201,9 @@ def test_unknown_device_raises():
 def test_gpu_request_on_cpu_machine_raises():
     # explicit accelerator request is honored -> missing hardware raises.
     if jax.default_backend() == "cpu":
-        with pytest.raises(RuntimeError):
+        with pytest.raises(errors.VmecInputError, match="NO GPU DEVICE") as raised:
             dev.resolve_device("gpu", _res(ns=11, mpol=6, ntor=0))
+        assert "device='gpu': JAX sees only cpu devices" in raised.value.hint
 
 
 def test_multigrid_moves_residual_continuation_with_the_state():
@@ -164,7 +215,9 @@ def test_multigrid_moves_residual_continuation_with_the_state():
     an AUTO ladder that crossed the CPU/GPU work threshold built a carry with
     the state on one device and its residual scalars on another; the jitted
     while lane rejects that.  Forcing consecutive rungs onto two devices
-    reproduces it without needing a GPU.
+    reproduces it without needing a GPU.  Each rung's device context follows
+    its placement, as ``device="auto"`` does, so the lane is lowered for the
+    device its arguments live on.
     """
     devices = []
     for platform in ("gpu", "cpu"):
@@ -184,20 +237,27 @@ def test_multigrid_moves_residual_continuation_with_the_state():
     )
     placements = []
 
-    def alternating(_device, _resolution):
-        target = devices[min(len(placements), 1)]
-        placements.append(target)
-        return target
+    def rung_device(resolution):
+        return devices[0] if int(resolution.ns) == 3 else devices[1]
 
-    original = multigrid._placement_device
-    multigrid._placement_device = alternating
+    def alternating(_device, resolution):
+        placements.append(rung_device(resolution))
+        return placements[-1]
+
+    def rung_context(_device, resolution=None):
+        if resolution is None:
+            return contextlib.nullcontext()
+        return jax.default_device(rung_device(resolution))
+
+    original = multigrid._placement_device, multigrid.device_context
+    multigrid._placement_device, multigrid.device_context = alternating, rung_context
     try:
         result = multigrid.solve_multigrid(
             inp, mode="jit", device="auto", verbose=False,
             prefetch_compile=False,
         )
     finally:
-        multigrid._placement_device = original
+        multigrid._placement_device, multigrid.device_context = original
 
     assert placements[:2] == [devices[0], devices[1]]
     assert np.all(np.isfinite(np.asarray(result.rmnc)))
@@ -632,9 +692,10 @@ def test_free_boundary_auto_takes_the_gpu_only_when_large(
     from vmex.core import implicit as im
 
     base = im.make_config(VmecInput.from_file(DATA / "input.solovev"), multigrid=True)
-    monkeypatch.setattr(fbi.jax, "devices", lambda _: ["gpu"])
-    monkeypatch.setattr(fbi, "resolve_implicit_device", lambda *_: "cpu")
-    monkeypatch.setattr(fbi, "recommended_device", lambda _: recommended)
+    monkeypatch.setattr(fbi.jax, "local_devices", lambda backend=None: [backend])
+    monkeypatch.setattr(dev, "resolve_implicit_device", lambda *_: "cpu")
+    monkeypatch.setattr(dev, "_recommendation", lambda _: (recommended, "why"))
+    monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
     monkeypatch.setattr(fbi.jax, "default_backend", lambda: backend)
     monkeypatch.setattr(fbi, "free_boundary_resolution", lambda *_, **__: base.resolution)
     monkeypatch.setattr(fbi, "_vacuum_program", lambda _: "program")
@@ -655,7 +716,7 @@ def test_free_boundary_auto_gpu_is_for_eager_calls_and_falls_back(monkeypatch):
     from vmex.core import freeboundary_implicit as fbi
 
     gpu = type("Gpu", (), {"concrete": None})()
-    cfg = type("Auto", (), {"concrete": gpu})()
+    cfg = type("Auto", (), {"concrete": gpu, "implicit": SimpleNamespace(device=None)})()
     seen = []
 
     def solve(p, f, c):
@@ -679,6 +740,28 @@ def test_free_boundary_auto_gpu_is_for_eager_calls_and_falls_back(monkeypatch):
     with pytest.warns(RuntimeWarning, match="GPU memory"):
         assert placed(1.0, "RESOURCE_EXHAUSTED", cfg) == 2.0
     assert placed(1.0, None, cfg) == 2.0 and seen[4:] == [gpu, cfg, cfg]
+
+
+def test_free_boundary_auto_gpu_returns_results_on_the_config_device():
+    """An eager solve on the GPU sibling hands its state back on ``cfg.implicit.device``.
+
+    Objectives pair that state with ``runtime_from_params(params, cfg.implicit)``;
+    left on the sibling's device, their first jitted call raised "incompatible
+    devices" (without a GPU, a second host device stands in for it).
+    """
+    from vmex.core import freeboundary_implicit as fbi
+
+    home, *others = jax.devices("cpu")
+    gpu = ([d for d in jax.devices() if d.platform == "gpu"] or others or [None])[0]
+    if gpu is None:
+        pytest.skip("needs a GPU or two host devices (--xla_force_host_platform_device_count=2)")
+    sibling = type("Gpu", (), {"concrete": None, "implicit": SimpleNamespace(device=gpu)})()
+    cfg = type("Auto", (), {"concrete": sibling, "implicit": SimpleNamespace(device=home)})()
+    placed = fbi._auto_placed(lambda p, _f, c: jax.device_put(2.0 * p, c.implicit.device))
+    runtime = jax.device_put(jnp.ones(()), home)
+    value, grad = jax.value_and_grad(
+        lambda p: jax.jit(jnp.multiply)(placed(p, None, cfg), runtime))(jnp.ones(()))
+    assert value == 2.0 and grad == 2.0
 
 
 @pytest.mark.parametrize("error", ["RESOURCE_EXHAUSTED: Out of memory", "INVALID_ARGUMENT"])
@@ -771,3 +854,16 @@ def test_free_boundary_backward_traces_like_the_forward_solve(monkeypatch):
         fbi._solve_bwd(cfg, saved, state_bar)
     assert seen["mesh"] == forward
     assert seen["committed"]
+
+
+def test_block_jacobian_stays_on_the_gpu_backend(monkeypatch):
+    """``block_jacobian`` keeps "auto" on a GPU backend; every other case is unchanged."""
+    res = _res(ns=35, mpol=6, ntor=6, nfp=4)
+    gpu, cpu = object(), object()
+    monkeypatch.setattr(dev, "_user_selected_placement", lambda: False)
+    for name in ("devices", "local_devices"):  # either listing: one process sees the same devices in both
+        monkeypatch.setattr(dev.jax, name, lambda kind=None, backend=None: [gpu if "gpu" in (kind, backend) else cpu])
+    for backend, want, want_block in (("gpu", cpu, gpu), ("cpu", None, None)):
+        monkeypatch.setattr(dev.jax, "default_backend", lambda b=backend: b)
+        assert dev.resolve_implicit_device(dev.AUTO, res) is want
+        assert dev.resolve_implicit_device(dev.AUTO, res, block_jacobian=True) is want_block

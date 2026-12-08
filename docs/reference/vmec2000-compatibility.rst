@@ -158,7 +158,7 @@ Status vocabulary
    dropping it could change a result.
 
 ``accepted no-op``
-   Cannot change equilibrium physics; kept so legacy decks parse.  VMEX does
+   Cannot change equilibrium physics; kept so existing decks parse.  VMEX does
    not produce the requested legacy artifact.
 
 ``accepted with warning``
@@ -229,8 +229,8 @@ Multigrid ladder and stepping
      - ``[31]``
      - parity-regressed
      - Radial surfaces per stage.  The active ladder ends at the first
-       nonpositive or decreasing entry; equal entries rerun.  The old
-       ``NS_ARRAY(1)=0`` form expands through ``NSIN`` to ``[NSIN, 31]``.
+       nonpositive or decreasing entry; equal entries rerun.
+       ``NS_ARRAY(1)=0`` expands to ``[max(3, NSIN), 31]``.
        Fixed and free boundary use the same ladder.
    * - ``FTOL_ARRAY``
      - ``[1e-10]``
@@ -351,10 +351,10 @@ Multigrid ladder and stepping
      - rejected above 1
      - Use an explicit hot restart instead of extra ``NITER`` blocks.
    * - ``LGIVEUP`` / ``FGIVEUP``
-     - —
-     - rejected when ``LGIVEUP=T``
-     - VMEC2000's early stop between poorly converged stages is not
-       implemented.
+     - ``F`` / 30
+     - implemented
+     - The ladder ends after a stage that leaves a residual above
+       ``FGIVEUP * FTOL``, as in ``runvmec.f``.
    * - ``OMP_NUM_THREADS``
      - —
      - accepted no-op
@@ -379,7 +379,7 @@ Profiles
        ``cubic_spline``, ``akima_spline``, ``line_segment``, ``pedestal``
        (full list in :mod:`vmex.core.profiles`).
    * - ``AM`` / ``AM_AUX_S`` / ``AM_AUX_F``
-     - zeros / —
+     - zeros /.
      - implemented
      - Pressure coefficients (dense, indices 0..20) / spline knots and values.
    * - ``PRES_SCALE``
@@ -416,7 +416,7 @@ Profiles
        ``line_segment`` forms.  ``sum_atan``, ``rational``, ``pedestal`` and
        ``sum_cossq_*`` prescribe :math:`I(s)`.
    * - ``AC`` / ``AC_AUX_S`` / ``AC_AUX_F``
-     - zeros / —
+     - zeros /.
      - implemented
      - Current coefficients / spline knots and values.
    * - ``CURTOR``
@@ -430,9 +430,27 @@ Profiles
        ``nice_quadratic``, ``rational``, ``cubic_spline``, ``akima_spline``,
        ``line_segment``.
    * - ``AI`` / ``AI_AUX_S`` / ``AI_AUX_F``
-     - zeros / —
+     - zeros /.
      - implemented
      - Iota coefficients / spline knots and values.
+
+``akima_spline`` and its ``_i``/``_ip`` current forms follow Akima, *J. ACM* 17
+(1970) 589: two ghost knots beyond each end on the parabola through the three
+end knots, which continues the secants linearly, as in
+:class:`scipy.interpolate.Akima1DInterpolator` (agreement to 1e-15).  STELLOPT's
+``LIBSTELL/Sources/Miscel/spline_akima.f`` and the standalone VMEC2000's
+``LIBSTELL_minimal/spline_akima.f`` (byte-identical) build the left ghosts this
+way, but their right-end coefficients (``cr``, ``br``) are not those of the
+parabola through the last three knots; educational_VMEC's ``src/spline_akima.f``
+has the corrected pair.  VMEX and VMEC2000 therefore agree to 2e-16 on every knot
+interval except the last, where VMEC2000's curve differs by up to 2e-2 of the
+profile scale (4.7e-3 in iota on the decks tested).  On the last interval VMEX
+reproduces a quadratic exactly on equally spaced knots (to 4.3e-4 of the scale on
+random knots), and the spline of mirrored data is the mirror image; VMEC2000's
+does neither (errors of 2e-3 to 1e-2 of the scale on ``1 - s**2``,
+``exp(-3 s)``, ``(1 - s)**2`` and ``sin(4 s)`` with 8 knots).
+Where both Akima weights vanish, both codes take the mean of the two secants
+next to the knot.
 
 Axis and boundary
 ~~~~~~~~~~~~~~~~~
@@ -468,7 +486,7 @@ Axis and boundary
      - implemented
      - Asymmetric boundary partners (``LASYM = T``).
    * - ``TVOLUME`` / ``LVOLUME_RFIX``
-     - —
+     - -1 (off) / ``F``
      - implemented
      - Rescale the boundary to enclose ``TVOLUME`` [m^3] before the solve;
        ``LVOLUME_RFIX = T`` holds the ``m = 0`` harmonics and scales only the
@@ -499,9 +517,9 @@ Free boundary
    * - ``MGRID_FILE``
      - ``'NONE'``
      - implemented
-     - MAKEGRID vacuum-field file.  An unreadable file falls back to a
-       fixed-boundary solve with a warning, as VMEC2000 does, and the WOUT
-       records the fixed-boundary solve.  ``'DIRECT_COILS'`` tabulates an
+     - MAKEGRID vacuum-field file.  A missing file is an input error (CLI
+       exit code 5); VMEC2000's ``mgrid_mod.f`` instead clears ``LFREEB`` and
+       runs fixed boundary.  ``'DIRECT_COILS'`` tabulates an
        ESSOS coil field into an in-memory mgrid (with ``vmex --coils``).
    * - ``EXTCUR``
      - —
@@ -689,7 +707,7 @@ Equilibrium capability matrix
    * - ``only_coils`` / BIEST vacuum
      - rejected
      - Different boundary models, not aliases for NESTOR.
-   * - TRIP3D, reconstruction, RFP, ANIMEC, target-volume rescaling
+   * - TRIP3D, reconstruction, RFP, ANIMEC
      - rejected when active
      - See the tables above.
 
@@ -701,8 +719,7 @@ variables.
 
 * ``lrecon`` and ``lrfp`` are false because active modes are rejected.
 * ``lmove_axis`` records the input value.
-* ``lfreeb`` records the solve actually run: a missing-mgrid fallback is not
-  labeled free-boundary.
+* ``lfreeb`` records the solve actually run.
 * NITER exhaustion writes the unconverged WOUT with ``ier_flag = 2`` for
   either boundary mode (VMEC2000's ``vmec.f`` records ``0`` there).  Fatal
   numerical or Jacobian failures never write a WOUT.
@@ -732,8 +749,10 @@ test compares that derivative with finite differences.
      - :mod:`vmex.core.freeboundary_implicit`: reverse-mode derivative of
        the reconverged VMEC--NESTOR root with respect to profiles and
        external-field parameters (ESSOS coil shape and currents, or mgrid
-       currents), checked against reconverged finite differences.
-       ``device="auto"`` runs it on the CPU; see :doc:`capabilities` for the
+       currents), taken at the Newton-anchored coupled root and checked
+       against reconverged finite differences.  ``device="auto"`` runs eager
+       calls on the GPU when :func:`~vmex.core.device.recommended_device`
+       picks it and on the CPU otherwise; see :doc:`capabilities` for the
        open promotion gates.
    * - Virtual-casing external-field residual
      - implemented; FD-validated
@@ -741,7 +760,7 @@ test compares that derivative with finite differences.
    * - State-to-surface field data for virtual casing
      - partial
      - Traceable and vmex-native; ``LASYM=T`` raises.  The solver paths need
-       the optional ``virtual-casing-jax >= 0.0.8``.
+       the optional ``virtual-casing-jax`` (``vmex[freeb]``).
    * - Mgrid tabulation
      - partial
      - Differentiable in table values and current scale, not in the coil
@@ -761,15 +780,15 @@ test compares that derivative with finite differences.
    * - ``L_grad_B`` WOUT and state objectives
      - partial
      - ``LASYM=F`` only; both lanes raise on asymmetric input.
-   * - Quasilinear/nonlinear-window turbulence proxies
-     - value-level
-     - Eigenvector-weighted objectives use finite-difference optimization;
-       the growth-rate lane is AD-capable.
+   * - GKX turbulence proxies
+     - implemented
+     - Growth rate and quasilinear flux proxy, both differentiated through
+       GKX's implicit eigenpair rule (:mod:`vmex.core.turbulence`).
 
 LASYM currvmns
 --------------
 
-The legacy ``read_wout_mod.f90::Compute_Currents`` asymmetric odd-``m``
+The ``read_wout_mod.f90::Compute_Currents`` asymmetric odd-``m``
 branch divides the inner ``bsubumns`` coefficient by the outer half-mesh
 ``sqrt(s)``.  VMEX uses the inner half-mesh denominator, matching the
 PARVMEC-calibrated correction in VMEC++ 0.7.1.  Only the derived asymmetric
@@ -789,10 +808,10 @@ matched pair, not two independent corrections:
    spectral-condensation array.
 
 Upstream retired **both** together.  STELLOPT ``v6.5.0-42-g9177f58c`` and
-PARVMEC ``master`` set ``dnorm = 1/(nzeta*(ntheta2-1))`` unconditionally —
-correct, because ``symforce.f`` gives the kernel a definite parity first, so
+PARVMEC ``master`` set ``dnorm = 1/(nzeta*(ntheta2-1))`` unconditionally.
+That works because ``symforce.f`` gives the kernel a definite parity first, so
 the endpoint-half-weighted reduced integral already equals the full-grid
-average — and comment out the ``tcon`` halving in both ``bcovar`` routines.
+average, and comment out the ``tcon`` halving in both ``bcovar`` routines.
 VMEC++ 0.5.3 independently implements the same convention
 (``intNorm = 1/(nZeta*(nThetaReduced-1))`` with no ``LASYM`` branch, and only
 the ``tcon(ns) = 0.5*tcon(ns-1)`` edge rule).
@@ -801,9 +820,9 @@ VMEX follows the retired-pair convention.  ``constraint_scaling`` takes no
 ``lasym`` argument and ``trig_tables`` builds one ``cosmui``/``sinmui`` for
 both symmetry modes; only the surface-average weight ``dnorm3``
 (``wint``/``cosmui3``) stays LASYM-dependent.  Reinstating the ``tcon``
-halving *alone* — the reading a 2024 source snapshot invites — reproduces
+halving *alone* (the reading a 2024 source snapshot invites) reproduces
 neither convention, because it changes the constraint-to-MHD force ratio by
-two in a code that no longer halves the analysis weight.
+two in a code that does not halve the analysis weight.
 
 Measured on ``input.up_down_asymmetric_tokamak`` (``NS = 17``, 2000
 iterations, ``NSTEP = 1``), comparing the per-iteration

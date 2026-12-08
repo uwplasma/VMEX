@@ -55,49 +55,30 @@ ON_MACMINI = pytest.mark.skipif(os.environ.get("RUNNER_NAME") == "macmini",
 
 
 def test_released_essos_reads_bundled_coil_fixtures() -> None:
-    """The compact coil files retain the schema supported by ESSOS 0.16."""
+    """The compact coil files load through ``Coils.from_json`` of released ESSOS."""
     pytest.importorskip("essos")
     from essos.coils import Coils
 
-    if hasattr(Coils, "from_json"):
-        load = Coils.from_json
-    else:
-        from essos.coils import Coils_from_json
-
-        load = Coils_from_json
     for path in sorted(DATA_DIR.glob("ESSOS_biot_savart_*.json")):
-        coils = load(str(path))
+        coils = Coils.from_json(str(path))
         assert np.all(np.isfinite(np.asarray(coils.gamma)))
         assert np.all(np.isfinite(np.asarray(coils.currents)))
 
 
 def test_coil_examples_need_only_the_pinned_essos_release() -> None:
-    """Every coil example runs on the ESSOS the ``coils`` extra installs.
-
-    These examples used to raise with a ``pip install essos @ git+...`` line
-    because the API they need (uwplasma/ESSOS#58) was unreleased. ESSOS 0.17
-    carries it, the extra pins that floor, and the instruction is gone -- so
-    what has to stay true is that the floor and the API agree.
-    """
+    """Every coil example runs on the ESSOS the ``coils`` extra installs (uwplasma/ESSOS#58 is released)."""
     from importlib.metadata import version
 
     from packaging.version import Version
 
-    try:
-        import tomllib
-    except ModuleNotFoundError:  # Python 3.10
-        import tomli as tomllib
-
-    pyproject = tomllib.loads((REPO / "pyproject.toml").read_text())
-    coils = pyproject["project"]["optional-dependencies"]["coils"]
-    assert coils == ["essos>=0.22.0"], coils
+    from vmex._compat import floor
 
     for script in ESSOS_COIL_EXAMPLES:
         text = script.read_text()
         assert "git+https://github.com/uwplasma/ESSOS" not in text, script.name
 
     essos = pytest.importorskip("essos")
-    assert Version(version("essos")) >= Version("0.17"), version("essos")
+    assert Version(version("essos")) >= Version(floor("essos")), version("essos")
     from essos.coils import Coils
     from essos.dynamics import LevelsetStoppingCriterion, trace_field_lines
     from essos.objective_functions import (
@@ -214,7 +195,10 @@ EXECUTED_EXAMPLES = {
     "examples/optimization/stellarator_asymmetry/QH_optimization.py",
     "examples/optimization/stellarator_asymmetry/QI_optimization.py",
     "examples/optimization/stellarator_asymmetry/QP_optimization.py",
-    "examples/parallel_ensemble_scan.py",
+    "examples/parallel/gpu_jacobian_optimization.py",
+    "examples/parallel/multi_gpu_scan.py",
+    "examples/parallel/slurm_task_farm.py",
+    "examples/parallel/threaded_cpu_solve.py",
     "examples/plot_and_boozer.py",
     "examples/profiles_power_and_spline.py",
     "examples/run_from_json.py",
@@ -265,6 +249,8 @@ _NO_OUTPUT_NAME = {
 def test_examples_follow_the_flat_template() -> None:
     """Examples are flat scripts: no argparse, no ``__main__``, one smoke switch.
 
+    They write into the working directory, never into the tracked docs figures.
+
     Optimization examples also name their outputs from one top-of-script
     ``OUTPUT_NAME`` and read ``VMEX_EXAMPLES_CI`` through ``ci_smoke`` so the
     smoke budget has a single, visible place.
@@ -281,6 +267,9 @@ def test_examples_follow_the_flat_template() -> None:
             if (isinstance(node, ast.Compare) and isinstance(node.left, ast.Name)
                     and node.left.id == "__name__"):
                 found.append("has a __main__ guard")
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and (
+                    node.value == "_static" or ("_static/" in node.value and " " not in node.value)):
+                found.append("writes into docs/_static")
         if "optimization" in script.parts:
             assigned = {t.id for n in tree.body if isinstance(n, ast.Assign)
                         for t in n.targets if isinstance(t, ast.Name)}
@@ -400,7 +389,7 @@ def _run_example(script: Path, cwd: Path, timeout: int = 2400,
         assert str(script.relative_to(REPO)) in EXECUTED_EXAMPLES, (
             f"{script.relative_to(REPO)} is run by a test but is not listed in "
             "EXECUTED_EXAMPLES")
-    env = dict(os.environ, VMEX_EXAMPLES_CI="1", **extra_env)
+    env = dict(os.environ, **{"VMEX_EXAMPLES_CI": "1", **extra_env})
     env.pop("JAX_DISABLE_JIT", None)
     proc = subprocess.run(
         [sys.executable, str(script), *args], cwd=cwd, env=env,
@@ -472,7 +461,7 @@ def test_epsilon_effective_example_uses_the_traceable_state_route() -> None:
 def test_epsilon_effective_example(tmp_path):
     neo = pytest.importorskip("neo_jax")
     if not hasattr(neo, "effective_ripple_3_2"):
-        pytest.skip("the effective ripple needs neo-jax >= 1.2.0")
+        pytest.skip("the effective ripple needs neo-jax >= 1.3.0")
     out = _run_example(EXAMPLES / "epsilon_effective.py", tmp_path, timeout=600)
     values = re.search(r"epsilon_eff\^\(3/2\) = \[(.+?)\]", out, re.S)
     assert values is not None, out
@@ -533,7 +522,7 @@ def test_force_balance_polishing_example(tmp_path):
     assert near_axis is not None, out
     initial, final = (float(g) for g in near_axis.groups())
     assert final < 0.1 * initial, out
-    assert (outdir / "polish_before_after.webp").stat().st_size > 10_000
+    assert (outdir / "readme_polish_before_after.webp").stat().st_size > 10_000
 
 
 def test_hot_restart_scan(tmp_path):
@@ -544,13 +533,24 @@ def test_hot_restart_scan(tmp_path):
     assert len(warm) == 5 and max(warm) <= 5, f"warm restarts should be cheap: {warm}"
 
 
-def test_parallel_ensemble_scan(tmp_path):
-    out = _run_example(EXAMPLES / "parallel_ensemble_scan.py", tmp_path, timeout=900)
-    # the correctness contract: threaded ensemble is bit-identical to serial
-    assert "max|state diff| vs serial = 0.0e+00" in out
-    assert "iterations identical: True" in out
-    # the strong-scaling table printed at least one worker row
-    assert re.search(r"^\s*\d+\s+[0-9.]+\s+[0-9.]+x", out, re.M) is not None
+def test_threaded_cpu_solve(tmp_path):
+    out = _run_example(EXAMPLES / "parallel" / "threaded_cpu_solve.py", tmp_path, timeout=900)
+    assert "all converged True" in out and "first member identical to the single solve: True" in out
+
+
+@pytest.mark.full  # nightly: about 3 min together; GPU paths are checked on GPU hosts
+@pytest.mark.parametrize("script, expected", [
+    ("multi_gpu_scan", "stacked R_cos: ("),
+    ("slurm_task_farm", "saved output_task_farm/task_farm_rank0000.npz"),
+    ("gpu_jacobian_optimization", "relative difference of the two cost gradients"),
+])
+def test_parallel_examples(tmp_path, script, expected):
+    out = _run_example(EXAMPLES / "parallel" / f"{script}.py", tmp_path, timeout=900,
+                       VMEX_COMPILATION_CACHE_DIR=str(tmp_path / "cache"))
+    assert expected in out
+    if script == "gpu_jacobian_optimization":
+        # exact against central differences at the default step: agree to a few digits
+        assert float(re.search(r"cost gradients: ([0-9.e+-]+)", out).group(1)) < 1e-2
 
 
 @pytest.mark.full  # nightly: free-bdy NESTOR solve ~10s; parity already covered in shard-a
@@ -965,10 +965,12 @@ def test_free_boundary_relax_constraint(tmp_path):
     assert float(rows["relaxed"]) < 0.5 * float(rows["converged"]), out  # 3x at ns = 12
 
 
-@pytest.mark.full  # nightly: coarse free-boundary tokamak solve, one adjoint per observable and six re-solves
-def test_free_boundary_tokamak_pf_response(tmp_path):
+@pytest.mark.full  # weekly: free-boundary tokamak solve, one adjoint per observable and six re-solves
+@pytest.mark.parametrize("smoke", ["1", "0"], ids=["smoke", "shipped"])  # shipped: ns 16, mpol 8
+def test_free_boundary_tokamak_pf_response(tmp_path, smoke):
     pytest.importorskip("essos.fields")
-    out = _run_example(EXAMPLES / "free_boundary_tokamak_pf_response.py", tmp_path, timeout=1500)
+    out = _run_example(EXAMPLES / "free_boundary_tokamak_pf_response.py", tmp_path, timeout=1500,
+                       VMEX_EXAMPLES_CI=smoke)
     worst = float(re.search(r"relative to each row's largest entry: ([0-9.eE+-]+)", out).group(1))
     assert worst < 1e-3, out  # implicit derivative vs reconverged central differences
 
@@ -976,8 +978,7 @@ def test_free_boundary_tokamak_pf_response(tmp_path):
 @pytest.mark.full  # nightly: free-bdy NESTOR solve with direct-coil Biot-Savart (~90s)
 def test_free_boundary_essos_coils(tmp_path):
     # The example needs only ``essos.coils`` (loading) + ``essos.fields.BiotSavart``
-    # (tabulation) — present in every released ESSOS >= 0.16, with an in-example
-    # fallback to the legacy ``Coils_from_json`` loader.  Under VMEX_EXAMPLES_CI=1
+    # (tabulation), both in every ESSOS release VMEX supports.  Under VMEX_EXAMPLES_CI=1
     # the script solves a single coarse beta point (ns=16), keeping this bounded.
     pytest.importorskip("essos.coils")
     pytest.importorskip("essos.fields")

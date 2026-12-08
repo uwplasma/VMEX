@@ -21,7 +21,6 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
-import jax.numpy as jnp
 import numpy as np
 from scipy.optimize import least_squares
 
@@ -134,23 +133,15 @@ if ci_smoke:
 rbc, zbs = inp.rbc.copy(), inp.zbs.copy()
 rbc[inp.ntor - 1, 1], zbs[inp.ntor - 1, 1] = -SEED_PERTURBATION, SEED_PERTURBATION
 inp = replace(inp, rbc=rbc, zbs=zbs)
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp) if FROM_MINIMAL_SEED else None
 
 ### Set up the objective ######################################################
 
-def iota_floor(equilibrium_state, solver_context):
-    """Hinge on the profile minimum of |iota|: a mean target can hide a near-zero surface.
-
-    opt.mean_iota targets the average instead; opt.soft_min_abs_iota is the smooth minimum.
-    """
-    return jnp.maximum(
-        IOTA_FLOOR - opt.min_abs_iota(equilibrium_state, solver_context), 0.0)
-
-
 # Each term is (function, target, weight).
 qs = opt.QuasisymmetryRatioResidual(QA_SURFACES, helicity_m=1, helicity_n=0)
 shape_terms = [(qs, 0.0, QA_WEIGHT), (opt.aspect_ratio, ASPECT_TARGET, 1.0),
-    (iota_floor, 0.0, 10.0), (opt.magnetic_well, MAGNETIC_WELL_TARGET, WELL_WEIGHT),
+    (opt.min_abs_iota, opt.at_least(IOTA_FLOOR), 10.0), (opt.magnetic_well, MAGNETIC_WELL_TARGET, WELL_WEIGHT),
 ]
 report = opt.EquilibriumReporter(
     ("QS", qs.total, ".4e"), ("aspect", opt.aspect_ratio, ".3f"),
@@ -174,6 +165,7 @@ for max_mode, max_nfev in zip(QA_MAX_MODES, QA_MAX_NFEV) if FROM_MINIMAL_SEED el
     problem.compile_residual_and_jacobian()
     monitor.problem = problem
     step = PARAMETER_STEP * problem.scales
+    print("Starting least-squares optimization")
     result = least_squares(problem.residual, problem.x0, jac=problem.residual_jac,
         x_scale=step, bounds=(problem.x0 - MAX_PARAMETER_CHANGE * step,
                              problem.x0 + MAX_PARAMETER_CHANGE * step),
@@ -183,6 +175,7 @@ for max_mode, max_nfev in zip(QA_MAX_MODES, QA_MAX_NFEV) if FROM_MINIMAL_SEED el
 
 if ci_smoke or not FROM_MINIMAL_SEED:
     inp = vj.VmecInput.from_file(SEED_STATE_FILE)
+    print("Running the equilibrium solve")
     equilibrium = opt.solve_equilibrium(inp)
     # Guard the bundled state's transform rather than push it to the floor.
     IOTA_FLOOR = min(IOTA_FLOOR, 0.95 * float(
@@ -200,6 +193,7 @@ if FROM_MINIMAL_SEED and not ci_smoke:
     inp = replace(inp, pmass_type="power_series", am=am,
         pres_scale=2 * ELEMENTARY_CHARGE * n0 * T0, ncurr=1,
         pcurr_type="power_series", ac=ac, curtor=0.0)
+    print("Running the equilibrium solve")
     calibration = opt.solve_equilibrium(inp, initial_state=equilibrium.solution)
     profile_scale = TARGET_BETA / float(calibration.wout.betatotal)
     n0 *= profile_scale ** (1 / 3); T0 *= profile_scale ** (2 / 3)
@@ -214,7 +208,7 @@ if FROM_MINIMAL_SEED and not ci_smoke:
 bootstrap = RedlBootstrapMismatch(
     profiles, helicity_n=0, surfaces=QA_SURFACES, n_lambda=REDL_N_LAMBDA)
 finite_beta_terms = [(qs, 0.0, QA_WEIGHT), (bootstrap, 0.0, BOOTSTRAP_WEIGHT),
-    (opt.aspect_ratio, ASPECT_TARGET, 1.0), (iota_floor, 0.0, 10.0),
+    (opt.aspect_ratio, ASPECT_TARGET, 1.0), (opt.min_abs_iota, opt.at_least(IOTA_FLOOR), 10.0),
     (opt.volume_average_beta, TARGET_BETA, BETA_WEIGHT),
     (opt.magnetic_well, MAGNETIC_WELL_TARGET, WELL_WEIGHT)]
 
@@ -244,6 +238,7 @@ for max_mode, max_nfev in zip(MAXJ_MAX_MODES, MAXJ_MAX_NFEV):
     monitor.problem = problem
     step = PARAMETER_STEP * problem.scales
     step[-N_CURRENT_SPLINE:] = CURRENT_PARAMETER_STEP
+    print("Starting least-squares optimization")
     result = least_squares(problem.residual, problem.x0, jac=problem.residual_jac,
         x_scale=step, bounds=(problem.x0 - MAX_PARAMETER_CHANGE * step,
                              problem.x0 + MAX_PARAMETER_CHANGE * step),
@@ -256,6 +251,7 @@ for max_mode, max_nfev in zip(MAXJ_MAX_MODES, MAXJ_MAX_NFEV):
 # The optimizer's grid is not the certificate: re-solve on a finer radial grid.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution, verbose=not ci_smoke,
     raise_on_max_iterations=True)

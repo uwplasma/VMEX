@@ -419,7 +419,7 @@ def _top_mode(eq, basis, family: int, axisym: bool, emit):
     """``(gamma2, v, residual, op)`` of the most unstable mode of one family, by a dense eigensolve.
 
     The matrix is the whitened operator on the represented space, ``H = U^H A U``, built
-    in column blocks from the matrix-free ``A``; with agnimhd after 0.3.1 ``U`` is applied
+    in column blocks from the matrix-free ``A``; when agnimhd provides ``represented_shells``, ``U`` is applied
     one radial shell at a time and never formed, so the ``r x r`` matrix ``H`` is the only
     large array.  A dense ``eigh`` needs no shift, so it cannot lock onto a mode other
     than the lowest.  The residual ``||H y + gamma2 y||`` of the unit eigenvector is on
@@ -436,7 +436,7 @@ def _top_mode(eq, basis, family: int, axisym: bool, emit):
     if hasattr(asm, "represented_shells"):
         shells = asm.represented_shells(op, diffmat)
         expand, reduce, r = shells.expand_vector, shells.reduce_vector, shells.r
-    else:  # agnimhd 0.3.1: U written out
+    else:  # no represented_shells: U written out
         U = jax.jit(lambda: asm.represented_basis(op, diffmat))()
         expand, reduce, r = (lambda y: U @ y), (lambda x: U.conj().T @ x), U.shape[1]
     name = f"n = {family}" if axisym else f"family {family}"
@@ -453,14 +453,9 @@ def _top_mode(eq, basis, family: int, axisym: bool, emit):
 
 
 def require_agnimhd() -> None:
-    """Raise ImportError with the fix when Python is older than 3.12 or agnimhd is missing."""
-    import sys
-
+    """Raise ImportError with the fix when agnimhd is missing (it needs Python 3.12) or below its floor."""
     from .._compat import require_optional
 
-    if sys.version_info < (3, 12):
-        raise ImportError("vmex --stability needs agnimhd, which requires Python 3.12 or newer "
-                          f"(this is {sys.version_info.major}.{sys.version_info.minor})")
     require_optional("agnimhd", "vmex --stability")
 
 

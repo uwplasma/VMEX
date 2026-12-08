@@ -2,12 +2,12 @@
 
 VMEC2000 counterparts
 ---------------------
-- ``Sources/Initialization_Cleanup/fixaray.f``      — mode tables ``xm/xn``, the
+- ``Sources/Initialization_Cleanup/fixaray.f``, mode tables ``xm/xn``, the
   ``mscale/nscale`` normalization, and the trig tables ``cosmu/sinmu/cosnv/sinnv``
   (with derivative and integration-weighted companions).
-- ``Sources/Input_Output/read_indata.f``            — the internal theta grid sizes
+- ``Sources/Input_Output/read_indata.f``, the internal theta grid sizes
   ``ntheta1/ntheta2/ntheta3``.
-- ``Sources/Initialization_Cleanup/profil3d.f``     — angular integration weights
+- ``Sources/Initialization_Cleanup/profil3d.f``, angular integration weights
   (``wint``).
 
 Physics/numerics conventions (parity-critical)

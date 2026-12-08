@@ -7,7 +7,7 @@ half-mesh rows around each requested surface (the quartic radial fit of ``|B|``,
 is inside the kernel), and the least-squares terms.  Surfaces snap to the nearest half-mesh row, and
 to the third row from either end when closer to the axis or the boundary; ``s`` in the result is the row used.
 The Boozer tables come from the helpers of :mod:`vmex.core.neoclassical`.
-Needs ``neo-jax >= 1.2.0`` (``pip install "vmex[neoclassical]"``).
+Needs ``neo-jax`` (``pip install "vmex[neoclassical]"``).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
-from .neoclassical import _half_mesh, _neo_boozer_data, _state_boozer
+from .neoclassical import _half_mesh, _neo_boozer_data, _neo_imports, _state_boozer
 from .omnigenity import _ResidualTerm
 
 __all__ = ["GammaAlpha", "GammaC", "fast_ion_from_state", "fast_ion_from_wout"]
@@ -71,12 +71,16 @@ def _proxies(data, budget, s):
     tables = _concrete(arrays.values())
     if tables is not None and not all(np.all(np.isfinite(t)) for t in tables):
         raise ValueError(f"non-finite Boozer tables at s = {s:.4g}: is the equilibrium solved and finite?")
-    kernel = _kernel(tuple(np.asarray(data.ixm).tolist()), tuple(np.asarray(data.ixn).tolist()), int(data.nfp), budget)
+    from neo_jax import FastIonBudget, size_budget
+
+    # Concrete tables raise unset well slots to the field (a set max_wells below its count raises ValueError).
+    bud = size_budget(data, budget or FastIonBudget())
+    kernel = _kernel(tuple(np.asarray(data.ixm).tolist()), tuple(np.asarray(data.ixn).tolist()), int(data.nfp), bud)
     out = tuple(v[0] for v in kernel(arrays))
     values = _concrete(out)
     if values is not None:
         if not np.all(np.isfinite(values)):
-            raise ValueError(f"non-finite fast-ion proxies at s = {s:.4g}: raise FastIonBudget.max_wells")
+            raise ValueError(f"non-finite fast-ion proxies at s = {s:.4g}")
         # The proxies average over field lines; a line that never meets the surface maximum of |B|
         # (iota near zero or a low-order rational) misses most trapped orbits and the value is undefined.
         bmns = 0 * arrays["bmnc"] if data.bmns is None else data.bmns
@@ -96,6 +100,7 @@ def _proxies(data, budget, s):
 def fast_ion_from_state(state, rt, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, budget=None,
                         mboz: int = 12, nboz: int = 9) -> dict:
     """``gamma_c``, ``gamma_alpha`` and ``f_trapped`` at ``surfaces`` of a solved state (traceable)."""
+    _neo_imports()
     from neo_jax import booz_xform_to_boozerdata_jax
 
     s_half = _half_mesh(rt)
@@ -111,9 +116,15 @@ def fast_ion_from_state(state, rt, surfaces: Sequence[float] = (0.35, 0.6, 0.85)
 
 def fast_ion_from_wout(wout, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, budget=None,
                        mboz: int = 12, nboz: int = 9) -> dict:
-    """The same from a (VMEX or VMEC) ``wout``, without a solve."""
+    """The same from a (VMEX or VMEC) ``wout`` or its path, without a solve."""
     from booz_xform_jax import Booz_xform
+
+    from .wout import read_wout
+
+    _neo_imports()
     from neo_jax import booz_xform_to_boozerdata_jax
+
+    wout = wout if hasattr(wout, "nfp") else read_wout(wout)
 
     out, used = [], []
     s_half = (np.arange(int(wout.ns) - 1) + 0.5) / (int(wout.ns) - 1)

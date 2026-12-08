@@ -35,21 +35,6 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "examples" / "data"
 
 
-def _executable(pytestconfig) -> Path:
-    configured = str(pytestconfig.getoption("--vmec2000-executable")).strip()
-    candidates = [Path(configured) if configured else None]
-    discovered = shutil.which("xvmec2000")
-    if discovered:
-        candidates.append(Path(discovered))
-    for candidate in candidates:
-        if candidate is not None and candidate.is_file():
-            return candidate.resolve()
-    pytest.fail(
-        "--run-vmec2000 requested but xvmec2000 was not found; pass "
-        "--vmec2000-executable PATH"
-    )
-
-
 def _run(command: list[str], *, cwd: Path, timeout: int = 300) -> None:
     completed = subprocess.run(
         command,
@@ -70,7 +55,7 @@ def _run(command: list[str], *, cwd: Path, timeout: int = 300) -> None:
     "deck_name", ["input.solovev", "input.li383_low_res"]
 )
 def test_live_vmec2000_fixed_boundary_parity(
-    pytestconfig, tmp_path, deck_name
+    vmec2000_executable, tmp_path, deck_name
 ):
     """Both public CLIs solve the same finite-beta deck and agree."""
     vmec2000_dir = tmp_path / "vmec2000"
@@ -83,7 +68,7 @@ def test_live_vmec2000_fixed_boundary_parity(
     shutil.copy2(deck, vmec2000_deck)
     shutil.copy2(deck, vmex_deck)
 
-    _run([str(_executable(pytestconfig)), vmec2000_deck.name], cwd=vmec2000_dir)
+    _run([str(vmec2000_executable), vmec2000_deck.name], cwd=vmec2000_dir)
     _run(
         [
             sys.executable,
@@ -178,7 +163,7 @@ def _li383_lasym_input():
     "name, build",
     [("updown_beta", _updown_beta_input), ("li383_lasym", _li383_lasym_input)],
 )
-def test_live_vmec2000_lasym_mercier_parity(pytestconfig, tmp_path, name, build):
+def test_live_vmec2000_lasym_mercier_parity(vmec2000_executable, tmp_path, name, build):
     """LASYM Mercier profiles agree per-term with live VMEC2000.
 
     VMEC2000's lasym Mercier output is the anchor (mercier.f integrates
@@ -195,7 +180,7 @@ def test_live_vmec2000_lasym_mercier_parity(pytestconfig, tmp_path, name, build)
     for directory in (vmec2000_dir, vmex_dir):
         inp.to_indata(directory / f"input.{name}")
 
-    _run([str(_executable(pytestconfig)), f"input.{name}"], cwd=vmec2000_dir)
+    _run([str(vmec2000_executable), f"input.{name}"], cwd=vmec2000_dir)
     _run(
         [
             sys.executable,
@@ -238,7 +223,7 @@ def test_live_vmec2000_lasym_mercier_parity(pytestconfig, tmp_path, name, build)
     )
 
 
-def test_live_vmec2000_near_degenerate_vacuum(pytestconfig, tmp_path):
+def test_live_vmec2000_near_degenerate_vacuum(vmec2000_executable, tmp_path):
     """The LFORBAL vacuum remedy converges to the same equilibrium."""
     vmec2000_dir = tmp_path / "vmec2000_vacuum"
     vmex_dir = tmp_path / "vmex_vacuum"
@@ -248,7 +233,7 @@ def test_live_vmec2000_near_degenerate_vacuum(pytestconfig, tmp_path):
     for directory in (vmec2000_dir, vmex_dir):
         shutil.copy2(deck, directory / deck.name)
 
-    _run([str(_executable(pytestconfig)), deck.name], cwd=vmec2000_dir)
+    _run([str(vmec2000_executable), deck.name], cwd=vmec2000_dir)
     _run(
         [
             sys.executable,
@@ -278,7 +263,7 @@ def test_live_vmec2000_near_degenerate_vacuum(pytestconfig, tmp_path):
         assert error / np.linalg.norm(expected) < 1e-8, (name, error)
 
 
-def test_live_vmec2000_converged_lasym_free_boundary(pytestconfig, tmp_path):
+def test_live_vmec2000_converged_lasym_free_boundary(vmec2000_executable, tmp_path):
     """Converged LASYM geometry, vacuum potential, and surface fields agree."""
     vmec2000_dir = tmp_path / "vmec2000_lasym"
     vmex_dir = tmp_path / "vmex_lasym"
@@ -293,7 +278,7 @@ def test_live_vmec2000_converged_lasym_free_boundary(pytestconfig, tmp_path):
         )
 
     _run(
-        [str(_executable(pytestconfig)), "input.diii_lasym"],
+        [str(vmec2000_executable), "input.diii_lasym"],
         cwd=vmec2000_dir,
         timeout=600,
     )
@@ -358,7 +343,7 @@ def test_live_vmec2000_converged_lasym_free_boundary(pytestconfig, tmp_path):
         assert error < 5.0e-3, (name, error)
 
 
-def test_live_vmec2000_exact_jvp_gmres_robustness(pytestconfig, tmp_path):
+def test_live_vmec2000_exact_jvp_gmres_robustness(vmec2000_executable, tmp_path):
     """Exact-JVP GMRES converges where VMEC2000's block GMRES stalls."""
     inp = replace(
         VmecInput.from_file(DATA / "input.circular_tokamak_aspect_100"),
@@ -380,7 +365,7 @@ def test_live_vmec2000_exact_jvp_gmres_robustness(pytestconfig, tmp_path):
     )
 
     legacy = subprocess.run(
-        [str(_executable(pytestconfig)), "input.aspect100"],
+        [str(vmec2000_executable), "input.aspect100"],
         cwd=legacy_dir,
         text=True,
         capture_output=True,
@@ -402,7 +387,7 @@ def test_live_vmec2000_exact_jvp_gmres_robustness(pytestconfig, tmp_path):
     assert 1.0e-10 < max(rows[-1][1:]) < 1.0e-8
 
     _run(
-        [str(_executable(pytestconfig)), "input.aspect100"],
+        [str(vmec2000_executable), "input.aspect100"],
         cwd=reference_dir,
     )
     _run(
@@ -481,7 +466,7 @@ def _rational_iota_input():
         ("rational_iota", _rational_iota_input, ("iotaf", "buco", "presf")),
     ],
 )
-def test_live_vmec2000_profile_type_parity(pytestconfig, tmp_path, name, build,
+def test_live_vmec2000_profile_type_parity(vmec2000_executable, tmp_path, name, build,
                                            fields):
     """Each profile parameterization against live VMEC2000, end to end.
 
@@ -512,7 +497,7 @@ def test_live_vmec2000_profile_type_parity(pytestconfig, tmp_path, name, build,
     for directory in (vmec2000_dir, vmex_dir):
         inp.to_indata(directory / f"input.{name}")
 
-    _run([str(_executable(pytestconfig)), f"input.{name}"], cwd=vmec2000_dir)
+    _run([str(vmec2000_executable), f"input.{name}"], cwd=vmec2000_dir)
     _run(
         [sys.executable, "-m", "vmex.core.cli", str(vmex_dir / f"input.{name}"),
          "--outdir", str(vmex_dir), "--device", "cpu"],

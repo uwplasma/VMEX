@@ -25,11 +25,11 @@ between two flux-carrying planes.
 **Open free-lateral-boundary mirror.** The side wall is the plasma-vacuum
 interface of ideal MHD: $\mathbf{B}\cdot\mathbf{n} = 0$ on both sides and
 continuity of the isotropic total pressure $p + B^2/(2\mu_0)$
-(Hirshman and Whitson 1983). The anisotropic extension of this lane replaces
-the continuity condition by $p_\perp + B^2/(2\mu_0)$ (Cooper et al. 1992,
-2009); the isotropic lane documented here is its $p_\perp \to p$ limit. The
+(Hirshman and Whitson 1983). An anisotropic model would replace it by
+$p_\perp + B^2/(2\mu_0)$ (Cooper et al. 1992, 2009); VMEX implements only the
+isotropic $p_\perp = p$ case. The
 end caps that close the exterior Green surface are a mathematical closure
-only — they continue the through-flux as Neumann data and receive no
+only, they continue the through-flux as Neumann data and receive no
 side-wall pressure-balance condition.
 
 **Periodic stellarator-mirror hybrid.** All geometry and field variables are
@@ -75,7 +75,7 @@ $$
 $$
 
 with $B_\theta, B_\xi$ the covariant field components. Interior
-stationarity is the vanishing radial current $J^s = 0$ — the mirror analog
+stationarity is the vanishing radial current $J^s = 0$, the mirror analog
 of VMEC's $\lambda$ force. The $\theta$ boundary pair cancels exactly by
 periodicity of the poloidal basis. The cut term is the work done by the
 tangential field against a redistribution of the through-flux: prescribing
@@ -166,8 +166,8 @@ What *is* enforced is a different, physical consistency requirement. A magnetic
 field is solenoidal, so the exact data satisfy $\oint_S g\,dA = 0$; a nonzero
 discrete value would be a spurious magnetic monopole inside $S$. The discrete
 lateral and cap data are built from different interpolants and do not cancel to
-round-off on their own, so `_balance_neumann_on_caps` adds one constant to the
-*cap* rows only — the physical lateral $\mathbf{B}\cdot\mathbf{n}$ data are
+round-off on their own, so the exterior solve adds one constant to the
+*cap* rows only, the physical lateral $\mathbf{B}\cdot\mathbf{n}$ data are
 untouched, which `test_axisymmetric_neumann_balance_changes_only_artificial_caps`
 checks. `compatibility_error` and `raw_compatibility_error` report the residual
 net flux after and before that projection.
@@ -193,12 +193,12 @@ where the surface has an edge. Both layer integrals are evaluated with Duffy's
 vertex transform: each incident triangle is rotated so the collocation vertex is
 Duffy's singular vertex, and the $1/r$ and $1/r^2$ kernels become bounded
 integrands on the unit square under tensor Gauss-Legendre quadrature. The
-resulting dense system in the symmetry-reduced unknowns is formed by
-`jax.jacfwd` of the residual and solved directly, so the whole exterior response
-is differentiable.
+resulting dense system in the symmetry-reduced unknowns is assembled explicitly
+and solved directly (`jnp.linalg.solve`), so the whole exterior response is
+differentiable.
 
-**Relation to NESTOR.** The physical problem — an ideal-MHD plasma-vacuum
-interface closed by an exterior Neumann problem for a scalar potential — is the
+**Relation to NESTOR.** The physical problem (an ideal-MHD plasma-vacuum
+interface closed by an exterior Neumann problem for a scalar potential) is the
 one solved for stellarators by Merkel and by Hirshman, van Rij and Merkel
 (references below). The numerics here are not NESTOR's: NESTOR works on a
 toroidal surface in a Fourier basis, with an analytic singularity subtraction
@@ -220,7 +220,7 @@ full mode-dependent rule: `_interpolate_stream_function` removes
 $\rho^{|m|}$, interpolates the smooth remainder linearly in $s$, and
 restores the factor at quadrature points.
 
-The radius scale $a$ is not a scalar field — it is the polar chart of the
+The radius scale $a$ is not a scalar field. It is the polar chart of the
 mapping, parameterized by the geometric angle
 $(x, y) = (r\cos\theta, r\sin\theta)$. Two facts follow, both demonstrated
 numerically in `tests/mirror/test_boundary_conditions.py`:
@@ -241,10 +241,9 @@ numerically in `tests/mirror/test_boundary_conditions.py`:
    each mode separately, and satisfying it exactly is a chart (poloidal
    angle) choice, not a per-mode weight.
 
-The stored state therefore stays unchanged: the audit tests demonstrate the
-current representation meets its design order for the supported mode
-families, and that the only stronger per-mode rule would break supported
-states. The residual chart question belongs to the rotating-ellipse
+The stored state therefore keeps the odd/even rule: the audit tests show that
+it meets its design order for the supported mode families, and that the only
+stronger per-mode rule would break supported states. The residual chart question belongs to the rotating-ellipse
 promotion work tracked in {doc}`/explanation/mirror-geometry`.
 
 ## Solver algebra and SOLVAX
@@ -253,12 +252,10 @@ The mirror lanes orchestrate their nonlinear solves on the host: bounded
 L-BFGS-B globalization, damped Newton-GMRES polish with exact JAX Hessian
 products, the separable tensor preconditioner, and a dense trust-region
 rescue capped at 2048 unknowns (`vmex.mirror.solver`). `vmex.mirror` does not
-call SOLVAX. The comparison below was made against SOLVAX 0.20.0; the package
-floor is now `solvax>=0.37.0`, whose APIs that VMEX calls keep the 0.20.0
-signatures (`pyproject.toml`), and the lane has not been re-compared since.
-Condition by condition:
+call SOLVAX. The comparison below was made against SOLVAX 0.20.0 and has not
+been repeated against the SOLVAX floor in `pyproject.toml`. Condition by condition:
 
-- **Same equations and convergence contract** — not met. The mirror
+- **Same equations and convergence contract**, not met. The mirror
   contract requires box bounds on normalized radius coefficients, an
   energy-merit line search that rejects sign-changed Jacobians with an
   infinite objective, and a damping schedule tied to step acceptance.
@@ -266,12 +263,12 @@ Condition by condition:
   admissibility predicate but neither bound clipping nor the energy-merit
   globalization, so a migration would change the convergence contract, not
   only the algebra.
-- **Cold and warm cost** — moving GMRES into JAX would add compilations to
+- **Cold and warm cost**. Moving GMRES into JAX would add compilations to
   one-shot solves that cannot amortize them. The recorded
   backend audit for the closed adjoint reached the same decision
   (`linear_backend_audit_20260716` in
   `benchmarks/mirror_hybrid_fixed_boundary.json`).
-- **Dense rescue** — already a bounded small-case diagnostic, not an
+- **Dense rescue**, already a bounded small-case diagnostic, not an
   unbounded fallback.
 
 The generic pieces SOLVAX does provide are used where they are generic:
@@ -322,8 +319,8 @@ racetrack, the `h1_20260716` record in
 `force.normalized_rms` together with its `ns`. Before using it as a
 convergence claim, show an `ns` ladder at fixed `mpol` and control count:
 {func}`~vmex.mirror.forces.refinement_convergence` checks that the ladder
-decreases monotonically, and {func}`~vmex.mirror.forces.passes_promotion_gate`
-applies the absolute gate on the finest rung. The `1.6e-4` bound in the
+decreases monotonically; apply the absolute gate (`0.05` in the examples and
+tests) to the finest rung. The `1.6e-4` bound in the
 circular-limit test is a regression bound for that smooth fixture. It is not
 a threshold for other geometries.
 
@@ -331,18 +328,18 @@ a threshold for other geometries.
 
 The isotropic acceptance items and where each is checked:
 
-- straight circular vacuum mirror — `test_isotropic_forces.py::test_vacuum_cylinder_has_exact_energy_and_negligible_physical_force`
-- paraxial finite-beta mirror — `test_boundary_conditions.py::test_paraxial_finite_beta_solve_matches_long_thin_pressure_balance`
-- manufactured geometry/field with known curl — `test_isotropic_forces.py::test_flared_tube_manufactured_lorentz_force_converges_spectrally`
-- weak residual versus AD energy gradient — `test_isotropic_forces.py::test_staggered_first_variation_matches_autodiff_for_3d_finite_beta`
-- strong residual convergence — `test_isotropic_forces.py::test_manufactured_radial_pressure_balance_converges_second_order` and the refinement ladders in `test_splines.py`
-- axis regularity — `test_boundary_conditions.py` audit tests and `test_isotropic_forces.py::test_radius_interpolation_respects_odd_mode_axis_regularity`
-- cut boundary terms — `test_boundary_conditions.py::test_cut_flux_directional_derivative_converges_to_natural_term`
-- lateral fixed-boundary constraint — `test_boundary_conditions.py::test_lateral_and_cut_families_are_null_directions_of_the_projected_gradient`
-- free-boundary interface residual — `test_boundary_conditions.py::test_interface_residual_measures_total_pressure_jump` and the beta-scan tests in `test_free_boundary.py`
-- divergence-free field — `test_mirror_geometry_fields.py`
-- Fourier versus B-spline axial representation — `test_qi_hybrid.py::test_bspline_reproduces_legs_better_than_fourier` and `test_splines.py::test_coefficient_native_state_matches_chebyshev_polynomial_geometry_and_energy`
-- periodic hybrid limit — `test_splines.py::test_closed_circular_limit_reaches_ftol_with_independent_strong_force`
+- straight circular vacuum mirror, `test_isotropic_forces.py::test_vacuum_cylinder_has_exact_energy_and_negligible_physical_force`
+- paraxial finite-beta mirror, `test_boundary_conditions.py::test_paraxial_finite_beta_solve_matches_long_thin_pressure_balance`
+- manufactured geometry/field with known curl, `test_isotropic_forces.py::test_flared_tube_manufactured_lorentz_force_converges_spectrally`
+- weak residual versus AD energy gradient, `test_isotropic_forces.py::test_staggered_first_variation_matches_autodiff_for_3d_finite_beta`
+- strong residual convergence, `test_isotropic_forces.py::test_manufactured_radial_pressure_balance_converges_second_order` and the refinement ladders in `test_splines.py`
+- axis regularity, `test_boundary_conditions.py` audit tests and `test_isotropic_forces.py::test_radius_interpolation_respects_odd_mode_axis_regularity`
+- cut boundary terms, `test_boundary_conditions.py::test_cut_flux_directional_derivative_converges_to_natural_term`
+- lateral fixed-boundary constraint, `test_boundary_conditions.py::test_lateral_and_cut_families_are_null_directions_of_the_projected_gradient`
+- free-boundary interface residual, `test_boundary_conditions.py::test_interface_residual_measures_total_pressure_jump` and the beta-scan tests in `test_free_boundary.py`
+- divergence-free field, `test_mirror_geometry_fields.py`
+- Fourier versus B-spline axial representation, `test_qi_hybrid.py::test_bspline_reproduces_legs_better_than_fourier` and `test_splines.py::test_coefficient_native_state_matches_chebyshev_polynomial_geometry_and_energy`
+- periodic hybrid limit, `test_splines.py::test_closed_circular_limit_reaches_ftol_with_independent_strong_force`
 
 ## References
 
@@ -369,8 +366,8 @@ The isotropic acceptance items and where each is checked:
   <https://doi.org/10.1017/S0022377823000806>
 - S. J. Frank et al., *Nonlinear anisotropic equilibrium reconstruction in
   axisymmetric magnetic mirrors*. <https://arxiv.org/abs/2509.17288>
-- High-order polar regularity for smooth polar charts.
-  <https://arxiv.org/abs/2601.17841>
+- P. Jiang et al., *Smooth polar B-splines with high-order regularity at the
+  origin* (2026). <https://arxiv.org/abs/2601.17841>
 - S. C. Eisenstat and H. F. Walker, *Choosing the forcing terms in an
   inexact Newton method*, SIAM J. Sci. Comput. 17 (1996).
   <https://doi.org/10.1137/0917003>

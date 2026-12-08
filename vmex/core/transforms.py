@@ -2,15 +2,15 @@
 
 VMEC2000 counterparts
 ---------------------
-- ``Sources/General/totzsp_mod.f`` (``totzsps``/``totzspa``) — synthesis of the
+- ``Sources/General/totzsp_mod.f`` (``totzsps``/``totzspa``), synthesis of the
   real-space geometry fields R, Z, lambda and their poloidal/toroidal
   derivatives from spectral coefficients: :func:`fourier_to_real`.
-- ``Sources/General/tomnsp_mod.f`` (``tomnsps``/``tomnspa``) — projection of the
+- ``Sources/General/tomnsp_mod.f`` (``tomnsps``/``tomnspa``), projection of the
   real-space MHD force kernels back onto the Fourier basis:
   :func:`tomnsps` / :func:`tomnspa`.
-- ``Sources/General/symforce.f`` — symmetric/antisymmetric decomposition of the
+- ``Sources/General/symforce.f``, symmetric/antisymmetric decomposition of the
   force kernels for ``lasym=True`` runs: :func:`symforce_split`.
-- ``Sources/Initialization_Cleanup/profil3d.f`` (``scalxc``) — the odd-m
+- ``Sources/Initialization_Cleanup/profil3d.f`` (``scalxc``), the odd-m
   ``1/sqrt(s)`` internal scaling: :func:`odd_m_sqrt_s_scaling`.
 
 Structure
@@ -114,7 +114,7 @@ def _einsum(expr: str, *operands: Array) -> Array:
 def physical_to_internal_scale(modes: ModeTable, trig: TrigTables) -> np.ndarray:
     """Per-mode factor converting physical (wout) to VMEC-internal coefficients.
 
-    VMEC2000: ``fixaray.f`` — internal spectral coefficients are stored divided
+    VMEC2000: ``fixaray.f``. Internal spectral coefficients are stored divided
     by ``mscale(m) * nscale(|n|)`` because the trig tables carry those factors.
     Returns a static ``(mnmax,)`` array ``1 / (mscale[m] * nscale[|n|])``.
     """
@@ -134,8 +134,8 @@ def odd_m_sqrt_s_scaling(s: Array, mpol: int) -> Array:
     with ``scalxc = 1`` for even m, ``sqrt(s_ns)`` clamped to exactly 1 at the
     edge, and the axis clipped to the first interior half-mesh value.  The same
     factors multiply the force coefficients after ``tomnsps`` (``funct3d.f``:
-    ``gc = gc * scalxc``), making them part of the definition of the reported
-    residuals ``fsqr/fsqz/fsql``.
+    ``gc = gc * scalxc``). The reported residuals ``fsqr/fsqz/fsql`` include
+    this scaling.
     """
     s = jnp.asarray(s)
     ns = int(s.shape[0])
@@ -273,7 +273,7 @@ def fourier_to_real(
 ) -> tuple[Array, ...]:
     """Synthesize real-space fields on the VMEC internal angular grid.
 
-    VMEC2000: ``totzsp_mod.f`` — ``totzsps`` synthesizes the stellarator-
+    VMEC2000: ``totzsp_mod.f``, ``totzsps`` synthesizes the stellarator-
     symmetric blocks (``rmncc/rmnss``, ``zmnsc/zmncs``, ``lmnsc/lmncs``) and
     ``totzspa`` the antisymmetric ones (``rmnsc/rmncs``, ``zmncc/zmnss``,
     ``lmncc/lmnss``).  In the signed-(m, n) mode packing used here (one cos and
@@ -303,7 +303,7 @@ def fourier_to_real(
         coefficients and the conversion is applied here.
     odd_m_sqrt_s:
         If True apply the odd-m ``1/sqrt(s)`` factors (``profil3d.f`` scalxc)
-        to the coefficients before synthesis — VMEC's ``totzsps`` consumes
+        to the coefficients before synthesis, VMEC's ``totzsps`` consumes
         internal coefficients that carry this scaling.
     odd_m_scaling:
         Optional precomputed ``(ns, mpol)`` scaling table. This preserves
@@ -617,7 +617,7 @@ def tomnsps(
 ) -> SpectralForce:
     """Project real-space forces onto the stellarator-symmetric Fourier blocks.
 
-    VMEC2000: ``Sources/General/tomnsp_mod.f``, ``tomnsps`` — the real-space ->
+    VMEC2000: ``Sources/General/tomnsp_mod.f``, ``tomnsps``, the real-space ->
     Fourier-space transform of the MHD force kernels for the symmetric blocks
     ``frcc/frss`` (R), ``fzsc/fzcs`` (Z) and ``flsc/flcs`` (lambda).
 
@@ -642,29 +642,8 @@ def tomnsps(
     Returns a :class:`SpectralForce` with the symmetric blocks set (the
     ``ss/cs`` blocks are ``None`` for 2D runs, ``ntor = 0``).
     """
+    kernels = {k: v for k, v in locals().items() if k.startswith(("force_", "constraint_"))}
     _validate_tomnsp_inputs(force_R_even, trig, mpol, ntor)
-    kernels = {
-        "force_R_even": force_R_even,
-        "force_R_odd": force_R_odd,
-        "force_R_du_even": force_R_du_even,
-        "force_R_du_odd": force_R_du_odd,
-        "force_R_dv_even": force_R_dv_even,
-        "force_R_dv_odd": force_R_dv_odd,
-        "force_Z_even": force_Z_even,
-        "force_Z_odd": force_Z_odd,
-        "force_Z_du_even": force_Z_du_even,
-        "force_Z_du_odd": force_Z_du_odd,
-        "force_Z_dv_even": force_Z_dv_even,
-        "force_Z_dv_odd": force_Z_dv_odd,
-        "force_lambda_du_even": force_lambda_du_even,
-        "force_lambda_du_odd": force_lambda_du_odd,
-        "force_lambda_dv_even": force_lambda_dv_even,
-        "force_lambda_dv_odd": force_lambda_dv_odd,
-        "constraint_R_even": constraint_R_even,
-        "constraint_R_odd": constraint_R_odd,
-        "constraint_Z_even": constraint_Z_even,
-        "constraint_Z_odd": constraint_Z_odd,
-    }
     work = _tomnsp_theta_stage(kernels, mpol=mpol, trig=trig)
     # tomnsps wiring (tomnsp_mod.f):
     #   frcc = w1.cosnv + w2.sinnvn ; fzsc = w7.cosnv + w8.sinnvn ; flsc = w11/w12
@@ -724,7 +703,7 @@ def tomnspa(
 ) -> SpectralForce:
     """Project real-space forces onto the antisymmetric Fourier blocks.
 
-    VMEC2000: ``Sources/General/tomnsp_mod.f``, ``tomnspa`` — used for
+    VMEC2000: ``Sources/General/tomnsp_mod.f``, ``tomnspa``, used for
     ``lasym=True`` runs after :func:`symforce_split` has separated each kernel
     into its symmetric and antisymmetric parts.  Produces the antisymmetric
     blocks ``frsc/frcs`` (R), ``fzcc/fzss`` (Z) and ``flcc/flss`` (lambda).
@@ -737,29 +716,8 @@ def tomnspa(
     Returns a :class:`SpectralForce` with the antisymmetric blocks set (the
     ``cs/ss`` blocks are ``None`` for 2D runs, ``ntor = 0``).
     """
+    kernels = {k: v for k, v in locals().items() if k.startswith(("force_", "constraint_"))}
     _validate_tomnsp_inputs(force_R_even, trig, mpol, ntor)
-    kernels = {
-        "force_R_even": force_R_even,
-        "force_R_odd": force_R_odd,
-        "force_R_du_even": force_R_du_even,
-        "force_R_du_odd": force_R_du_odd,
-        "force_R_dv_even": force_R_dv_even,
-        "force_R_dv_odd": force_R_dv_odd,
-        "force_Z_even": force_Z_even,
-        "force_Z_odd": force_Z_odd,
-        "force_Z_du_even": force_Z_du_even,
-        "force_Z_du_odd": force_Z_du_odd,
-        "force_Z_dv_even": force_Z_dv_even,
-        "force_Z_dv_odd": force_Z_dv_odd,
-        "force_lambda_du_even": force_lambda_du_even,
-        "force_lambda_du_odd": force_lambda_du_odd,
-        "force_lambda_dv_even": force_lambda_dv_even,
-        "force_lambda_dv_odd": force_lambda_dv_odd,
-        "constraint_R_even": constraint_R_even,
-        "constraint_R_odd": constraint_R_odd,
-        "constraint_Z_even": constraint_Z_even,
-        "constraint_Z_odd": constraint_Z_odd,
-    }
     work = _tomnsp_theta_stage(kernels, mpol=mpol, trig=trig)
     # tomnspa wiring (tomnsp_mod.f):
     #   frsc = w3.cosnv + w4.sinnvn ; fzcc = w5.cosnv + w6.sinnvn ; flcc = w9/w10
@@ -807,7 +765,7 @@ def _reflect_stellarator(a: Array, n_theta2: int) -> Array:
 
     The reflected theta rows are row 0 followed by the reversed tail rows
     ``[n_theta2 - 1, ntheta1)``; zeta likewise keeps column 0 and reverses
-    the rest.  Built from slice/reverse/concatenate — bit-identical to the
+    the rest.  Built from slice/reverse/concatenate, bit-identical to the
     equivalent index gather, but XLA lowers reverses to fast copies while the
     gather's transposed scatter dominated the LASYM adjoint (measured in
     context: the symforce pullback cost 2x more than the entire projection
@@ -834,7 +792,7 @@ def symforce_split(
     :func:`tomnspa` (antisymmetric part).
 
     ``reflect_even`` selects the dominant symmetry of the kernel (the mapping
-    is not uniform across kernels — see ``symforce.f``):
+    is not uniform across kernels, see ``symforce.f``):
 
     - ``True``  (VMEC kinds ``ars/bzs/bls/rcs/czs/cls``, i.e. ``armn``,
       ``bzmn``, ``blmn``, ``arcon``, ``czmn``, ``clmn``):

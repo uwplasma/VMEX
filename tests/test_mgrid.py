@@ -1111,7 +1111,8 @@ def test_jit_equivalence(data: MgridData) -> None:
         np.testing.assert_allclose(np.asarray(a), np.asarray(b), rtol=1e-14, atol=0.0)
 
 
-def test_grad_wrt_extcur_finite_nonzero(data: MgridData) -> None:
+def test_grad_wrt_extcur_is_exact_for_a_field_linear_in_extcur(data: MgridData) -> None:
+    """B = sum_k I_k B_k, so sum |B|^2 is quadratic in I and Euler's identity I . grad = 2 sum |B|^2 holds."""
     r, phi, z = _random_points(data, n=64, seed=3)
     field = MgridField.from_mgrid_data(data)
 
@@ -1120,11 +1121,10 @@ def test_grad_wrt_extcur_finite_nonzero(data: MgridData) -> None:
         br, bp, bz = f.b_cyl(r, phi, z)
         return jnp.sum(br**2 + bp**2 + bz**2)
 
-    g = jax.grad(bsq_sum)(jnp.asarray(field.extcur))
-    g_np = np.asarray(g)
-    assert g_np.shape == (data.nextcur,)
-    assert np.all(np.isfinite(g_np))
-    assert np.max(np.abs(g_np)) > 0.0
+    extcur = jnp.asarray(field.extcur)
+    value, g = jax.value_and_grad(bsq_sum)(extcur)
+    assert g.shape == (data.nextcur,) and float(value) > 0.0
+    np.testing.assert_allclose(float(jnp.dot(g, extcur)), 2.0 * float(value), rtol=1e-12)
 
 
 def test_tricubic_interpolation_is_third_order_and_continuously_differentiable() -> None:
@@ -1353,9 +1353,7 @@ def _essos_lp_qa_coils():
     coils_mod = pytest.importorskip("essos.coils")
     pytest.importorskip("essos.fields")
     path = REPO / "examples" / "data" / "ESSOS_biot_savart_LandremanPaulQA.json"
-    if hasattr(coils_mod.Coils, "from_json"):
-        return coils_mod.Coils.from_json(str(path))
-    return coils_mod.Coils_from_json(str(path))
+    return coils_mod.Coils.from_json(str(path))
 
 
 def test_from_coils_defaults_bracket_the_coil_set() -> None:

@@ -10,8 +10,6 @@ direct-coil misuse is a typed input error (exit code 5).
 
 from __future__ import annotations
 
-import contextlib
-import io
 import re
 import shutil
 from pathlib import Path
@@ -24,7 +22,8 @@ jax = pytest.importorskip("jax")
 
 jax.config.update("jax_enable_x64", True)
 
-from vmex.core import cli
+
+from tests.conftest import run_cli
 from vmex.core.errors import (
     INPUT_ERROR_FLAG,
     MORE_ITER_FLAG,
@@ -43,14 +42,6 @@ SOLOVEV_DECK = DATA_DIR / "input.solovev"
 DECK_EXTCUR = (-12.0, -2.55)
 
 
-def _run_cli(argv: list[str]) -> tuple[int, str]:
-    """Run ``cli.main`` in-process, capturing stdout."""
-    buffer = io.StringIO()
-    with contextlib.redirect_stdout(buffer):
-        rc = cli.main(argv)
-    return int(rc), buffer.getvalue()
-
-
 @pytest.fixture(scope="module")
 def freeb_cli(tmp_path_factory) -> tuple[int, str, Path]:
     """One capped ``LFULL3D1OUT=T`` free-boundary run (shared)."""
@@ -63,7 +54,7 @@ def freeb_cli(tmp_path_factory) -> tuple[int, str, Path]:
     deck.write_text(text)
     shutil.copyfile(MGRID, workdir / MGRID.name)
     outdir = workdir / "out"
-    rc, stdout = _run_cli([str(deck), "--max-iter", "80", "--outdir", str(outdir)])
+    rc, stdout = run_cli([str(deck), "--max-iter", "80", "--outdir", str(outdir)])
     return rc, stdout, outdir / f"wout_{CASE}.nc"
 
 
@@ -228,7 +219,7 @@ def test_wout_written_with_free_boundary_fields(freeb_cli):
 def test_missing_mgrid_is_an_input_error(tmp_path):
     deck = tmp_path / DECK.name
     shutil.copyfile(DECK, deck)  # mgrid deliberately not copied
-    rc, stdout = _run_cli([str(deck), "--max-iter", "5", "--outdir", str(tmp_path)])
+    rc, stdout = run_cli([str(deck), "--max-iter", "5", "--outdir", str(tmp_path)])
     assert rc == INPUT_ERROR_FLAG
     assert "mgrid file not found" in stdout
     assert not (tmp_path / f"wout_{CASE}.nc").exists()
@@ -254,7 +245,7 @@ def test_free_boundary_keeps_the_state_on_iteration_exhaustion(monkeypatch, tmp_
     import vmex.core.multigrid as multigrid
 
     monkeypatch.setattr(multigrid, "solve_free_boundary_multigrid", fake_solve)
-    rc, stdout = _run_cli([str(deck), "--outdir", str(tmp_path)])
+    rc, stdout = run_cli([str(deck), "--outdir", str(tmp_path)])
     assert seen == {"raise_on_max_iterations": False}
     assert rc == MORE_ITER_FLAG
     assert WERROR_MESSAGES[MORE_ITER_FLAG] in stdout
@@ -274,13 +265,13 @@ def test_direct_coils_deck_requires_coils_flag(tmp_path):
     assert count == 1
     deck = tmp_path / DECK.name
     deck.write_text(text)
-    rc, stdout = _run_cli([str(deck), "--outdir", str(tmp_path)])
+    rc, stdout = run_cli([str(deck), "--outdir", str(tmp_path)])
     assert rc == INPUT_ERROR_FLAG
     assert "--coils" in stdout
 
 
 def test_coils_flag_rejected_on_fixed_boundary_deck(tmp_path):
-    rc, stdout = _run_cli([
+    rc, stdout = run_cli([
         str(SOLOVEV_DECK), "--coils", str(tmp_path / "coils.json"),
         "--outdir", str(tmp_path),
     ])

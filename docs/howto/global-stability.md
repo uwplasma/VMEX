@@ -7,7 +7,7 @@ boundary) and returns, for each toroidal mode family, the most unstable
 displacement. It needs Python 3.12 or newer and AGNI:
 
 ```console
-pip install "vmex[stability]"                       # agnimhd 0.3.1 or later from PyPI
+pip install "vmex[stability]"                       # agnimhd from PyPI
 pip install "agnimhd @ git+https://github.com/rahulgaur104/AGNI@8ce24d787b8737db3e17631670ec5d3144522d38"
 ```
 
@@ -142,8 +142,8 @@ and compilation.
 Each family's operator is built column by column from AGNI's matrix-free
 operator on the represented space and diagonalized as a dense `r x r` matrix,
 `r = 3 NRHO (2 MPOL + 1)(2 NTOR + 1)`; it takes `16 r^2` bytes when complex. With
-the AGNI commit above the represented basis itself is never formed (agnimhd 0.3.1
-writes it out, which more than doubles the memory at `(8, 7)`). On the QI case at
+the AGNI commit above the represented basis itself is never formed (a release that
+writes it out more than doubles the memory at `(8, 7)`). On the QI case at
 twice its pressure, one family at `(8, 7)` peaks at 3.8 GB and 81 s and at
 `(10, 9)` (`r = 11970`) at 6.0 GB and 4 min on a 36-core Linux workstation, so the
 cubic cost of the eigensolve, not memory, limits the bandwidth. AGNI's matrix-free
