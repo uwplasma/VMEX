@@ -6,9 +6,9 @@ COBRA solve (Sanchez, Hirshman, Whitson & Ware, J. Comput. Phys. 161, 576
 (2000); VMEC-coordinate variant Sanchez, Hirshman & Wong, Comput. Phys.
 Commun. 135, 82 (2001)) in the differentiable formulation of Gaur et al.,
 Plasma Phys. Control. Fusion 67, 125015 (2025) (arXiv:2410.04576).  That
-paper's ``f`` is the one implemented here; the ``f`` printed in Gaur et al.,
-J. Plasma Phys. 89, 905890518 (2023) Eq. (14) is dimensionally inconsistent
-(``λ`` would not scale as ``γ²``) and does not match the authors' own code:
+paper's Eq. (28) is the form implemented here; the ``f`` of Gaur et al.,
+J. Plasma Phys. 89, 905890518 (2023) Eq. (3.4) omits the Jacobian
+``1/(B·∇θ)`` of their Eq. (3.1), which changes the weight along the line:
 
     d/dη ( g dX/dη ) + c X = λ f X ,   X(±η_b) = 0 ,   g, f > 0,
 
@@ -23,8 +23,9 @@ conventions of simsopt's ``vmec_fieldlines`` (Landreman) and of the adjoint
 ballooning solver of Gaur et al.:
 
 - ``g = |b·∇η| s |∇α|² a_N³ B_N / B`` (field-line bending),
-- ``c = -2 μ0 (dp/dρ) (b×κ·∇α)``-type pressure/curvature drive, assembled
-  from ``B×∇|B|·∇α`` plus the ``μ0 dp/dψ`` force-balance correction,
+- ``c ∝ -μ0 (dp/dρ) (b×κ·∇α) / (B² |b·∇η|)``, the pressure-curvature drive,
+  assembled from ``B×∇|B|·∇α`` plus the ``μ0 dp/dψ`` force-balance
+  correction,
 - ``f = s |∇α|² a_N B_N³ / (B³ |b·∇η|)`` (inertia),
 
 with ``b = B/|B|`` the unit vector, ``s = ρ²`` the normalized flux, and
@@ -1138,8 +1139,8 @@ def ballooning_lambda(
     s_indices: Sequence[int] | None = None,
     alphas: Sequence[float] | None = None,
     zeta0s: Sequence[float] = (0.0,),
-    npoints: int = 321,
-    nturns: float = 5.0,
+    npoints: int = 1281,
+    nturns: float = 20.0,
     richardson: bool = True,
     radial_order: int = 4,
 ) -> jnp.ndarray:
@@ -1168,18 +1169,24 @@ def ballooning_lambda(
         ``[0, 2π)``.
     zeta0s:
         Ballooning parameters (the toroidal angle where the secular radial
-        wavenumber vanishes).  Default ``(0,)``.  ``λ`` is least stable at a
-        configuration-dependent ``ζ0`` (Gaur et al. 2023, footnote 2), so a
-        single value under-reports ``max λ`` on three-dimensional states; scan
-        it, and over both signs when the state is asymmetric.
+        wavenumber vanishes).  Default ``(0,)``.  On a three-dimensional state
+        ``λ`` depends on ``ζ0`` (by a factor of two on the finite-beta QA at
+        ``s = 0.85``), so a single value can under-report ``max λ``; scan it
+        as Gaur et al. 2025 (Sec. 4) do, and over both signs when the state
+        is asymmetric.
     npoints, nturns:
         Field-line grid: ``npoints`` (odd) points over ``θ* ∈ α ± nturns·π``.
         The coefficients oscillate with the toroidal harmonics,
         ``nfp·ntor/ι`` times per poloidal turn, so the grid must resolve
-        them: keep at least ~64 points per turn (the default).  An unstable
-        mode is localized and converged in domain by about three turns;
-        stable lines tend to ``λ -> 0⁻`` as the domain grows, which is why a
-        threshold should not sit below zero by less than that drift.
+        them: keep at least 64 points per turn (the default).  The domain
+        matters more than the grid: low-shear modes spread over many turns.
+        On the DSHAPE and NFP 4 QI decks of ``vmex --stability``, the
+        default 20 turns reads the largest ``λ`` within 1.2e-3 of a 60-turn,
+        128-points-per-turn value and every unstable surface within 2 %;
+        5 turns reads DSHAPE's largest ``λ`` 30 % low.  ``nturns=40,
+        npoints=5121`` is within 2e-4 on every unstable surface.  Stable
+        lines tend to ``λ -> 0⁻`` as the domain grows, so a threshold below
+        zero must stay clear of that drift.
     richardson:
         Extrapolate the eigenvalue to ``h -> 0`` from the grid and its
         every-other-point subgrid (:func:`_richardson_eigenvalue`).
@@ -1268,8 +1275,8 @@ def ballooning_eigenfunction(
     surface: float,
     alpha: float = 0.0,
     zeta0: float = 0.0,
-    npoints: int = 321,
-    nturns: float = 5.0,
+    npoints: int = 1281,
+    nturns: float = 20.0,
     radial_order: int = 4,
 ) -> tuple[np.ndarray, np.ndarray, float]:
     """Most-unstable ballooning eigenfunction of one field line, for plots.

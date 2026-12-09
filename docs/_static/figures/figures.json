@@ -942,8 +942,8 @@
     },
     {
       "path": "docs/_static/figures/readme_stability_ballooning_tokamak.webp",
-      "sha256": "1058dfc08533378ece73d1d1567769cc82c2ecb519fb5efe71b6f99309a2cec8",
-      "bytes": 28292,
+      "sha256": "879288b9740b0e54bace10aff339fe8e27728c43a13a3038c079e8820b32c021",
+      "bytes": 42438,
       "generator": "docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "command": "python docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "inputs": [
@@ -951,19 +951,19 @@
       ],
       "record": null,
       "generated": "2026-12-08",
-      "hardware": "Apple M3 Max (arm64), macOS, CPU",
+      "hardware": "Apple M4 (arm64), macOS, CPU",
       "reproducible": "command",
       "bytes_verified": true,
       "used_in": [
         "README.md",
         "docs/howto/global-stability.md"
       ],
-      "note": "The *_ballooning.png of vmex --stability --stability-ballooning scan at the deck's own resolution: lambda per surface, the eigenfunction of the most unstable line and lambda against field line (zeta0 drops out in a tokamak). Resized to 900 px, 256-color lossless WebP; rerunning the command reproduces these bytes."
+      "note": "The *_ballooning.png of vmex --stability --stability-ballooning scan at the deck's own resolution: lambda per surface, the eigenfunction of the most unstable line on a linear and a log scale, and lambda against the ballooning angle (zeta0 drops out in a tokamak). Resized to 900 px, WebP at quality 72, like the AGNI figures; rerunning the command reproduces these bytes."
     },
     {
       "path": "docs/_static/figures/readme_stability_ballooning_stellarator.webp",
-      "sha256": "10f870340ea4784c8fe559285cc734c5af375c1af68f19a7816a6f7c74a1fbfb",
-      "bytes": 44610,
+      "sha256": "94b828084daf4a371a03b879044e2e454ae7e9bc1da24a6468efa7ec2329515b",
+      "bytes": 40610,
       "generator": "docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "command": "python docs/_static/figures/sources/make_stability_ballooning_figures.py",
       "inputs": [
@@ -971,14 +971,14 @@
       ],
       "record": null,
       "generated": "2026-12-08",
-      "hardware": "Apple M3 Max (arm64), macOS, CPU",
+      "hardware": "Apple M4 (arm64), macOS, CPU",
       "reproducible": "command",
       "bytes_verified": true,
       "used_in": [
         "README.md",
         "docs/howto/global-stability.md"
       ],
-      "note": "The *_ballooning.png of vmex --stability --stability-ballooning scan at the deck's own resolution: lambda per surface, the eigenfunction of the most unstable line and lambda against field line and zeta0 on that surface. Resized to 900 px, 256-color lossless WebP; rerunning the command reproduces these bytes."
+      "note": "The *_ballooning.png of vmex --stability --stability-ballooning scan at the deck's own resolution: lambda per surface, the eigenfunction of the most unstable line on a linear and a log scale, and lambda against field line and zeta0 on that surface. Resized to 900 px, WebP at quality 72, like the AGNI figures; rerunning the command reproduces these bytes."
     },
     {
       "path": "docs/_static/figures/readme_parallel_scaling.webp",

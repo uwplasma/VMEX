@@ -83,7 +83,7 @@ $$
 $$
 
 Here `η = θ* - α` is the straight-field-line (PEST) poloidal angle along the
-line `α = θ* - ι (φ - ζ0)`, and `η_b = 5π` by default. With `b = B/B` the unit
+line `α = θ* - ι (φ - ζ0)`, and `η_b = 20π` (20 poloidal turns) by default. With `b = B/B` the unit
 vector along the field, `s = ρ²` the normalized toroidal flux,
 `B_N = 2|ψ_edge|/a_N²` and `a_N` the effective minor radius (`Aminor_p`), the
 code builds
@@ -112,6 +112,45 @@ three-point stencil, which gives a symmetric tridiagonal eigenproblem, and the
 largest eigenvalue is extrapolated in the step as `(4 λ_h - λ_2h)/3`, as in
 COBRAVMEC (Sanchez et al. 2000). Geometry and profiles come from the converged
 spectra, read at any `s` from a degree-4 local polynomial in the radius.
+
+## Accuracy and cost
+
+The stencil error is second order in the step and the extrapolated
+eigenvalue fourth order (observed orders 2.0 and 4.0 on the s-α model). At 64
+points per poloidal turn the extrapolated `λ` is within 1.5e-3 of the grid
+limit on the unstable lines measured; below 32 points per turn the
+extrapolation is worse than the raw grid.
+
+The length of the line matters more than the grid. A mode where the shear is
+low spreads over many poloidal turns, and the boundary condition at `±η_b`
+stabilizes it artificially. The table compares three settings with a
+60-turn, 128-points-per-turn solve on the two decks of the figures above
+(18 surfaces, 8 lines each at `ζ0 = 0`). The error is on the largest `λ` of
+the deck and, in brackets, on the worst unstable surface; the time is the
+ballooning stage of `vmex --stability` on an Apple M4, fastest of three runs
+with the compile cache warm, on a machine under other load.
+
+| `nturns`, `npoints` | DSHAPE error | QI error | DSHAPE time | QI time |
+| --- | --- | --- | --- | --- |
+| 5, 321 | 30 % (84 %) | 1.2e-3 (54 %) | 3.6 s | 3.5 s |
+| 20, 1281 (default) | 4.7e-4 (1.9 %) | 1.2e-3 (1.7 %) | 4.8 s | 5.2 s |
+| 40, 5121 | 2e-11 (1.9e-4) | 2e-12 (9.4e-5) | 9.9 s | 7.6 s |
+
+With 5 turns every unstable surface keeps its sign on these decks, but the
+growth rates of the low-shear DSHAPE band are read 30 % to 84 % low, and the
+s-α first stability boundary moves from 0.611 to 0.628. `ballooning_lambda`
+and `run_ballooning` take `nturns` and `npoints` for the accurate setting.
+
+Stable lines have no converged value: `λ` tends to `0⁻` roughly as
+`nturns⁻²`, so the magnitude of a negative `λ` is not a stability margin.
+
+Near the axis the result depends on the radial resolution of the
+equilibrium. On the NFP 4 QI at `s = 0.16` (`α = π/2`), `λ` is 10 % above its
+`ns = 201` value at `ns = 51` and 4 % above at `ns = 101` with the default
+degree-4 radial polynomials; with the three-point radial difference of
+COBRAVMEC (`radial_order=2`) it is 66 % and 15 % low. Away from the axis the
+two agree, and at `ns = 51` the equilibrium itself carries about 4 % at
+`s = 0.7`.
 
 ## Checks
 

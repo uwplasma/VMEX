@@ -95,7 +95,7 @@ line that reaches it and `stable` or `unstable` for each surface, and writes
 | `lambda` | `(18, 8)` | `λ` per surface and line, in `(v_A/a_N)²` |
 | `lambda_max` | `(18,)` | largest `λ` over the lines of each surface |
 | `s_top`, `alpha_top` | scalars | the most unstable line |
-| `eta`, `X` | `(321,)` | `η` [rad] and `X(η)/max|X|` on that line |
+| `eta`, `X` | `(1281,)` | `η` [rad] and `X(η)/max|X|` on that line |
 | `scan_alpha`, `scan_zeta0`, `scan_lambda` | with `scan` | `λ(α, ζ0)` on `s_top`, `ζ0` [rad] |
 | `nfp` | scalar | field periods |
 
@@ -103,24 +103,28 @@ The figure shows `λ_max` against `s` with the marginal line `λ = 0` and the
 unstable side shaded, and the eigenfunction of the most unstable line.
 `--stability-ballooning scan` adds a third panel on that surface: `λ` on 17 x 17
 lines in `α` and in `ζ0` over one field period, or `λ` on 33 lines in `α` for an
-axisymmetric equilibrium, where `ζ0` drops out. On a laptop (Apple M3 Max)
-the check takes 5.1 s on the DSHAPE WOUT below and 6.6 s on the QI one, and
-10.6 s and 15.2 s with `scan`. The scan is off by default because on the QI
-case it would take the whole command from 25 s to 46 s.
+axisymmetric equilibrium, where `ζ0` drops out. On a laptop (Apple M4, fastest
+of three runs on a machine under other load) the check takes 4.8 s on the
+DSHAPE WOUT below and 5.2 s on the QI one, and 5.1 s and 9.4 s with `scan`.
+The scan is off by default because on three-dimensional equilibria it about
+doubles the cost of the check.
 
 ```{figure} ../_static/figures/readme_stability_ballooning_tokamak.webp
-:alt: DSHAPE tokamak: lambda per surface, eigenfunction at s = 0.2 and lambda against field line
+:alt: DSHAPE tokamak: lambda per surface, eigenfunction at s = 0.2 on a linear and a log scale, and lambda against the ballooning angle
 
 AGNI's DSHAPE tokamak (`q(0) = 1.02`) is ballooning-unstable for `0.15 <= s <= 0.3`. The
-eigenfunction at `s = 0.2` spreads over several poloidal turns because the shear is low there.
+eigenfunction at `s = 0.2` spreads over about eight poloidal turns on each side because the shear is low there,
+and is still near `1e-2` within two turns of the ends of the 20-turn line (lower left), which is why it needs a long line. The tokamak is axisymmetric, so `λ` does not
+depend on the ballooning angle `θ_k` (lower right).
 `λ` is normalized to `a_N` and `B_N`, AGNI's `gamma^2` to `a` and `|Psi|/(pi a^2)`, and they
 describe different modes, so the two numbers are not directly comparable.
 ```
 
 ```{figure} ../_static/figures/readme_stability_ballooning_stellarator.webp
-:alt: NFP 4 QI at finite beta: lambda per surface, eigenfunction at s = 0.8 and lambda against field line and zeta0
+:alt: NFP 4 QI at finite beta: lambda per surface, eigenfunction at s = 0.8 on a linear and a log scale, and lambda against field line and zeta0
 
-The finite-beta NFP 4 QI is unstable on every surface scanned, most at `s = 0.8`. On that surface
+The finite-beta NFP 4 QI is unstable on every surface scanned, most at `s = 0.8`. Its eigenfunction is localized
+within about one poloidal turn on each side (upper right, shown where `|X| > 1e-3`; lower left, the whole line). On that surface
 `λ` is positive for every `(α, ζ0)` and peaks along diagonal bands.
 ```
 
@@ -196,9 +200,12 @@ at a higher bandwidth and with more shells.
 - The ballooning check needs `ι ≠ 0` and `ns >= 5`. Without `scan` it samples
   `ζ0 = 0` only, which can under-report `λ_max` on a three-dimensional
   equilibrium. Surfaces near the axis carry the radial noise of the
-  equilibrium; `λ` there converges with `ns`. Its domain is 5 poloidal turns:
-  an unstable mode is converged by about three, while a low-shear mode such as
-  the DSHAPE one above reaches the domain ends and moves with `nturns`.
+  equilibrium; `λ` there converges with `ns`. Its domain is 20 poloidal
+  turns, which reads the largest `λ` of both decks above within 1.2e-3 and
+  every unstable surface within 2 %; a low-shear mode such as the DSHAPE one
+  spreads over many turns, and 5 turns read it up to 84 % low. The accuracy
+  section of {doc}`/explanation/ideal-mhd-stability` gives the error and
+  cost of each setting.
 
 ## From Python
 

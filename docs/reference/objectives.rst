@@ -648,13 +648,14 @@ objective exists for, since the interchange criteria see nothing to fix.
 
 Three choices are worth making deliberately:
 
-- **Scan** ``zeta0``.  ``λ`` peaks at a configuration-dependent ballooning
-  parameter (Gaur *et al.* 2023, footnote 2), and the single-point default
-  ``zeta0s=(0.0,)`` under-reports it on three-dimensional states.
-- **Resolve the line.**  The default 321 points over five turns is 64 per
-  poloidal turn; on the QA seed 64 per turn reads ``λ`` about 3 % low and
-  128 per turn (``npoints=641``) is within 0.4 %.  Raise it further for
-  configurations with many field periods or toroidal modes.
+- **Scan** ``zeta0``, as Gaur *et al.* (2025, Sec. 4) do.  On a
+  three-dimensional state ``λ`` depends on the ballooning parameter, so the
+  single-point default ``zeta0s=(0.0,)`` can under-report its maximum.
+- **Resolve the line.**  The default 1281 points over twenty turns is 64
+  per poloidal turn.  The domain matters more than the grid: five turns
+  read the largest ``λ`` of the DSHAPE deck of ``vmex --stability`` 30 %
+  low, twenty within 1.2e-3.  An optimization may use a shorter line for
+  speed, as the example does, but check the result at the default.
 - **Name surfaces by** ``s``.  ``surfaces=`` evaluates the same flux surface
   on every radial grid; ``s_indices=`` picks grid nodes, which move when
   ``ns`` changes.
