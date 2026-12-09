@@ -1043,11 +1043,12 @@ def test_selected_ballooning_stencil_batch_and_limits():
 
 
 def test_selected_reducible_and_cluster_derivative_status():
-    """A repeated maximum has no silently manufactured derivative."""
+    """A repeated maximum takes the mean derivative of its tied roots, as jnp.max does for tied lines."""
     fun=stab._selected_tridiagonal_value
     d=jnp.array([1.,3.,2.,3.]);e=jnp.zeros(3)
     np.testing.assert_allclose(fun(d,e),3.,atol=1e-13)
-    assert np.isnan(jax.jvp(fun,(d,e),(jnp.arange(4.),jnp.ones(3)))[1])
+    np.testing.assert_allclose(jax.jvp(fun,(d,e),(jnp.arange(4.),jnp.ones(3)))[1],2.,rtol=1e-12)
+    np.testing.assert_allclose(jax.grad(fun)(d,e),[0.,.5,0.,.5],atol=1e-12)
     d=jnp.array([1.,3.,2.,2.5])
     np.testing.assert_allclose(jax.grad(fun)(d,e),[0.,1.,0.,0.],atol=1e-11)
 
@@ -1064,13 +1065,16 @@ def test_selected_extreme_scale_and_negative_off_diagonal(scale):
 
 
 def test_selected_resolved_and_unresolved_small_gap():
+    """Diagonal matrices have exact vectors (zero residual), so a 1e-8 gap resolves; below 64 eps is a tie.
+
+    With roundoff-level residuals the resolution width is near 1e-8 of the
+    largest entry instead, as the two-well test shows.
+    """
     e=jnp.zeros(3)
-    for gap,finite in [(1e-8,True),(1e-15,False)]:
+    for gap,expected in [(1e-8,3.),(1e-15,2.5)]:
         d=jnp.array([1.,2.,3.,3.+gap])
         tangent=jax.jvp(stab._selected_tridiagonal_value,(d,e),(jnp.arange(4.),e))[1]
-        assert bool(jnp.isfinite(tangent)) == finite
-        if finite:
-            np.testing.assert_allclose(tangent,3.,rtol=1e-10)
+        np.testing.assert_allclose(tangent,expected,rtol=1e-10)
 
 
 def test_selected_rejects_nested_derivatives():
@@ -1079,24 +1083,107 @@ def test_selected_rejects_nested_derivatives():
         jax.hessian(lambda d:stab._selected_tridiagonal_value(d,e))(d)
 
 
+def _clarke_interval(d, e, dd, de, width):
+    """Range of the projected tangent over the eigenvectors within ``width`` of the top."""
+    a=np.diag(d)+np.diag(e,1)+np.diag(e,-1)
+    da=np.diag(dd)+np.diag(de,1)+np.diag(de,-1)
+    w,v=np.linalg.eigh(a)
+    u=v[:,w>=w[-1]-width]
+    mu=np.linalg.eigvalsh(u.T@da@u)
+    return mu[0],mu[-1]
+
+
 @pytest.mark.parametrize('n', [4, 32, 128])
 @pytest.mark.parametrize('coupling_eps', [0., .25, 1., 4.])
 def test_selected_near_threshold_gap_qualifies_vector(n, coupling_eps):
-    """Absolute residual alone accepts a wrong deflated near-cluster HF rule."""
+    """Below the resolution of the vector the derivative lies in the Clarke interval of the cluster."""
     eps=np.finfo(float).eps
     d=np.ones(n);d[-1]+=260*eps
     e=np.zeros(n-1);e[-1]=coupling_eps*eps
     de=np.zeros(n-1);de[-1]=1.
-    # Exact two-by-two oracle: the remaining diagonal blocks are deflated.
-    expected=2*e[-1]/np.hypot(d[-1]-d[-2],2*e[-1])
     value,tangent=jax.jit(lambda d,e:jax.jvp(
         stab._selected_tridiagonal_value,(d,e),
         (jnp.zeros_like(d),jnp.asarray(de))))(jnp.asarray(d),jnp.asarray(e))
     np.testing.assert_allclose(value,1.+260*eps,atol=8*eps,rtol=0.)
-    # Numerically unresolved vectors may return NaN, never a bad finite rule.
+    # Four or more tied roots fill the Ritz block: NaN, never a start-dependent value.
+    assert np.isfinite(tangent) == (n == 4)
     if np.isfinite(tangent):
-        np.testing.assert_allclose(tangent,expected,atol=np.sqrt(eps),rtol=0.)
+        lo,hi=_clarke_interval(d,e,np.zeros(n),de,1e-6)
+        assert lo-1e-12 <= float(tangent) <= hi+1e-12
 
+
+def test_selected_two_well_cluster_is_finite_in_reverse_mode():
+    """Two wells split only by tunnelling: the stable-line case that made gradients NaN.
+
+    Each well is the ballooning stencil of a localized drive; the coupling
+    between them is exponentially small, so the top two roots differ by far
+    less than the vector resolution.  The derivative is the cluster mean,
+    inside the Clarke interval, and a maximum taken with a dominant line
+    keeps the dominant line's exact gradient (zero on the tied line).
+    """
+    n,h=201,.05
+    x=np.linspace(-5,5,n)
+
+    def well(centre):
+        return np.exp(-((x-centre)/.5)**2)
+    c=100*(well(-3)+well(3))
+    g=np.ones(n)   # f = 1, so the stencil is already symmetric
+    gh=.5*(g[1:]+g[:-1])/h**2
+    d=(c[1:-1]-gh[1:]-gh[:-1]);e=gh[1:-1]
+    w=np.linalg.eigvalsh(np.diag(d)+np.diag(e,1)+np.diag(e,-1))
+    assert w[-1]-w[-2] < 1e-12*abs(w[-1]) and w[-2]-w[-3] > 1e-2
+    rng=np.random.default_rng(5)
+    dd,de=rng.normal(size=d.size),rng.normal(size=e.size)
+    tangent=jax.jvp(stab._selected_tridiagonal_value,(jnp.asarray(d),jnp.asarray(e)),
+                    (jnp.asarray(dd),jnp.asarray(de)))[1]
+    lo,hi=_clarke_interval(d,e,dd,de,1e-9*abs(w[-1]))
+    assert lo-1e-9 <= float(tangent) <= hi+1e-9
+    dominant=150*well(0)[1:-1]-gh[1:]-gh[:-1]   # one deeper well: an isolated top root
+    def top(dc,ec,dt,et):
+        return jnp.maximum(stab._selected_tridiagonal_value(dc,ec),stab._selected_tridiagonal_value(dt,et))
+    grads=jax.grad(top,argnums=(0,1,2,3))(*(jnp.asarray(a) for a in (d,e,dominant,e)))
+    assert all(bool(jnp.all(jnp.isfinite(gr))) for gr in grads)
+    np.testing.assert_array_equal(grads[0],0.)
+    _,v=np.linalg.eigh(np.diag(dominant)+np.diag(e,1)+np.diag(e,-1))
+    np.testing.assert_allclose(grads[2],v[:,-1]**2,atol=1e-10)
+
+
+@pytest.mark.full  # one ns = 21 stellarator solve, its adjoint and two re-solves
+def test_ballooning_gradient_through_the_equilibrium_matches_finite_differences():
+    """d(sum of squared ballooning residuals)/d(RBC(0,1), pres_scale) through the solve.
+
+    Default lines (three surfaces, eight field lines, 321 points over five
+    turns) on a reduced finite-beta QA stellarator.  Several of its stable
+    lines carry a near-degenerate top pair, which is where a NaN vector
+    derivative used to stop the adjoint solve.
+    """
+    from vmex.core import implicit as im
+
+    inp = VmecInput.from_file(DATA_DIR / "input.nfp2_QA_finite_beta")
+    inp = dataclasses.replace(inp, ns_array=np.array([21]), ftol_array=np.array([1e-14]),
+                              niter_array=np.array([6000]))
+    inp = inp.change_resolution(mpol=4, ntor=3, ntheta=14, nzeta=12)
+    cfg = im.make_config(inp, ftol=1e-14, max_iterations=6000)
+
+    def objective(p):
+        r = stab.ballooning_residual(im.solve_implicit(p, cfg), im.runtime_from_params(p, cfg))
+        return jnp.sum(r * r)
+
+    p0 = im.params_from_input(inp)
+    grad = jax.grad(objective)(p0)
+    rbc = np.array(p0.rbc, dtype=float)
+    index = (int(inp.ntor), 1)
+    step = 1e-4 * abs(rbc[index])
+    shifted = []
+    for sign in (1.0, -1.0):
+        trial = rbc.copy()
+        trial[index] += sign * step
+        shifted.append(float(objective(dataclasses.replace(p0, rbc=jnp.asarray(trial)))))
+    np.testing.assert_allclose(float(grad.rbc[index]), (shifted[0] - shifted[1]) / (2 * step), rtol=1e-5)
+    step = 1e-4 * float(p0.pres_scale)
+    shifted = [float(objective(dataclasses.replace(p0, pres_scale=p0.pres_scale + sign * step)))
+               for sign in (1.0, -1.0)]
+    np.testing.assert_allclose(float(grad.pres_scale), (shifted[0] - shifted[1]) / (2 * step), rtol=1e-5)
 
 
 def test_lambda_tables_close_the_m0_axis_row_like_the_wout(finite_beta_3d_eq):
