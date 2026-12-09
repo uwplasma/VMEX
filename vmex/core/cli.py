@@ -551,6 +551,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--stability-resolution", type=int, nargs=3, default=None, metavar=("NRHO", "MPOL", "NTOR"),
                    help="--stability radial shells and displacement bandwidth "
                         "(default: 10 5 4 for stellarators, 32 12 0 for tokamaks).")
+    p.add_argument("--stability-ballooning", choices=("off", "profile", "scan"), default="profile",
+                   help="--stability infinite-n ballooning check, run before AGNI: lambda per surface and the "
+                        "most unstable eigenfunction in *_ballooning.png (profile, default), plus lambda against "
+                        "field line and ballooning angle on that surface (scan), or off.")
     p.add_argument("--stability-no-reconverge", action="store_true",
                    help="--stability on a wout_*.nc: use it as written instead of re-converging it at its ns first.")
     p.add_argument(
@@ -1425,7 +1429,7 @@ def _run_stability(wout_path: Path, args, outdir: Path, *, emit, quiet: bool, so
     outdir.mkdir(parents=True, exist_ok=True)
     try:
         run_stability(wout_path, outdir, families=args.stability_families, resolution=args.stability_resolution,
-                      reconverge=not (solved or args.stability_no_reconverge),
+                      reconverge=not (solved or args.stability_no_reconverge), ballooning=args.stability_ballooning,
                       emit=(lambda *a, **k: None) if quiet else emit)
     except ImportError as exc:
         raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc

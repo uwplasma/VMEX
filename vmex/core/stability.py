@@ -22,12 +22,13 @@ The coefficient arrays follow the (COBRA-validated) VMEC-coordinate geometry
 conventions of simsopt's ``vmec_fieldlines`` (Landreman) and of the adjoint
 ballooning solver of Gaur et al.:
 
-- ``g = |b·∇η| |∇α|² a_N³ B_N / B²`` (field-line bending),
+- ``g = |b·∇η| s |∇α|² a_N³ B_N / B`` (field-line bending),
 - ``c = -2 μ0 (dp/dρ) (b×κ·∇α)``-type pressure/curvature drive, assembled
   from ``B×∇|B|·∇α`` plus the ``μ0 dp/dψ`` force-balance correction,
-- ``f = |∇α|² a_N B_N³ / (B² |B·∇η| B)`` (inertia),
+- ``f = s |∇α|² a_N B_N³ / (B³ |b·∇η|)`` (inertia),
 
-with ``α = θ* - ι (φ - ζ0)`` the field-line label, ``∇α`` carrying the
+with ``b = B/|B|`` the unit vector, ``s = ρ²`` the normalized flux, and
+``α = θ* - ι (φ - ζ0)`` the field-line label, ``∇α`` carrying the
 secular magnetic-shear term ``-ι'(s) (φ - ζ0) ∇s`` (ballooning parameter
 ``ζ0``).  All geometry is evaluated spectrally from the converged state's
 physical Fourier coefficients: values and angular derivatives are exact
@@ -93,6 +94,7 @@ __all__ = [
     "ballooning_lambda",
     "ballooning_residual",
     "ballooning_growth_rate",
+    "ballooning_eigenfunction",
 ]
 
 Array = Any
@@ -1045,10 +1047,9 @@ def _richardson_eigenvalue(g: Array, c: Array, f: Array, h: Array) -> Array:
     return (4.0 * fine - coarse) / 3.0
 
 
-def _surface_lambda(ctx: dict, s: float, alphas: Array, zeta0s: Array,
-                    npoints: int, nturns: float, radial_order: int,
-                    richardson: bool) -> Array:
-    """Ballooning eigenvalues on the surface at normalized flux ``s`` -> ``(nalpha, nzeta0)``."""
+def _surface_coefficients(ctx: dict, s: float, alphas: Array, zeta0s: Array,
+                          npoints: int, nturns: float, radial_order: int):
+    """``(g, c, f, h, eta)`` of every (α, ζ0) line on the surface at ``s``; ``g/c/f`` are ``(nlines, npoints)``."""
     ns = int(ctx["ns"])
     nodes = np.linspace(0.0, 1.0, ns)
     half = nodes[1:] - 0.5 / (ns - 1)
@@ -1088,6 +1089,14 @@ def _surface_lambda(ctx: dict, s: float, alphas: Array, zeta0s: Array,
     g = gradpar * gds2 / bmag
     c = -dp_drho * cvdrift / (gradpar * bmag)
     f = gds2 / (bmag ** 3 * gradpar)
+    return g, c, f, h, x
+
+
+def _surface_lambda(ctx: dict, s: float, alphas: Array, zeta0s: Array,
+                    npoints: int, nturns: float, radial_order: int,
+                    richardson: bool) -> Array:
+    """Ballooning eigenvalues on the surface at normalized flux ``s`` -> ``(nalpha, nzeta0)``."""
+    g, c, f, h, _ = _surface_coefficients(ctx, s, alphas, zeta0s, npoints, nturns, radial_order)
     solve = _richardson_eigenvalue if richardson else _max_eigenvalue_tridiag
     return solve(g, c, f, h).reshape(alphas.shape[0], zeta0s.shape[0])
 
@@ -1250,3 +1259,45 @@ def ballooning_growth_rate(
     if t <= 0.0:
         raise ValueError("temperature must be positive")
     return t * jax.scipy.special.logsumexp(lam / t)
+
+
+def ballooning_eigenfunction(
+    state: SpectralState,
+    rt: SolverRuntime,
+    *,
+    surface: float,
+    alpha: float = 0.0,
+    zeta0: float = 0.0,
+    npoints: int = 321,
+    nturns: float = 5.0,
+    radial_order: int = 4,
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """Most-unstable ballooning eigenfunction of one field line, for plots.
+
+    Returns ``(eta, X, lam)``: the PEST angle along the line measured from
+    ``α`` (``η = θ* - α``), the eigenfunction ``X(η)`` of
+    :func:`ballooning_lambda`'s eigenproblem with ``X(±η_b) = 0``, normalized
+    to ``max |X| = 1`` and positive at its peak, and the eigenvalue ``λ`` on
+    this grid (no Richardson step).  Not traceable: NumPy evaluation only.
+    """
+    from scipy.linalg import eigh_tridiagonal
+
+    ctx = _ballooning_context(state, rt)
+    (s,) = _resolve_surfaces([surface], None, int(ctx["ns"]))
+    if int(npoints) < 7 or int(npoints) % 2 == 0:
+        raise ValueError("npoints must be odd and >= 7")
+    dtype = ctx["s"].dtype
+    g, c, f, h, eta = (np.asarray(a) for a in _surface_coefficients(
+        ctx, s, jnp.asarray([alpha], dtype=dtype), jnp.asarray([zeta0], dtype=dtype),
+        int(npoints), float(nturns), int(radial_order)))
+    g, c, f = g[0], c[0], f[0]
+    g_half = 0.5 * (g[1:] + g[:-1]) / (h * h)
+    f_in = f[1:-1]
+    diag = (c[1:-1] - g_half[1:] - g_half[:-1]) / f_in
+    off = g_half[1:-1] / np.sqrt(f_in[:-1] * f_in[1:])
+    n = diag.shape[0]
+    values, vectors = eigh_tridiagonal(diag, off, select="i", select_range=(n - 1, n - 1))
+    X = np.zeros_like(eta)
+    X[1:-1] = vectors[:, 0] / np.sqrt(f_in)
+    X /= X[np.argmax(np.abs(X))]
+    return eta, X, float(values[0])

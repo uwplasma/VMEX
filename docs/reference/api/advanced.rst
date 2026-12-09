@@ -201,6 +201,9 @@ that the objective modules share live in one place and are re-exported by
 .. automodule:: vmex.core.agni
    :members: make_agni_map, run_stability
 
+.. automodule:: vmex.core.ballooning_run
+   :members: run_ballooning
+
 Outputs
 -------
 

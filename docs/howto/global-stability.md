@@ -1,10 +1,15 @@
-# Run a global ideal-MHD stability analysis
+# Run an ideal-MHD stability analysis
 
-`vmex --stability` runs [AGNI](https://github.com/rahulgaur104/AGNI), a
-finite-n ideal-MHD stability solver, on a solved equilibrium. AGNI minimizes
-the energy principle with a conducting wall at the plasma boundary (fixed
-boundary) and returns, for each toroidal mode family, the most unstable
-displacement. It needs Python 3.12 or newer and AGNI:
+`vmex --stability` runs two ideal-MHD checks on a solved equilibrium:
+
+- the infinite-n ballooning check of VMEX itself (`vmex.core.stability`), one
+  eigenproblem along each field line, on a scan of flux surfaces;
+- a global check with [AGNI](https://github.com/rahulgaur104/AGNI), a finite-n
+  stability solver that minimizes the energy principle with a conducting wall
+  at the plasma boundary and returns, for each toroidal mode family, the most
+  unstable displacement.
+
+The command needs Python 3.12 or newer and AGNI:
 
 ```console
 pip install "vmex[stability]"                       # agnimhd from PyPI
@@ -12,7 +17,9 @@ pip install "agnimhd @ git+https://github.com/rahulgaur104/AGNI@8ce24d787b8737db
 ```
 
 The second line installs the AGNI commit that VMEX's CI tests. On Python 3.10
-and 3.11 the command stops with a message before solving anything.
+and 3.11 the command stops with a message before solving anything; the
+ballooning check alone runs from Python on any version (see the end of this
+page).
 
 ## Run it
 
@@ -21,10 +28,13 @@ vmex wout_case.nc --stability                           # every family
 vmex input.case --stability                             # solve first
 vmex wout_case.nc --stability --stability-families 0 1  # some families
 vmex wout_case.nc --stability --stability-resolution 10 6 5
+vmex wout_case.nc --stability --stability-ballooning scan  # add the field-line scan
+vmex wout_case.nc --stability --stability-ballooning off   # AGNI only
 ```
 
 A WOUT is first re-converged at its own `ns` (a few iterations for a WOUT
-written by VMEX; `--stability-no-reconverge` skips this). Each stage prints a
+written by VMEX; `--stability-no-reconverge` skips this). The ballooning check
+runs next and prints one row per surface (below). Each AGNI stage then prints a
 line: the re-convergence with its force residual before and after, the
 resolution with a memory estimate, the mapping to AGNI's nodes, the size and
 eigenvalue of each family's operator, and the figure. The output ends with one
@@ -66,53 +76,57 @@ phase are arbitrary.
   0.6 of its value (a continuum mode falls to 0.44) the result is
   `not converged in radial resolution (continuum)`.
 
-## The current density
+## The infinite-n ballooning check
 
-AGNI's drive is the equilibrium current. The energy principle assumes
-`J x B = grad p`; the parallel current then follows from `div J = 0`, a magnetic
-differential equation on each surface (Newcomb, Phys. Fluids 2, 362, 1959).
-VMEX builds the current that way: `J^rho = 0`, `J x B = grad p` and
-`div J = 0` give the Pfirsch-Schlueter current mode by mode within the
-equilibrium's Fourier range, and the net current per surface comes from the
-deck's current profile (`NCURR = 1`) or from the solved field (`NCURR = 0`).
-TERPSICHORE reconstructs its parallel current the same way by default
-(`LCURRF = 1`), and CAS3D compares this current with the one from the metric as
-a test of the equilibrium. The alternative, `curl B` of the solved equilibrium
-(what AGNI's own DESC path uses, through DESC's spectral `curl B`), carries the
-truncation error of a VMEC-type equilibrium, largest near the axis; it remains
-available as `make_agni_map(..., force_balance=False)`.
+The equations, normalizations, checks against COBRAVMEC and the s-α model,
+and when to use this check or AGNI are in
+{doc}`/explanation/ideal-mhd-stability`.
 
-Cross-check against DESC with AGNI's own DESC path, on the same basis and
-eigensolver (`gamma^2` per family; equilibria solved independently in both codes
-from the same boundary and profiles):
+The command evaluates 18 surfaces, `s = 0.10, 0.15, ..., 0.95`, with eight
+field lines each at `ζ0 = 0` (`α` uniform in `[0, π]`, which covers every line
+under stellarator symmetry; `[0, 2π)` for `LASYM = T`). It prints `λ_max`, the
+line that reaches it and `stable` or `unstable` for each surface, and writes
+`case_ballooning.png` and `case_ballooning.npz` next to the AGNI figure:
 
-| case | DESC | VMEX, force balance | VMEX, `curl B` |
-|---|---|---|---|
-| AGNI's DSHAPE tokamak, `n = 1, 2, 3` | `8.3e-6`, `2.72e-4`, `2.81e-4` | `6.4e-6`, `2.77e-4`, `2.89e-4` | `1.6e-4`, `4.1e-4`, `6.4e-4` |
-| AGNI's QH (`iota` prescribed), families 0, 1, 2 | `3.2e-5`, `6.6e-5`, `6.8e-5` | `3.7e-5`, `7.0e-5`, `7.8e-5` (`ns = 129`) | `4.1e-6`, `4.8e-5`, `4.7e-5` |
-| QI, NFP 2, beta 5 %, zero current, family 1 | `1.9e-4`, `2.4e-4`, `2.2e-4` (`M = 9`, `10`, `12`) | `1.8e-4` (`MPOL = 6`), `2.2e-4` (`MPOL = 9`) | `1.9e-4`, `1.6e-4` |
-| QI, NFP 4, twice its pressure, families 0, 1 | `5.8e-4`, `4.9e-4` (`M = 8`; `1.8e-3`, `1.7e-3` at `M = 5`) | `5.5e-4`, `7.7e-4` | `4.7e-4`, `4.3e-4` |
+| array in `.npz` | shape | meaning |
+|---|---|---|
+| `s` | `(18,)` | normalized toroidal flux of each surface |
+| `alpha` | `(8,)` | field-line labels `α` [rad] |
+| `lambda` | `(18, 8)` | `λ` per surface and line, in `(v_A/a_N)²` |
+| `lambda_max` | `(18,)` | largest `λ` over the lines of each surface |
+| `s_top`, `alpha_top` | scalars | the most unstable line |
+| `eta`, `X` | `(321,)` | `η` [rad] and `X(η)/max|X|` on that line |
+| `scan_alpha`, `scan_zeta0`, `scan_lambda` | with `scan` | `λ(α, ζ0)` on `s_top`, `ζ0` [rad] |
+| `nfp` | scalar | field periods |
 
-On the DSHAPE and QH cases both codes are converged and the equilibria agree
-(`iota`, `<|B|>` and `a` to four digits, the Pfirsch-Schlueter amplitude to
-0.5 %): the force-balance current is within 2 to 24 % of DESC; `curl B` is off by
-up to a factor of eight on the QH case and nineteen on DSHAPE `n = 1`, where its
-modes sit next to the axis. On the QI NFP 2 case DESC itself moves by 25 %
-between `M = 9` and `10` (edge `iota` 0.470 and 0.431, against 0.464 in VMEX) and
-gives `2.15e-4` at `M = 12`, within 3 % of the force-balance value at `MPOL = 9`.
+The figure shows `λ_max` against `s` with the marginal line `λ = 0` and the
+unstable side shaded, and the eigenfunction of the most unstable line.
+`--stability-ballooning scan` adds a third panel on that surface: `λ` on 17 x 17
+lines in `α` and in `ζ0` over one field period, or `λ` on 33 lines in `α` for an
+axisymmetric equilibrium, where `ζ0` drops out. On a laptop (Apple M3 Max)
+the check takes 5.1 s on the DSHAPE WOUT below and 6.6 s on the QI one, and
+10.6 s and 15.2 s with `scan`. The scan is off by default because on the QI
+case it would take the whole command from 25 s to 46 s.
 
-A harmonic whose `m iota + n` changes sign inside the plasma is resonant: its
-force-balance Pfirsch-Schlueter amplitude goes as `1/(m iota + n)`, and an
-equilibrium with nested surfaces cannot carry that singularity (Newcomb 1959;
-it would need a current sheet on the rational surface). VMEX keeps the
-equilibrium's own `curl B` value for those harmonics and solves the others. On
-the QI NFP 2 case at `MPOL = 9` the `(m, n) = (6, -2)` harmonic is resonant on the
-`iota = 1/3` surface; solving it there gives a current spike forty to two hundred times the
-`curl B` value and a family-1 growth rate of `7e-7` instead of `2.2e-4`.
-The QI NFP 4 case is not converged in DESC at `M = 8`. A difference of a factor of
-two that appears on AGNI's own 24 x 12 x 8 basis comes from that basis: 12 x 8
-angular nodes alias the equilibrium coefficients, and DESC itself moves from
-`3.2e-5` to `4.8e-5` between it and the default basis.
+```{figure} ../_static/figures/readme_stability_ballooning_tokamak.webp
+:alt: DSHAPE tokamak: lambda per surface, eigenfunction at s = 0.2 and lambda against field line
+
+AGNI's DSHAPE tokamak (`q(0) = 1.02`) is ballooning-unstable for `0.15 <= s <= 0.3`. The
+eigenfunction at `s = 0.2` spreads over several poloidal turns because the shear is low there.
+`λ` is normalized to `a_N` and `B_N`, AGNI's `gamma^2` to `a` and `|Psi|/(pi a^2)`, and they
+describe different modes, so the two numbers are not directly comparable.
+```
+
+```{figure} ../_static/figures/readme_stability_ballooning_stellarator.webp
+:alt: NFP 4 QI at finite beta: lambda per surface, eigenfunction at s = 0.8 and lambda against field line and zeta0
+
+The finite-beta NFP 4 QI is unstable on every surface scanned, most at `s = 0.8`. On that surface
+`λ` is positive for every `(α, ζ0)` and peaks along diagonal bands.
+```
+
+Both are drawn by
+[make_stability_ballooning_figures.py](https://github.com/uwplasma/VMEX/blob/main/docs/_static/figures/sources/make_stability_ballooning_figures.py)
+from `examples/data`, the decks of the README's AGNI figures.
 
 ## Resolution and cost
 
@@ -177,10 +191,23 @@ at a higher bandwidth and with more shells.
   which ideal theory predicts stable. The command checks this itself for
   axisymmetric equilibria; for stellarators, where a second solve would double
   the cost, rerun with more shells by hand.
-- Only `LASYM = F`, `LFLIP = F` and the identity `APHI` map are supported. The
+- AGNI supports only `LASYM = F`, `LFLIP = F` and the identity `APHI` map. The
   mass density is uniform and the adiabatic index is 5/3.
+- The ballooning check needs `ι ≠ 0` and `ns >= 5`. Without `scan` it samples
+  `ζ0 = 0` only, which can under-report `λ_max` on a three-dimensional
+  equilibrium. Surfaces near the axis carry the radial noise of the
+  equilibrium; `λ` there converges with `ns`. Its domain is 5 poloidal turns:
+  an unstable mode is converged by about three, while a low-shear mode such as
+  the DSHAPE one above reaches the domain ends and moves with `nturns`.
 
 ## From Python
+
+`vmex.core.ballooning_run.run_ballooning(state, runtime, path, scan=False)`
+is the ballooning check of the command, with no AGNI needed; `path` is the
+file stem of the figure and arrays.
+`vmex.core.stability.ballooning_lambda` returns `λ` on any surfaces and lines
+and is traceable, and `ballooning_eigenfunction` returns `(η, X, λ)` for one
+line.
 
 `vmex.core.agni.run_stability` is the command as a function and returns one
 record per family. `vmex.core.agni.make_agni_map` maps a converged
