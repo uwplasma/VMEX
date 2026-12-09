@@ -159,13 +159,15 @@ two agree, and at `ns = 51` the equilibrium itself carries about 4 % at
   finite-beta QA seed (`ns = 71`, four lines on three surfaces) with COBRAVMEC
   growth rates stored in the test, within `rtol = 2e-2`, using COBRA's
   three-point radial stencil. It runs without the binary.
-- **COBRAVMEC, live.** `test_ballooning_matches_cobravmec` runs COBRAVMEC on a
-  VMEX WOUT of the Solovev deck at `pres_scale = 3e4`. Four of five surfaces
-  agree within `rtol = 3e-3`; the innermost, where COBRA's near-axis radial
-  differencing dominates, within `6e-2`. It also checks that `run_ballooning`
-  returns the compared array. Run it with `xcobravmec` on `PATH` and
-  `RUN_FULL=1`; without the binary it is skipped, as in CI. It passes with the
-  binary.
+- **COBRAVMEC, Solovev.** On a VMEX WOUT of the Solovev deck at
+  `pres_scale = 3e4` (ns = 49, five surfaces, `α = 60°`), four surfaces agree
+  within `rtol = 3e-3`; the innermost, where COBRA's near-axis radial
+  differencing dominates, within `6e-2`. The COBRA values are stored in
+  `test_ballooning_matches_frozen_cobravmec_on_solovev`, which runs in every
+  test run and fails if a geometry coefficient or the normalization is off by
+  a factor of two. `test_ballooning_matches_cobravmec` reruns COBRAVMEC with
+  `xcobravmec` on `PATH` and `RUN_FULL=1`, checks that it reproduces the stored
+  values, and checks that `run_ballooning` returns the compared array.
 - **COBRAVMEC on the decks of the figures.** COBRAVMEC was run on VMEX WOUTs of
   `input.DSHAPE_iota_axis_098` (`ns = 201`) and `input.nfp4_QI_finite_beta`
   (`ns = 51`) on the 18 default surfaces, `α = 0` and `π/2`, `ζ0 = 0`. To match
@@ -178,13 +180,28 @@ two agree, and at `ns = 51` the equilibrium itself carries about 4 % at
   `s >= 0.5`). For `s <= 0.3`, where `λ` is about `1e-5`, the relative
   differences are of order one, and VMEX's own three- and five-point values
   differ by as much. COBRA writes no eigenfunction, so the eigenfunction
-  shapes are not compared. These runs are not part of the test suite.
+  shapes are not compared. Five of these rows are stored in
+  `test_ballooning_matches_frozen_cobravmec_on_the_stability_decks`
+  (`RUN_FULL=1`): DSHAPE at `s = 0.2` and `0.5`, the QI `α = 0` line on both
+  sides of its marginal crossing (`s = 0.24` and `0.30`), and the QI peak at
+  `s = 0.74`, `α = π/2`.
 - **Conversion.** COBRA writes a signed growth rate `g` (positive when
   unstable) normalized as `g² = γ² μ0 ρ R0² / B0²`, so
   `λ = sign(g) g² (a_N B0 / (R0 B_N))²`, with `R0` the mean of `rmax_surf` and
   `rmin_surf` and `B0` from `betaxis` and the axis pressure, as COBRA computes
   it. Nothing is fitted; the factor is `7.0773e-2` on DSHAPE and `4.5341e-2`
   on QI.
+- **Mercier.** Mercier's criterion is the long-line limit of the ballooning
+  criterion (Dewar and Glasser 1983), so a Mercier-unstable surface has
+  `λ ≥ 0` on an unbounded line.
+  `test_mercier_unstable_surfaces_are_ballooning_unstable_on_long_lines`
+  checks this on `input.li383_low_res` (ns = 16): the clearly Mercier-unstable
+  surfaces `s = 0.867` and `0.933` are ballooning-unstable on any line length.
+  At the marginal surface `s = 0.2` the mode decays slowly, and a finite line
+  and the radial stencil decide the sign: with the default stencil `λ` is
+  negative at 6 turns and `+1.3e-6` at 48, with `radial_order=2` it is
+  `-4e-6` at 48. The converse does not hold: ballooning modes can be unstable
+  where Mercier is stable.
 - **s-α model.** `test_s_alpha_stability_boundaries_match_a_shooting_code`
   solves the Connor-Hastie-Taylor equation at shear `s = 1` with the same
   stencil and extrapolation. The second stability boundary is at
