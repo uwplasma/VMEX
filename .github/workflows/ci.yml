@@ -11,9 +11,11 @@ on:
     - cron: "17 7 * * *"
   workflow_dispatch:
 
+# A new push to a pull request cancels the superseded run. A push to main or the
+# scheduled run is never cancelled by the next one.
 concurrency:
   group: CI-${{ github.ref }}-${{ github.event_name == 'schedule' }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   LC_ALL: C.UTF-8
