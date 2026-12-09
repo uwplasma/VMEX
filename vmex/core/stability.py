@@ -1224,6 +1224,7 @@ def ballooning_residual(
     rt: SolverRuntime,
     *,
     threshold: float = 0.0,
+    worst_weight: float = 0.0,
     **lines,
 ) -> Array:
     """One least-squares row per field line: ``max(λ - threshold, 0)``.
@@ -1235,8 +1236,22 @@ def ballooning_residual(
     are the keywords of :func:`ballooning_lambda`.  A negative ``threshold``
     asks for a margin, but stable lines approach ``λ = 0⁻`` as ``nturns``
     grows, so keep it well below that drift or at zero.
+
+    With ``worst_weight = w > 0`` one more row, ``w`` times the largest of
+    the rows above (one maximum over all surfaces and lines), is appended,
+    so the least-squares objective is
+    ``Σ ReLU(λ - λ0)² + w² (max ReLU(λ - λ0))²``.  It is the least-squares
+    counterpart of the worst-line term of DESC's ``BallooningStability``
+    (``w1``, default 10) and of Gaur et al. (2025), who take the maximum per
+    surface, add the ReLU terms before squaring, and name the weights the
+    other way round (their ``w0`` multiplies the maximum).  The row keeps the optimizer on
+    the most unstable line when many small excesses dominate the sum.  The
+    default ``0.0`` appends nothing.
     """
-    return jnp.maximum(ballooning_lambda(state, rt, **lines) - threshold, 0.0).ravel()
+    rows = jnp.maximum(ballooning_lambda(state, rt, **lines) - threshold, 0.0).ravel()
+    if worst_weight > 0.0:
+        rows = jnp.concatenate([rows, worst_weight * jnp.max(rows, keepdims=True)])
+    return rows
 
 
 def ballooning_growth_rate(

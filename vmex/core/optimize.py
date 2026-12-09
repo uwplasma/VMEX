@@ -92,6 +92,8 @@ from .solver import (
     resolution_from_input,
 )
 from .stability import (
+    ballooning_growth_rate,
+    ballooning_residual,
     d_merc_state,
     glasser_d_r_state,
     glasser_stability_residual,
@@ -183,6 +185,8 @@ __all__ = [
     "mercier_shear_state",
     "glasser_d_r_state",
     "glasser_stability_residual",
+    "ballooning_residual",
+    "ballooning_growth_rate",
     "trial_pressure_d_merc_state",
     "trial_pressure_glasser_d_r_state",
     "trial_pressure_mercier_stability_residual",

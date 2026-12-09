@@ -1230,15 +1230,22 @@ def test_qa_ballooning_optimization_example(tmp_path):
     script = EXAMPLES / "optimization" / "QA_optimization_ballooning.py"
     out = _run_example(script, tmp_path, timeout=1800)
     _assert_cost_decreased(out, "QA-ballooning")
+    assert "On one grid" in out and "seed, same grid" in out
     final = re.search(r"max lambda ([0-9.eE+-]+) -> ([0-9.eE+-]+)", out)
+    qs = re.search(r"QS total ([0-9.eE+-]+) -> ([0-9.eE+-]+), "
+                   r"aspect ([0-9.]+) -> ([0-9.]+)", out)
     mercier = re.search(r"min PHIEDGE\^2 DMerc ([0-9.eE+-]+) -> ([0-9.eE+-]+)", out)
     beta = re.search(r"beta ([0-9.]+)% -> ([0-9.]+)%", out)
-    assert final is not None and mercier is not None and beta is not None
+    assert (final is not None and mercier is not None and beta is not None
+            and qs is not None)
     # The seed must be the case the objective is for: ballooning-unstable while
     # Mercier says nothing is wrong.  Otherwise the example proves nothing.
     assert float(final.group(1)) > 0.0
     assert float(mercier.group(1)) > 0.0
-    # Ballooning improves without buying it with Mercier or beta.
+    # Ballooning improves on one grid, without buying it with Mercier or beta.
+    # The smoke pass (three evaluations, one zeta0) is no converged trade-off, so the
+    # QS residual is only reported; the aspect ratio has its own row and must hold.
+    assert abs(float(qs.group(4)) / float(qs.group(3)) - 1.0) < 1e-2
     assert float(final.group(2)) < float(final.group(1))
     assert float(mercier.group(2)) > 0.0
     assert abs(float(beta.group(2)) - float(beta.group(1))) < 0.1
