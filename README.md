@@ -41,8 +41,7 @@ vmex --test
 It installs CPU JAX, SciPy, netCDF4 and h5py, plus
 [`solvax`](https://pypi.org/project/solvax/) for the linear solvers and
 [`booz_xform_jax`](https://pypi.org/project/booz_xform_jax/) for the Boozer transform.
-The default install also includes ESSOS for coil fields, coil optimization and particle tracing,
-and `virtual-casing-jax` for the plasma exterior field (`VmecExtender`).
+VMEX installs ESSOS for coil fields, optimization and tracing, and `virtual-casing-jax` for exterior fields (`VmecExtender`).
 `vmex --doctor` prints the interpreter, package versions and JAX devices. `vmex --test`
 solves a bundled QH deck end to end and writes its figures to `./vmex_test/`.
 
