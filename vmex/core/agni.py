@@ -500,14 +500,14 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     ``.npz``, ``"scan"`` adds the ``(alpha, theta_k)`` scan, ``"off"`` skips it.
     Returns one record per distinct family.
 
-    Raises ImportError if Python is older than 3.12 or agnimhd is missing.
+    Raises ImportError if Python is older than 3.12 or agnimhd is missing,
+    after the ballooning check, which does not need AGNI.
     """
-    require_agnimhd()
-    from agnimhd.plotting import mode_displacement
-
     t0 = time.perf_counter()
     if ballooning not in ("off", "profile", "scan"):
         raise ValueError(f"ballooning must be 'off', 'profile' or 'scan', got {ballooning!r}")
+    if ballooning == "off":
+        require_agnimhd()
     inp, state, runtime = _equilibrium(wout_path, reconverge, emit)
     Path(outdir).mkdir(parents=True, exist_ok=True)
     stem = Path(outdir) / f"{Path(wout_path).stem.removeprefix('wout_')}"
@@ -515,6 +515,9 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
         from .ballooning_run import run_ballooning
 
         run_ballooning(state, runtime, f"{stem}_ballooning", scan=ballooning == "scan", emit=emit)
+    require_agnimhd()
+    from agnimhd.plotting import mode_displacement
+
     nfp, axisym = int(inp.nfp), int(inp.ntor) == 0
     resolution = tuple(resolution or DEFAULT_RESOLUTION["tokamak" if axisym else "stellarator"])
     if axisym:
