@@ -49,7 +49,7 @@ jobs:
     name: Select required CI scope
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: &runner ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') || 'ubuntu-latest' }}
-    timeout-minutes: 3
+    timeout-minutes: 8
     permissions:
       contents: read
       actions: read
@@ -74,7 +74,7 @@ jobs:
         shell: bash
         run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            git diff --name-only -z "origin/${GITHUB_BASE_REF}...HEAD" |
+            git diff --name-only --no-renames -z "origin/${GITHUB_BASE_REF}...HEAD" |
               python tools/ci_scope.py --null >> "$GITHUB_OUTPUT"
           else
             python tools/ci_scope.py --all </dev/null >> "$GITHUB_OUTPUT"
@@ -104,6 +104,7 @@ jobs:
         run: |
           read -r run sha < <(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=20" \
             --jq '[.workflow_runs[] | select(.event != "pull_request")][0] | "\(.id) \(.head_sha)"')
+          git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch -q origin "$sha"
           gh run download "$run" -R "$GITHUB_REPOSITORY" -p 'coverage-parity-*' -D "$RUNNER_TEMP/main-coverage"
           uv pip install coverage
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -123,7 +124,7 @@ jobs:
               attribution=(--coverage "$RUNNER_TEMP/main-coverage" --measured-at "$MEASURED_AT"
                            --base "$(git merge-base "origin/${GITHUB_BASE_REF}" HEAD)")
             fi
-            git diff --name-only -z "origin/${GITHUB_BASE_REF}...HEAD" |
+            git diff --name-only --no-renames -z "origin/${GITHUB_BASE_REF}...HEAD" |
               python tools/ci_scope.py --null --matrix "$ALL" "${attribution[@]}" | grep '^matrix=' >> "$GITHUB_OUTPUT"
           else
             python tools/ci_scope.py --all --matrix "$ALL" </dev/null | grep '^matrix=' >> "$GITHUB_OUTPUT"

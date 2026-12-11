@@ -303,7 +303,7 @@ def select_lanes(paths: Iterable[str], entries, *, manifest=None, root=None,
 
 def _git_show(revision: str, path: str) -> str | None:
     result = subprocess.run(["git", "show", f"{revision}:{path}"], cwd=ROOT,
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace")
     return result.stdout if result.returncode == 0 else None
 
 
@@ -322,9 +322,14 @@ def _executed_lines(directory: Path) -> dict[str, dict[str, set[int]]]:
 
 def _coverage_attribution(directory: Path, measured_at: str, base: str, lanes: set[str]):
     """A ``package`` callable for :func:`select_lanes` from main's parity coverage."""
-    executed = _executed_lines(directory) if directory.is_dir() else {}
+    try:
+        executed = _executed_lines(directory) if directory.is_dir() else {}
+    except Exception as error:
+        print(f"every parity lane: unreadable coverage ({error!r})", file=sys.stderr)
+        return None
     unmeasured = lanes - set(executed)
     if not executed or _git_show(measured_at, "pyproject.toml") is None:
+        print(f"every parity lane: no coverage of main at {measured_at}", file=sys.stderr)
         return None
 
     def package(paths: list[str]) -> set[str] | None:
@@ -332,7 +337,8 @@ def _coverage_attribution(directory: Path, measured_at: str, base: str, lanes: s
                           if (ROOT / path).is_file() else None) for path in paths}
         try:
             picked = package_lanes(changes, executed, lambda path: _git_show(measured_at, path))
-        except SyntaxError:               # quality reports it; run every lane meanwhile
+        except Exception as error:        # a file that does not parse, say: run every lane
+            print(f"every parity lane: {error!r}", file=sys.stderr)
             return None
         return None if picked is None else picked | unmeasured
 
