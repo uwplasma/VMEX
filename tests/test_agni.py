@@ -405,6 +405,18 @@ def test_pest_root_derivatives_are_implicit_near_a_fold():
     assert float(jnp.max(jnp.abs(old - u_p))) > 1e-2
 
 
+def test_two_live_newton_steps_are_approximate_off_root():
+    """``u^2 = p`` from a detached seed 1: two Newton steps give ``(1 + p)/4 + p/(1 + p)``, so at ``p = 4``
+    value 2.05, first derivative 0.29 and second -0.016, against the root's 2, 0.25 and -0.03125."""
+    def root(p):
+        return agni._pest_root(lambda q, u: (u**2 - q, 2 * u), p, jnp.asarray(1.0), jnp.ones_like, 0)
+
+    p = jnp.asarray(4.0)
+    value, first = jax.jvp(root, (p,), (jnp.ones_like(p),))
+    second = jax.jacfwd(jax.jacrev(root))(p)
+    np.testing.assert_allclose([value, first, second], [2.05, 0.29, -0.016], rtol=1e-12, atol=1e-12)
+
+
 def _plain_newton_root(f, target, bound, iterations):
     """The PEST root as solved before the bracket: Newton from ``u = target``."""
     return jax.lax.fori_loop(0, iterations, lambda _, u: u - jnp.divide(*f(u)), target + 0.0 * bound)
@@ -459,6 +471,11 @@ def test_raised_pressure_of_the_qa_deck_is_mapped_or_refused(factor, certified, 
         h = 1e-6
         fd = (float(objective(shifted(h))) - float(objective(shifted(-h)))) / (2.0 * h)
         assert float(jnp.vdot(grad_state.Z_sin, state.Z_sin)) == pytest.approx(fd, rel=1e-6)
+        # Along lambda, which moves the PEST root.
+        lam = lambda t: (dataclasses.replace(state, L_sin=state.L_sin * (1.0 + t)), runtime)  # noqa: E731
+        fd_lam = (float(objective(lam(h))) - float(objective(lam(-h)))) / (2.0 * h)
+        assert fd_lam != 0.0
+        assert float(jnp.vdot(grad_state.L_sin, state.L_sin)) == pytest.approx(fd_lam, rel=1e-6)
     else:
         assert np.all(np.isnan(np.asarray(eq.sqrtg)))
         with pytest.raises(FloatingPointError):
@@ -551,6 +568,22 @@ def test_map_under_vmap_guards_each_state_and_has_implicit_second_derivatives(de
     fd = np.asarray((grad_jit(state.L_sin + h * direction) - grad_jit(state.L_sin - h * direction)) / (2.0 * h))
     assert np.all(np.isfinite(hvp)) and np.all(np.isfinite(fd)) and np.abs(fd).max() > 0.0
     np.testing.assert_allclose(hvp, fd, rtol=1e-5, atol=1e-7 * np.abs(fd).max())
+
+    # A scalar scaling of lambda moves the PEST root itself; the node positions X depend on it.  The second
+    # derivative, batched over two scalings, matches central differences of the batched gradient.
+    x0 = emap((state, runtime), extras=True)[1]["X"]
+
+    def misfit(scale):
+        return jnp.sum((emap((dataclasses.replace(state, L_sin=scale * state.L_sin), runtime), extras=True)[1]["X"]
+                        - x0) ** 2)
+
+    first = jax.grad(misfit)
+    scales = jnp.asarray([1.0, 1.0001])
+    second = np.asarray(jax.jit(jax.vmap(lambda c: jax.jvp(first, (c,), (jnp.ones_like(c),))[1]))(scales))
+    batched = jax.jit(jax.vmap(first))
+    fd = np.asarray((batched(scales + h) - batched(scales - h)) / (2.0 * h))
+    assert np.all(np.isfinite(second)) and np.all(np.isfinite(fd)) and fd[0] > 0.0
+    np.testing.assert_allclose(second, fd, rtol=1e-5, atol=1e-12)
 
 
 @needs_agni

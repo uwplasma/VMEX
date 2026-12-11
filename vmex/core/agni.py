@@ -216,13 +216,15 @@ def _bracketed_root(f: Callable[[Array], tuple[Array, Array]], target: Array, bo
 
 def _pest_root(g: Callable[[Array, Array], tuple[Array, Array]], table: Array, target: Array,
                bound: Callable[[Array], Array], iterations: int) -> Array:
-    """Root ``u(table)`` of ``g(table, u) = 0`` with the implicit first and second derivatives.
+    """Root ``u(table)`` of ``g(table, u) = 0`` and its derivatives by two live Newton steps.
 
     ``g(table, u)`` returns ``(g, dg/du)`` and ``bound(table)`` the bracket half-width around ``target``.
-    The bracketed iteration runs on detached coefficients; two Newton steps on the live ones follow.  With
-    ``N(u) = u - g / g_u``, ``N_u = 0`` at a root, so ``N(N(u0))`` differentiates to the implicit
-    ``u_t = -g_t / g_u`` and ``u_tt``, with no term from a remaining residual of ``u0`` at first order.
-    Third and higher derivatives are not the implicit ones.
+    The bracketed iteration runs on detached coefficients and gives the seed ``u0``; two Newton steps
+    ``N(u) = u - g / g_u`` on the live coefficients follow.  At an exact regular root (``g = 0``,
+    ``g_u != 0``) ``N_u = 0``, so ``N(N(u0))`` differentiates to the implicit first and second derivatives
+    exactly.  Off the root they are approximate: near a fold (``g_u = 0.05``) a seed 2.4e-2 off the root
+    leaves the value 1e-7 off and the first derivative 8e-5 off.  Third and higher derivatives are not
+    the implicit ones.
     """
     frozen = jax.lax.stop_gradient(table)
     u = jax.lax.stop_gradient(_bracketed_root(lambda u: g(frozen, u), target, bound(frozen), iterations))
