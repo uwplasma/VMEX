@@ -433,18 +433,20 @@ def test_chart_margin_is_a_lower_bound_and_detects_a_fold(a, certified):
 
 
 @needs_agni
-@pytest.mark.parametrize("factor", [1.5, 2.0])
-def test_raised_pressure_of_the_qa_deck_is_mapped_or_refused(factor, monkeypatch):
+@pytest.mark.parametrize(("factor", "certified"), [(1.5, True), (2.0, False)])
+def test_raised_pressure_of_the_qa_deck_is_mapped_or_refused(factor, certified, monkeypatch):
     """Plain Newton left PEST-root residuals of 7.5e10 (1.5x: a finite but wrong operator) and 2.8e23 (2x).
 
-    The map either establishes its chart (converged root, certified 1 + lambda_u above the floor), and then
-    its implicit derivative matches central differences, or it fails closed: NaN fields and a refusal in
-    ``vmex --stability``.  The plain Newton path on the same state is the failure this test guards against."""
+    At 1.5x the map converges (root 1e-15) on a certified chart (margin +0.086) and its implicit derivative
+    matches central differences; at 2x the certified margin is -0.006, so it fails closed: NaN fields and a
+    refusal in ``vmex --stability``.  The plain Newton path on the same states is the failure guarded against."""
     inp, state, runtime = _qa_at_pressure(factor)
     basis = agnimhd.Basis(10, 26, 24, mpol=5, ntor=4, **_STABILITY_BASIS)
     emap = agni.make_agni_map(runtime, basis.nodes_and_diffmat(2, 0)[0], inp=inp, force_balance=True)
     eq, extras = emap((state, runtime), extras=True)
-    if bool(extras["valid"]):
+    assert bool(extras["valid"]) == certified
+    assert float(extras["chart_margin"]) == pytest.approx(0.0857 if certified else -0.0058, abs=5e-4)
+    if certified:
         assert float(jnp.max(jnp.abs(extras["root_residual"]))) < 1e-12
         assert np.isfinite(agni._top_mode(eq, basis, 0, False, lambda *a: None)[0])
 
@@ -522,28 +524,33 @@ def test_chart_margin_bounds_mixed_off_grid_modes(seed, scale):
 
 @needs_agni
 def test_map_under_vmap_guards_each_state_and_has_implicit_second_derivatives(deck):
-    """The actual map, batched by ``vmap`` under ``jit`` over a valid and a folded state: the valid one equals
-    its unbatched map, the folded one is NaN.  A Hessian-vector product through the map matches central
-    differences of its gradient."""
+    """The actual map under ``jit`` and ``vmap``.  Batched over a valid and a folded state, the valid primal
+    equals its unbatched map and the folded one is NaN.  Along a direction in ``lambda`` (``L_sin``), which
+    moves the PEST root, the batched gradient is finite and nonzero for the valid state and NaN for the folded
+    one, and a Hessian-vector product of the valid state matches central differences of the gradient."""
     inp, state, runtime, nodes, _ = deck
     emap = agni.make_agni_map(runtime, nodes, inp=inp)
     folded = dataclasses.replace(state, L_sin=30.0 * state.L_sin, L_cos=30.0 * state.L_cos)
     batch = jax.tree.map(lambda a, b: jnp.stack([a, b]), state, folded)
-    sqrtg = jax.jit(jax.vmap(lambda s: emap((s, runtime)).sqrtg))(batch)
-    np.testing.assert_allclose(np.asarray(sqrtg[0]), np.asarray(emap((state, runtime)).sqrtg), rtol=1e-13)
-    assert np.all(np.isnan(np.asarray(sqrtg[1])))
+    sqrtg = np.asarray(jax.jit(jax.vmap(lambda s: emap((s, runtime)).sqrtg))(batch))
+    assert np.all(np.isfinite(sqrtg[0])) and np.all(np.isnan(sqrtg[1]))
+    np.testing.assert_allclose(sqrtg[0], np.asarray(emap((state, runtime)).sqrtg), rtol=1e-13)
 
-    def objective(z_sin):
-        e = emap((dataclasses.replace(state, Z_sin=z_sin), runtime))
+    def objective(s, l_sin):
+        e = emap((dataclasses.replace(s, L_sin=l_sin), runtime))
         return jnp.sum(e.sqrtg * e.p) + jnp.sum(e.J_cross_grad_rho * e.B_dot_grad_grad_rho)
 
-    gradient = jax.jit(jax.grad(objective))
-    direction = state.Z_sin
-    hvp = jax.jit(lambda z: jax.jvp(jax.grad(objective), (z,), (direction,))[1])(state.Z_sin)
+    gradient = jax.grad(objective, argnums=1)
+    batched = np.asarray(jax.jit(jax.vmap(gradient))(batch, batch.L_sin))
+    assert np.all(np.isfinite(batched[0])) and np.abs(batched[0]).max() > 0.0
+    assert np.all(np.isnan(batched[1]))
+    direction = state.L_sin
+    hvp = np.asarray(jax.jit(lambda ls: jax.jvp(lambda x: gradient(state, x), (ls,), (direction,))[1])(state.L_sin))
     h = 1e-5
-    fd = (gradient(state.Z_sin + h * direction) - gradient(state.Z_sin - h * direction)) / (2.0 * h)
-    np.testing.assert_allclose(np.asarray(hvp), np.asarray(fd), rtol=1e-5,
-                               atol=1e-7 * float(jnp.max(jnp.abs(fd))))
+    grad_jit = jax.jit(lambda ls: gradient(state, ls))
+    fd = np.asarray((grad_jit(state.L_sin + h * direction) - grad_jit(state.L_sin - h * direction)) / (2.0 * h))
+    assert np.all(np.isfinite(hvp)) and np.all(np.isfinite(fd)) and np.abs(fd).max() > 0.0
+    np.testing.assert_allclose(hvp, fd, rtol=1e-5, atol=1e-7 * np.abs(fd).max())
 
 
 @needs_agni
