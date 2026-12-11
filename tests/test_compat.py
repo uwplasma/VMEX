@@ -1141,7 +1141,32 @@ def test_jax_011_notice_fires_once_on_a_gpu_compile_only(monkeypatch, capsys, re
     for _ in range(2):
         _compat._jax_011_gpu_notice(compiled, 0.1)
     out = capsys.readouterr().out
-    assert out.strip() == f"VMEX: {_compat._JAX_011_GPU}" and len(recwarn) == 0
+    assert out.strip() == f"VMEX: {_compat._jax_011_gpu_message()}" and len(recwarn) == 0
+
+
+@pytest.mark.parametrize("plugins, command", [
+    (["jax-cuda12-plugin", "jax-cuda12-pjrt"], 'pip install -U "jax[cuda12]>=0.12.1"'),
+    (["jax-cuda13-plugin", "jax-cuda13-pjrt"], 'pip install -U "jax[cuda13]>=0.12.1"'),
+    (["jax-rocm7-plugin", "jax-rocm7-pjrt"], 'pip install -U "jax[rocm7-local]>=0.12.1"'),
+    (["jax_cuda13_plugin", None], 'pip install -U "jax[cuda13]>=0.12.1"'),
+    (["jax_rocm7_plugin"], 'pip install -U "jax[rocm7-local]>=0.12.1"'),
+], ids=["cuda12", "cuda13", "rocm", "cuda13-underscore", "rocm-underscore"])
+def test_jax_011_gpu_message_states_the_defects_and_the_command(monkeypatch, plugins, command):
+    """The notice names what is wrong, what is not, and the upgrade for the installed GPU plugin."""
+    import types
+
+    dists = [types.SimpleNamespace(metadata={"Name": name}) for name in ["jax", "jaxlib", *plugins]]
+    monkeypatch.setattr(_compat.importlib_metadata, "distributions", lambda: iter(dists))
+    _compat._jax_011_gpu_message.cache_clear()
+    message = _compat._jax_011_gpu_message()
+    _compat._jax_011_gpu_message.cache_clear()
+    for fact in ("jax.linearize", "1.2% off in value", "8.7% in its Jacobian",
+                 "gradients through free-boundary and implicit solves",
+                 "forward solves, jax.jvp and jax.jacfwd agreed with the CPU",
+                 "Pallas kernel error on NVIDIA GPUs older than Hopper", "JAX 0.12.1 or later"):
+        assert fact in message
+    assert message.endswith(command)
+    assert message.count("pip install") == 1
 
 
 @pytest.mark.parametrize("version, platform, direct", [
@@ -1169,7 +1194,7 @@ def test_linearize_workaround_preserves_primal_and_tangent(monkeypatch, capsys, 
     monkeypatch.setattr("vmex.core.errors._NOTICED", set())
     primal, push = _compat._linearize_with_gpu_workaround(fun, point, device=platform)
     out = capsys.readouterr().out
-    assert ("JAX 0.11 on a GPU" in out) is direct and len(recwarn) == 0
+    assert ("JAX 0.11 GPU builds" in out) is direct and len(recwarn) == 0
     np.testing.assert_array_equal(primal, [4.0, 9.0])
     np.testing.assert_array_equal(jax.jit(push)(direction), [16.0, 30.0])
     assert bool(calls) is (not direct)

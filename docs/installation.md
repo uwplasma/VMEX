@@ -161,8 +161,9 @@ resolve an older JAX whose accelerator extras differ; confirm with
 On a GPU use JAX 0.12.1 or newer: JAX 0.11 returns wrong `jax.linearize` values
 for jitted programs and, on GPUs older than Hopper, stops the free-boundary
 gradient with a Pallas kernel error. Upgrade with
-`pip install -U "jax[cuda13]>=0.12.1"`; VMEX warns once when it compiles for a
-GPU under JAX 0.11.
+`pip install -U "jax[cuda13]>=0.12.1"`, or `"jax[rocm7-local]>=0.12.1"` on a
+system with ROCm 7 installed. VMEX warns once when it compiles for a GPU under
+JAX 0.11.
 
 ### Windows with WSL2 and NVIDIA GPUs
 

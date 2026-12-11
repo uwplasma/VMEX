@@ -379,7 +379,7 @@ def test_device_report_warns_for_jax_011_gpu(monkeypatch):
     )
     cpu = jax.local_devices(backend="cpu")[0]
     monkeypatch.setattr("solvax.available_memory", lambda device: 0)
-    warning = f"WARNING: {_compat._JAX_011_GPU}"
+    warning = f"WARNING: {_compat._jax_011_gpu_message()}"
     for version, devices, expected in (
         ("0.11.1", [cpu], False),
         ("0.11.1", [gpu, cpu], True),
