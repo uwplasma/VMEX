@@ -245,8 +245,9 @@ def make_agni_map(
         Optional mass-density weight of AGNI's kinetic energy as a function of
         the normalized toroidal flux ``s``, for example ``n_e(s) / n_e(0)``.
         It is evaluated once on the radial nodes and must be finite and
-        positive there. The density scales the growth rate, not its sign, so
-        it does not move the marginal point. ``None`` keeps a uniform density.
+        positive there. It weights the kinetic energy only, so it changes the
+        size of an unstable growth rate but not the marginal point, where the
+        potential energy changes sign. ``None`` keeps a uniform density.
 
     Returns
     -------
