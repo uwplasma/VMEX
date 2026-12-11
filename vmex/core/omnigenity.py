@@ -74,7 +74,7 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
-from .boozer_tables import boozer_input_tables, high_order_boozer_input_tables
+from .boozer_tables import _grid_modes, boozer_input_tables, high_order_boozer_input_tables
 from .solver import SolverRuntime, SpectralState
 from .statephysics import _as_1d
 
@@ -148,6 +148,19 @@ _BOOZER_GEOMETRY = ("rmnc_b", "rmns_b", "zmnc_b", "zmns_b", "pmnc_b", "pmns_b",
                     "gmnc_b", "gmns_b")
 
 
+@jax.jit
+def _spectrum_tables(state, rt, rows):
+    keys = ("rmnc", "zmns", "lmns", "bmnc", "bsubumnc", "bsubvmnc", "iota", "G", "I")
+    if rt.setup.lasym:
+        keys += ("rmns", "zmnc", "lmnc", "bmns", "bsubumns", "bsubvmns")
+
+    def row_tables(row):
+        tables = boozer_input_tables(state, rt, row)
+        return {key: tables[key] for key in keys}
+
+    return jax.vmap(row_tables)(rows)
+
+
 def _boozer_kernel_state(state, rt, *, rows, s_half, mboz, nboz, oversample,
                          geometry=False):
     """State tables through booz_xform_jax's validated full transform.
@@ -163,17 +176,8 @@ def _boozer_kernel_state(state, rt, *, rows, s_half, mboz, nboz, oversample,
     )
 
     lasym = bool(rt.setup.lasym)
-    # One traced pass over the rows: the field chain does not depend on the
-    # row, so it is built once instead of once per surface.
-    def row_tables(row):
-        table = boozer_input_tables(state, rt, row)
-        fields = {k: v for k, v in table.items() if k not in ("xm", "xn")}
-        return fields, table["xm"], table["xn"]
-
-    # xm, xn are static mode lists (identical for every row): out_axes=None.
-    tables, xm, xn = jax.vmap(row_tables, out_axes=(0, None, None))(jnp.asarray(rows))
-    stack = tables.__getitem__
-    xm, xn = np.asarray(xm), np.asarray(xn)
+    stack = _spectrum_tables(state, rt, jnp.asarray(rows)).__getitem__
+    xm, xn = _grid_modes(rt.resolution)
     # An axisymmetric state (no toroidal input harmonics) has exactly no
     # n != 0 Boozer content -- the Boozer relabelling of an axisymmetric
     # field is axisymmetric -- so drop the toroidal band outright: tokamak
