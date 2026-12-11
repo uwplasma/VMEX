@@ -2058,9 +2058,19 @@ def _block_bands(cfg: ImplicitConfig, params: ImplicitParams,
         _pin_concrete(cfg, tree)
         for tree in (frozen if z is None else z, params, frozen, dof_mask)))
     key = _params_key(params)
-    # Host arithmetic: an eager jnp op here would add compiled programs.
-    zp = np.concatenate([np.ravel(np.asarray(a) * np.asarray(m)) for a, m in zip(
-        jax.tree.leaves(arguments[0]), jax.tree.leaves(arguments[3]))])
+    # The iterate as P sees it: a refinement passes P(z) and the Jacobian the
+    # raw state, which differ by the frozen m=1 antisymmetric part.  Host
+    # arithmetic: an eager jnp op here would add compiled programs.
+    parts = {name: np.asarray(getattr(arguments[0], name)) * np.asarray(getattr(dof_mask, name))
+             for name in _STATE_FIELDS}
+    if cfg.lconm1 and int(cfg.resolution.ntor) > 0:
+        pos, neg = _m1_pair_columns(cfg)
+        v = parts["Z_sin"]
+        v[:, pos] = v[:, neg] = 0.5 * (v[:, pos] + v[:, neg])
+        if cfg.resolution.lasym:
+            v = parts["Z_cos"]
+            v[:, pos], v[:, neg] = 0.5 * (v[:, pos] - v[:, neg]), 0.5 * (v[:, neg] - v[:, pos])
+    zp = np.concatenate([np.ravel(parts[name]) for name in _STATE_FIELDS])
     hit = _LAST_BANDS.get(cfg)
     if z is None and hit is not None and hit[0] == key and (
             np.linalg.norm(zp - hit[1]) <= _BANDS_REUSE_TOL * np.linalg.norm(zp)):
