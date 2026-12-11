@@ -1236,8 +1236,6 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
 
     # A zero-step warm prediction must reproduce the Jacobian's refined
     # equilibrium, including the correction to the solver's iterate.
-    from vmex.core import implicit as implicit_module
-
     predicted = []
     host_solve_status = implicit_module._host_solve_and_mask_status
 
