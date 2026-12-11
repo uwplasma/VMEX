@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -66,6 +67,70 @@ def test_ci_scope_narrows_lanes_only_for_attributable_changes() -> None:
     )
     # Prose alongside package code keeps the full matrix.
     assert ci_scope.needed_lanes(["vmex/core/solver.py", "README.md"]) is None
+
+
+def test_ci_scope_attributes_package_changes_to_the_lanes_that_execute_them() -> None:
+    """A changed function needs the lanes that ran its body on main; doubt keeps every lane."""
+    before = "X = 1\n\n\ndef f():\n    return 1\n\n\ndef g():\n    return 2\n"
+    changed_f = before.replace("return 1", "return 3")
+    assert ci_scope.touched_functions(before, changed_f) == {"f"}
+    assert ci_scope.touched_functions(before, before + "\n\ndef h():\n    return 4\n") == set()
+    assert ci_scope.touched_functions(before, before.replace("X = 1", "X = 2")) == {ci_scope.MODULE}
+    assert ci_scope.touched_functions(before, before.replace("    return 1", "    # why\n    return 1")) == set()
+    assert ci_scope.touched_functions(None, before) == set()
+
+    # Lane a ran the body of f (line 5), lane b that of g (line 9), lane c neither.
+    executed = {"a": {"vmex/m.py": {1, 4, 5}}, "b": {"vmex/m.py": {1, 8, 9}}, "c": {}}
+
+    def lanes(after, path="vmex/m.py", main=before):
+        return ci_scope.package_lanes({path: (before, after)}, executed, lambda _: main)
+
+    assert lanes(changed_f) == {"a"}
+    assert lanes(before.replace("return 2", "return 5")) == {"b"}
+    assert lanes(before.replace("X = 1", "X = 2")) == {"a", "b"}
+    assert lanes(changed_f, path="vmex/other.py") == set(), "no parity lane imports it"
+    assert lanes(changed_f, path="vmex/core/solver.py") is None, "the solver core keeps every lane"
+    assert lanes(changed_f, main="X = 1\n") is None, "main does not have f yet"
+
+    entries = [
+        {"lane": "a", "selector": "pr-parity-a1"},
+        {"lane": "b", "selector": "pr-parity-c2"},
+        {"lane": "c", "selector": "pr-parity-c1"},
+    ]
+
+    def select(paths, picked=frozenset({"a"})):
+        return ci_scope.select_lanes(paths, entries, package=lambda _: picked)
+
+    assert select(["vmex/m.py"]) == entries[:1]
+    assert select(["vmex/m.py", "tests/test_agni.py"]) == [entries[0], entries[2]]
+    assert select(["vmex/m.py", "pyproject.toml"]) == entries
+    assert select(["vmex/m.py"], picked=None) == entries
+    # Coverage omits the optional-extra drivers; the tests that name one own it
+    # (test_agni.py runs in pr-parity-c1).
+    driver = select(["vmex/core/agni.py"])
+    assert entries[2] in driver and entries[0] not in driver
+
+
+def test_ci_scope_reads_main_coverage_and_keeps_unmeasured_lanes(tmp_path, monkeypatch, capsys) -> None:
+    from coverage import CoverageData
+
+    data = CoverageData(basename=str(tmp_path / "coverage.parity-x"))
+    data.add_lines({"vmex/core/cli.py": [1]})
+    data.write()
+    entries = json.dumps([{"lane": "x", "selector": "pr-parity-c2"}, {"lane": "y", "selector": "pr-parity-c1"}])
+    monkeypatch.setattr(sys, "stdin", type("Stdin", (), {"buffer": io.BytesIO(b"vmex/core/cli.py")})())
+    args = ["--matrix", entries, "--coverage", str(tmp_path), "--measured-at", "HEAD", "--base", "HEAD"]
+    assert ci_scope.main(args) == 0
+    # cli.py is unchanged against HEAD, so only the lane without coverage runs.
+    assert 'matrix=[{"lane":"y"' in capsys.readouterr().out
+
+
+def test_ci_workflow_gates_pull_requests_on_parity_lanes_and_changed_lines() -> None:
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    parity = ci.split("\n  parity:\n", 1)[1].split("\n  device:\n", 1)[0]
+    assert "pull_request" not in parity.split("runs-on:", 1)[0]
+    assert "--measured-at" in ci and "actions: read" in ci
+    assert '.["changed-coverage"].result == "success"' in ci
 
 
 def test_ci_scope_skips_only_documentation_and_rendered_media() -> None:
