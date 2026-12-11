@@ -181,9 +181,13 @@ jobs:
           python -c "import simsopt"
       - name: Fetch reference assets
         run: python tools/fetch_assets.py --bundle reference-nc
+      # The parity lanes install the turbulence, neoclassical and stability
+      # extras with AGNI, ESSOS and virtual-casing-jax and run every other test
+      # of these modules on each push to main, so this step runs only the
+      # tests that need alfvex, jaxopt/optax or simsopt.
       - name: Run integration contracts
         run: |
-          FILES="$(python tools/test_manifest.py select optional)"
+          FILES="$(python tools/test_manifest.py select nightly-optional)"
           pytest -q -n 2 -m "not full and not weekly" $FILES --durations=10 \
             --vmex-report=test-report-optional.json
       # Global stability: the vacuum and continuum verdicts, AGNI's DSHAPE

@@ -108,8 +108,8 @@ def validate(nodes: list[str]) -> list[str]:
 
     node_set = set(nodes)
     for lane, selectors in data.get("selectors", {}).items():
-        if not lane.startswith(("pr-", "weekly-")):
-            errors.append(f"selector lane must be pr-* or weekly-*: {lane}")
+        if not lane.startswith(("pr-", "nightly-", "weekly-")):
+            errors.append(f"selector lane must be pr-*, nightly-* or weekly-*: {lane}")
         for selector in selectors:
             if "::" in selector:
                 collected = selector in node_set
