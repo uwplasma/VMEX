@@ -106,7 +106,7 @@ the default.
   - `vmex_mrx_comparison.py`, relax the 2.5 % beta QA equilibrium with
     [MRX](https://github.com/ToBlick/mrx) (install the source revision in
     `vmex_mrx_comparison.py`), which does not
-    assume nested surfaces, and compare Poincare sections, iota, the toroidal
+    assume nested surfaces, and compares Poincare sections, iota, the toroidal
     current, and the pressure with VMEX at ns = 65. Without MRX it exits after
     printing the install command.
   - `vmex_fixed_free_boundary_comparison.py` *(preview)*, compare a parent
@@ -245,6 +245,11 @@ the default.
 - `optimization/QA_maxJ_continuation.py` and `QI_maxJ_continuation.py` walk the
   constructed maximum-J target into the resolved certificate; the QA script
   states where maximum-J and quasisymmetry conflict near the axis.
+- `optimization/QI_objective_comparison.py` runs one short optimization from the
+  nfp = 3 QI seed with each of the constructed-QI residual, the smooth QI proxy
+  and the constructed-well J-invariance plus maximum-J residual, and prints cold
+  and warm timings, the Jacobian against finite differences and a common-grid
+  score. The variants and weights are in `QI_objective_comparison.toml`.
 - `optimization/omnigenity_epsilon_gammac_maxj.py` refines the finite-beta QA
   with one seed-normalized scalar objective, quasisymmetry ratio (effective
   ripple proxy), the differentiable `GammaC` proxy, and the

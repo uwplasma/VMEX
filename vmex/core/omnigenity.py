@@ -53,8 +53,8 @@ Two pieces:
    QI optimization and resolved reporting.
 
 :func:`j_invariant_qi_maxj_residual_from_boozer` provides the
-constructed-well J-invariant QI/max-J surrogate used by NEOPAX, retaining
-its normalization separately from the fixed-physical-pitch objectives.
+constructed-well J-invariant QI/max-J surrogate, with a normalization kept
+separate from the fixed-physical-pitch objectives.
 
 Scope notes
 -----------
@@ -607,240 +607,149 @@ def omnigenity_residual(
 
 
 # ---------------------------------------------------------------------------
-# Constructed-well J-invariant QI/max-J surrogate
+# Constructed-well J-invariant QI / max-J surrogate
 # ---------------------------------------------------------------------------
 
 
-def _soft_min_idx(values, beta: float = 50.0):
-    values = jnp.asarray(values, dtype=jnp.float64)
-    weights = jax.nn.softmax(-jnp.asarray(beta, dtype=values.dtype) * values)
+def _soft_argmin(values, beta=50.0):
+    """Differentiable index of the minimum of a 1-D array."""
+    weights = jax.nn.softmax(-beta * values)
     return jnp.sum(jnp.arange(values.shape[0], dtype=values.dtype) * weights)
 
 
 def _cummin(values):
-    values = jnp.asarray(values, dtype=jnp.float64)
     return jax.lax.associative_scan(jnp.minimum, values)
 
 
-def _smooth_signed_sqrt(values, eps: float = 1.0e-9):
-    values = jnp.asarray(values, dtype=jnp.float64)
-    eps_arr = jnp.asarray(eps, dtype=values.dtype)
-    abs_smooth = jnp.sqrt(values * values + eps_arr * eps_arr)
-    return values / jnp.sqrt(abs_smooth + eps_arr)
+def _signed_sqrt(values, eps=1.0e-9):
+    """``sign(x) sqrt(|x|)`` with a finite slope at zero."""
+    return values / jnp.sqrt(jnp.sqrt(values * values + eps * eps) + eps)
 
 
-def _smooth_positive_sqrt(values, eps: float = 1.0e-10):
-    values = jnp.asarray(values, dtype=jnp.float64)
-    eps_arr = jnp.asarray(eps, dtype=values.dtype)
-    positive = jnp.maximum(values, 0.0)
-    # Finite derivative at zero, while staying close to sqrt(max(values, 0)).
-    return jnp.sqrt(positive + eps_arr) - jnp.sqrt(eps_arr)
+def _positive_sqrt(values, eps=1.0e-10):
+    """``sqrt(max(x, 0))`` with a finite slope at zero."""
+    return jnp.sqrt(jnp.maximum(values, 0.0) + eps) - jnp.sqrt(eps)
 
 
 def _clipped_sqrt(values):
-    """Square root with a zero subgradient at the clipped boundary."""
+    """Square root that is zero, with a zero derivative, where ``values <= 0``."""
     inactive = values <= 0.0
     return jnp.where(inactive, 0.0, jnp.sqrt(jnp.where(inactive, 1.0, values)))
 
 
-def _smooth_abs_power(values, exponent: float, eps: float = 1.0e-12):
-    """Differentiable surrogate for ``|x|**p`` that stays finite at zero."""
-
-    values = jnp.asarray(values, dtype=jnp.float64)
-    eps_arr = jnp.asarray(eps, dtype=values.dtype)
-    return jnp.power(values * values + eps_arr * eps_arr, 0.5 * float(exponent))
+def _smooth_abs_power(values, exponent, eps=1.0e-12):
+    """``|x|**p`` with a finite derivative at zero."""
+    return jnp.power(values * values + eps * eps, 0.5 * exponent)
 
 
-def _periodic_angle_distance(alpha_a, alpha_b):
-    """Shortest periodic distance on the 2π circle."""
-
-    two_pi = jnp.asarray(2.0 * jnp.pi, dtype=jnp.result_type(alpha_a, alpha_b))
-    delta = jnp.abs(alpha_a - alpha_b)
-    return jnp.minimum(delta, two_pi - delta)
+def _periodic_angle_distance(a, b):
+    """Shortest distance between two angles on the circle of length ``2 pi``."""
+    delta = jnp.abs(a - b)
+    return jnp.minimum(delta, 2.0 * jnp.pi - delta)
 
 
-def _apply_smooth_goodman_transform(b_line, phi_coords):
-    """Smooth squash/stretch surrogate of the Goodman constructed-QI well."""
+def _squash_branch(b_line, mask, indices, side):
+    """Peak height and monotone (squashed) profile of one side of the well.
 
-    b_line = jnp.asarray(b_line, dtype=jnp.float64)
-    phi_coords = jnp.asarray(phi_coords, dtype=jnp.float64)
-    n = int(b_line.shape[0])
-    indices = jnp.arange(n, dtype=b_line.dtype)
-    s_indmin = _soft_min_idx(b_line)
-    split_beta = jnp.asarray(10.0, dtype=b_line.dtype)
-    peak_beta = jnp.asarray(120.0, dtype=b_line.dtype)
-    cap_beta = jnp.asarray(35.0, dtype=b_line.dtype)
-    mask_l = jax.nn.sigmoid(split_beta * (s_indmin - indices))
+    The branch is flattened beyond its soft-selected peak and then replaced by
+    its running minimum taken away from the well bottom (``side = -1`` for the
+    left branch, ``+1`` for the right one).
+    """
+    weights = jax.nn.softmax(120.0 * (b_line - 10.0 * (1.0 - mask)))
+    peak_value = jnp.sum(weights * b_line)
+    peak_index = jnp.sum(weights * indices)
+    flat = jax.nn.sigmoid(35.0 * side * (indices - peak_index))
+    base = flat * peak_value + (1.0 - flat) * b_line
+    squashed = _cummin(base) if side < 0 else jnp.flip(_cummin(jnp.flip(base)))
+    return peak_value, squashed
+
+
+def _smooth_goodman_well(b_line, phi):
+    """Smooth squash-and-stretch surrogate of the Goodman constructed QI well.
+
+    ``b_line`` is ``|B|`` along one field line normalized to ``[0, 1]``.
+    """
+    indices = jnp.arange(b_line.shape[0], dtype=b_line.dtype)
+    i_min = _soft_argmin(b_line)
+    mask_l = jax.nn.sigmoid(10.0 * (i_min - indices))
     mask_r = 1.0 - mask_l
+    _, left = _squash_branch(b_line, mask_l, indices, -1)
+    peak_r, right = _squash_branch(b_line, mask_r, indices, +1)
 
-    # Left branch: mirror the reference logic by identifying the LHS peak,
-    # flattening before it, then squashing toward the minimum.
-    lhs_gate = jax.nn.sigmoid(split_beta * (s_indmin - indices))
-    lhs_penalty = jnp.asarray(10.0, dtype=b_line.dtype) * (1.0 - lhs_gate)
-    lhs_weights = jax.nn.softmax(peak_beta * (b_line - lhs_penalty))
-    lhs_peak_val = jnp.sum(lhs_weights * b_line)
-    lhs_peak_idx = jnp.sum(lhs_weights * indices)
-    before_peak = jax.nn.sigmoid(cap_beta * (lhs_peak_idx - indices))
-    bl_base = before_peak * lhs_peak_val + (1.0 - before_peak) * b_line
-    bl_sq = _cummin(bl_base)
+    b_min = jnp.interp(i_min, indices, b_line)
+    phi_mid = jnp.interp(i_min, indices, phi)
+    x_l = (phi - phi[0]) / (phi_mid - phi[0] + 1.0e-10)
+    x_r = (phi - phi_mid) / (phi[-1] - phi_mid + 1.0e-10)
+    shape_l = (jnp.cos(2.0 * jnp.pi * x_l) + 1.0) / 2.0
+    shape_r = (jnp.cos(2.0 * jnp.pi * x_r) + 1.0) / 2.0
+    stretch_l = jnp.where(x_l < 0.5, (1.0 - left) * shape_l**50.0, -b_min * shape_l**15.0)
+    stretch_r = jnp.where(x_r < 0.5, -b_min * shape_r**15.0, (1.0 - peak_r) * shape_r**50.0)
+    out = jnp.clip(mask_l * (left + stretch_l) + mask_r * (right + stretch_r), 0.0, 1.0)
 
-    # Right branch: build a smoother analogue of the reference logic:
-    # isolate the RHS of the well, locate its peak, flatten only after that
-    # peak, then squash from right-to-left with a reverse cumulative minimum.
-    rhs_gate = jax.nn.sigmoid(split_beta * (indices - s_indmin))
-    rhs_penalty = jnp.asarray(10.0, dtype=b_line.dtype) * (1.0 - rhs_gate)
-    rhs_weights = jax.nn.softmax(peak_beta * (b_line - rhs_penalty))
-    rhs_peak_val = jnp.sum(rhs_weights * b_line)
-    rhs_peak_idx = jnp.sum(rhs_weights * indices)
-    after_peak = jax.nn.sigmoid(cap_beta * (indices - rhs_peak_idx))
-    br_base = after_peak * rhs_peak_val + (1.0 - after_peak) * b_line
-    br_sq = jnp.flip(_cummin(jnp.flip(br_base)))
-
-    pmax = jnp.asarray(50.0, dtype=b_line.dtype)
-    pmin = jnp.asarray(15.0, dtype=b_line.dtype)
-    b_min_val = jnp.interp(s_indmin, indices, b_line)
-    phi_mid = jnp.interp(s_indmin, indices, phi_coords)
-    phi_start = phi_coords[0]
-    phi_end = phi_coords[-1]
-    x1_l = (phi_coords - phi_start) / (phi_mid - phi_start + 1.0e-10)
-    x1_r = (phi_coords - phi_mid) / (phi_end - phi_mid + 1.0e-10)
-    shape_l = (jnp.cos(2.0 * jnp.pi * x1_l) + 1.0) / 2.0
-    shape_r = (jnp.cos(2.0 * jnp.pi * x1_r) + 1.0) / 2.0
-    f_l = jnp.where(
-        x1_l < 0.5,
-        (1.0 - bl_sq) * (shape_l**pmax),
-        (-b_min_val) * (shape_l**pmin),
-    )
-    f_r = jnp.where(
-        x1_r < 0.5,
-        (-b_min_val) * (shape_r**pmin),
-        (1.0 - rhs_peak_val) * (shape_r**pmax),
-    )
-    out = mask_l * (bl_sq + f_l) + mask_r * (br_sq + f_r)
-    out = jnp.clip(out, 0.0, 1.0)
-    x_edge = (phi_coords - phi_start) / (phi_end - phi_start + 1.0e-10)
-    edge_beta = jnp.asarray(120.0, dtype=b_line.dtype)
-    edge_width = jnp.asarray(0.015, dtype=b_line.dtype)
-    left_edge = jax.nn.sigmoid(edge_beta * (edge_width - x_edge))
-    right_edge = jax.nn.sigmoid(edge_beta * (x_edge - (1.0 - edge_width)))
-    edge_blend = left_edge + right_edge - left_edge * right_edge
-    out = (1.0 - edge_blend) * out + edge_blend
-    return out
+    # Pin both field-period ends to the maximum.
+    x = (phi - phi[0]) / (phi[-1] - phi[0] + 1.0e-10)
+    end_l = jax.nn.sigmoid(120.0 * (0.015 - x))
+    end_r = jax.nn.sigmoid(120.0 * (x - 0.985))
+    ends = end_l + end_r - end_l * end_r
+    return (1.0 - ends) * out + ends
 
 
-def _branch_crossings(phi_coords, b_line, bj_level):
-    """Smooth inverse-branch evaluation for ``B(phi)=Bj`` crossings."""
+def _branch_crossings(phi, b_line, level):
+    """Smooth ``phi`` of the two ``B(phi) = level`` crossings around the well."""
+    indices = jnp.arange(b_line.shape[0], dtype=b_line.dtype)
+    i_min = _soft_argmin(b_line)
+    mask_l = jax.nn.sigmoid(10.0 * (i_min - indices))
+    scale = jnp.maximum(5.0e-3 * jnp.max(jnp.abs(b_line)), 1.0e-6)
 
-    phi_coords = jnp.asarray(phi_coords, dtype=jnp.float64)
-    b_line = jnp.asarray(b_line, dtype=jnp.float64)
-    bj_level = jnp.asarray(bj_level, dtype=jnp.float64)
-    indices = jnp.arange(b_line.shape[0], dtype=jnp.float64)
-    s_indmin = _soft_min_idx(b_line)
-    branch_beta = jnp.asarray(10.0, dtype=b_line.dtype)
-    left_mask = jax.nn.sigmoid(branch_beta * (s_indmin - indices))
-    right_mask = 1.0 - left_mask
+    def invert(phi_b, b_b, mask):
+        db = b_b[1:] - b_b[:-1]
+        lo, hi = jnp.minimum(b_b[1:], b_b[:-1]), jnp.maximum(b_b[1:], b_b[:-1])
+        # B rises away from the minimum on both oriented branches.
+        valid = (mask[:-1] * mask[1:] * jax.nn.sigmoid(60.0 * db / scale)
+                 * jax.nn.sigmoid(40.0 * (level - lo) / scale)
+                 * jax.nn.sigmoid(40.0 * (hi - level) / scale)
+                 * jnp.tanh(jnp.abs(db) / scale) ** 2 + 1.0e-14)
+        t = jnp.clip((level - b_b[:-1]) / (db + 1.0e-12), 0.0, 1.0)
+        return jnp.sum(valid * (phi_b[:-1] + t * (phi_b[1:] - phi_b[:-1]))) / jnp.sum(valid)
 
-    def _invert_branch(phi_branch, b_branch, branch_mask):
-        phi0 = phi_branch[:-1]
-        phi1 = phi_branch[1:]
-        b0 = b_branch[:-1]
-        b1 = b_branch[1:]
-        m0 = branch_mask[:-1]
-        m1 = branch_mask[1:]
-        db = b1 - b0
-        scale = jnp.maximum(5.0e-3 * jnp.max(jnp.abs(b_branch)), 1.0e-6)
-
-        # On both oriented branches, B should increase as we move away from the minimum.
-        mono_gate = jax.nn.sigmoid(60.0 * db / scale)
-        lo = jnp.minimum(b0, b1)
-        hi = jnp.maximum(b0, b1)
-        between_gate = jax.nn.sigmoid(40.0 * (bj_level - lo) / scale) * jax.nn.sigmoid(
-            40.0 * (hi - bj_level) / scale
-        )
-        slope_gate = jnp.tanh(jnp.abs(db) / scale) ** 2
-        branch_gate = m0 * m1
-        valid = branch_gate * mono_gate * between_gate * slope_gate + 1.0e-14
-
-        t_raw = (bj_level - b0) / (db + 1.0e-12)
-        t = jnp.clip(t_raw, 0.0, 1.0)
-        phi_seg = phi0 + t * (phi1 - phi0)
-        return jnp.sum(valid * phi_seg) / jnp.sum(valid)
-
-    phi_min = jnp.interp(s_indmin, indices, phi_coords)
-    phi_lo = _invert_branch(jnp.flip(phi_coords), jnp.flip(b_line), jnp.flip(left_mask))
-    phi_hi = _invert_branch(phi_coords, b_line, right_mask)
-    # Match the normalized reference ``GetBranches(..., Bmax=1, Bmin=0)``.
-    endpoint_beta = jnp.asarray(250.0, dtype=b_line.dtype)
-    endpoint_width = jnp.asarray(0.01, dtype=b_line.dtype)
-    low_blend = jax.nn.sigmoid(endpoint_beta * (endpoint_width - bj_level))
-    high_blend = jax.nn.sigmoid(endpoint_beta * (bj_level - (1.0 - endpoint_width)))
-    phi_lo = (1.0 - low_blend) * phi_lo + low_blend * phi_min
-    phi_hi = (1.0 - low_blend) * phi_hi + low_blend * phi_min
-    phi_lo = (1.0 - high_blend) * phi_lo + high_blend * phi_coords[0]
-    phi_hi = (1.0 - high_blend) * phi_hi + high_blend * phi_coords[-1]
+    phi_min = jnp.interp(i_min, indices, phi)
+    phi_lo = invert(jnp.flip(phi), jnp.flip(b_line), jnp.flip(mask_l))
+    phi_hi = invert(phi, b_line, 1.0 - mask_l)
+    # Collapse onto the well bottom at level 0 and onto the period ends at level 1.
+    low = jax.nn.sigmoid(250.0 * (0.01 - level))
+    high = jax.nn.sigmoid(250.0 * (level - 0.99))
+    phi_lo = (1.0 - high) * ((1.0 - low) * phi_lo + low * phi_min) + high * phi[0]
+    phi_hi = (1.0 - high) * ((1.0 - low) * phi_hi + low * phi_min) + high * phi[-1]
     return phi_lo, phi_hi
 
 
-def _compute_j_pair(phi_coords, b_input, b_target, bj_levels, gi_value, *, nphi_int: int = 128):
-    """Return ``(J_input, J_constructed)`` on the requested bounce levels."""
-
-    b_input = jnp.asarray(b_input, dtype=jnp.float64)
-    b_target = jnp.asarray(b_target, dtype=jnp.float64)
-    phi_coords = jnp.asarray(phi_coords, dtype=jnp.float64)
-    bj_levels = jnp.asarray(bj_levels, dtype=jnp.float64)
-    gi_value = jnp.asarray(gi_value, dtype=jnp.float64)
-
-    bmin = jnp.min(b_target)
-    bmax = jnp.max(b_target)
-    scale = jnp.maximum(bmax - bmin, 1.0e-12)
-    b_target_norm = (b_target - bmin) / scale
-    bj_norm = (bj_levels - bmin) / scale
-
-    p1, p2 = jax.vmap(lambda bj: _branch_crossings(phi_coords, b_target_norm, bj))(bj_norm)
+def _compute_j_pair(phi, b_input, b_target, levels, gi, *, nphi_int=128):
+    """Return ``(J_input, J_constructed)`` at the bounce ``levels`` ``|B| = B_j``."""
+    b_min, b_max = jnp.min(b_target), jnp.max(b_target)
+    scale = jnp.maximum(b_max - b_min, 1.0e-12)
+    p1, p2 = jax.vmap(
+        lambda level: _branch_crossings(phi, (b_target - b_min) / scale, level)
+    )((levels - b_min) / scale)
 
     t = jnp.linspace(0.0, 1.0, int(nphi_int), dtype=b_target.dtype)
-    phi_grid = p1[:, None] + t[None, :] * (p2 - p1)[:, None]
-    bi_g = jnp.interp(phi_grid, phi_coords, b_input)
-    bc_g = jnp.interp(phi_grid, phi_coords, b_target)
-    bi_safe = jnp.maximum(bi_g, 1.0e-9)
-    bj_v = jnp.maximum(bj_levels[:, None], 1.0e-9)
-    metric_factor = gi_value / bi_safe
-
-    res_i = 1.0 - bi_g / bj_v
-    res_c = 1.0 - bc_g / bj_v
-    vi_g = _smooth_signed_sqrt(res_i)
-    vc_g = _smooth_positive_sqrt(res_c)
-
-    ji = jnp.trapezoid(vi_g * metric_factor, x=phi_grid, axis=1)
-    jc = jnp.trapezoid(vc_g * metric_factor, x=phi_grid, axis=1)
-    return ji, jc
+    grid = p1[:, None] + t[None, :] * (p2 - p1)[:, None]
+    b_in = jnp.maximum(jnp.interp(grid, phi, b_input), 1.0e-9)
+    b_con = jnp.interp(grid, phi, b_target)
+    level = jnp.maximum(levels[:, None], 1.0e-9)
+    jacobian = gi / b_in
+    j_in = jnp.trapezoid(_signed_sqrt(1.0 - b_in / level) * jacobian, x=grid, axis=1)
+    j_con = jnp.trapezoid(_positive_sqrt(1.0 - b_con / level) * jacobian, x=grid, axis=1)
+    return j_in, j_con
 
 
-def _synthesize_boozer_field_lines(
-    *,
-    bmnc_b,
-    xm_b,
-    xn_b,
-    iota_b,
-    nfp: int,
-    nphi: int,
-    nalpha: int,
-):
-    """Synthesize ``|B|`` along Boozer field lines over one field period."""
-
-    bmnc_b = jnp.asarray(bmnc_b, dtype=jnp.float64)
-    xm_b = jnp.asarray(np.asarray(xm_b, dtype=float))
-    xn_b = jnp.asarray(np.asarray(xn_b, dtype=float))
-    iota_b = jnp.atleast_1d(jnp.asarray(iota_b, dtype=jnp.float64))
-    dtype = bmnc_b.dtype
-
-    period = 2.0 * np.pi / float(nfp)
-    phi = jnp.linspace(0.0, period, int(nphi), endpoint=True, dtype=dtype)
-    alpha = jnp.linspace(0.0, 2.0 * jnp.pi, int(nalpha), endpoint=False, dtype=dtype)
+def _boozer_field_lines(bmnc_b, xm_b, xn_b, iota_b, nfp, nphi, nalpha):
+    """``|B|`` on ``(surface, alpha, phi)`` over one field period, and ``phi``, ``alpha``."""
+    xm_b, xn_b = jnp.asarray(xm_b, dtype=float), jnp.asarray(xn_b, dtype=float)
+    phi = jnp.linspace(0.0, 2.0 * jnp.pi / nfp, nphi, dtype=bmnc_b.dtype)
+    alpha = jnp.linspace(0.0, 2.0 * jnp.pi, nalpha, endpoint=False, dtype=bmnc_b.dtype)
     theta = alpha[None, :, None] + iota_b[:, None, None] * phi[None, None, :]
     angle = theta[..., None] * xm_b - phi[None, None, :, None] * xn_b
-    b = jnp.einsum("sapm,sm->sap", jnp.cos(angle), bmnc_b)
-    return phi, alpha, b
+    return phi, alpha, jnp.einsum("sapm,sm->sap", jnp.cos(angle), bmnc_b)
 
 
 def j_invariant_qi_maxj_residual_from_boozer(
@@ -867,168 +776,108 @@ def j_invariant_qi_maxj_residual_from_boozer(
     maxj_pairing: str = "same_alpha",
     maxj_sigma_alpha: float | None = None,
 ) -> dict[str, Array]:
-    """Shared-J QI/max-J residual blocks from precomputed Boozer spectra.
+    """QI and max-J residual blocks from Boozer spectra, via constructed-well J.
 
-    The QI block raises signed input integrals to ``p_j``. Use a
-    nonnegative integer exponent if an input integral can be negative.
+    On every field line of every surface the bounce integral ``J(B_j)`` of the
+    field is compared with that of its constructed QI well (a smooth Goodman
+    squash-and-stretch of the same line).  The QI block measures the spread of
+    ``J**p_j`` across field lines; the max-J block penalizes
+    ``(J_hi - J_lo) / (ds * mean J) > target_maxj`` between adjacent surfaces,
+    pairing field lines by ``maxj_pairing`` (``"same_alpha"``, ``"all_to_all"``
+    or ``"soft_local"``).  Both blocks are exactly zero, with zero derivatives,
+    when inactive.  The QI block raises signed input integrals to ``p_j``; use
+    a nonnegative integer exponent if an input integral can be negative.
+
+    Returns ``residuals1d`` (the weighted blocks), ``total`` (their squared
+    norm) and per-surface diagnostics.
     """
-
     bmnc_b = jnp.asarray(bmnc_b, dtype=jnp.float64)
-    iota_b = jnp.asarray(iota_b, dtype=jnp.float64)
+    iota_b = jnp.atleast_1d(jnp.asarray(iota_b, dtype=jnp.float64))
     gi_b = jnp.asarray(gi_b, dtype=jnp.float64)
     s_b = jnp.asarray(s_b, dtype=jnp.float64)
     nsurf = int(bmnc_b.shape[0])
     if nsurf == 0:
         raise ValueError("Boozer surfaces must be non-empty")
     if int(nphi) < 8 or int(nalpha) < 2 or int(n_bounce) < 2:
-        raise ValueError("shared-J QI/max-J residual needs nphi >= 8, nalpha >= 2, n_bounce >= 2")
-
+        raise ValueError("constructed-well J residual needs nphi >= 8, nalpha >= 2, n_bounce >= 2")
+    if maxj_pairing not in {"all_to_all", "same_alpha", "soft_local"}:
+        raise ValueError("maxj_pairing must be 'all_to_all', 'same_alpha', or 'soft_local'")
+    if not (include_qi or include_maxj):
+        raise ValueError("At least one of include_qi/include_maxj must be True.")
     w_arr = jnp.ones((nsurf,), dtype=jnp.float64) if weights is None else _as_1d(weights)
     if int(w_arr.shape[0]) != nsurf:
         raise ValueError("weights must have the same length as the Boozer surfaces")
 
-    phi, alpha, b_lines = _synthesize_boozer_field_lines(
-        bmnc_b=bmnc_b,
-        xm_b=xm_b,
-        xn_b=xn_b,
-        iota_b=iota_b,
-        nfp=int(nfp),
-        nphi=int(nphi),
-        nalpha=int(nalpha),
-    )
-    bj_norm = jnp.power(
-        jnp.arange(int(n_bounce), dtype=jnp.float64) / jnp.maximum(int(n_bounce) - 1, 1),
-        float(p_lambda),
-    )
-    if str(maxj_pairing) not in {"all_to_all", "same_alpha", "soft_local"}:
-        raise ValueError("maxj_pairing must be 'all_to_all', 'same_alpha', or 'soft_local'")
-    if maxj_sigma_alpha is None:
-        maxj_sigma_alpha = 2.0 * np.pi / max(int(nalpha), 1)
-    sigma_alpha = max(float(maxj_sigma_alpha), 1.0e-8)
+    phi, alpha, b_lines = _boozer_field_lines(
+        bmnc_b, xm_b, xn_b, iota_b, float(nfp), int(nphi), int(nalpha))
+    levels = (jnp.arange(int(n_bounce), dtype=jnp.float64) / (int(n_bounce) - 1)) ** float(p_lambda)
 
-    def _per_surface(b_surface, gi_surface):
-        def _per_line(b_line):
-            bmin = jnp.min(b_line)
-            bmax = jnp.max(b_line)
-            scale = jnp.maximum(bmax - bmin, 1.0e-10)
-            b_norm = (b_line - bmin) / scale
-            b_target_norm = _apply_smooth_goodman_transform(b_norm, phi)
-            b_target = b_target_norm * scale + bmin
-            bj_phys = bj_norm * scale + bmin
-            return _compute_j_pair(phi, b_line, b_target, bj_phys, gi_surface, nphi_int=int(nphi_int))
+    def j_pair(b_line, gi):
+        b_min = jnp.min(b_line)
+        scale = jnp.maximum(jnp.max(b_line) - b_min, 1.0e-10)
+        well = _smooth_goodman_well((b_line - b_min) / scale, phi)
+        return _compute_j_pair(phi, b_line, well * scale + b_min, levels * scale + b_min, gi,
+                               nphi_int=int(nphi_int))
 
-        ji_all, jc_all = jax.vmap(_per_line)(b_surface)
-        return ji_all, jc_all
+    ji, jc = jax.vmap(lambda b_surf, gi: jax.vmap(lambda b: j_pair(b, gi))(b_surf))(b_lines, gi_b)
+    out = {"phi": phi, "alpha": alpha, "surfaces": s_b, "ji": ji, "jc": jc}
+    blocks = []
 
-    ji_all, jc_all = jax.vmap(_per_surface, in_axes=(0, 0))(b_lines, gi_b)
-
-    residual_blocks: list[jnp.ndarray] = []
-    diagnostics: dict[str, Array] = {
-        "phi": phi,
-        "alpha": alpha,
-        "surfaces": s_b,
-        "ji": ji_all,
-        "jc": jc_all,
-    }
-
-    if bool(include_qi):
-        ji_pow = jnp.power(ji_all, float(p_j))
-        jc_pow = jnp.power(jc_all, float(p_j))
-        nalpha_f = jnp.asarray(float(nalpha), dtype=jnp.float64)
-        sum_ji = jnp.sum(ji_pow, axis=1)
-        sum_jc = jnp.sum(jc_pow, axis=1)
-        sum_ji_sq = jnp.sum(ji_pow * ji_pow, axis=1)
-        sum_jc_sq = jnp.sum(jc_pow * jc_pow, axis=1)
-        qi_pair_sum = nalpha_f * (sum_ji_sq + sum_jc_sq) - 2.0 * sum_ji * sum_jc
-        qi_num = jnp.sum(qi_pair_sum, axis=1)
-        mean_denom = ((jnp.sum(sum_ji + sum_jc, axis=1) / (2.0 * float(n_bounce))) ** 2) + 1.0e-10
-        qi_surface = _clipped_sqrt(qi_num / mean_denom)
+    if include_qi:
+        ji_p, jc_p = jnp.power(ji, float(p_j)), jnp.power(jc, float(p_j))
+        sum_i, sum_c = jnp.sum(ji_p, axis=1), jnp.sum(jc_p, axis=1)
+        pair_sum = (nalpha * (jnp.sum(ji_p**2, axis=1) + jnp.sum(jc_p**2, axis=1))
+                    - 2.0 * sum_i * sum_c)
+        mean_sq = (jnp.sum(sum_i + sum_c, axis=1) / (2.0 * n_bounce)) ** 2 + 1.0e-10
+        qi_surface = _clipped_sqrt(jnp.sum(pair_sum, axis=1) / mean_sq)
         qi_block = float(qi_weight) * jnp.sqrt(w_arr) * qi_surface
-        residual_blocks.append(qi_block)
-        diagnostics["qi_surface"] = qi_surface
-        diagnostics["qi_objective"] = jnp.sum(qi_block * qi_block)
-        diagnostics["ji_pow"] = ji_pow
-        diagnostics["jc_pow"] = jc_pow
+        blocks.append(qi_block)
+        out.update(qi_surface=qi_surface, qi_objective=jnp.sum(qi_block**2), ji_pow=ji_p, jc_pow=jc_p)
     else:
-        diagnostics["qi_surface"] = jnp.zeros((nsurf,), dtype=jnp.float64)
-        diagnostics["qi_objective"] = jnp.asarray(0.0, dtype=jnp.float64)
-        diagnostics["ji_pow"] = jnp.zeros_like(ji_all)
-        diagnostics["jc_pow"] = jnp.zeros_like(jc_all)
+        out.update(qi_surface=jnp.zeros(nsurf), qi_objective=jnp.zeros(()), ji_pow=jnp.zeros(ji.shape),
+                   jc_pow=jnp.zeros(jc.shape))
 
-    if bool(include_maxj):
-        if nsurf < 2:
-            maxj_block = jnp.zeros((0,), dtype=jnp.float64)
-            maxj_surface = jnp.zeros((0,), dtype=jnp.float64)
-            jc_pow_maxj = jnp.zeros_like(jc_all)
-            slope = jnp.zeros((0, 0, 0), dtype=jnp.float64)
-            maxj_pair_weights = jnp.zeros((0, 0), dtype=jnp.float64)
+    npair = max(nsurf - 1, 0)
+    if include_maxj and nsurf >= 2:
+        jc_m = _smooth_abs_power(jc, float(p_j))
+        ds = s_b[1:] - s_b[:-1]
+        ds = jnp.where(jnp.abs(ds) > 0.0, ds, 1.0e-10)
+        sigma = max(float(2.0 * np.pi / nalpha if maxj_sigma_alpha is None else maxj_sigma_alpha), 1.0e-8)
+        if maxj_pairing == "all_to_all":
+            pair_w = jnp.ones((nalpha, nalpha)) / nalpha
+        elif maxj_pairing == "same_alpha":
+            pair_w = jnp.eye(nalpha)
         else:
-            jc_pow_maxj = _smooth_abs_power(jc_all, float(p_j))
-            ds = s_b[1:] - s_b[:-1]
-            ds = jnp.where(jnp.abs(ds) > 0.0, ds, 1.0e-10)
-            # jc_* shape is (surface, alpha, bounce). max-J compares adjacent
-            # surfaces at fixed bounce level, with selectable lower-surface alpha pairing.
-            jc_lo = jc_pow_maxj[:-1, :, 1:]
-            jc_hi = jc_pow_maxj[1:, :, 1:]
-            alpha_arr = jnp.asarray(alpha, dtype=jnp.float64)
-            if str(maxj_pairing) == "all_to_all":
-                alpha_weights = jnp.ones((int(nalpha), int(nalpha)), dtype=jnp.float64) / float(nalpha)
-            elif str(maxj_pairing) == "same_alpha":
-                alpha_weights = jnp.eye(int(nalpha), dtype=jnp.float64)
-            else:
-                alpha_dist = _periodic_angle_distance(alpha_arr[:, None], alpha_arr[None, :])
-                alpha_weights = jax.nn.softmax(
-                    -(alpha_dist * alpha_dist) / (2.0 * sigma_alpha * sigma_alpha), axis=1
-                )
+            dist = _periodic_angle_distance(alpha[:, None], alpha[None, :])
+            pair_w = jax.nn.softmax(-(dist * dist) / (2.0 * sigma * sigma), axis=1)
 
-            def _surface_pair_slope(hi_surface, lo_surface, ds_surface):
-                if str(maxj_pairing) == "soft_local":
-                    hi_pairs = hi_surface[:, :, None]
-                    lo_pairs = jnp.swapaxes(lo_surface, 0, 1)[None, :, :]
-                    pair_slope = (hi_pairs - lo_pairs) / (
-                        ds_surface * (0.5 * (hi_pairs + lo_pairs) + 1.0e-10)
-                    )
-                    pair_violation = jnp.maximum(0.0, pair_slope - float(target_maxj))
-                    weighted_violation_sq = jnp.einsum(
-                        "abl,al->ab", pair_violation * pair_violation, alpha_weights
-                    )
-                    slope_local = jnp.einsum("abl,al->ab", pair_slope, alpha_weights)
-                    return slope_local, _clipped_sqrt(weighted_violation_sq)
+        def pair_slope(hi, lo, step):
+            """Slope of J between adjacent surfaces and its violation of the target."""
+            if maxj_pairing == "soft_local":
+                hi_p, lo_p = hi[:, :, None], jnp.swapaxes(lo, 0, 1)[None, :, :]
+                slope = (hi_p - lo_p) / (step * (0.5 * (hi_p + lo_p) + 1.0e-10))
+                over = jnp.maximum(0.0, slope - float(target_maxj))
+                return (jnp.einsum("abl,al->ab", slope, pair_w),
+                        _clipped_sqrt(jnp.einsum("abl,al->ab", over * over, pair_w)))
+            lo_m = pair_w @ lo
+            slope = (hi - lo_m) / (step * (0.5 * (hi + lo_m) + 1.0e-10))
+            return slope, jnp.maximum(0.0, slope - float(target_maxj))
 
-                lo_matched = alpha_weights @ lo_surface
-                slope_local = (hi_surface - lo_matched) / (
-                    ds_surface * (0.5 * (hi_surface + lo_matched) + 1.0e-10)
-                )
-                violation_local = jnp.maximum(0.0, slope_local - float(target_maxj))
-                return slope_local, violation_local
-
-            slope, violation = jax.vmap(_surface_pair_slope, in_axes=(0, 0, 0))(jc_hi, jc_lo, ds)
-            maxj_surface = _clipped_sqrt(jnp.sum(violation**2, axis=(1, 2)))
-            maxj_block = float(maxj_weight) * jnp.sqrt(0.5 * (w_arr[:-1] + w_arr[1:])) * maxj_surface
-            maxj_pair_weights = alpha_weights
-        residual_blocks.append(maxj_block)
-        diagnostics["maxj_surface"] = maxj_surface
-        diagnostics["maxj_objective"] = jnp.sum(maxj_block * maxj_block)
-        diagnostics["jc_pow_maxj"] = jc_pow_maxj
-        diagnostics["maxj_slope"] = slope
-        diagnostics["maxj_pair_weights"] = maxj_pair_weights
+        slope, violation = jax.vmap(pair_slope)(jc_m[1:, :, 1:], jc_m[:-1, :, 1:], ds)
+        maxj_surface = _clipped_sqrt(jnp.sum(violation**2, axis=(1, 2)))
+        maxj_block = float(maxj_weight) * jnp.sqrt(0.5 * (w_arr[:-1] + w_arr[1:])) * maxj_surface
+        blocks.append(maxj_block)
+        out.update(maxj_surface=maxj_surface, maxj_objective=jnp.sum(maxj_block**2),
+                   jc_pow_maxj=jc_m, maxj_slope=slope, maxj_pair_weights=pair_w)
     else:
-        diagnostics["maxj_surface"] = jnp.zeros((max(nsurf - 1, 0),), dtype=jnp.float64)
-        diagnostics["maxj_objective"] = jnp.asarray(0.0, dtype=jnp.float64)
-        diagnostics["jc_pow_maxj"] = jnp.zeros_like(jc_all)
-        diagnostics["maxj_slope"] = jnp.zeros((max(nsurf - 1, 0), 0, 0), dtype=jnp.float64)
-        diagnostics["maxj_pair_weights"] = jnp.zeros((0, 0), dtype=jnp.float64)
+        if include_maxj:
+            blocks.append(jnp.zeros(0))
+        out.update(maxj_surface=jnp.zeros(npair), maxj_objective=jnp.zeros(()), jc_pow_maxj=jnp.zeros(jc.shape),
+                   maxj_slope=jnp.zeros((npair, 0, 0)), maxj_pair_weights=jnp.zeros((0, 0)))
 
-    if not residual_blocks:
-        raise ValueError("At least one of include_qi/include_maxj must be True.")
-
-    residuals1d = jnp.concatenate(residual_blocks)
-    diagnostics["residual_block_sizes"] = jnp.asarray([block.size for block in residual_blocks], dtype=jnp.int32)
-    return {
-        "residuals1d": residuals1d,
-        "total": jnp.sum(residuals1d * residuals1d),
-        **diagnostics,
-    }
+    residuals = jnp.concatenate(blocks)
+    out["residual_block_sizes"] = jnp.asarray([b.size for b in blocks], dtype=jnp.int32)
+    return {"residuals1d": residuals, "total": jnp.sum(residuals**2), **out}
 
 
 # ---------------------------------------------------------------------------
