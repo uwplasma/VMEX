@@ -222,13 +222,15 @@ ROOT_TOLERANCE = 1e-9
 
 
 def _chart_margin(lam_cos: Array, lam_sin: Array, m: np.ndarray, n: np.ndarray, oversample: int = 8) -> Array:
-    """Certified lower bound of ``1 + d lambda/du`` on each surface, ``(n_surfaces,)``.
+    """Certified lower bound of ``D = 1 + d lambda/du`` on each surface, ``(n_surfaces,)``.
 
-    ``lambda = sum c cos(m u - n z) + s sin(m u - n z)``.  The minimum over a uniform ``(u, z)`` grid of
-    ``oversample * (max m + 1)`` by ``oversample * (max |n| + 1)`` points is lowered by the largest
-    gradient of ``lambda_u`` times half the grid spacing, so the true minimum over the surface is at least
-    the returned value.  The PEST angle ``u + lambda`` is a monotone, invertible chart of ``u`` exactly when
-    this is positive; a fold (``1 + lambda_u < 0`` somewhere) gives a finite but wrong map.
+    ``lambda = sum c cos(m u - n z) + s sin(m u - n z)``.  ``D`` is sampled on a uniform ``(u, z)`` grid of
+    ``oversample * (max m + 1)`` by ``oversample * (max |n| + 1)`` points.  At the minimum of the periodic
+    ``D`` its gradient vanishes, and the nearest node is at most half a spacing ``(du, dz)`` away, so by
+    Taylor's theorem ``min D >= min over nodes - 0.5 sum hypot(c, s) |m| (|m| du + |n| dz)^2``, the last term
+    bounding the Hessian along that offset.  A positive bound is sufficient for ``u + lambda`` to be a
+    monotone, invertible chart of ``u``, not necessary: a fold (``D < 0`` somewhere) gives a finite but
+    wrong map, and a bound near zero flags a near-flat denominator in the PEST Jacobian.
     """
     m, n = np.asarray(m, dtype=float), np.asarray(n, dtype=float)
     n_u, n_z = oversample * (int(m.max()) + 1), oversample * (int(np.abs(n).max()) + 1)
@@ -236,9 +238,8 @@ def _chart_margin(lam_cos: Array, lam_sin: Array, m: np.ndarray, n: np.ndarray, 
     z = np.linspace(0.0, 2.0 * np.pi, n_z, endpoint=False)
     theta = m * u[:, None, None] - n * z[None, :, None]
     lam_u = jnp.einsum("ik,uzk->iuz", lam_cos * m, -np.sin(theta)) + jnp.einsum("ik,uzk->iuz", lam_sin * m, np.cos(theta))
-    amp = jnp.abs(lam_cos) + jnp.abs(lam_sin)
-    slack = (amp @ (m * m)) * np.pi / n_u + (amp @ (m * np.abs(n))) * np.pi / n_z
-    return 1.0 + jnp.min(lam_u, axis=(1, 2)) - slack
+    curvature = np.abs(m) * (np.pi * np.abs(m) / n_u + np.pi * np.abs(n) / n_z) ** 2
+    return 1.0 + jnp.min(lam_u, axis=(1, 2)) - 0.5 * jnp.hypot(lam_cos, lam_sin) @ curvature
 
 
 def _minor_radius(hs: Any, quadrature: tuple[int, int, int]) -> Array:

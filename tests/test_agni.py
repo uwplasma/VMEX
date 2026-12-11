@@ -396,14 +396,17 @@ def _qa_at_pressure(factor):
 _STABILITY_BASIS = dict(radial="lobatto", automorphism=dict(AUTOMORPHISM, eps=0.02), restrict=True)
 
 
-@pytest.mark.parametrize("a", [0.5, 0.9, 1.5])
-def test_chart_margin_is_a_lower_bound_and_detects_a_fold(a):
-    """``lambda = -a sin u``: ``1 + lambda_u = 1 - a cos u`` has minimum ``1 - a``; ``a > 1`` folds the chart."""
+@pytest.mark.parametrize(("a", "certified"), [(0.5, True), (0.9, True), (1.5, False)])
+def test_chart_margin_is_a_lower_bound_and_detects_a_fold(a, certified):
+    """``lambda = -a sin u``: ``D = 1 - a cos u`` has minimum ``1 - a``; ``a > 1`` folds the chart.
+
+    On 16 nodes in ``u`` the Taylor slack is ``0.5 a (pi/16)^2``, so ``a = 0.9`` (true minimum 0.1) is
+    certified at 0.0827, above the floor."""
     m, n = np.array([0.0, 1.0]), np.array([0.0, 0.0])
     margin = float(agni._chart_margin(jnp.zeros((1, 2)), jnp.asarray([[0.0, -a]]), m, n)[0])
     assert margin <= 1.0 - a
-    assert margin > 1.0 - a - 0.25 * a  # the slack is a fraction of the amplitude
-    assert (margin > agni.CHART_FLOOR) == (a < 0.9)
+    assert margin == pytest.approx(1.0 - a - 0.5 * a * (np.pi / 16) ** 2, abs=1e-12)
+    assert (margin > agni.CHART_FLOOR) == certified
 
 
 @needs_agni
