@@ -2519,7 +2519,8 @@ def _least_squares_implicit(
     # a fresh config identity here missed every identity-keyed implicit
     # cache (_template_runtime, the residual lane, _LAST_SOLVE) on repeated
     # problem construction with identical content.
-    cfg = imp._canonical_config(dataclasses.replace(cfg, device=jac_device))
+    cfg = imp._canonical_config(dataclasses.replace(
+        cfg, device=jac_device, forward_device=imp._requested_cpu(device)))
     imp.set_probe_workers(cfg, probe_workers)
     if initial_state is not None:
         imp._HOT_CACHE[cfg] = initial_state
