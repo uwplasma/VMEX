@@ -17,9 +17,10 @@ pip install "agnimhd @ git+https://github.com/rahulgaur104/AGNI@8ce24d787b8737db
 ```
 
 The second line installs the AGNI commit that VMEX's CI tests. On Python 3.10
-and 3.11 the command stops with a message before solving anything; the
-ballooning check alone runs from Python on any version (see the end of this
-page).
+and 3.11 the command solves, runs the ballooning check and writes its output,
+then stops with a message naming agnimhd; with `--stability-ballooning off` it
+stops before solving. The ballooning check also runs from Python on any version
+(see the end of this page).
 
 ## Run it
 
