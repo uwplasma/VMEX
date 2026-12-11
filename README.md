@@ -33,76 +33,20 @@ mirror and high-order polishing features have narrower validation scopes.
 
 ```console
 pip install vmex
-vmex --doctor
-vmex --test
 ```
 
-`pip install vmex` covers solving, plotting, restarts, Boozer spectra and SciPy optimization.
-It installs CPU JAX, SciPy, netCDF4 and h5py, plus
-[`solvax`](https://pypi.org/project/solvax/) for the linear solvers and
-[`booz_xform_jax`](https://pypi.org/project/booz_xform_jax/) for the Boozer transform.
-VMEX installs ESSOS for coil fields, optimization and tracing, and `virtual-casing-jax` for exterior fields (`VmecExtender`).
-`vmex --doctor` prints the interpreter, package versions and JAX devices. `vmex --test`
-solves a bundled QH deck end to end and writes its figures to `./vmex_test/`.
-
-Python 3.10, 3.11, 3.12 and 3.13 are tested. JAX 0.11 needs Python 3.12 or newer, JAX 0.7 and
-later need 3.11, and SciPy 1.16 needs 3.11, so an older interpreter resolves an older JAX and
-SciPy. Python 3.12 or newer is recommended.
-
-### Optional packages for the full capabilities
-
-Optional extras install the packages that enable additional features. Install all
-of them with
+To install from source:
 
 ```console
-pip install "vmex[all]"
-```
-
-or pick what you need:
-
-| Install | Adds | Enables |
-|---|---|---|
-| `pip install "vmex[neoclassical]"` | `neo-jax`, `dkx` | the differentiable effective ripple `vmex.epsilon_effective_3_2_from_state` (NEO_JAX bounce integrals), the NEO_JAX transport screen (`vmex.core.neoclassical.screen_transport`) and `vmex --neoclassical` |
-| `pip install "vmex[turbulence]"` | `gkx` (and the JAX that GKX requires) | gyrokinetic turbulence-proxy objectives (`vmex.core.turbulence`) and `vmex --turbulence` |
-| `pip install "vmex[alfven]"` | `alfvex`, `matplotlib` | shear-Alfven continuum gaps and a gap eigenmode with `vmex --alfven` |
-| `pip install "vmex[optimizers]"` | `jaxopt`, `optax` | the JAXopt and Optax optimization drivers |
-| `pip install "vmex[stability]"` | `agnimhd` (Python 3.12+) | global ideal-MHD stability |
-| `pip install "vmex[all]"` | all extras available on your Python version | combined workflows |
-
-The minimum version of every package is declared once, in [`pyproject.toml`](https://github.com/uwplasma/VMEX/blob/main/pyproject.toml). A feature
-whose package is missing or too old raises an `ImportError` with the `pip install` command that fixes it.
-
-### Existing environments
-
-- Installing over older packages upgrades each one below its floor, including the floors those
-  packages declare (such as solvax's `equinox>=0.13.3`); a nightly CI lane installs `vmex[all]` over
-  a stale environment.
-- A package that caps JAX shares the environment when its range overlaps VMEX's: DESC 0.17.4
-  accepts JAX up to 0.12.0.1, inside the JAX range of `vmex[turbulence]` and `vmex[all]`.
-- NESTOR free boundary from an MGRID table needs no extra.
-- The core solver never imports the optional packages.
-
-### GPU and conda-forge
-
-- VMEX does not force a GPU build of JAX: the right wheel depends on the platform and the CUDA or
-  ROCm version. Install VMEX, then JAX for your accelerator, for example `pip install -U "jax[cuda13]"`.
-  See the [JAX installation guide](https://docs.jax.dev/en/latest/installation.html) and the
-  [VMEX GPU guide](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html).
-- `conda install --channel conda-forge vmex` installs the core package. The feedstock may lag PyPI,
-  and the extras come from pip.
-
-### From source
-
-```console
-git clone --filter=blob:none https://github.com/uwplasma/VMEX
+git clone https://github.com/uwplasma/VMEX.git
 cd VMEX
-pip install -e ".[all,dev]"
+pip install .
 ```
 
-`--filter=blob:none` fetches old file versions on demand: the clone downloads about 10 MB instead of
-50 MB, and the full history stays available.
+Both installs include the equilibrium solver, plotting, Boozer transforms, coil fields and optimization, particle tracing, and virtual-casing exterior fields.
+The [installation guide](https://vmex.readthedocs.io/en/latest/installation.html) covers optional integrations and accelerator setup.
 
-### JAX settings
+## JAX settings
 
 - `import vmex` does not change `jax.config`. `vmex.configure()` applies VMEX's settings: float64,
   a persistent compilation cache, synchronous CPU dispatch and quiet JAX logging.

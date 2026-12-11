@@ -143,7 +143,7 @@ def test_floors_are_written_once() -> None:
               and Version(match[2] or match[4]) <= highest[name]]
     assert not stated, f"floors restated outside pyproject.toml (name the extra instead): {stated}"
     for extra in ("all", "alfven", "neoclassical", "turbulence", "optimizers"):
-        assert f'pip install "vmex[{extra}]"' in texts["README.md"], extra
+        assert f"`vmex[{extra}]`" in texts["docs/installation.md"], extra
     nightly = WORKFLOWS["nightly.yml"]
     lane = nightly[nightly.index("if: matrix.install == 'floors'"):]
     lane = lane[:lane.index("- name:")]
