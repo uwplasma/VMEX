@@ -1654,7 +1654,7 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
         from ..doctor import main as doctor_main
 
         return int(doctor_main())
-    if bool(args.stability):  # before a solve whose result it could not analyse
+    if bool(args.stability) and args.stability_ballooning == "off":  # before a solve nothing could analyse
         from .agni import require_agnimhd
 
         try:

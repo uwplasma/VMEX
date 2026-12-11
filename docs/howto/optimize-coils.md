@@ -141,12 +141,12 @@ the memory, because an optimization runs on one device. Runs differ in the last 
 repeats on a GPU.
 
 SIMSOPT's `stage_two_optimization.py` on the same QA boundary (`input.LandremanPaul2021_QA`, 4 coils,
-order 5, its weights, 400 iterations, eight cores, 43 s) leaves a mean `|B.n|/|B|` of
+order 5, its weights, 400 iterations) leaves a mean `|B.n|/|B|` of
 1.4e-3 and a maximum of 5.4e-3, coils of 4.1 to 4.5 m with curvature up to 4.84, a coil-coil
 distance of 0.1000 and a coil-boundary distance of 0.2999. The optimization here spends the whole
 length budget and ends with half the mean error (2.2 times lower) at the same maximum, with the coil-coil distance above its limit and the coil-boundary
-distance 2 % below it. SIMSOPT is 2.3 times faster on eight CPU cores (its Biot-Savart is C++); one A4000 is
-3 times faster warm and as fast cold. On the QH boundary scaled to `R = 1`, the same SIMSOPT example with 2, 3 and 4 coils per half
+distance 2 % below it. This run takes 99 s on eight CPU cores, and 13 s warm and 40 s cold on one A4000
+(table above). On the QH boundary scaled to `R = 1`, the same SIMSOPT example with 2, 3 and 4 coils per half
 period leaves 3.7e-2, 4.2e-2 and 4.5e-2 with curvature up to 12 to 18 against a threshold of 5; this optimization leaves 9.1e-3
 within 1 % of the curvature limit.
 

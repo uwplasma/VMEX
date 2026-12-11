@@ -66,9 +66,26 @@ def test_stability_flag_reaches_the_driver_and_names_a_missing_agnimhd(tmp_path,
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
         _compat.importlib_metadata.PackageNotFoundError(name)))
     monkeypatch.setattr(_compat, "_module_version", lambda name: None)  # not importable either
-    assert main(["--test", "--stability", "--outdir", str(tmp_path / "again")]) != 0
+    assert main(["--test", "--stability", "--stability-ballooning", "off", "--outdir", str(tmp_path / "again")]) != 0
     out = capsys.readouterr().out
     assert "OPTIONAL DEPENDENCY" in out and "agnimhd" in out and not (tmp_path / "again").exists()
+
+
+def test_ballooning_check_runs_before_a_missing_agnimhd_stops_the_command(tmp_path, monkeypatch):
+    """The infinite-n check needs no AGNI: it writes its output, then the missing dependency is named."""
+    from vmex.core import ballooning_run
+
+    ran = []
+    missing = ImportError("vmex --stability needs agnimhd")
+    monkeypatch.setattr(agni, "require_agnimhd", lambda: (_ for _ in ()).throw(missing))
+    monkeypatch.setattr(agni, "_equilibrium", lambda wout, reconverge, emit: (None, "state", "runtime"))
+    monkeypatch.setattr(ballooning_run, "run_ballooning", lambda state, runtime, stem, **kw: ran.append((state, stem)))
+    with pytest.raises(ImportError, match="agnimhd"):
+        agni.run_stability(tmp_path / "wout_case.nc", tmp_path, emit=lambda *a: None)
+    assert ran == [("state", f"{tmp_path / 'case'}_ballooning")]
+    monkeypatch.setattr(agni, "_equilibrium", lambda *a: pytest.fail("solved although nothing could analyse it"))
+    with pytest.raises(ImportError, match="agnimhd"):
+        agni.run_stability(tmp_path / "wout_case.nc", tmp_path, ballooning="off", emit=lambda *a: None)
 
 
 def _figure_grid(monkeypatch) -> dict:
