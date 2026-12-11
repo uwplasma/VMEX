@@ -28,15 +28,15 @@ computed by DESC on every `wout` read through `desc.vmec.VMECIO` (radial
 fit order L = 2(mpol − 1), lambda moved to the full mesh), over
 0.2 ≤ ρ ≤ 0.9 to keep the axis and edge fits out.
 
-**Force error (DSHAPE, ns = 51).** mpol 4 to 12, 8 cores each.
+**Force error and run time (DSHAPE, ns = 51).** mpol 4 to 12, 8 cores each.
 
-| mpol | VMEX f | VMEX warm [s] | DESC f |
-|---:|---:|---:|---:|
-| 4 | 0.86 | 0.34 | 2.4e-2 |
-| 6 | 0.13 | 0.43 | 3.3e-3 |
-| 8 | 0.080 | 0.94 | 2.3e-4 |
-| 10 | 0.049 | 0.65 | 1.4e-5 |
-| 12 | 0.046 | 0.86 | not finished in 1500 s |
+| mpol | VMEX f | VMEX warm [s] | VMEC2000 [s] | DESC f |
+|---:|---:|---:|---:|---:|
+| 4 | 0.86 | 0.34 | 3.0 | 2.4e-2 |
+| 6 | 0.13 | 0.43 | 2.6 | 3.3e-3 |
+| 8 | 0.080 | 0.94 | 9.9 | 2.3e-4 |
+| 10 | 0.049 | 0.65 | 6.7 | 1.4e-5 |
+| 12 | 0.046 | 0.86 | 3.8 | did not finish |
 
 The three VMEC-type codes give the same f to four digits, as they solve the
 same discretization. Their error is set by the finite-difference radial grid

@@ -58,9 +58,10 @@ covers CPU/GPU installs and `vmex --doctor`.
 - **Parity.** CI holds six decks to VMEC2000 (`wb` to `1e-7`, harmonics and
   `iota` to `1e-5`). Six decks never run before agreed to `2.5e-10`, with
   identical iteration counts on five ({doc}`explanation/validation`).
-- **Speed.** On those decks (VMEX 0.8.1, Apple M4 CPU) VMEX took 5.8 to
-  81.7 s with a warm compilation cache and 10.6 to 97.2 s from a cold one
-  ({doc}`reference/performance`).
+- **Speed.** On those decks (VMEX 0.8.1, Apple M4 CPU) VMEC2000 on the same
+  host takes 5.1 to 162.3 s. VMEX takes 5.8 to 81.7 s with a warm compilation
+  cache (0.50 to 1.34 times the VMEC2000 time) and 10.6 to 97.2 s from a cold
+  one (0.60 to 3.13 times) ({doc}`reference/performance`).
 - **Gradients.** CI compares adjoint gradients with central finite
   differences to `1e-6` (Solov'ev) and `2e-4` (3-D `li383`).
 - **Limits.** {doc}`reference/capabilities` grades free-boundary derivatives
@@ -127,12 +128,13 @@ template for each; include the input file and the output of `vmex --doctor`.
 first.
 
 ```{figure} /_static/figures/readme_runtime_compare.webp
-:alt: VMEX cold and warm runtimes on the benchmark decks
+:alt: VMEX cold and warm runtimes and VMEC2000 runtimes on the benchmark decks
 :width: 95%
 
 Benchmark-suite runtimes at ns = 201 from `benchmarks/baseline.json`
-(Apple-Silicon CPU, VMEX 0.3.0, July 2026), VMEX cold and warm, with the
-other codes run on the same host. Warm solves reuse the compiled program, as in
+(Apple-Silicon CPU, VMEX 0.3.0, July 2026): VMEX cold and warm, and
+VMEC2000 on the same host, with the vmex warm time over the VMEC2000 time
+at the right. Warm solves reuse the compiled program, as in
 optimization loops; the table is in {doc}`reference/performance`.
 ```
 

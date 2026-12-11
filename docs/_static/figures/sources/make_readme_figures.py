@@ -158,11 +158,10 @@ def make_runtime_figure(out: Path) -> None:
                for r in rows)
     tr = ax.get_yaxis_transform()  # x in axes fraction, y in data
     for y, r in zip(ys, rows):
-        sp = r["v2k"] / r["warm"]
-        ax.text(1.045, y, f"{sp:,.0f}×" if sp >= 3 else f"{sp:.1f}×",
+        ax.text(1.045, y, f"{r['warm'] / r['v2k']:.2f}",
                 transform=tr, va="center", ha="center", fontsize=11,
-                color=BLUE, fontweight="bold", clip_on=False)
-    ax.text(1.045, 1.015, "warm speedup\nvs VMEC2000", transform=ax.transAxes,
+                color=BLUE, clip_on=False)
+    ax.text(1.045, 1.015, "vmex warm /\nVMEC2000", transform=ax.transAxes,
             va="bottom", ha="center", fontsize=9, color=MUTED,
             linespacing=1.35)
 
@@ -173,8 +172,7 @@ def make_runtime_figure(out: Path) -> None:
     else:
         ax.set_yticklabels([f"{r['label']}  ·  ns={r['ns']}" for r in rows],
                            fontsize=10.5)
-    ax.set_xlabel("wall-clock time (s, log scale)  —  left is faster",
-                  fontsize=11)
+    ax.set_xlabel("wall-clock time (s, log scale)", fontsize=11)
     ax.tick_params(axis="x", labelsize=10)
     ax.set_xlim(right=xmax * 1.7)
     ax.set_ylim(-0.5, len(rows) - 0.5)

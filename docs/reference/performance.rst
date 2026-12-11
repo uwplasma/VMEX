@@ -6,9 +6,11 @@ solver and of the force-balance polish.  Every number on it quotes a committed
 record under ``benchmarks/``, or a measurement whose record was retired to
 keep the repository small and stays in git history at the named commit.
 Hosts differ between records, so compare times within one record.  In the
-fresh-deck run below (VMEX 0.8.1, Apple M4), six decks VMEX had never been
-run on took 5.8 to 81.7 s with a warm persistent compilation cache and 10.6
-to 97.2 s with the cache cleared.
+fresh-deck run below (VMEX 0.8.1, Apple M4), on six decks VMEX had never been
+run on, VMEC2000 on the same host takes 5.1 to 162.3 s.  VMEX takes 5.8 to
+81.7 s with a warm persistent compilation cache (0.50 to 1.34 times the
+VMEC2000 time) and 10.6 to 97.2 s with the cache cleared (0.60 to 3.13
+times).
 
 Fresh decks against ``xvmec2000`` (VMEX 0.8.1, 2026-09-02)
 ------------------------------------------------------------
@@ -38,8 +40,9 @@ iteration counts (the ITER model differs by one iteration at its 1e-18
 floor) and the same Jacobian-reset counts on the five decks that record
 them.  The largest recorded differences are ``2.5e-10`` relative in
 ``iotaf`` (HSX), ``2.2e-13`` relative in beta, and ``2.8e-17``
-absolute in the boundary harmonics (W7-X).  The difference between cold and
-warm runs is XLA compilation:
+absolute in the boundary harmonics (W7-X).  Warm, VMEX takes 0.50 (HSX) to
+1.34 (ITER model) times the VMEC2000 wall time.  The difference between cold
+and warm runs is XLA compilation:
 on the ITER model the compile census counts 12.65 s across 650 programs, six
 of them ``_block_lane`` compiles (one per ``NS_ARRAY`` level), against a
 12.0 s cold-minus-warm difference.  That cost is paid once per CPU type and
