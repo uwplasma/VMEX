@@ -153,4 +153,4 @@ def test_turbulence_flag_runs_after_a_solve_and_reports_missing_gkx(tmp_path, mo
 
     monkeypatch.setattr(gk_run, "run_turbulence", missing)
     assert main([str(calls[0][0]), "--turbulence", "--quiet"]) == 5
-    assert "OPTIONAL DEPENDENCY\n\n HINT : vmex --turbulence needs gkx>=2.6.0" in capsys.readouterr().out
+    assert "MISSING OR OUTDATED DEPENDENCY\n\n HINT : vmex --turbulence needs gkx>=2.6.0" in capsys.readouterr().out
