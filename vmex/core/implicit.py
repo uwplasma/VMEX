@@ -174,6 +174,7 @@ from .geometry import (
 )
 from .input import VmecInput
 from .multigrid import solve_multigrid
+from .restart import skip_ladder_rungs
 from .residuals import (
     hold_m1_family, m1_physical_to_constrained, m1_residue_rotation,
     scalxc_scale_force, zero_m1_z_force,
@@ -1525,17 +1526,28 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
     perturb = _PERTURB_SEED.pop(cfg, None) if cfg.hot_restart else None
     solver_device = AUTO
     if cfg.multigrid:
+        # VmecInput gives NS_ARRAY, FTOL_ARRAY and NITER_ARRAY one length.
         ns_arr = np.asarray(inp2.ns_array)
         ftol_arr = np.asarray(inp2.ftol_array, dtype=float).copy()
         ftol_arr[-1] = cfg.ftol
-        # NITER-exhausted final stages still return a usable (penalized)
-        # state — matching the optimize.least_squares trial-solve policy
-        # (VMEC2000 behaves the same way).
-        run = lambda init: solve_multigrid(  # noqa: E731
-            inp2, ns_array=ns_arr, ftol_array=ftol_arr, mode=cfg.mode,
-            lconm1=cfg.lconm1, raise_on_max_iterations=False,
-            initial_state=init, use_fft=False,
-                device=solver_device)
+        niter_arr = np.asarray(inp2.niter_array)
+
+        def run(init):
+            # A warm seed already has the radial resolution the coarse rungs
+            # exist to build, so start at the first rung it does not exceed,
+            # as a restart file does (skip_ladder_rungs).  Rerunning the
+            # ladder from a seed resampled down to the coarsest grid costs a
+            # full cold solve per trial.
+            first = 0 if init is None else skip_ladder_rungs(
+                ns_arr, int(init.R_cos.shape[0]))
+            # NITER-exhausted final stages still return a usable (penalized)
+            # state, matching the optimize.least_squares trial-solve policy
+            # (VMEC2000 behaves the same way).
+            return solve_multigrid(
+                inp2, ns_array=ns_arr[first:], ftol_array=ftol_arr[first:],
+                niter_array=niter_arr[first:], mode=cfg.mode,
+                lconm1=cfg.lconm1, raise_on_max_iterations=False,
+                initial_state=init, use_fft=False, device=solver_device)
     else:
         run = lambda init: solve(  # noqa: E731
             inp2, cfg.resolution, ftol=cfg.ftol,
@@ -2685,9 +2697,10 @@ def _pin_concrete(cfg: ImplicitConfig, tree):
 
 #: Acceptance slack on the adjoint residual: a GCROT stall within
 #: ``slack * adjoint_tol * ||b||`` still yields a gradient-accurate lambda
-#: (``adjoint_tol`` defaults to 1e-11, two orders tighter than the ~1e-9
-#: gradient parity the tests pin), while anything beyond it is rejected —
-#: never returned as a plausible gradient.
+#: (``make_config`` defaults ``adjoint_tol`` to 1e-11, two orders tighter
+#: than the ~1e-9 gradient parity the tests pin; the optimization entry
+#: points default to 1e-6), while anything beyond it is rejected, never
+#: returned as a plausible gradient.
 _ADJOINT_RESIDUAL_SLACK = 10.0
 
 
