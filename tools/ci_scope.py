@@ -13,6 +13,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tokenize
+import io
 from collections.abc import Callable, Iterable, Mapping
 
 
@@ -200,6 +202,17 @@ def _function_spans(source: str) -> list[tuple[int, int, int, str]]:
     return spans
 
 
+def _code_lines(source: str) -> set[int]:
+    """Lines that hold code, string contents included; blank and comment-only lines do not."""
+    skip = {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT,
+            tokenize.DEDENT, tokenize.ENDMARKER}
+    lines: set[int] = set()
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type not in skip:
+            lines.update(range(token.start[0], token.end[0] + 1))
+    return lines
+
+
 def _holder(spans, line: int) -> str:
     """The innermost function that holds ``line``, or :data:`MODULE`."""
     holding = [span for span in spans if span[0] <= line <= span[2]]
@@ -218,16 +231,17 @@ def touched_functions(before: str | None, after: str | None) -> set[str]:
     old, new = before.splitlines(), (after or "").splitlines()
     old_spans = _function_spans(before)
     new_spans = _function_spans(after) if after is not None else []
+    old_code = _code_lines(before)
+    new_code = _code_lines(after) if after is not None else set()
     existing = {span[3] for span in old_spans}
     touched = set()
     matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
             continue
-        for lines, spans, first, stop in ((old, old_spans, i1, i2), (new, new_spans, j1, j2)):
+        for code, spans, first, stop in ((old_code, old_spans, i1, i2), (new_code, new_spans, j1, j2)):
             for index in range(first, stop):
-                text = lines[index].strip()
-                if text and not text.startswith("#"):
+                if index + 1 in code:
                     holder = _holder(spans, index + 1)
                     if holder == MODULE or holder in existing:
                         touched.add(holder)

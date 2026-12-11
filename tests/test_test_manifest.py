@@ -78,6 +78,9 @@ def test_ci_scope_attributes_package_changes_to_the_lanes_that_execute_them() ->
     assert ci_scope.touched_functions(before, before.replace("X = 1", "X = 2")) == {ci_scope.MODULE}
     assert ci_scope.touched_functions(before, before.replace("    return 1", "    # why\n    return 1")) == set()
     assert ci_scope.touched_functions(None, before) == set()
+    # A '#' line inside a string literal is code; a real comment is not.
+    deck = 'def d():\n    return """\n# NS_ARRAY = 16\n"""\n'
+    assert ci_scope.touched_functions(deck, deck.replace("16", "32")) == {"d"}
 
     # Lane a ran the body of f (line 5), lane b that of g (line 9), lane c neither.
     executed = {"a": {"vmex/m.py": {1, 4, 5}}, "b": {"vmex/m.py": {1, 8, 9}}, "c": {}}
@@ -123,6 +126,17 @@ def test_ci_scope_reads_main_coverage_and_keeps_unmeasured_lanes(tmp_path, monke
     assert ci_scope.main(args) == 0
     # cli.py is unchanged against HEAD, so only the lane without coverage runs.
     assert 'matrix=[{"lane":"y"' in capsys.readouterr().out
+
+
+def test_ci_scope_runs_every_lane_without_main_coverage(tmp_path, monkeypatch, capsys) -> None:
+    """Expired or missing artifacts of main must widen the selection, never narrow it."""
+    entries = [{"lane": "x", "selector": "pr-parity-c2"}, {"lane": "y", "selector": "pr-parity-c1"}]
+    attribution = ["--measured-at", "HEAD", "--base", "HEAD", "--coverage"]
+    # A failed download leaves no coverage arguments, an empty directory, or none at all.
+    for extra in ([], attribution + [str(tmp_path)], attribution + [str(tmp_path / "absent")]):
+        monkeypatch.setattr(sys, "stdin", type("Stdin", (), {"buffer": io.BytesIO(b"vmex/core/cli.py")})())
+        assert ci_scope.main(["--matrix", json.dumps(entries), *extra]) == 0
+        assert f"matrix={json.dumps(entries, separators=(',', ':'))}" in capsys.readouterr().out
 
 
 def test_ci_workflow_gates_pull_requests_on_parity_lanes_and_changed_lines() -> None:
