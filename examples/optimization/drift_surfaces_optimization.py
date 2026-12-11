@@ -93,6 +93,7 @@ inp = vj.VmecInput.from_file(INPUT_FILE)
 rbc, zbs = inp.rbc.copy(), inp.zbs.copy()
 rbc[inp.ntor - 1, 1], zbs[inp.ntor - 1, 1] = -SEED_PERTURBATION, SEED_PERTURBATION
 inp = replace(inp, rbc=rbc, zbs=zbs)
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 
 ### Set up the objective ######################################################
@@ -172,6 +173,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)

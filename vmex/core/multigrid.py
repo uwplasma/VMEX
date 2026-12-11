@@ -1,20 +1,20 @@
 """Coarse -> fine radial interpolation of the spectral state (multigrid).
 
-VMEC2000: ``Sources/TimeStep/interp.f`` — when the ``NS_ARRAY`` ladder moves
+VMEC2000: ``Sources/TimeStep/interp.f``, when the ``NS_ARRAY`` ladder moves
 to the next radial resolution, the converged spectral coefficients ``xc`` are
 interpolated linearly in radius onto the new grid with a VMEC-specific
 convention (linear interpolation of the spectral coefficients over the
 ``sqrt(s)``-scaled internal representation):
 
 1. scale the coefficients by ``scalxc`` (``profil3d.f``) so odd-m harmonics
-   enter in VMEC's internal ``1/sqrt(s)`` representation — linear in
+   enter in VMEC's internal ``1/sqrt(s)`` representation, linear in
    ``sqrt(s)`` near the axis;
 2. extrapolate odd-m modes to the axis on the *scaled* array,
    ``x(js=1) = 2*x(js=2) - x(js=3)`` (Fortran 1-based);
 3. interpolate linearly between the bracketing coarse surfaces using
    ``interp.f``'s ``js1/js2/xint`` uniform-grid construction;
 4. divide by ``scalxc`` on the fine grid to return unscaled (internal
-   physical) coefficients — the state enters and exits WITHOUT the ``scalxc``
+   physical) coefficients, the state enters and exits WITHOUT the ``scalxc``
    factor, exactly like the solver's :class:`~vmex.core.solver.SpectralState`;
 5. zero odd-m coefficients on the output axis row (edge convention
    ``sqrts(ns) = 1`` is built into ``scalxc``).
@@ -167,8 +167,8 @@ def interpolate_state(
     VMEC2000 ``interp.f``: the multigrid coarse -> fine transfer of ``xc``
     between ``NS_ARRAY`` stages.  ``state_coarse`` is the
     :class:`~vmex.core.solver.SpectralState` of the converged coarse
-    stage — signed-(m, n) internal packing, m = 1-constrained, odd-m WITHOUT
-    the ``scalxc`` factor — and the result is in the same representation with
+    stage, signed-(m, n) internal packing, m = 1-constrained, odd-m WITHOUT
+    the ``scalxc`` factor, and the result is in the same representation with
     ``ns_fine`` surfaces, ready for :func:`vmex.core.solver.evaluate_forces`
     on the fine :class:`~vmex.core.solver.SolverRuntime`.
 
@@ -218,22 +218,14 @@ _PREFETCH_ATTEMPTED: set = set()
 
 
 def _resolve_prefetch(prefetch_compile: bool | None) -> bool:
-    """``prefetch_compile=None``: on with at least eight CPUs in the main thread, said once."""
+    """``prefetch_compile=None``: on with at least eight CPUs in the main thread."""
     if prefetch_compile is not None:
         return bool(prefetch_compile)
     if threading.current_thread() is not threading.main_thread():
         return False     # threaded ensembles: one prefetch per worker would multiply memory
     from solvax import available_cpus
 
-    cpus = available_cpus()
-    if cpus < 8:
-        return False
-    notice_once(
-        "prefetch-default",
-        f"VMEX compiles the next radial grid in a background thread while the current one "
-        f"iterates ({cpus} CPUs; on from 8, about +5% peak memory); prefetch_compile=False "
-        "turns it off")
-    return True
+    return available_cpus() >= 8
 
 
 def _launch_lane_prefetch(
@@ -246,7 +238,7 @@ def _launch_lane_prefetch(
 
     The ladder is known up front, so rung k+1's runtime template is built and
     its CLI block lane AOT-compiled (``jit.lower(...).compile()``) on a
-    daemon thread while rung k iterates — XLA compilation releases the GIL,
+    daemon thread while rung k iterates, XLA compilation releases the GIL,
     so the compile overlaps rung k's device work.  This is cache warming
     only: the runtime built here is discarded (the main loop builds its own,
     structurally identical one), and any failure leaves the rung to compile
@@ -425,13 +417,13 @@ def solve_multigrid(
     interpolates the state before adapting its edge to the new boundary.
 
     ``restart_from`` (mutually exclusive with ``initial_state``) seeds the
-    ladder from any restart source — a ``wout_*.nc`` path (VMEX- or
+    ladder from any restart source, a ``wout_*.nc`` path (VMEX- or
     VMEC2000/PARVMEC-written), a :class:`~vmex.core.wout.WoutData`, a
     previous :class:`~vmex.core.solver.SolveResult`, or a
     :class:`~vmex.core.solver.SpectralState`
     (:func:`vmex.core.restart.restart_state`).  Ladder policy
     (:func:`vmex.core.restart.skip_ladder_rungs`): every leading rung whose
-    ``ns`` the seed already meets or exceeds is **skipped** — those rungs
+    ``ns`` the seed already meets or exceeds is **skipped**, those rungs
     exist only to build a seed the caller already has; rungs above the seed
     resolution still run from the ``interp.f`` interpolant of the seed, and
     a seed finer than the whole ladder runs only the final rung (resampled
@@ -448,7 +440,7 @@ def solve_multigrid(
     false to expose the original typed failure directly.
 
     Intermediate stages are allowed to exhaust their iteration cap
-    (``more_iter_flag`` — VMEC2000 proceeds to the next grid); any other
+    (``more_iter_flag``, VMEC2000 proceeds to the next grid); any other
     failure raises immediately, and the final stage must converge
     (:class:`~vmex.core.errors.VmecConvergenceError` otherwise), exactly
     like :func:`vmex.core.solver.solve`.  With
@@ -462,7 +454,7 @@ def solve_multigrid(
     niter, ...)`` per session (``ftol`` is pytree data, so tolerance-only
     rung changes share it), and repeated ladders (parameter scans,
     hot restarts) recompile nothing.  Full radial padding to
-    ``max(ns_array)`` — ONE executable for all stages — would need masked
+    ``max(ns_array)`` (ONE executable for all stages) would need masked
     radial reductions through geometry/fields/forces/preconditioner and is
     not attempted here.
 
@@ -493,7 +485,7 @@ def solve_multigrid(
     works as follows: while rung k
     iterates, a background thread AOT-compiles rung k+1's block-lane
     executable (the ladder is known up front).  Cache
-    warming only — results are bit-identical, and any prefetch failure is
+    warming only. Results are bit-identical, and any prefetch failure is
     reported with a warning and falls back to on-demand compilation.  The prefetch thread is joined
     *before* the ``release_stage_cache`` point, and the prefetched
     executable is held as a standalone object, so releasing rung k's caches
@@ -804,9 +796,9 @@ def solve_free_boundary_multigrid(
     radial stages carry it.
 
     ``restart_from`` (mutually exclusive with ``initial_state``) accepts any
-    restart source — a ``wout_*.nc`` path, :class:`~vmex.core.wout.WoutData`,
+    restart source, a ``wout_*.nc`` path, :class:`~vmex.core.wout.WoutData`,
     :class:`~vmex.core.solver.SolveResult`, or
-    :class:`~vmex.core.solver.SpectralState` — with the same ladder
+    :class:`~vmex.core.solver.SpectralState`, with the same ladder
     rung-skipping policy as :func:`solve_multigrid`
     (:func:`vmex.core.restart.skip_ladder_rungs`).  A wout written by a
     previous free-boundary run carries its converged free edge, which this
@@ -833,13 +825,13 @@ def solve_free_boundary_multigrid(
     it overlaps compilation with iteration on cold runs.  A free-boundary rung selects among several lanes (first force
     pass, pre-activation loop, fused NESTOR update, turn-on pass, batched
     steady-state vacuum loop) and only the activation *iteration* is
-    runtime-dependent — every lane *structure* is known once the rung's
+    runtime-dependent. Every lane *structure* is known once the rung's
     runtimes exist.  Two overlaps therefore apply (see
     ``freeboundary._launch_free_lane_prefetch``): within each rung, the
     post-entry lanes compile in the background while the entry lanes
     compile/iterate on the main thread; across rungs, the next rung's whole
-    lane set compiles while the current rung iterates.  Cache warming only —
-    results are bit-identical, any prefetch failure warns and falls back to
+    lane set compiles while the current rung iterates.  Cache warming only.
+    Results are bit-identical. A prefetch failure emits a warning and falls back to
     on-demand compilation, and background threads are joined before the
     ``release_stage_cache`` point exactly like the fixed-boundary ladder.
     """
@@ -1136,7 +1128,7 @@ def solve_file(
     default``; an explicit ``polish_config`` wins over ``polish_fail``.
 
     ``write_wout=True`` writes ``wout_<case>.nc`` beside the input (or into
-    ``outdir``) — the same output contract as ``vmex <input>``.  When
+    ``outdir``), the same output contract as ``vmex <input>``.  When
     polishing succeeded the file samples the certified native state on the
     denser :func:`~vmex.core.polish.polished_wout_ns` export mesh.  Free-boundary decks solve
     through the free-boundary ladder and reject polish requests, matching the

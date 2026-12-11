@@ -1,8 +1,8 @@
 # Restart from a previous run and scan parameters
 
 Seed a solve from an earlier result instead of starting cold: from an
-in-memory state (`initial_state=`), or from any `wout_*.nc` file — VMEX-,
-VMEC2000-, or PARVMEC-written — via `restart_from=` / `vmex --restart`.
+in-memory state (`initial_state=`), or from any `wout_*.nc` file, VMEX-,
+VMEC2000-, or PARVMEC-written, via `restart_from=` / `vmex --restart`.
 Restarting the CTH-like deck (`ns=15`, `FTOL 1e-14`) from its
 VMEC2000-written wout re-converges in 1 iteration instead of about 435
 (`tests/test_restart.py`).
@@ -43,7 +43,7 @@ result = vj.solve_multigrid(inp, restart_from="wout_y.nc")
 ```
 
 The reconstruction ({mod}`vmex.core.restart`) inverts the `wrout.f` output
-maps exactly — `rmnc/zmns` (and LASYM partners) remapped by `(m, n)` onto
+maps exactly, `rmnc/zmns` (and LASYM partners) remapped by `(m, n)` onto
 the target `MPOL/NTOR` table, rescaled to internal `mscale*nscale`
 normalization, rotated into the evolved m=1-constrained basis, and the
 half-mesh `lmns` inverted surface-by-surface to the full-mesh internal
@@ -94,7 +94,7 @@ for phiedge in phiedge_values:
     result = vj.solve_multigrid(inp, restart_from=result)   # seed from the previous point
 ```
 
-`examples/hot_restart_scan.py` is the complete measured version — it prints
+`examples/hot_restart_scan.py` is the complete measured version, it prints
 per-point iteration counts so the cold-vs-warm difference is visible:
 
 ```{literalinclude} ../../examples/hot_restart_scan.py
@@ -118,8 +118,8 @@ per-point iteration counts so the cold-vs-warm difference is visible:
 ### Finite-beta scan example
 
 `examples/finite_beta_scan.py` ramps the pressure and reads three
-diagnostics straight from each wout — volume-averaged beta, the Shafranov
-shift, and the Mercier `DMerc` profile — hot-restarting each step:
+diagnostics straight from each wout, volume-averaged beta, the Shafranov
+shift, and the Mercier `DMerc` profile, hot-restarting each step:
 
 ```{literalinclude} ../../examples/finite_beta_scan.py
 :language: python
@@ -132,12 +132,12 @@ instead: {doc}`parallel-ensembles`.
 
 ## When each pays off
 
-- **`initial_state=` or `restart_from=<SolveResult>`** — parameter scans in
+- **`initial_state=` or `restart_from=<SolveResult>`**, parameter scans in
   one process: no I/O, and fewer iterations than a cold solve (above).
-- **`restart_from=` / `--restart`** — resume across processes or machines,
+- **`restart_from=` / `--restart`**, resume across processes or machines,
   refine a converged run at higher resolution, or seed from a VMEC2000
   archive: anything that starts from a file.
-- **Cold start** — a structurally different problem (changed `NFP`,
+- **Cold start**, a structurally different problem (changed `NFP`,
   topology, or a far-away boundary); the multigrid ladder is the designed
   cold-start path.
 

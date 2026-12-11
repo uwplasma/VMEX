@@ -67,6 +67,7 @@ def solve(inp, seed):
 
 ### Run the scan ##############################################################
 
+print("Running the equilibrium solve")
 base_result, base_seconds = solve(base, None)
 print(f"cold base solve: {int(base_result.iterations):4d} iters, {base_seconds:6.2f} s "
       f"(phiedge = {phiedge:.4f})")
@@ -77,9 +78,11 @@ state = base_result.state
 cold_iterations = []
 for multiplier in SCAN:
     inp = replace(base, phiedge=phiedge * float(multiplier))
+    print("Running the equilibrium solve")
     result, seconds = solve(inp, state)     # warm: seed from the previous point
     state = result.state                    # carry the state forward
     # Reference: how many iterations the SAME point needs cold, with no seed.
+    print("Running the equilibrium solve")
     cold_result, _ = solve(inp, None)
     cold_iterations.append(int(cold_result.iterations))
     print(f"{phiedge * multiplier:10.4f} {int(result.iterations):6d} {seconds:8.2f}   "

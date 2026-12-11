@@ -5,7 +5,7 @@
 away in Python via {func}`~vmex.core.plotting.plot_wout` /
 {func}`~vmex.core.plotting.plot_boozmn`. VMEX wout files follow the VMEC2000
 netCDF schema (names, dimensions, dtypes, units), so simsopt, booz_xform and
-other VMEC-ecosystem tools read them unchanged.
+other tools that read VMEC output can use the same files.
 
 ## From the CLI
 
@@ -21,7 +21,7 @@ The wout set always includes `*_surfaces.png` (cross-sections at several
 zeta over one field period, axis marked), `*_modB.png` (`|B|` contours at
 mid radius and boundary), `*_boundary3d.png` (3-D boundary colored by
 `|B|`), `*_stability.png` (Mercier terms and a pressure scan), and
-`*_summary.png`. Both symmetric and `lasym` equilibria are supported — the
+`*_summary.png`. Both symmetric and `lasym` equilibria are supported, the
 sine/cosine partner tables are included whenever present. All figures use
 the Agg backend at dpi >= 200, so plotting works on headless machines.
 

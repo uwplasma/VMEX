@@ -32,12 +32,12 @@ Key structural fact that makes this cheap and well-posed: for a **fixed trial
 boundary** the plasma's own field on that boundary does not depend on the coil
 dofs, so it is precomputed **once** via the accurate on-surface virtual-casing
 integral and frozen as a constant.  The residual is then a smooth JAX function of
-the external-field dofs alone — an ``MgridField``'s ``extcur``, or the dofs of a
-callable coil field (e.g. an ESSOS ``Coils``' Fourier dofs / currents) — and
+the external-field dofs alone, an ``MgridField``'s ``extcur``, or the dofs of a
+callable coil field (e.g. an ESSOS ``Coils``' Fourier dofs / currents), and
 FD-validates to ~1e-9 (see ``tests/test_virtual_casing_physics.py``).
 
-The full single-stage piece — letting the boundary *shape* dofs vary, so the
-plasma field itself depends on them through a re-solve — is now supported:
+The full single-stage piece (letting the boundary *shape* dofs vary, so the
+plasma field itself depends on them through a re-solve) is now supported:
 :func:`surface_field_data_from_state` rebuilds the virtual-casing surface field
 traceably from a live equilibrium state, so ``jax.grad`` threads through the
 implicit adjoint (boundary) and virtual casing (coils) at once.  See
@@ -51,7 +51,7 @@ remains available without it; virtual-casing solver paths raise a clear error.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -60,41 +60,59 @@ import jax.numpy as jnp
 
 from .mgrid import MgridField
 
-try:  # optional dependency (uwplasma/virtual_casing_jax)
-    from virtual_casing_jax import (
-        ExteriorFieldConfig,
-        VirtualCasingExteriorField,
-        VmecSurfaceFieldData,
-    )
+if TYPE_CHECKING:
+    from virtual_casing_jax import VmecSurfaceFieldData
 
-    _HAVE_VCJ = True
-except ImportError as _exc:  # pragma: no cover - exercised only when the dep is absent
-    _HAVE_VCJ = False
-    _IMPORT_ERROR = _exc
 
-    import dataclasses as _dataclasses
+@dataclass(frozen=True)
+class _StandInSurfaceFieldData:
+    """Duck-typed stand-in when ``virtual_casing_jax`` is absent.
 
-    @_dataclasses.dataclass(frozen=True)
-    class VmecSurfaceFieldData:  # type: ignore[no-redef]
-        """Duck-typed stand-in when ``virtual_casing_jax`` is absent.
+    The surface-data CONSTRUCTION (`surface_field_data_from_state` /
+    `_from_wout`) is pure vmex numerics; only the virtual-casing
+    SOLVER paths genuinely need the optional dependency.  Consumers
+    that read ``gamma``/``B_total``/``normal``/... (e.g. the QI
+    sheet-current builder) work identically with this container.
+    """
 
-        The surface-data CONSTRUCTION (`surface_field_data_from_state` /
-        `_from_wout`) is pure vmex numerics; only the virtual-casing
-        SOLVER paths genuinely need the optional dependency.  Consumers
-        that read ``gamma``/``B_total``/``normal``/... (e.g. the QI
-        sheet-current builder) work identically with this container.
-        """
+    gamma: object
+    B_total: object
+    normal: object
+    area_vector: object
+    theta: object
+    phi: object
+    nfp: int
+    stellsym: bool
+    signgs: int
+    source_convention: str
 
-        gamma: object
-        B_total: object
-        normal: object
-        area_vector: object
-        theta: object
-        phi: object
-        nfp: int
-        stellsym: bool
-        signgs: int
-        source_convention: str
+
+# ``virtual_casing_jax`` (optional, uwplasma/virtual_casing_jax) is imported on
+# first use, not here: importing it builds JAX arrays, which starts the JAX
+# backends, and ``import vmex`` must leave device setup to the caller.
+_VCJ_NAMES = ("ExteriorFieldConfig", "VirtualCasingExteriorField", "VmecSurfaceFieldData")
+_VCJ: dict = {}
+
+
+def _vcj() -> dict:
+    """The ``virtual_casing_jax`` names VMEX uses, imported once on first call."""
+    if not _VCJ:
+        try:
+            import virtual_casing_jax as package
+        except ImportError as exc:  # pragma: no cover - exercised only when the dep is absent
+            _VCJ.update(_HAVE_VCJ=False, _IMPORT_ERROR=exc, VmecSurfaceFieldData=_StandInSurfaceFieldData)
+        else:
+            _VCJ.update({name: getattr(package, name) for name in _VCJ_NAMES}, _HAVE_VCJ=True)
+    return _VCJ
+
+
+def __getattr__(name: str):
+    if name in _VCJ_NAMES or name in ("_HAVE_VCJ", "_IMPORT_ERROR"):
+        try:
+            return _vcj()[name]
+        except KeyError:
+            pass
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 #: Vacuum permeability [T m / A] (VMEC2000 ``mu0`` convention).
@@ -119,8 +137,8 @@ def _require_vcj() -> None:
     from .._compat import require_optional
 
     require_optional("virtual-casing-jax", "the virtual-casing exterior field")
-    if not _HAVE_VCJ:  # pragma: no cover - installed but not importable: show why
-        raise _IMPORT_ERROR
+    if not _vcj()["_HAVE_VCJ"]:  # pragma: no cover - installed but not importable: show why
+        raise _vcj()["_IMPORT_ERROR"]
 
 
 # ---------------------------------------------------------------------------
@@ -190,7 +208,7 @@ def surface_field_data_from_wout(
 
     The wout may be a converged :class:`~vmex.core.wout.WoutData` (from
     :func:`~vmex.core.wout.read_wout` or
-    :func:`~vmex.core.wout.wout_from_state` — i.e. a *trial* boundary too).
+    :func:`~vmex.core.wout.wout_from_state`, i.e. a *trial* boundary too).
     The boundary (last full-mesh surface, ``s_index=-1``) is synthesised on a
     single field period ``theta in [0, 2pi)``, ``phi in [0, 2pi/nfp)``:
 
@@ -204,7 +222,7 @@ def surface_field_data_from_wout(
     The construction is validated by ``|B_total . n| / |B|`` ~ 1e-16 on a
     converged equilibrium (the VMEC free-boundary condition), see the module test.
 
-    Pure vmex numerics — usable without ``virtual_casing_jax``.  ``wout`` is
+    Pure vmex numerics. Usable without ``virtual_casing_jax``.  ``wout`` is
     a :class:`~vmex.core.wout.WoutData` or a path to one.
     """
     from .wout import read_wout
@@ -371,7 +389,7 @@ def _assemble_surface_field_data(
     normal = flip * normal
     area_vector = flip * area_vector
 
-    return VmecSurfaceFieldData(
+    return _vcj()["VmecSurfaceFieldData"](
         gamma=gamma,
         B_total=B_total,
         normal=normal,
@@ -578,7 +596,7 @@ def surface_field_data_from_high_order(
     Parameters
     ----------
     state:
-        A :class:`~vmex.core.strong_force.HighOrderEquilibriumState` — the
+        A :class:`~vmex.core.strong_force.HighOrderEquilibriumState`, the
         axis-regular continuous reconstruction produced by the force-balance
         polishing lane, not a solver ``SpectralState``.  Its ``nfp`` sets the
         toroidal period and its ``jacobian_sign`` becomes ``signgs``.
@@ -597,7 +615,7 @@ def surface_field_data_from_high_order(
     Returns
     -------
     A :class:`~virtual_casing_jax.VmecSurfaceFieldData` (the duck-typed
-    stand-in when ``virtual_casing_jax`` is not installed — this function is
+    stand-in when ``virtual_casing_jax`` is not installed. This function is
     pure VMEX numerics and needs no optional dependency) holding, in the
     package's structure-of-arrays layout ``(3, nphi, ntheta)``: ``gamma``,
     the Cartesian boundary points ``(R cos phi, R sin phi, Z)`` in metres;
@@ -614,7 +632,7 @@ def surface_field_data_from_high_order(
 
     surface = evaluate_high_order_surface(state, nphi=nphi, ntheta=ntheta)
     stellsym = bool(use_stellsym) and not _carries_asymmetric_harmonics(state)
-    return VmecSurfaceFieldData(
+    return _vcj()["VmecSurfaceFieldData"](
         gamma=jnp.moveaxis(surface.gamma, -1, 0),
         B_total=jnp.moveaxis(surface.B_total, -1, 0),
         normal=jnp.moveaxis(surface.unitnormal, -1, 0),
@@ -647,18 +665,18 @@ def plan_vc_precision(
     Returns a :class:`virtual_casing_jax.PrecisionPlan` (quadrature grid sizes +
     singular-patch indices).  Pass it to :func:`plasma_field_on_boundary` or
     :meth:`FreeBoundaryDiffProblem.from_surface_data` via ``precision=`` so the
-    plasma field stays differentiable in the boundary geometry — the adaptive
+    plasma field stays differentiable in the boundary geometry, the adaptive
     precision selection (which concretizes surface-derived values) then runs
     here, outside the traced region, on the current concrete boundary.
     """
     _require_vcj()
-    cfg = ExteriorFieldConfig(
+    cfg = _vcj()["ExteriorFieldConfig"](
         digits=int(digits),
         chunk_size=chunk_size,
         target_chunk_size=target_chunk_size,
         dtype="float64",
     )
-    field = VirtualCasingExteriorField(surface_data, cfg)
+    field = _vcj()["VirtualCasingExteriorField"](surface_data, cfg)
     return field._vc.plan_precision(digits=int(digits), quad_nt=quad_nt, quad_np=quad_np)
 
 
@@ -677,7 +695,7 @@ def plasma_field_on_boundary(
 
     Uses the accurate singular-quadrature on-surface integral
     ``VirtualCasingJAX.compute_internal_B`` (the same routine the package's parity
-    tests exercise), which is well-behaved on the source surface — unlike the
+    tests exercise), which is well-behaved on the source surface, unlike the
     off-surface schedule, which is near-singular there.  Returns ``(3, nphi,
     ntheta)`` in the same layout as ``surface_data.B_total``.
 
@@ -689,13 +707,13 @@ def plasma_field_on_boundary(
     _require_vcj()
     field = virtual_casing_field
     if field is None:
-        cfg = ExteriorFieldConfig(
+        cfg = _vcj()["ExteriorFieldConfig"](
             digits=int(digits),
             chunk_size=chunk_size,
             target_chunk_size=target_chunk_size,
             dtype="float64",
         )
-        field = VirtualCasingExteriorField(surface_data, cfg)
+        field = _vcj()["VirtualCasingExteriorField"](surface_data, cfg)
     elif getattr(field, "surface_data", None) is not surface_data:
         raise ValueError("virtual_casing_field must be prepared from surface_data")
     kwargs: dict[str, Any] = dict(
@@ -821,7 +839,7 @@ def graded_plasma_field(surface_data, points, *, order: int = 0, nodes=None):
     the points and the surface data.
     """
     _require_vcj()
-    field = VirtualCasingExteriorField(surface_data, ExteriorFieldConfig(graded_nodes=nodes))
+    field = _vcj()["VirtualCasingExteriorField"](surface_data, _vcj()["ExteriorFieldConfig"](graded_nodes=nodes))
     return field.B_and_derivatives_accurate_xyz(points, order=order, tol=-1.0)[0]
 
 
@@ -892,7 +910,7 @@ class PlasmaVacuumInterface:
         Per-toroidal-plane physical angle ``(nphi,)`` (for the mgrid path).
     Bn_plasma:
         Plasma's own normal field ``B_plasma . n`` on the boundary ``(nphi,
-        ntheta)`` — constant w.r.t. the coil dofs.
+        ntheta)``, constant w.r.t. the coil dofs.
     B_plasma:
         Plasma's own Cartesian field on the boundary ``(3, nphi, ntheta)``.
     Bin_mag2:

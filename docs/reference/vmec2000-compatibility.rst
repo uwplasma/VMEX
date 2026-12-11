@@ -379,7 +379,7 @@ Profiles
        ``cubic_spline``, ``akima_spline``, ``line_segment``, ``pedestal``
        (full list in :mod:`vmex.core.profiles`).
    * - ``AM`` / ``AM_AUX_S`` / ``AM_AUX_F``
-     - zeros / —
+     - zeros /.
      - implemented
      - Pressure coefficients (dense, indices 0..20) / spline knots and values.
    * - ``PRES_SCALE``
@@ -416,7 +416,7 @@ Profiles
        ``line_segment`` forms.  ``sum_atan``, ``rational``, ``pedestal`` and
        ``sum_cossq_*`` prescribe :math:`I(s)`.
    * - ``AC`` / ``AC_AUX_S`` / ``AC_AUX_F``
-     - zeros / —
+     - zeros /.
      - implemented
      - Current coefficients / spline knots and values.
    * - ``CURTOR``
@@ -430,7 +430,7 @@ Profiles
        ``nice_quadratic``, ``rational``, ``cubic_spline``, ``akima_spline``,
        ``line_segment``.
    * - ``AI`` / ``AI_AUX_S`` / ``AI_AUX_F``
-     - zeros / —
+     - zeros /.
      - implemented
      - Iota coefficients / spline knots and values.
 
@@ -808,10 +808,10 @@ matched pair, not two independent corrections:
    spectral-condensation array.
 
 Upstream retired **both** together.  STELLOPT ``v6.5.0-42-g9177f58c`` and
-PARVMEC ``master`` set ``dnorm = 1/(nzeta*(ntheta2-1))`` unconditionally —
-correct, because ``symforce.f`` gives the kernel a definite parity first, so
+PARVMEC ``master`` set ``dnorm = 1/(nzeta*(ntheta2-1))`` unconditionally.
+That works because ``symforce.f`` gives the kernel a definite parity first, so
 the endpoint-half-weighted reduced integral already equals the full-grid
-average — and comment out the ``tcon`` halving in both ``bcovar`` routines.
+average, and comment out the ``tcon`` halving in both ``bcovar`` routines.
 VMEC++ 0.5.3 independently implements the same convention
 (``intNorm = 1/(nZeta*(nThetaReduced-1))`` with no ``LASYM`` branch, and only
 the ``tcon(ns) = 0.5*tcon(ns-1)`` edge rule).
@@ -820,7 +820,7 @@ VMEX follows the retired-pair convention.  ``constraint_scaling`` takes no
 ``lasym`` argument and ``trig_tables`` builds one ``cosmui``/``sinmui`` for
 both symmetry modes; only the surface-average weight ``dnorm3``
 (``wint``/``cosmui3``) stays LASYM-dependent.  Reinstating the ``tcon``
-halving *alone* — the reading a 2024 source snapshot invites — reproduces
+halving *alone* (the reading a 2024 source snapshot invites) reproduces
 neither convention, because it changes the constraint-to-MHD force ratio by
 two in a code that does not halve the analysis weight.
 

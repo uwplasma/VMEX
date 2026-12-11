@@ -29,7 +29,7 @@ from vmex.core.freeboundary_implicit import (
 from vmex.core import freeboundary_implicit as fbi
 from vmex.core.freeboundary import solve_free_boundary
 from vmex.core.errors import (
-    AdjointSolveError, VmecConvergenceError, VmecJacobianError)
+    AdjointSolveError, VmecConvergenceError, VmecInputError, VmecJacobianError)
 
 
 DATA = Path(__file__).resolve().parents[1] / "examples" / "data"
@@ -152,17 +152,15 @@ def test_lasym_free_boundary_under_the_implicit_hold_keeps_the_vmec2000_root():
     np.testing.assert_allclose(got, vmec2000, rtol=0, atol=1.0e-11)
 
 
-def test_fixed_boundary_implicit_solve_holds_the_n0_entry_and_never_ignores_lfreeb():
-    """The lasym m = 1, n = 0 entry is released only in free-boundary runs: a fixed-boundary
-    implicit solve of the same deck (``LFREEB = F``) keeps it on the guess, where the
-    free-boundary run above moves it past 1e-6.  An ``LFREEB = T`` deck is never solved
-    as fixed boundary: without its mgrid the implicit solve raises with the remedies."""
-    from vmex.core.errors import VmecInputError
-
+def test_fixed_boundary_implicit_solve_holds_the_n0_entry():
+    """The fixed-boundary solve holds the asymmetric m = 1, n = 0 entry on its guess."""
     inp = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]), lfreeb=False)
     state = im.solve_implicit(im.params_from_input(inp), im.make_config(inp, ftol=1.0e-11, max_iterations=3000))
     assert np.max(np.abs(np.asarray(state.Z_cos)[:, 1])) < 1.0e-15
-    deck = dataclasses.replace(inp, lfreeb=True)
+
+
+def test_fixed_boundary_implicit_solve_rejects_free_boundary_without_mgrid():
+    deck = dataclasses.replace(lasym_free_input(DATA), ns_array=np.array([8]), lfreeb=True)
     with pytest.raises(VmecInputError) as err:
         im.solve_implicit(im.params_from_input(deck), im.make_config(deck, ftol=1.0e-11, max_iterations=3000))
     assert "solve_free_boundary" in err.value.hint and "lfreeb=False" in err.value.hint

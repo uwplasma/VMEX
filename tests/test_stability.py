@@ -398,6 +398,28 @@ def test_implicit_glasser_optimization_improves_margin_with_constraints():
     assert qa1 <= 1.05 * qa0
 
 
+def test_mercier_unstable_surfaces_are_ballooning_unstable_on_long_lines(finite_beta_3d_eq):
+    """Mercier is the long-line limit of the ballooning criterion (Dewar and Glasser 1983).
+
+    Where ``D_Merc < 0`` the largest ballooning eigenvalue on an unbounded
+    line is non-negative.  On li383 at ns = 16 the surfaces s = 0.867 and
+    0.933 are clearly Mercier-unstable and ballooning-unstable on any line
+    length.  The marginal surface s = 0.2 (``D_Merc = -1.5e-2``) has a slowly
+    decaying mode; there the finite line and the radial stencil decide the
+    sign, so it is only required to approach zero.
+    """
+    eq = finite_beta_3d_eq
+    dmerc = np.asarray(stab.d_merc_state(eq.state, eq.runtime))
+    rows = [j for j in range(3, dmerc.size - 1) if dmerc[j] < 0.0]
+    assert {13, 14} <= set(rows)
+    lam = np.asarray(stab.ballooning_lambda(
+        eq.state, eq.runtime, s_indices=rows, alphas=np.linspace(0.0, np.pi, 5),
+        nturns=48.0, npoints=64 * 48 + 1)).max(axis=(1, 2))
+    clear = np.isin(rows, [13, 14])
+    assert np.all(lam[clear] > 0.0)
+    assert np.all(lam[~clear] > -1e-5)
+
+
 def test_traceable_dmerc_matches_wout_in_3d(finite_beta_3d_eq):
     """The traceable current reconstruction retains toroidal-mode parity."""
     eq = finite_beta_3d_eq
@@ -584,6 +606,27 @@ def test_grad_wrt_pressure_scale_matches_finite_differences(highbeta_eq):
     assert float(grad) == pytest.approx(float(fd), rel=1e-6)
 
 
+def test_ballooning_residual_worst_line_row(highbeta_eq):
+    """``worst_weight`` appends one row: the weight times the largest other row."""
+    state, rt = highbeta_eq.state, highbeta_eq.runtime
+    lines = dict(surfaces=[0.5, 0.8], **FAST)
+    plain = np.asarray(stab.ballooning_residual(state, rt, threshold=-1.0e-4, **lines))
+    assert plain.max() > 0.0
+    weighted = np.asarray(stab.ballooning_residual(
+        state, rt, threshold=-1.0e-4, worst_weight=10.0, **lines))
+    assert weighted.shape == (plain.size + 1,)
+    np.testing.assert_allclose(weighted[:-1], plain)
+    assert weighted[-1] == pytest.approx(10.0 * plain.max())
+
+    # The new row alone carries a gradient, and stays finite when every line is stable.
+    for threshold, nonzero in ((-1.0e-4, True), (1.0, False)):
+        grad = jax.grad(lambda st: stab.ballooning_residual(
+            st, rt, threshold=threshold, worst_weight=10.0, **lines)[-1])(state)
+        leaves = [np.asarray(leaf) for leaf in jax.tree.leaves(grad)]
+        assert all(np.all(np.isfinite(leaf)) for leaf in leaves)
+        assert any(np.any(leaf != 0.0) for leaf in leaves) == nonzero
+
+
 def test_grad_wrt_state_is_finite(highbeta_eq):
     """The state gradient the implicit-gradient lane composes with is finite."""
     rt = highbeta_eq.runtime
@@ -592,6 +635,64 @@ def test_grad_wrt_state_is_finite(highbeta_eq):
     assert leaves
     assert all(np.all(np.isfinite(np.asarray(leaf))) for leaf in leaves)
     assert any(np.any(np.asarray(leaf) != 0.0) for leaf in leaves)
+
+
+def _s_alpha_lambda(alpha, shear=1.0, nturns=40):
+    """Largest eigenvalue of the Connor-Hastie-Taylor s-alpha ballooning equation.
+
+    ``d/dθ[(1 + Λ²) F'] + α (cos θ + Λ sin θ) F = λ (1 + Λ²) F`` with
+    ``Λ = s θ - α sin θ``, solved by the stencil and Richardson step of
+    :func:`ballooning_lambda`.  The marginal points do not depend on the inertia.
+    """
+    theta = jnp.linspace(-np.pi * nturns, np.pi * nturns, 128 * nturns + 1)
+    shear_term = shear * theta - alpha * jnp.sin(theta)
+    g = 1.0 + shear_term ** 2
+    c = alpha * (jnp.cos(theta) + shear_term * jnp.sin(theta))
+    return stab._richardson_eigenvalue(g, c, g, theta[1] - theta[0])
+
+
+def test_s_alpha_stability_boundaries_match_a_shooting_code():
+    """First and second stability boundaries of the s-alpha model at s = 1.
+
+    Reference: shooting-code values 0.608 and 2.605 in Table 2 of Bierwage and
+    Chen, Commun. Comput. Phys. 4, 457 (2008).  The second boundary is
+    converged here at 2.6041.  The first one has a marginal mode that decays
+    slowly along the line, so a finite domain moves it up: 0.628, 0.618, 0.613
+    and 0.611 at 5, 10, 20 and 40 poloidal turns.  The derivative in alpha is
+    the Hellmann-Feynman one of the optimization objectives.
+    """
+    from scipy.optimize import brentq
+
+    first = brentq(lambda a: float(_s_alpha_lambda(a)), 0.3, 1.2, xtol=1e-6)
+    second = brentq(lambda a: float(_s_alpha_lambda(a)), 1.5, 4.0, xtol=1e-6)
+    assert first == pytest.approx(0.608, rel=1e-2) and first > 0.608
+    assert second == pytest.approx(2.605, rel=2e-3)
+    grad = float(jax.grad(_s_alpha_lambda)(0.8))
+    fd = (float(_s_alpha_lambda(0.8 + 1e-5)) - float(_s_alpha_lambda(0.8 - 1e-5))) / 2e-5
+    assert grad == pytest.approx(fd, rel=1e-6)
+
+
+def test_ballooning_run_plots_the_objective_and_its_eigenfunction(highbeta_eq, tmp_path):
+    """``vmex --stability``'s ballooning figure shows :func:`ballooning_lambda` itself, and the
+    eigenfunction drawn solves the discretized equation of that line."""
+    from vmex.core.ballooning_run import run_ballooning
+
+    state, rt = highbeta_eq.state, highbeta_eq.runtime
+    surfaces = (0.3, 0.5, 0.7)
+    out = run_ballooning(state, rt, tmp_path / "case_ballooning", scan=True, surfaces=surfaces,
+                         emit=lambda *a: None, **FAST)
+    lam = np.asarray(stab.ballooning_lambda(state, rt, surfaces=surfaces, alphas=out["alpha"], **FAST))
+    np.testing.assert_array_equal(out["lambda_max"], lam.max(axis=(1, 2)))
+    assert out["lambda_max"].max() > 0.0 and out["scan_lambda"].shape == (33, 1)
+    eta, X, raw = stab.ballooning_eigenfunction(state, rt, surface=out["s_top"], alpha=out["alpha_top"], **FAST)
+    plain = stab.ballooning_lambda(state, rt, surfaces=[out["s_top"]], alphas=[out["alpha_top"]],
+                                   richardson=False, **FAST)
+    assert raw == pytest.approx(float(plain.ravel()[0]), rel=1e-10)
+    assert X[0] == X[-1] == 0.0 and X.max() == 1.0 and np.array_equal(eta, out["eta"])
+    with np.load(tmp_path / "case_ballooning.npz") as saved:
+        np.testing.assert_array_equal(saved["lambda"], out["lambda_"])
+        assert {"s", "alpha", "lambda_max", "eta", "X", "scan_alpha", "scan_zeta0"} <= set(saved)
+    assert (tmp_path / "case_ballooning.png").stat().st_size > 0
 
 
 def test_surface_index_validation(highbeta_eq):
@@ -829,53 +930,117 @@ def _cobra_growth_rates(wout_path: Path, rows, *, k_w: int, alpha_deg: float):
     return grate
 
 
-@pytest.mark.full  # external binary; solves at ns = 49
-@pytest.mark.skipif(_XCOBRA is None, reason="xcobravmec not on PATH")
-def test_ballooning_matches_cobravmec(tmp_path):
-    """Eigenvalue parity with COBRAVMEC through an analytic conversion.
+def _cobra_to_lambda(eq, grate):
+    """COBRAVMEC's signed growth rates as vmex ``lambda``.
 
-    COBRA's third column is a *signed* growth rate, ``+sqrt(-eigf)`` when
-    unstable and ``-sqrt(eigf)`` when stable (``get_ballooning_grate.f:313``),
-    so ``sign(grate) grate**2`` is its eigenvalue in COBRA's normalization
-    ``lambda = gamma**2 mu0 rho R0**2 / B0**2``.  vmex normalizes to
-    ``a_N`` and ``B_N``, so the two differ by ``(a_N B0 / (R0 B_N))**2`` --
-    a constant per equilibrium, with the density and COBRA's own ``amin``
-    cancelling.  Nothing here is fitted.
+    COBRA's third column is ``+sqrt(-eigf)`` when unstable and
+    ``-sqrt(eigf)`` when stable (``get_ballooning_grate.f:313``), so
+    ``sign(grate) grate**2`` is its eigenvalue in COBRA's normalization
+    ``gamma**2 mu0 rho R0**2 / B0**2``, with ``R0 = (rmax_surf + rmin_surf)/2``
+    and ``B0`` from ``betaxis`` and the axis pressure (``order_input.f:88,103``).
+    vmex normalizes to ``a_N`` and ``B_N``, so the two differ by
+    ``(a_N B0 / (R0 B_N))**2``; the density and COBRA's ``amin`` cancel.
+    Nothing here is fitted.
     """
+    ctx = stab._ballooning_context(eq.state, eq.runtime)
+    r0 = 0.5 * (float(eq.wout.rmax_surf) + float(eq.wout.rmin_surf))
+    hpres = 4.0e-7 * np.pi * np.asarray(eq.wout.pres)
+    b0 = np.sqrt((2.0 / float(eq.wout.betaxis)) * (1.5 * hpres[1] - 0.5 * hpres[2]))
+    factor = (float(ctx["L_ref"]) * b0 / (r0 * float(ctx["B_ref"]))) ** 2
+    grate = np.asarray(grate, dtype=float)
+    return np.sign(grate) * grate ** 2 * factor
+
+
+# Solovev at pres_scale = 3e4, ns = 49, rows 10, 17, 24, 31, 38 (s = 0.2 to
+# 0.8), alpha = 60 deg, k_w = 4: COBRAVMEC's signed growth rates on the vmex
+# wout, frozen so the fast lane checks the field-line geometry without it.
+_SOLOVEV_ROWS = (10, 17, 24, 31, 38)
+_SOLOVEV_COBRA = (0.24767194, 0.34315804, 0.41843238, 0.48231624, 0.5383625)
+
+
+def _solovev_cobra_case():
     inp = dataclasses.replace(
         VmecInput.from_file(DATA_DIR / "input.solovev"), pres_scale=3.0e4,
         ns_array=np.array([49]), ftol_array=np.array([1e-13]),
         niter_array=np.array([10000]))
     eq = opt.solve_equilibrium(inp, verbose=False)
     assert eq.result.converged
-    wout_path = Path(vj.write_wout(str(tmp_path / "wout_sol.nc"), eq.wout))
-
-    rows = [int(round(f * 48)) for f in (0.2, 0.35, 0.5, 0.65, 0.8)]
-    k_w, alpha_deg = 4, 60.0
-    grate = _cobra_growth_rates(wout_path, rows, k_w=k_w, alpha_deg=alpha_deg)
-
     # COBRA's half-width is pi(2 k_w - 1)/(2 nfp iota) in zeta, i.e. this many
     # poloidal turns for vmex, whose domain is in theta*.
-    nturns = (2 * k_w - 1) / (2 * int(eq.wout.nfp))
-    lam = np.asarray(stab.ballooning_lambda(
-        eq.state, eq.runtime, s_indices=rows, alphas=[np.deg2rad(alpha_deg)],
-        zeta0s=[0.0], npoints=769, nturns=nturns, radial_order=2)).ravel()
+    line = dict(s_indices=list(_SOLOVEV_ROWS), alphas=[np.deg2rad(60.0)], zeta0s=[0.0],
+                npoints=769, nturns=7 / (2 * int(eq.wout.nfp)), radial_order=2)
+    return eq, line
 
-    ctx = stab._ballooning_context(eq.state, eq.runtime)
-    r0 = 0.5 * (float(eq.wout.rmax_surf) + float(eq.wout.rmin_surf))
-    hpres = 4.0e-7 * np.pi * np.asarray(eq.wout.pres)      # order_input.f:88
-    b0 = np.sqrt((2.0 / float(eq.wout.betaxis))
-                 * (1.5 * hpres[1] - 0.5 * hpres[2]))      # order_input.f:103
-    factor = (float(ctx["L_ref"]) * b0 / (r0 * float(ctx["B_ref"]))) ** 2
-    expected = np.sign(grate) * grate ** 2 * factor
 
-    assert np.all(expected > 0.0)                          # the deck is unstable
-    np.testing.assert_array_equal(np.sign(lam), np.sign(expected))
-    # The innermost surface carries COBRA's near-axis radial differencing: it
-    # is 4.3e-2 here and falls to 6.9e-3 at ns = 99, so it is discretization,
-    # not formulation.  Outside it the two codes agree to 6e-4.
+def test_ballooning_matches_frozen_cobravmec_on_solovev():
+    """Fast-lane anchor for the geometry coefficients and the normalization.
+
+    The innermost row carries COBRA's near-axis radial differencing (2.9e-2
+    here, 6.9e-3 at ns = 99); the others agree within 2.9e-3, 3.7e-5, 5.4e-4
+    and 5.2e-4.  A factor-two error
+    in ``g``, ``c`` or ``f``, or in ``a_N`` or ``B_N``, fails this test.
+    """
+    eq, line = _solovev_cobra_case()
+    lam = np.asarray(stab.ballooning_lambda(eq.state, eq.runtime, **line)).ravel()
+    expected = _cobra_to_lambda(eq, _SOLOVEV_COBRA)
     np.testing.assert_allclose(lam[1:], expected[1:], rtol=3e-3)
     np.testing.assert_allclose(lam[0], expected[0], rtol=6e-2)
+
+
+@pytest.mark.full  # external binary; solves at ns = 49
+@pytest.mark.skipif(_XCOBRA is None, reason="xcobravmec not on PATH")
+def test_ballooning_matches_cobravmec(tmp_path):
+    """Live COBRAVMEC on the Solovev wout: it reproduces the frozen rates, and vmex agrees.
+
+    The vmex --stability figure plots the array compared here.
+    """
+    eq, line = _solovev_cobra_case()
+    wout_path = Path(vj.write_wout(str(tmp_path / "wout_sol.nc"), eq.wout))
+    grate = _cobra_growth_rates(wout_path, list(_SOLOVEV_ROWS), k_w=4, alpha_deg=60.0)
+    np.testing.assert_allclose(grate, _SOLOVEV_COBRA, rtol=1e-6)
+    expected = _cobra_to_lambda(eq, grate)
+    assert np.all(expected > 0.0)                          # the deck is unstable
+    lam = np.asarray(stab.ballooning_lambda(eq.state, eq.runtime, **line)).ravel()
+    np.testing.assert_allclose(lam[1:], expected[1:], rtol=3e-3)
+    np.testing.assert_allclose(lam[0], expected[0], rtol=6e-2)
+
+    from vmex.core.ballooning_run import run_ballooning
+
+    grid = {key: line[key] for key in ("npoints", "nturns", "radial_order")}
+    out = run_ballooning(eq.state, eq.runtime, tmp_path / "sol_ballooning",
+                         surfaces=[j / 48 for j in _SOLOVEV_ROWS], alphas=line["alphas"],
+                         emit=lambda *a: None, **grid)
+    np.testing.assert_allclose(out["lambda_max"], lam, rtol=1e-12)
+
+
+@pytest.mark.full  # DSHAPE to ns = 201 and the NFP 4 QI at ns = 51
+def test_ballooning_matches_frozen_cobravmec_on_the_stability_decks():
+    """The two ``vmex --stability`` decks against COBRAVMEC on a matched domain.
+
+    COBRAVMEC ran on vmex wouts of ``input.DSHAPE_iota_axis_098`` (ns = 201,
+    ``k_w`` = 4) and ``input.nfp4_QI_finite_beta`` (ns = 51, ``k_w`` = 16),
+    ``zeta_k`` = 0; vmex uses COBRA's domain, ``(2 k_w - 1)/(2 nfp)`` turns,
+    and its three-point radial difference.  The DSHAPE rows are the unstable
+    band (s = 0.2) and the stable core (s = 0.5); on the QI the alpha = 0
+    line crosses marginal between s = 0.24 and 0.30 in both codes, and
+    s = 0.74 is the peak of the alpha = 90 deg line.
+    """
+    cases = {
+        "input.DSHAPE_iota_axis_098": (4, 701, {(40, 90.0): (6.97844e-2, 2e-2), (100, 90.0): (-2.23906e-1, 3e-3)}),
+        "input.nfp4_QI_finite_beta": (16, 775, {(12, 0.0): (-3.71954e-2, None), (15, 0.0): (4.02432e-2, None),
+                                                (37, 90.0): (3.88122e-1, 1e-2)}),
+    }
+    for deck, (k_w, npoints, rows) in cases.items():
+        eq = opt.solve_equilibrium(VmecInput.from_file(DATA_DIR / deck), verbose=False)
+        assert eq.result.converged
+        nturns = (2 * k_w - 1) / (2 * int(eq.wout.nfp))
+        for (row, alpha), (grate, rtol) in rows.items():
+            lam = float(stab.ballooning_lambda(eq.state, eq.runtime, s_indices=[row], alphas=[np.deg2rad(alpha)],
+                                               npoints=npoints, nturns=nturns, radial_order=2)[0, 0, 0])
+            expected = float(_cobra_to_lambda(eq, [grate])[0])
+            assert np.sign(lam) == np.sign(expected), (deck, row, alpha)
+            if rtol is not None:
+                assert lam == pytest.approx(expected, rel=rtol), (deck, row, alpha)
 
 
 @pytest.mark.full  # one ns = 71 finite-beta solve
@@ -886,7 +1051,7 @@ def test_ballooning_matches_frozen_cobravmec_on_3d_qa_seed():
     the vmex wout, ``k_w`` = 8, ``zeta_k`` = 0, returned the signed growth
     rates below on 2026-10-15 (``k_w`` = 4 agrees to 3e-4 on the alpha = 0
     rows, so its domain is converged); the conversion of
-    :func:`test_ballooning_matches_cobravmec` (factor 3.2030e-2 on this wout)
+    :func:`_cobra_to_lambda` (factor 3.2030e-2 on this wout)
     turns them into lambda.  COBRA differentiates radially with three-point
     differences, so the parity runs at ``radial_order=2`` and agrees within
     1.7 %.  The default fourth-order stencil reads 2-6 % higher, and that is
@@ -900,14 +1065,13 @@ def test_ballooning_matches_frozen_cobravmec_on_3d_qa_seed():
         niter_array=np.array([20000]))
     eq = opt.solve_equilibrium(inp, verbose=False)
     assert eq.result.converged
-    factor = 3.2030e-2
     cobra = {(59, 0.0): 0.406020, (63, 0.0): 0.623218, (66, 0.0): 0.526767,
              (59, 45.0): 0.108173}
     for (row, alpha), grate in cobra.items():
         line = dict(s_indices=[row], alphas=[np.deg2rad(alpha)], npoints=1281, nturns=5.0)
         second = float(stab.ballooning_lambda(eq.state, eq.runtime, radial_order=2, **line)[0, 0, 0])
         fourth = float(stab.ballooning_lambda(eq.state, eq.runtime, **line)[0, 0, 0])
-        assert second == pytest.approx(grate**2 * factor, rel=2e-2)
+        assert second == pytest.approx(_cobra_to_lambda(eq, [grate])[0], rel=2e-2)
         assert 1.0 < fourth / second < 1.07
     # alpha = pi/2 on row 59 is stable in both (COBRAVMEC: -3.6e-2).
     assert float(stab.ballooning_lambda(
@@ -977,11 +1141,12 @@ def test_selected_ballooning_stencil_batch_and_limits():
 
 
 def test_selected_reducible_and_cluster_derivative_status():
-    """A repeated maximum has no silently manufactured derivative."""
+    """A repeated maximum takes the mean derivative of its tied roots, as jnp.max does for tied lines."""
     fun=stab._selected_tridiagonal_value
     d=jnp.array([1.,3.,2.,3.]);e=jnp.zeros(3)
     np.testing.assert_allclose(fun(d,e),3.,atol=1e-13)
-    assert np.isnan(jax.jvp(fun,(d,e),(jnp.arange(4.),jnp.ones(3)))[1])
+    np.testing.assert_allclose(jax.jvp(fun,(d,e),(jnp.arange(4.),jnp.ones(3)))[1],2.,rtol=1e-12)
+    np.testing.assert_allclose(jax.grad(fun)(d,e),[0.,.5,0.,.5],atol=1e-12)
     d=jnp.array([1.,3.,2.,2.5])
     np.testing.assert_allclose(jax.grad(fun)(d,e),[0.,1.,0.,0.],atol=1e-11)
 
@@ -998,13 +1163,16 @@ def test_selected_extreme_scale_and_negative_off_diagonal(scale):
 
 
 def test_selected_resolved_and_unresolved_small_gap():
+    """Diagonal matrices have exact vectors (zero residual), so a 1e-8 gap resolves; below 64 eps is a tie.
+
+    With roundoff-level residuals the resolution width is near 1e-8 of the
+    largest entry instead, as the two-well test shows.
+    """
     e=jnp.zeros(3)
-    for gap,finite in [(1e-8,True),(1e-15,False)]:
+    for gap,expected in [(1e-8,3.),(1e-15,2.5)]:
         d=jnp.array([1.,2.,3.,3.+gap])
         tangent=jax.jvp(stab._selected_tridiagonal_value,(d,e),(jnp.arange(4.),e))[1]
-        assert bool(jnp.isfinite(tangent)) == finite
-        if finite:
-            np.testing.assert_allclose(tangent,3.,rtol=1e-10)
+        np.testing.assert_allclose(tangent,expected,rtol=1e-10)
 
 
 def test_selected_rejects_nested_derivatives():
@@ -1013,24 +1181,107 @@ def test_selected_rejects_nested_derivatives():
         jax.hessian(lambda d:stab._selected_tridiagonal_value(d,e))(d)
 
 
+def _clarke_interval(d, e, dd, de, width):
+    """Range of the projected tangent over the eigenvectors within ``width`` of the top."""
+    a=np.diag(d)+np.diag(e,1)+np.diag(e,-1)
+    da=np.diag(dd)+np.diag(de,1)+np.diag(de,-1)
+    w,v=np.linalg.eigh(a)
+    u=v[:,w>=w[-1]-width]
+    mu=np.linalg.eigvalsh(u.T@da@u)
+    return mu[0],mu[-1]
+
+
 @pytest.mark.parametrize('n', [4, 32, 128])
 @pytest.mark.parametrize('coupling_eps', [0., .25, 1., 4.])
 def test_selected_near_threshold_gap_qualifies_vector(n, coupling_eps):
-    """Absolute residual alone accepts a wrong deflated near-cluster HF rule."""
+    """Below the resolution of the vector the derivative lies in the Clarke interval of the cluster."""
     eps=np.finfo(float).eps
     d=np.ones(n);d[-1]+=260*eps
     e=np.zeros(n-1);e[-1]=coupling_eps*eps
     de=np.zeros(n-1);de[-1]=1.
-    # Exact two-by-two oracle: the remaining diagonal blocks are deflated.
-    expected=2*e[-1]/np.hypot(d[-1]-d[-2],2*e[-1])
     value,tangent=jax.jit(lambda d,e:jax.jvp(
         stab._selected_tridiagonal_value,(d,e),
         (jnp.zeros_like(d),jnp.asarray(de))))(jnp.asarray(d),jnp.asarray(e))
     np.testing.assert_allclose(value,1.+260*eps,atol=8*eps,rtol=0.)
-    # Numerically unresolved vectors may return NaN, never a bad finite rule.
+    # Four or more tied roots fill the Ritz block: NaN, never a start-dependent value.
+    assert np.isfinite(tangent) == (n == 4)
     if np.isfinite(tangent):
-        np.testing.assert_allclose(tangent,expected,atol=np.sqrt(eps),rtol=0.)
+        lo,hi=_clarke_interval(d,e,np.zeros(n),de,1e-6)
+        assert lo-1e-12 <= float(tangent) <= hi+1e-12
 
+
+def test_selected_two_well_cluster_is_finite_in_reverse_mode():
+    """Two wells split only by tunnelling: the stable-line case that made gradients NaN.
+
+    Each well is the ballooning stencil of a localized drive; the coupling
+    between them is exponentially small, so the top two roots differ by far
+    less than the vector resolution.  The derivative is the cluster mean,
+    inside the Clarke interval, and a maximum taken with a dominant line
+    keeps the dominant line's exact gradient (zero on the tied line).
+    """
+    n,h=201,.05
+    x=np.linspace(-5,5,n)
+
+    def well(centre):
+        return np.exp(-((x-centre)/.5)**2)
+    c=100*(well(-3)+well(3))
+    g=np.ones(n)   # f = 1, so the stencil is already symmetric
+    gh=.5*(g[1:]+g[:-1])/h**2
+    d=(c[1:-1]-gh[1:]-gh[:-1]);e=gh[1:-1]
+    w=np.linalg.eigvalsh(np.diag(d)+np.diag(e,1)+np.diag(e,-1))
+    assert w[-1]-w[-2] < 1e-12*abs(w[-1]) and w[-2]-w[-3] > 1e-2
+    rng=np.random.default_rng(5)
+    dd,de=rng.normal(size=d.size),rng.normal(size=e.size)
+    tangent=jax.jvp(stab._selected_tridiagonal_value,(jnp.asarray(d),jnp.asarray(e)),
+                    (jnp.asarray(dd),jnp.asarray(de)))[1]
+    lo,hi=_clarke_interval(d,e,dd,de,1e-9*abs(w[-1]))
+    assert lo-1e-9 <= float(tangent) <= hi+1e-9
+    dominant=150*well(0)[1:-1]-gh[1:]-gh[:-1]   # one deeper well: an isolated top root
+    def top(dc,ec,dt,et):
+        return jnp.maximum(stab._selected_tridiagonal_value(dc,ec),stab._selected_tridiagonal_value(dt,et))
+    grads=jax.grad(top,argnums=(0,1,2,3))(*(jnp.asarray(a) for a in (d,e,dominant,e)))
+    assert all(bool(jnp.all(jnp.isfinite(gr))) for gr in grads)
+    np.testing.assert_array_equal(grads[0],0.)
+    _,v=np.linalg.eigh(np.diag(dominant)+np.diag(e,1)+np.diag(e,-1))
+    np.testing.assert_allclose(grads[2],v[:,-1]**2,atol=1e-10)
+
+
+@pytest.mark.full  # one ns = 21 stellarator solve, its adjoint and two re-solves
+def test_ballooning_gradient_through_the_equilibrium_matches_finite_differences():
+    """d(sum of squared ballooning residuals)/d(RBC(0,1), pres_scale) through the solve.
+
+    Default lines (three surfaces, eight field lines, 321 points over five
+    turns) on a reduced finite-beta QA stellarator.  Several of its stable
+    lines carry a near-degenerate top pair, which is where a NaN vector
+    derivative used to stop the adjoint solve.
+    """
+    from vmex.core import implicit as im
+
+    inp = VmecInput.from_file(DATA_DIR / "input.nfp2_QA_finite_beta")
+    inp = dataclasses.replace(inp, ns_array=np.array([21]), ftol_array=np.array([1e-14]),
+                              niter_array=np.array([6000]))
+    inp = inp.change_resolution(mpol=4, ntor=3, ntheta=14, nzeta=12)
+    cfg = im.make_config(inp, ftol=1e-14, max_iterations=6000)
+
+    def objective(p):
+        r = stab.ballooning_residual(im.solve_implicit(p, cfg), im.runtime_from_params(p, cfg))
+        return jnp.sum(r * r)
+
+    p0 = im.params_from_input(inp)
+    grad = jax.grad(objective)(p0)
+    rbc = np.array(p0.rbc, dtype=float)
+    index = (int(inp.ntor), 1)
+    step = 1e-4 * abs(rbc[index])
+    shifted = []
+    for sign in (1.0, -1.0):
+        trial = rbc.copy()
+        trial[index] += sign * step
+        shifted.append(float(objective(dataclasses.replace(p0, rbc=jnp.asarray(trial)))))
+    np.testing.assert_allclose(float(grad.rbc[index]), (shifted[0] - shifted[1]) / (2 * step), rtol=1e-5)
+    step = 1e-4 * float(p0.pres_scale)
+    shifted = [float(objective(dataclasses.replace(p0, pres_scale=p0.pres_scale + sign * step)))
+               for sign in (1.0, -1.0)]
+    np.testing.assert_allclose(float(grad.pres_scale), (shifted[0] - shifted[1]) / (2 * step), rtol=1e-5)
 
 
 def test_lambda_tables_close_the_m0_axis_row_like_the_wout(finite_beta_3d_eq):

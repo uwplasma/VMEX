@@ -16,15 +16,15 @@ fixed-boundary iteration of :mod:`vmex.core.solver`:
   refreshed against the cached matrix (``scalpot.f``).
 - **Edge force**: ``bsqvac + presf(ns)`` enters the R/Z edge force rows via
   the :class:`~vmex.core.solver.SolverRuntime` free-boundary seam
-  (``lfreeb/bsqvac_edge/presf_ns_scale`` — see ``solver._evaluate``), the
+  (``lfreeb/bsqvac_edge/presf_ns_scale``, see ``solver._evaluate``), the
   edge row is evolved (``jmax = ns``) and the ``rcon0/zcon0`` constraint
   baselines are damped by 0.9 per active iteration (``funct3d.f``).
 
 The iteration itself runs the *same* traced body as the fixed-boundary
 lanes.  Scheduling: the pre-activation fixed-boundary
 iterations run as one jitted ``lax.while_loop`` (:func:`_step_lane`)
-and the whole post-turn-on steady state — vacuum cadence, constraint damping,
-``bsqvac_edge`` refresh and the eqsolve iteration — as another
+and the whole post-turn-on steady state, vacuum cadence, constraint damping,
+``bsqvac_edge`` refresh and the eqsolve iteration, as another
 (:func:`_make_vacuum_lane`); only the single turn-on pass is host-stepped,
 because it applies the one-time soft restart and prints the banners.  The
 per-iteration numerics are identical to the per-pass host driver.
@@ -50,7 +50,6 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 from jax import lax
-from jax.scipy import linalg as jsp_linalg
 
 from . import profiles as _profiles
 from .aot import AotLane, aot_lane, compile_lane
@@ -97,7 +96,7 @@ from .solver import (
 )
 from .transforms import register_pytree_dataclass as _register
 from .vacuum import (
-    VacuumBasis, VacuumBoundary, _analytic_terms, make_vacuum_solver, vacuum_basis,
+    VacuumBasis, VacuumBoundary, VacuumSkipCache, make_vacuum_solver, vacuum_basis,
     vacuum_channels,
 )
 
@@ -139,7 +138,7 @@ def _vacuum_scalars(state: SpectralState, rt: SolverRuntime):
     - ``ctor = signgs*2*pi*(1.5*buco(ns) - 0.5*buco(ns-1))`` with
       ``buco = <B_u>`` (``bcovar.f``/``calc_fbal``);
     - ``rbtor = 1.5*bvco(ns) - 0.5*bvco(ns-1)``;
-    - ``axis_r/axis_z``: ``r1/z1(js=1, theta=0, :)`` — the ``raxis_nestor``
+    - ``axis_r/axis_z``: ``r1/z1(js=1, theta=0, :)``, the ``raxis_nestor``
       arrays of ``funct3d.f``;
     - ``bsq_edge_extrap = 1.5*bsq(ns) - 0.5*bsq(ns-1)`` on the angular grid
       (``bsqsav(:,3)`` for the DEL-BSQ diagnostic).
@@ -206,7 +205,7 @@ def _jacobian_ok(state: SpectralState, rt: SolverRuntime,
     Used by the host-stepped activation passes only.  The traced steady
     vacuum lane computes the same flag from its own single per-pass
     synthesis (``_make_vacuum_lane``), which the force evaluation then
-    reuses — inlining this helper there duplicated a full geometry
+    reuses, inlining this helper there duplicated a full geometry
     synthesis inside the compiled free-lane program.
     """
     _, geometry = _geometry(state, rt, use_fft=use_fft)
@@ -359,7 +358,7 @@ def free_boundary_resolution(
 
     VMEC2000 requires the solver's ``NZETA`` to divide evenly into the mgrid
     file's toroidal planes per period (``mgrid_mod.f``:
-    ``MOD(np0b, nv) /= 0 -> ier_flag = 9``) — its vacuum path samples the
+    ``MOD(np0b, nv) /= 0 -> ier_flag = 9``), its vacuum path samples the
     file planes by stride.  An incompatible pair must therefore never reach
     iteration one:
 
@@ -703,26 +702,17 @@ def _make_fused_vacuum(basis: VacuumBasis, *, modes: ModeTable, signgs: int,
 
     def _solve_full(boundary, bexni):
         boundary, bexni = _move((boundary, bexni), solve_device)
-        mode_matrix, rhs, bvec_nonsing, _gsource, _grpmn = (
-            solver_vac.assemble(boundary, bexni)
-        )
-        mode_factor, mode_pivots = jsp_linalg.lu_factor(mode_matrix)
-        potvac = jsp_linalg.lu_solve((mode_factor, mode_pivots), rhs)
-        return _move(
-            (potvac, mode_matrix, mode_factor, mode_pivots, bvec_nonsing),
-            output_device,
-        )
+        (potvac, mode_matrix, *_), cache = solver_vac.full_cached(boundary, bexni)
+        return _move((potvac, mode_matrix, *cache), output_device)
 
     def _solve_skip(boundary, bexni, bvec_nonsing, mode_factor, mode_pivots):
         boundary, bexni, bvec_nonsing, mode_factor, mode_pivots = _move(
             (boundary, bexni, bvec_nonsing, mode_factor, mode_pivots),
             solve_device,
         )
-        bvec_analytic, _ = _analytic_terms(
-            boundary, bexni, basis, signgs, include_kernel=False
+        potvac, _ = solver_vac.skip_cached(
+            boundary, bexni, VacuumSkipCache(mode_factor, mode_pivots, bvec_nonsing)
         )
-        rhs = bvec_nonsing + bvec_analytic
-        potvac = jsp_linalg.lu_solve((mode_factor, mode_pivots), rhs)
         return _move(potvac, output_device)
 
     def _pipeline(field, boundary, ctor, axis_r, axis_z):
@@ -1151,8 +1141,8 @@ def _call_lane(tag: Any, lane: Any, args: tuple,
     for exactly this structure is joined rather than duplicated (it started
     earlier, so it finishes first; the worker signals the event in a
     ``finally``, so the wait always terminates).  A structural/placement
-    mismatch — the executable's argument validation precedes execution, so
-    ``args`` are intact — falls back to the ordinary jitted lane.
+    mismatch, the executable's argument validation precedes execution, so
+    ``args`` are intact, falls back to the ordinary jitted lane.
 
     ``notice = (emit, ns, label)`` extends the fixed-boundary
     ``compile_notice`` convention to the free lanes: the first call for a
@@ -1199,9 +1189,9 @@ def _prefetch_stage_lane_set(
     """AOT-compile one free-boundary stage's lane set (background worker).
 
     Builds runtime/carry templates exactly as ``_solve_free_boundary_stage``
-    does (cheap structure assembly — no force evaluation) and compiles the
+    does (cheap structure assembly. No force evaluation) and compiles the
     lanes the stage will need: the entry lanes first (``entry_lanes`` is set
-    by the cross-rung launch only — the within-stage launch skips them
+    by the cross-rung launch only, the within-stage launch skips them
     because the main thread is already compiling them), then the
     post-activation set ordered by the scheduling rationale on the job list
     below.  ``vacuum_on`` prunes the set when the stage's entry mode is
@@ -1566,7 +1556,7 @@ def _solve_free_boundary_stage(
 
     ``external_field`` overrides the mgrid file (any
     :class:`~vmex.core.mgrid.MgridField`-compatible object with a
-    ``b_cyl(r, phi, z)`` method — e.g. a direct-coil Biot-Savart field).
+    ``b_cyl(r, phi, z)`` method, e.g. a direct-coil Biot-Savart field).
     Raises :class:`~vmex.core.errors.MgridNotFoundError` when the deck's
     mgrid file is missing and no field is supplied; the CLI stops with exit
     code 5 (VMEC2000 instead warns and runs the deck as fixed boundary).

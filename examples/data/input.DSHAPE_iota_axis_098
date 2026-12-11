@@ -1,0 +1,42 @@
+&INDATA
+  ! DSHAPE boundary at R0 = 4 m with iota(0) = 0.978 and a finite-beta pressure: the tokamak of
+  ! AGNI's DSHAPE benchmark (its DESC equilibrium, converted to VMEC profiles).
+  MGRID_FILE = 'none'
+  LFREEB = F
+  DELT =   9.00E-01
+  TCON0 =   2.00E+00
+  LASYM = F
+  NFP =    1
+  NCURR =    0
+  MPOL =   12
+  NTOR =   0
+  NS_ARRAY = 16 32 64 128 201
+  NITER_ARRAY = 1000 2000 4000 20000 40000
+  FTOL_ARRAY = 1E-06 1E-08 1E-10 1E-12 1E-14
+  NITER = 5000
+  NSTEP =  250
+  NVACSKIP =    6
+  GAMMA =   0.000000E+00
+  PHIEDGE = 4.950784757411684
+  BLOAT =   1.000000E+00
+  CURTOR =   0.00000000000000E+00
+  SPRES_PED =   1.00000000000000E+00
+  PRES_SCALE = 1.0
+  PMASS_TYPE = "power_series"
+  AM = 61978.60327428 -303816.68271705 607633.36543409 -607633.36543409 303816.68271705 -60763.33654341
+  AI = 0.977952 0.00512 0.176 -0.8
+  RAXIS = 4.0
+  ZAXIS =   0.00000000000000E+00
+  RBC( 0,0) =  4.000     ZBS( 0,0) =  0.000
+  RBC( 0,1) =  1.000     ZBS( 0,1) =  1.470
+  RBC( 0,2) =  0.106     ZBS( 0,2) = -0.160
+/
+&END
+
+
+&BOOZ_XFORM_JAX
+  LBOOZ = F
+  MBOOZ = 32
+  NBOOZ = 32
+  BOOZ_SURFACES = 'all'
+/

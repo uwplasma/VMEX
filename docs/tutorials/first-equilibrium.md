@@ -67,7 +67,7 @@ sign-changing Jacobian during the iterations.
 
 `wout_circular_tokamak.nc` is a standard VMEC2000 output file: geometry as
 Fourier tables, profiles, and scalars ({doc}`/reference/wout-file`). It loads
-in simsopt, booz_xform, and any other VMEC-ecosystem tool, and in VMEX:
+in VMEX, simsopt, booz_xform, and other tools that read VMEC output:
 
 ```python
 import vmex as vj

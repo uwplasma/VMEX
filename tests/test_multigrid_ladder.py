@@ -784,14 +784,13 @@ def test_single_grid_entry_and_untoleranced_stages_are_named(monkeypatch):
 
 
 @pytest.mark.parametrize("cpus, on", [(4, False), (8, True)])
-def test_prefetch_default_follows_the_cpu_count_and_says_so(monkeypatch, recwarn, cpus, on):
+def test_prefetch_default_follows_the_cpu_count_quietly(monkeypatch, recwarn, capsys, cpus, on):
     import threading
 
     monkeypatch.setattr("solvax.available_cpus", lambda: cpus)
-    monkeypatch.setattr("vmex.core.errors._NOTICED", set())
     assert multigrid._resolve_prefetch(None) is on
     assert multigrid._resolve_prefetch(None) is on
-    assert sum("prefetch_compile=False" in str(w.message) for w in recwarn) == int(on)
+    assert len(recwarn) == 0 and capsys.readouterr() == ("", "")
     assert multigrid._resolve_prefetch(False) is False
     seen = []
     worker = threading.Thread(target=lambda: seen.append(multigrid._resolve_prefetch(None)))

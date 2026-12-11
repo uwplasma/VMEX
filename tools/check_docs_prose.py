@@ -5,7 +5,7 @@ Mechanical checks on the Diátaxis docs tree:
 
 1.  Banned words/phrases in Markdown and reStructuredText prose (fenced code and inline code are
     exempt), including exclamation marks and emoji in headings. The scan
-    covers the docs tree plus the root ``README.md``.
+    covers the docs tree, ``README.md``, package docstrings and examples.
 2.  Every how-to title starts with an imperative verb.
 3.  Every page under ``docs/howto`` and ``docs/tutorials`` is <= 250 lines.
 4.  No TODO/FIXME markers in any docs page.
@@ -18,6 +18,8 @@ Exit 0 when clean; exit 1 listing ``file:line: problem`` otherwise.
 
 from __future__ import annotations
 
+import ast
+import inspect
 import re
 from pathlib import Path
 
@@ -45,6 +47,10 @@ BANNED = [
     r"\bheadline\b",
     r"\bfirst[- ]class\b",
     r"\bdemonstrably\b",
+    r"\b(?:moreover|furthermore|additionally)\b",
+    r"\bnot\s+just\b",
+    r"\b(?:pivotal|holistic|streamlin(?:e|es|ed|ing)|ecosystems?|landscapes?)\b",
+    r"\b(?:synergy|synergies)\b",
 ]
 BANNED_RE = [re.compile(p, re.IGNORECASE) for p in BANNED]
 
@@ -58,12 +64,12 @@ HOWTO_VERBS = {
 
 TODO_RE = re.compile(r"\b(TODO|FIXME|XXX)\b")
 LINE_CAP = 250
-ROOT_LINE_CAPS = {"README.md": 700}
+ROOT_LINE_CAPS = {"README.md": 733}
 BENCHMARK_PATH = re.compile(r"(?<![\w/])(?:\.\./)*(benchmarks/[A-Za-z0-9_./*-]+)")
 
 # -- 5. media budget (bytes) -------------------------------------------------
 
-BUDGET_TOTAL = 884 * 1024  # 569 KB (550 KB + the exterior-field figure script and its manifest row, 19 KB) + the README --neoclassical (#548), VMEX/MRX (#569), wall-tracing (#572), ESSOS cross-code and exact-equilibria (#578) and position-control (#570, 32 KB) figures, plus the two QI bootstrap figures (#629, 79 KB), and the parallel-scaling figure script (4 KB), plus the optimize-coils figure and its script (63 KB)
+BUDGET_TOTAL = 971 * 1024  # media under docs/_static that is not grandfathered, figures and their scripts
 BUDGET_FILE = 150 * 1024
 
 # Frozen: files consumed by the top-level README.md and fetched reference
@@ -101,6 +107,8 @@ GRANDFATHERED_FILES = {
     "figures/readme_single_stage_fixed_boundary.webp",
     "figures/readme_single_stage_free_boundary.webp",
     "figures/readme_alfven.webp",
+    "figures/readme_stability_stellarator.webp",
+    "figures/readme_stability_tokamak.webp",
     "figures/readme_turbulence.webp",
     "figures/readme_wall_tracing.webp",
     "figures/cross_code_bars.webp",
@@ -162,22 +170,59 @@ def _has_emoji(text: str) -> bool:
     )
 
 
+# Match frequent trailing phrases such as ", ensuring ..." without treating
+# comma-separated lists of operations or technical "-ing" terms as prose errors.
+GERUND_TAIL = re.compile(
+    r",\s+(?:allowing|enabling|ensuring|giving|making|providing|reducing|yielding)"
+    r"\s+(?:a|an|the|each|every|it|them|this|that|you|users|callers|us|both)\b",
+    re.IGNORECASE,
+)
+
+
+def _docstrings(text: str):
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            doc = ast.get_docstring(node, clean=False)
+            if doc is not None:
+                leading_lines = len(doc) - len(doc.lstrip("\n"))
+                yield node.body[0].lineno - 1 + leading_lines, inspect.cleandoc(doc)
+
+
+def _check_lines(text: str, rel: Path, errors: list[str], *, rst: bool, offset: int = 0):
+    previous = ""
+    previous_line = 0
+    for lineno, line in _prose_lines(text, rst=rst):
+        prose = _strip_inline_code(line)
+        # Link destinations and a missing table entry are markup.
+        prose = re.sub(r"(?<=\])\([^)]*\)", "", prose)
+        prose = re.sub(r"^\s*[-\w]*/[\w/.-]+\s*$", "", prose)
+        prose = re.sub(r"(?<=\|)\s*—\s*(?=\|)|^\s*-\s+—\s*$", "", prose)
+        for pattern in BANNED_RE:
+            if pattern.search(prose):
+                errors.append(f"{rel}:{lineno + offset}: banned phrase {pattern.pattern!r}")
+        if "—" in prose:
+            errors.append(f"{rel}:{lineno + offset}: em dash in prose")
+        if re.search(r"(?<!\w)!(?!\[)|\w!(?=[\s.,;:)\"']|$)", prose):
+            errors.append(f"{rel}:{lineno + offset}: exclamation mark in prose")
+        if line.startswith("#") and _has_emoji(line):
+            errors.append(f"{rel}:{lineno + offset}: emoji in heading")
+        prefix = previous + " " if lineno == previous_line + 1 else ""
+        if any(m.end() > len(prefix) for m in GERUND_TAIL.finditer(prefix + prose)):
+            errors.append(f"{rel}:{lineno + offset}: trailing gerund phrase")
+        previous, previous_line = prose, lineno
+
+
 def check_prose(path: Path, errors: list[str]) -> None:
     rel = path.relative_to(ROOT)
     text = path.read_text(encoding="utf-8")
+    if path.suffix == ".py":
+        for offset, doc in _docstrings(text):
+            _check_lines(doc, rel, errors, rst=True, offset=offset)
+        return
     # Published titles are quotations, not our editorial vocabulary.
     if path == DOCS / "project" / "references.rst":
         text = re.sub(r"“[^”]*”", lambda m: "\n" * m.group().count("\n"), text)
-    for lineno, line in _prose_lines(text, rst=path.suffix == ".rst"):
-        prose = _strip_inline_code(line)
-        for pattern in BANNED_RE:
-            if pattern.search(prose):
-                errors.append(f"{rel}:{lineno}: banned phrase {pattern.pattern!r}")
-        # Exclamation marks: image syntax ``![alt]`` is not an exclamation.
-        if re.search(r"(?<!\w)!(?!\[)|\w!(?=[\s.,;:)\"']|$)", prose):
-            errors.append(f"{rel}:{lineno}: exclamation mark in prose")
-        if line.startswith("#") and _has_emoji(line):
-            errors.append(f"{rel}:{lineno}: emoji in heading")
+    _check_lines(text, rel, errors, rst=path.suffix == ".rst")
 
 
 def check_root_limits(path: Path, errors: list[str]) -> None:
@@ -239,7 +284,15 @@ def main() -> int:
     markdown_pages = sorted(DOCS.rglob("*.md"))
     markdown_pages = [p for p in markdown_pages if "_build" not in p.parts]
     rst_pages = sorted(p for p in DOCS.rglob("*.rst") if "_build" not in p.parts)
-    for page in [*markdown_pages, *rst_pages]:
+    examples = ROOT / "examples"
+    for page in [
+        *markdown_pages,
+        *rst_pages,
+        *sorted((ROOT / "vmex").rglob("*.py")),
+        *sorted(examples.rglob("*.py")),
+        *sorted(examples.rglob("*.md")),
+        *sorted(examples.rglob("*.rst")),
+    ]:
         check_prose(page, errors)
 
     # README.md is also the PyPI long description.

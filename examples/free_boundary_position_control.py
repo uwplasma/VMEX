@@ -114,8 +114,9 @@ def solve(dbz, control):
 
 start = time.perf_counter()
 off = vj.PositionControl(gain=0.0, integral_gain=0.0, derivative_gain=0.0, interval=INTERVAL)
+print("Running the equilibrium solve")
 target = solve(0.0, off)["axis"]
-print(f"nominal coils: axis R = {target:.4f} m, the target of every controlled run")
+print(f"nominal coils: axis R = {target:.4f} m (target for each controlled run)")
 rows = [(solve(dbz, off), solve(dbz, vj.PositionControl(target=target, interval=INTERVAL)))
         for dbz in OFFSETS]
 

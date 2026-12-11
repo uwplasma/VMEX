@@ -3,7 +3,7 @@
 VMEC++ hot restart seeds a run from a previous ``OutputQuantities`` object,
 but requires matching ``mpol/ntor/ns``, drops lambda when the source is a
 Fortran wout, and never seeds asymmetric geometry.  This module makes the
-restart source a first-class input:
+restart source a solver input.
 
 - :func:`state_from_wout` rebuilds the solver's evolved
   :class:`~vmex.core.solver.SpectralState` from **any** VMEC2000-compatible
@@ -14,14 +14,14 @@ restart source a first-class input:
   (:func:`vmex.core.postprocess.lambda_full_mesh_from_wout`), the m = 1
   ``residue.f90`` constraint is re-applied, and the radial grid is resampled
   with the multigrid ``interp.f`` transfer when ``ns`` differs.
-- :func:`restart_state` dispatches any restart source — a path/``WoutData``,
+- :func:`restart_state` dispatches any restart source, a path/``WoutData``,
   a previous :class:`~vmex.core.solver.SolveResult`, or a bare
-  :class:`~vmex.core.solver.SpectralState` — to one seed state.
+  :class:`~vmex.core.solver.SpectralState`, to one seed state.
 
 The solver entry points (:func:`vmex.core.solver.solve`,
 :func:`vmex.core.multigrid.solve_multigrid`,
 :func:`vmex.core.multigrid.solve_free_boundary_multigrid`) accept the raw
-source via ``restart_from=...``; the multigrid ladders additionally skip
+source via ``restart_from=...``; the multigrid ladders skip
 every coarse rung below the restart resolution (see :func:`skip_ladder_rungs`).
 Input decks can request the same thing with the VMEX extension key
 ``RESTART_WOUT = 'wout_x.nc'`` inside ``&INDATA``, and the CLI with
@@ -99,7 +99,7 @@ def state_from_wout(
     Guardrails: the file's ``nfp`` must equal the deck's, and an asymmetric
     (``lasym``) wout cannot seed a stellarator-symmetric run (the sine-R /
     cosine-Z content has no representation there).  A symmetric wout may seed
-    an ``LASYM = T`` run — the asymmetric blocks start at zero.
+    an ``LASYM = T`` run, the asymmetric blocks start at zero.
 
     The inverse output maps are exact (see the module docstring), so a state
     rebuilt from a converged wout of the same deck re-evaluates to force
@@ -240,7 +240,7 @@ def skip_ladder_rungs(ns_arr: np.ndarray, seed_ns: int) -> int:
 
     VMEC++ hot restart requires the first ``ns_array`` entry to equal the
     source resolution; VMEX instead **skips** every leading rung whose radial
-    resolution the restart source already meets or exceeds — those rungs only
+    resolution the restart source already meets or exceeds, those rungs only
     exist to build a seed the caller already has.  Rungs at or above
     ``seed_ns`` still run (the seed is ``interp.f``-interpolated up), and if
     the seed is finer than the whole ladder only the final rung runs (the

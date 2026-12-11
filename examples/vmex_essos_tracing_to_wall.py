@@ -41,6 +41,7 @@ if os.environ.get("VMEX_EXAMPLES_CI") == "1":  # smoke pass of the test suite
 inp = vj.VmecInput.from_file(DATA / "input.LandremanPaul2021_QA_lowres")
 inp = replace(inp, phiedge=-0.025, ns_array=np.array([NS]), ftol_array=np.array([1e-12]),
               niter_array=np.array([8000]))
+print(f"Running the equilibrium solve on {jax.default_backend()}")
 wout = opt.solve_equilibrium(inp, verbose=False).wout
 coils = Coils.from_json(str(DATA / "ESSOS_biot_savart_LandremanPaulQA.json"))
 

@@ -313,11 +313,11 @@ def test_active_unsupported_indata_modes_fail_in_production_parser(
     assert caught.value.code == code
 
 
-def test_vacuum_selector_is_accepted() -> None:
-    """educational_VMEC decks may carry VAC_1_2; only a non-default value warns."""
+def test_vacuum_selector_is_accepted(recwarn) -> None:
+    """educational_VMEC decks carrying VAC_1_2 parse quietly without RuntimeWarning."""
     VmecInput.from_indata_text("&INDATA\nVAC_1_2 = 1\n/\n")
-    with pytest.warns(RuntimeWarning, match="VAC_1_2"):
-        VmecInput.from_indata_text("&INDATA\nVAC_1_2 = 2\n/\n")
+    VmecInput.from_indata_text("&INDATA\nVAC_1_2 = 2\n/\n")
+    assert len(recwarn) == 0
 
 
 def test_neutral_legacy_modes_remain_accepted() -> None:
@@ -356,10 +356,10 @@ def test_time_slice_reaches_vmec_style_run_header() -> None:
     )
 
 
-def test_unimplemented_legacy_artifact_request_warns() -> None:
-    """An output-only compatibility flag is allowed but never silently ignored."""
-    with pytest.warns(RuntimeWarning, match="LDIAGNO.*not implemented"):
-        VmecInput.from_indata_text("&INDATA\nLDIAGNO=T\n/\n")
+def test_unimplemented_legacy_artifact_request_is_quiet(recwarn) -> None:
+    """Legacy VMEC2000 auxiliary output flags are accepted quietly without RuntimeWarning."""
+    VmecInput.from_indata_text("&INDATA\nLDIAGNO=T\nLOLDOUT=T\nLWOUTTXT=T\n/\n")
+    assert len(recwarn) == 0
 
 
 def test_structured_json_modes_and_unknown_keys_are_not_ignored() -> None:
@@ -404,22 +404,27 @@ def test_cxx_vmec_json_defaults_are_accepted_and_others_raise() -> None:
     ("&INDATA\nPHIEDG = 0.5\n/\n", r"unknown INDATA variable\(s\): PHIEDG \(did you mean PHIEDGE\?\)"),
     ("&INDATA\nPMASS_TYPE = 'two_pwr'\n/\n", "PMASS_TYPE = 'two_pwr' is not implemented; supported: .*two_power"),
 ])
-def test_unknown_or_unsupported_indata_fails_with_the_alternative(text, message) -> None:
+def test_unknown_or_unsupported_indata_fails_with_the_alternative(text, message, monkeypatch, capsys) -> None:
     """A misspelled or unsupported control fails before setup and names what to write instead."""
+    import re
+    from vmex.core import errors
+
     with pytest.raises(ValueError, match=message):
         VmecInput.from_indata_text(text)
-    with pytest.warns(RuntimeWarning, match="fixed boundary, as VMEC2000 does") as caught:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
         assert not VmecInput.from_indata_text("&INDATA\nLFREEB = T\nMGRID_FILE = 'NONE'\n/\n").lfreeb
-    assert caught[0].filename == __file__  # points at the caller, not at vmex
-    with warnings.catch_warnings(record=True) as caught:  # VMEC2000 tests only 'NONE'; an empty name is not it
-        warnings.simplefilter("always")
         VmecInput.from_indata_text("&INDATA\nLFREEB = T\nMGRID_FILE = ''\n/\n")
-    assert not [w for w in caught if "fixed boundary" in str(w.message)]
-    with pytest.warns(RuntimeWarning, match="LBOOZ = T .* vmex --booz"):
+    monkeypatch.setattr(errors, "_NOTICED", set())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
         VmecInput.from_indata_text("&INDATA\n/\n&BOOZ_XFORM_JAX\n  LBOOZ = T\n/\n")
+    assert re.search(r"VMEX: LBOOZ = T .* vmex --booz", capsys.readouterr().out)
+    monkeypatch.setattr(errors, "_NOTICED", set())
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # a commented-out LBOOZ = T is not read
         VmecInput.from_indata_text("&INDATA\n/\n&BOOZ_XFORM_JAX\n  ! LBOOZ = T runs booz_xform\n  LBOOZ = F\n/\n")
+    assert capsys.readouterr().out == ""
     with pytest.raises(ValueError, match="ESSOS coils file.*--coils"):
         VmecInput.from_json_text('{"nfp": 2, "dofs_curves": []}')
 

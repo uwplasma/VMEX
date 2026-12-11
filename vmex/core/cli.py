@@ -38,7 +38,7 @@ exported to wout.
 
 Iteration-budget exhaustion (``ier_flag = 2``): the CLI keeps the final
 state, writes the WOUT, and prints the full equilibrium summary +
-``MORE ITERATIONS REQUIRED`` termination block — the VMEC2000 ``fileout.f``
+``MORE ITERATIONS REQUIRED`` termination block, the VMEC2000 ``fileout.f``
 behavior, where a mere NITER exhaustion of the final grid still terminates
 normally through the output path.  The exit code remains the distinct
 ``ier_flag = 2``.  Fatal numerical/Jacobian errors never produce a WOUT
@@ -183,6 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  vmex --turbulence input.X — solve, then GKX linear + nonlinear turbulence\n"
             "  vmex --neoclassical wout_*.nc — DKX neoclassical transport, plot panels\n"
             "  vmex --alfven wout_*.nc — ALFVEX Alfven continuum gaps and a gap mode\n"
+            "  vmex --stability wout_*.nc — AGNI finite-n ideal-MHD stability per mode family\n"
             "  vmex --scale input.X [B R] — scale an input or WOUT\n"
             "  vmex --to-input wout_*.nc — reconstruct input.* from a WOUT\n"
             "  vmex --doctor          — installation and JAX backend diagnostics\n"
@@ -537,6 +538,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--alfven-ion-mass", type=_positive(float), default=None, metavar="AMU",
                    help="--alfven ion mass [amu] (default: 2).")
     p.add_argument(
+        "--stability", action="store_true",
+        help=(
+            "Global ideal-MHD stability with AGNI (pip install 'vmex[stability]', Python 3.12+) after "
+            "solving an input file, or from a wout_*.nc: the most unstable mode of each toroidal mode "
+            "family (fixed boundary), a table of gamma^2 and *_finite_n.png with xi^rho at three planes."
+        ),
+    )
+    p.add_argument("--stability-families", type=int, nargs="+", default=None, metavar="Q",
+                   help="--stability families: q in 0..NFP-1 (n = q + NFP k), or toroidal mode numbers n "
+                        "for an axisymmetric equilibrium (default: every family; n = 1 2 3).")
+    p.add_argument("--stability-resolution", type=int, nargs=3, default=None, metavar=("NRHO", "MPOL", "NTOR"),
+                   help="--stability radial shells and displacement bandwidth "
+                        "(default: 10 5 4 for stellarators, 32 12 0 for tokamaks).")
+    p.add_argument("--stability-ballooning", choices=("off", "profile", "scan"), default="profile",
+                   help="--stability infinite-n ballooning check, run before AGNI: lambda per surface and the "
+                        "most unstable eigenfunction in *_ballooning.png (profile, default), plus lambda against "
+                        "field line and ballooning angle on that surface (scan), or off.")
+    p.add_argument("--stability-no-reconverge", action="store_true",
+                   help="--stability on a wout_*.nc: use it as written instead of re-converging it at its ns first.")
+    p.add_argument(
         "--doctor",
         action="store_true",
         help="Print installation, Python, package, and JAX backend diagnostics.",
@@ -601,10 +622,10 @@ def _threed1_summary(wout) -> str:
     full-mesh endpoints, ``b0`` (eqfor.f: ``rbtor0 / R_axis(v=0)``, the
     toroidal field at the v=0 axis point), and the ``(m=0, n=0)`` mode of
     ``bmnc`` on the outermost HALF-mesh surface (the angular average of
-    |B| there — the closest edge-|B| scalar the wout carries).
+    |B| there, the closest edge-|B| scalar the wout carries).
 
-    Quantities that can be legitimately tiny — iota (near-axisymmetric
-    decks have |iota| ~ 1e-10), beta, and the MHD energy — print in
+    Quantities that can be legitimately tiny, iota (near-axisymmetric
+    decks have |iota| ~ 1e-10), beta, and the MHD energy, print in
     E-notation; fixed-point %f would render them as ``-0.000000``.  The
     |B|, radius, and volume lines are O(1)-positive and stay fixed-point.
     """
@@ -704,14 +725,14 @@ def _coils_mgrid_field(path: Path, *, nr: int = 96, nphi: int = 32,
                        nz: int = 96):  # pragma: no cover  (ESSOS-only; unavailable in CI)
     """:class:`~vmex.core.mgrid.MgridField` from an ESSOS coils file.
 
-    vmex keeps no coil code — coils live in ESSOS (:class:`essos.coils.Coils`).
+    vmex keeps no coil code, coils live in ESSOS (:class:`essos.coils.Coils`).
     Accepts the ``Coils.to_json`` layout (``.json``) or the same keys in an
     ``.npz`` archive (``dofs_curves`` of shape ``(n_base_coils, 3,
     2*order + 1)``, ``dofs_currents``, ``n_segments``, ``nfp``, ``stellsym``,
     optional ``currents_scale``).  File loading is all this adds over the
     library seam :meth:`~vmex.core.mgrid.MgridField.from_coils`, which spans
     the coil bounding box and tabulates the Biot-Savart field into an
-    in-memory :class:`~vmex.core.mgrid.MgridField` — the same field type the
+    in-memory :class:`~vmex.core.mgrid.MgridField`, the same field type the
     mgrid-file lane produces, with no temporary file.  Requires ESSOS
     (``pip install essos``).
     """
@@ -1061,6 +1082,8 @@ def _solve_input_file(args, input_path: Path, outdir: Path | None, *, emit) -> i
         _run_neoclassical(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
     if bool(args.alfven):
         _run_alfven(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
+    if bool(args.stability):
+        _run_stability(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet), solved=True)
     if not bool(result.converged):  # NITER exhaustion: wout kept, distinct code
         return int(result.ier_flag) or 1
     return 0
@@ -1399,6 +1422,21 @@ def _run_alfven(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> No
             else f"--alfven-config: {exc}" if args.alfven_config else str(exc))) from exc
 
 
+def _run_stability(wout_path: Path, args, outdir: Path, *, emit, quiet: bool, solved: bool = False) -> None:
+    """``--stability`` driver (requires agnimhd); a WOUT this run did not solve is re-converged first."""
+    from .agni import run_stability
+
+    outdir.mkdir(parents=True, exist_ok=True)
+    try:
+        run_stability(wout_path, outdir, families=args.stability_families, resolution=args.stability_resolution,
+                      reconverge=not (solved or args.stability_no_reconverge), ballooning=args.stability_ballooning,
+                      emit=(lambda *a, **k: None) if quiet else emit)
+    except ImportError as exc:
+        raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
+    except (ValueError, NotImplementedError) as exc:  # a family out of range, or lasym/lflip/APHI
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=f"--stability: {exc}") from exc
+
+
 # ---------------------------------------------------------------------------
 # Bundled quick-start case (--test)
 # ---------------------------------------------------------------------------
@@ -1617,6 +1655,13 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
         from ..doctor import main as doctor_main
 
         return int(doctor_main())
+    if bool(args.stability):  # before a solve whose result it could not analyse
+        from .agni import require_agnimhd
+
+        try:
+            require_agnimhd()
+        except ImportError as exc:
+            raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
 
     if bool(args.test):
         return _run_bundled_test(args, parser, emit=emit)
@@ -1694,9 +1739,9 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
 
     if _is_wout_path(input_path):
         if not (plot_requested or args.booz or args.trace or args.optimize_coils or args.turbulence
-                or args.neoclassical or args.alfven):
+                or args.neoclassical or args.alfven or args.stability):
             parser.error("wout_*.nc inputs require --plot, --booz, --trace, --coils, --turbulence, "
-                         "--neoclassical, and/or --alfven")
+                         "--neoclassical, --alfven, and/or --stability")
         if plot_requested:
             _plot_wout_file(input_path, plot_outdir, emit=emit, quiet=quiet)
         if bool(args.booz):
@@ -1711,6 +1756,8 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
             _run_neoclassical(input_path, args, plot_outdir, emit=emit, quiet=quiet)
         if bool(args.alfven):
             _run_alfven(input_path, args, plot_outdir, emit=emit, quiet=quiet)
+        if bool(args.stability):
+            _run_stability(input_path, args, plot_outdir, emit=emit, quiet=quiet)
         return 0
 
     from vmex.mirror.free_boundary import is_mirror_input
@@ -1815,9 +1862,15 @@ def _cpu_cache_domain_pays(args) -> bool:
             or int(os.environ.get("SLURM_NTASKS", "1") or 1) > 1
             or not hasattr(os, "sched_getaffinity")):
         return False
-    if (args.device != "cpu" and os.environ.get("JAX_PLATFORMS", "").strip().lower() != "cpu"
-            and any(os.path.exists(node) for node in ("/dev/nvidiactl", "/dev/kfd", "/dev/dxg"))):
-        return False            # a GPU may take the solve
+    if args.device != "cpu":
+        # JAX can be directed to an accelerator before its device node is visible.
+        platforms = os.environ.get("JAX_PLATFORMS", "").strip().lower()
+        platform = os.environ.get("JAX_PLATFORM_NAME", "").strip().lower()
+        if platforms != "cpu" and (
+            platforms or platform not in ("", "cpu")
+            or any(os.path.exists(node) for node in ("/dev/nvidiactl", "/dev/kfd", "/dev/dxg"))
+        ):
+            return False
     if "SLURM_JOB_ID" not in os.environ and len(os.sched_getaffinity(0)) < (os.cpu_count() or 1):
         return False
     try:
@@ -1860,12 +1913,12 @@ def main(argv: list[str] | None = None) -> int:
 
     Cold-run compile scheduling: the first-ever run of a configuration is
     served by the multigrid compile prefetch (rung k+1's executable is
-    built on a background thread while rung k iterates — see
+    built on a background thread while rung k iterates, see
     :func:`vmex.core.multigrid.solve_multigrid`).  SECONDARY to that, the
-    persistent XLA compilation cache — enabled package-wide on import in
+    persistent XLA compilation cache, enabled package-wide on import in
     the CPU-fingerprinted ``$XDG_CACHE_HOME/vmex/jax_cache/<fingerprint>``
     directory (``vmex._compat``, knobs ``VMEX_COMPILATION_CACHE*`` /
-    ``JAX_COMPILATION_CACHE_DIR``) — makes repeat processes of the same
+    ``JAX_COMPILATION_CACHE_DIR``), makes repeat processes of the same
     configuration skip compilation entirely.
     """
     from .._compat import _pin_cache_domain, configure

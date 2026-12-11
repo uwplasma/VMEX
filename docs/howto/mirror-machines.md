@@ -162,7 +162,7 @@ does.
 `build_stellarator_mirror_hybrid` constructs the periodic B-spline racetrack
 (two exactly straight mirror legs, two stellarator returns); pass
 `axis_coefficient_count` to freeze the leg-return junction while refining the
-solve basis — the contract under which the circular-section lane converges
+solve basis, the contract under which the circular-section lane converges
 monotonically ({doc}`/explanation/mirror-geometry`). `build_qi_mirror_hybrid`
 splices straight legs into a QI stellarator axis instead;
 `examples/mirror/qi_mirror_hybrid_fourier_vs_bspline.py` runs that construction end

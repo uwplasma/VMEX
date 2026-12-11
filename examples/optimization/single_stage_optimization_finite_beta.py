@@ -565,7 +565,8 @@ coils0.to_vtk("coils_single_stage_finite_beta_initial")
 surface_final.to_vtk("surface_single_stage_finite_beta_optimized", field=BiotSavart(coils_final))
 coils_final.to_vtk("coils_single_stage_finite_beta_optimized")
 print(f"Wrote {input_path}\nWrote {wout_path}")
-print("Wrote coils_single_stage_finite_beta_optimized.json and single_stage_optimization_finite_beta_summary.json")
+print("Wrote coils_single_stage_finite_beta_optimized.json "
+      "and single_stage_optimization_finite_beta_summary.json")
 print("Wrote initial and optimized surface/coils VTK files")
 
 print("Plotting results...")

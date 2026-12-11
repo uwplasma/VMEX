@@ -195,7 +195,7 @@ def build_closed_mirror_surface(
 
     The side wall uses ``(theta, xi)`` and each cap uses the regular disk
     coordinate ``r = rho(s) a(theta)``. ``cap_rim_grade > 1`` clusters panels
-    at the sharp rim. The area coordinate remains ``rho^2``, giving the regular
+    at the sharp rim. The area coordinate ``rho^2`` gives the regular
     element ``a(theta)^2 d(rho^2) dtheta / 2`` at the center.
     """
     radius = jnp.asarray(boundary.radius_scale)

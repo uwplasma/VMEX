@@ -2,19 +2,19 @@
 
 VMEC2000 counterparts
 ---------------------
-- ``Sources/General/precondn.f``  — :func:`precondn`: radial tridiagonal matrix
+- ``Sources/General/precondn.f``, :func:`precondn`: radial tridiagonal matrix
   *elements* for the R and Z force equations from ``ptau``-type flux-surface
   integrals.  VMEC calls it twice per refresh: once with the Z geometry
   derivatives (producing ``arm/ard/brm/brd/crd`` for the R force) and once
   with the R geometry derivatives (producing ``azm/azd/bzm/bzd`` for the Z
   force).
-- ``Sources/General/lamcal.f90``  — :func:`lamcal`: the *diagonal* lambda-force
+- ``Sources/General/lamcal.f90``, :func:`lamcal`: the *diagonal* lambda-force
   preconditioner ``faclam``.
-- ``Sources/General/scalfor.f``   — :func:`scalfor_matrices` (assembly of the
+- ``Sources/General/scalfor.f``, :func:`scalfor_matrices` (assembly of the
   tridiagonal system ``ax/bx/dx`` with the ``m**2`` and ``(n*nfp)**2`` mode
   weights, ``edge_pedestal`` and the ZC(0,0)(ns) stabilization) and
   :func:`scalfor` (application: solve the system in place of the force).
-- ``Sources/General/tridslv`` (``serial_tridslv`` in ``scalfor.f``) —
+- ``Sources/General/tridslv`` (``serial_tridslv`` in ``scalfor.f``).
   :func:`tridiagonal_solve`: Thomas algorithm, vectorized over all (m,n)
   columns and stacked right-hand-side fields simultaneously.
 
@@ -392,7 +392,7 @@ def lamcal(
     of the lambda force, with
 
     - ``sqrt(s)**min(m**2/256, 8)`` damping (only active for ``m > 16``),
-    - the ``(0,0)`` slot set to ``damping/(4*r0scale**2) / blam`` — VMEC's
+    - the ``(0,0)`` slot set to ``damping/(4*r0scale**2) / blam``, VMEC's
       chip/iota channel (the ``lamscale**2`` in ``p_factor`` cancels there),
     - the axis row zeroed except ``(0,0)`` (VMEC ``jlam(m) = 2``).
     """
@@ -553,7 +553,7 @@ def scalfor_matrices(
     Parameters
     ----------
     coefficients:
-        Output of :func:`precondn` — VMEC's ``(arm, ard, brm, brd, crd)`` for
+        Output of :func:`precondn`, VMEC's ``(arm, ard, brm, brd, crd)`` for
         the R force or ``(azm, azd, bzm, bzd, crd)`` for the Z force.
     delta_s:
         Radial spacing ``hs`` (only used by the edge stabilization factor).
@@ -561,8 +561,8 @@ def scalfor_matrices(
         Static resolution parameters.
     jmax:
         Number of evolved rows; defaults to ``ns-1`` (fixed boundary,
-        VMEC ``jmax = ns1``).  Pass ``ns`` for free-boundary-style solves —
-        only then do the ``EDGE_PEDESTAL`` and ZC(0,0) edge terms activate.
+        VMEC ``jmax = ns1``).  Pass ``ns`` for free-boundary-style solves.
+        This activates the ``EDGE_PEDESTAL`` and ZC(0,0) edge terms.
     stabilize_edge_zc00:
         Apply the ZC(0,0)(ns) ``fac = 0.25`` stabilization
         (``mult_fac = min(fac, fac*hs*15)``); VMEC applies it to the **Z**

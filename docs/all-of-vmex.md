@@ -74,7 +74,7 @@ is described in {doc}`explanation/architecture` and {doc}`howto/run-on-gpu`.
 
 ## The multigrid ladder
 
-`NS_ARRAY = 5 17 51` solves at ns=5, interpolates to 17, re-solves, then 51 —
+`NS_ARRAY = 5 17 51` solves at ns=5, interpolates to 17, re-solves, then 51.
 VMEC2000's exact `interp.f` transfer ({doc}`explanation/iteration`). The same
 seam gives hot restart: seed any solve from a previous state
 (`initial_state=`) or from any wout file (`restart_from=` / `--restart`),
@@ -85,7 +85,7 @@ skipping rungs the seed already covers
 
 Fixed-boundary equilibria are differentiable in boundary Fourier
 coefficients, profiles, `phiedge`, `pres_scale`, and `curtor` through the
-implicit function theorem on the converged fixed point — checked against
+implicit function theorem on the converged fixed point, checked against
 central finite differences on the bundled Solovev case
 (`examples/take_fixed_boundary_gradients.py`, which prints the relative
 agreement it reaches;
@@ -106,10 +106,10 @@ not ready for routine use. {doc}`explanation/adjoint-gradients` has the method.
 
 ## Where objectives plug in
 
-Objectives are plain functions of `(equilibrium_state, solver_context)` —
-the solved spectral coefficients and the grids/profile data used to evaluate
-them — including quasisymmetry,
-omnigenity/QI, aspect ratio, iota, Mercier, bootstrap, turbulence proxies
+Objectives take the solved spectral coefficients and the evaluation grids
+and profiles as `(equilibrium_state, solver_context)`. The available terms
+include quasisymmetry, omnigenity/QI, aspect ratio, iota, Mercier, bootstrap,
+and turbulence proxies
 ({doc}`reference/objectives`). The driver
 {func}`vmex.core.optimize.least_squares` takes simsopt-style
 `(function, target, weight)` terms over the boundary dofs with exact implicit
