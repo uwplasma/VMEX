@@ -76,8 +76,7 @@ Options
        scaling factors, the loss fraction with its binomial error and the
        lost and failed counts, and write ``*_trace.json``, ``*_trace.npz``,
        a six-panel ``*_trace.png`` and the 3-D loss map ``*_trace_3d.png``. Works on a ``wout_*.nc`` input
-       or after solving an input file (requires ESSOS, ``pip install
-       essos``). See :doc:`/howto/use-essos-fields-and-coils`.
+       or after solving an input file. See :doc:`/howto/use-essos-fields-and-coils`.
    * - ``--coils``
      - Without a path, optimize filamentary coils for the boundary of a
        ``wout_*.nc`` input (or of an input file after solving it) with ESSOS:

@@ -1,4 +1,4 @@
-"""``vmex --coils``: option parsing, defaults, outputs and the optional-dependency error."""
+"""``vmex --coils``: option parsing, defaults, outputs and the dependency error."""
 
 from __future__ import annotations
 
@@ -210,7 +210,7 @@ def test_a_non_finite_fit_is_reported_not_raised(qa_wout, tmp_path, monkeypatch)
     assert "COIL OPTIMIZATION FAILED" in buffer.getvalue() and "failed after 3 evaluations" in buffer.getvalue()
 
 
-# -- the optional dependency --------------------------------------------------------------
+# -- a missing dependency --------------------------------------------------------------
 
 
 def test_coils_name_the_pip_command_without_essos(tmp_path, monkeypatch):
@@ -225,7 +225,7 @@ def test_coils_name_the_pip_command_without_essos(tmp_path, monkeypatch):
         with contextlib.redirect_stdout(buffer):
             rc = cli.main([str(wout), "--coils", "--outdir", str(tmp_path), "--quiet"])
         assert rc != 0
-        assert "MISSING OR OUTDATED OPTIONAL DEPENDENCY" in buffer.getvalue()
+        assert "MISSING OR OUTDATED DEPENDENCY" in buffer.getvalue()
         assert 'pip install' in buffer.getvalue() and "essos>=" in buffer.getvalue()
         monkeypatch.undo()
 

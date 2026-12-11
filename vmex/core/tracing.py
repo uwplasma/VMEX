@@ -82,9 +82,9 @@ def _essos_imports():
     require_optional("essos", "alpha-particle tracing")
     try:
         from essos import constants, dynamics, fields
-    except ImportError as exc:  # pragma: no cover - optional dependency
+    except ImportError as exc:  # pragma: no cover - broken installation
         raise ImportError(
-            "alpha-particle tracing requires ESSOS (`pip install essos`)"
+            "alpha-particle tracing could not import ESSOS"
         ) from exc
     return constants, dynamics, fields
 

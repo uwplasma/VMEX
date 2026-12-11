@@ -1,6 +1,6 @@
 """Print ``name==floor`` for the pyproject.toml floors of the core and the extras named, on this Python.
 
-The nightly floors lane installs these: ``pip install ".[coils]" $(python tools/dependency_floors.py coils)``.
+The nightly floors lane installs these: ``pip install ".[neoclassical]" $(python tools/dependency_floors.py neoclassical)``.
 """
 import runpy
 import sys

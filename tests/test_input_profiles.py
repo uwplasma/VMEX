@@ -281,6 +281,29 @@ def test_partial_niter_minus_one_executes_one_vmec_pass() -> None:
     assert runtime.max_iterations == 1
 
 
+def test_short_deck_arrays_keep_vmec2000_zero_and_minus_one() -> None:
+    """vmec_input.f starts FTOL_ARRAY at 0 and NITER_ARRAY at -1; a short deck keeps them."""
+    from vmex.core.solver import prepare_runtime, resolution_from_input
+
+    inp = VmecInput.from_indata_text(
+        """&INDATA
+        NS_ARRAY = 5, 9, 13
+        FTOL_ARRAY = 1e-9
+        NITER_ARRAY = 2000
+        /
+        """
+    )
+    np.testing.assert_array_equal(inp.ftol_array, [1e-9, 0.0, 0.0])
+    np.testing.assert_array_equal(inp.niter_array, [2000, -1, -1])
+    middle = prepare_runtime(inp, resolution_from_input(inp, ns=9),
+                             ftol=float(inp.ftol_array[1]),
+                             max_iterations=int(inp.niter_array[1]))
+    assert middle.max_iterations == 1
+    direct = VmecInput(ns_array=[5, 9, 13], ftol_array=[1e-9], niter_array=[2000])
+    np.testing.assert_array_equal(direct.ftol_array, [1e-9, 1e-9, 1e-9])
+    np.testing.assert_array_equal(direct.niter_array, [2000, 2000, 2000])
+
+
 @pytest.mark.parametrize(
     ("body", "code"),
     [

@@ -111,8 +111,8 @@ jobs:
         if: matrix.install == 'floors'
         run: |
           python -m pip install packaging
-          floors=$(python tools/dependency_floors.py coils turbulence freeb neoclassical optimizers)
-          python -m pip install ".[coils,turbulence,freeb,neoclassical,optimizers]" pytest pytest-cov \
+          floors=$(python tools/dependency_floors.py turbulence neoclassical optimizers)
+          python -m pip install ".[turbulence,neoclassical,optimizers]" pytest pytest-cov \
             $floors equinox==0.13.3 diffrax==0.7.2
       - name: Seed old dependencies, then install vmex[all] over them
         if: matrix.install == 'stale'
@@ -173,7 +173,7 @@ jobs:
         # to skip in every lane -- which is how #354's aliased effective ripple
         # shipped.  This is the one job that exercises the released extras.
         run: |
-          python -m pip install ".[alfven,coils,turbulence,freeb,neoclassical,optimizers,stability]" \
+          python -m pip install ".[alfven,turbulence,neoclassical,optimizers,stability]" \
             simsopt pytest pytest-xdist "agnimhd @ git+https://github.com/rahulgaur104/AGNI@8ce24d787b8737db3e17631670ec5d3144522d38"
       - name: Verify imports
         run: |

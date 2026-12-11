@@ -127,9 +127,7 @@ In the BIEST convention, its layer densities on :math:`\partial\Omega` are
 :math:`\mathbf{J}=\mathbf{B}\times\mathbf{n}`. The exterior field of the
 enclosed plasma currents is the internal branch
 :math:`-\nabla G[\sigma]-\mathrm{BiotSavart}[\mathbf{J}]`, evaluated with an
-accurate singular quadrature (reused from the optional
-``virtual_casing_jax`` package from the canonical
-``uwplasma/virtual_casing_jax`` repository, ``vmex[freeb]``);
+accurate singular quadrature from ``virtual_casing_jax``, which VMEX installs;
 :func:`~vmex.core.virtual_casing.surface_field_data_from_wout`
 adapts a converged boundary + field, and
 :func:`~vmex.core.virtual_casing.plasma_field_on_boundary` evaluates
@@ -156,8 +154,7 @@ separates the converged total VMEX field into plasma-current and external-coil
 parts; it does not run NESTOR or a free-boundary equilibrium. The preview
 ``single_stage_free_boundary_optimization*.py`` examples instead hold the
 plasma boundary implicit and vary only coil parameters through the coupled
-NESTOR derivative below. They need ESSOS
-(``pip install "vmex[coils]"``).
+NESTOR derivative below. They use ESSOS.
 
 The reported normalized total-pressure jump is
 
@@ -196,7 +193,7 @@ field or MGRID field and :class:`~vmex.core.extender.VmecExtender` adds the two.
 This distinction matters for finite-beta exterior tracing and coil design.
 
 ``vmex_get_B_gradB.py`` demonstrates the stable interior API. The exterior
-field and tracing previews need ESSOS (``pip install "vmex[coils]"``). The
+field and tracing previews use ESSOS. The
 single-stage previews write initial and optimized surface/coil VTK files;
 setting
 ``MAKE_MOVIE=True`` adds a compact animation of accepted iterates. Set the
@@ -365,8 +362,7 @@ one direction by comparing the coupled GCROT adjoint with the boundary-Schur
 adjoint, two independent solvers of the same linear system, and prints a
 central difference of anchored re-solves, which agrees to its own truncation
 error. The free-boundary single-stage
-previews pass the same scalar pair to SciPy. These examples need ESSOS
-(``pip install "vmex[coils]"``).
+previews pass the same scalar pair to SciPy. These examples use ESSOS.
 
 Accuracy scope. VMEC's ``ftol`` test does not put a free-boundary state on
 the root of the projected coupled residual, so the implicit solve
