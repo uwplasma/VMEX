@@ -314,6 +314,8 @@ def replay(inp, *, ns: int | None = None, niter: int = 30,
                 records[it] = _stage_values(carry, rt)
             prev_ijacob = int(carry.ijacob)
             carry = body(carry)
+            while bool(carry.pending):      # a restart's second pass, same iteration
+                carry = body(carry)
             if post_retry is None and int(carry.ijacob) > prev_ijacob \
                     and not bool(carry.done):
                 post_retry = int(carry.iteration)

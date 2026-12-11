@@ -375,7 +375,7 @@ def qi_and_maximum_j_from_boozer(
 
     :class:`~vmex.core.qi.JInvariantQIResidual` and :class:`MaximumJResidual`
     each run their own :func:`~vmex.core.omnigenity.boozer_spectrum_state`
-    transform — the dominant cost when both objectives share the same
+    transform, the dominant cost when both objectives share the same
     surfaces and physical pitch (the usual campaign layout).  This helper
     runs the transform once and feeds both functional layers.
 

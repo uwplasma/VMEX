@@ -110,10 +110,10 @@ jobs:
       - name: Install minimum integration versions
         if: matrix.install == 'floors'
         run: |
+          python -m pip install packaging
+          floors=$(python tools/dependency_floors.py coils turbulence freeb neoclassical optimizers)
           python -m pip install ".[coils,turbulence,freeb,neoclassical,optimizers]" pytest pytest-cov \
-            jax==0.10.1 jaxlib==0.10.1 scipy==1.16.0 solvax==0.38.0 equinox==0.13.3 \
-            booz_xform_jax==0.5.2 virtual-casing-jax==0.0.18 \
-            essos==0.22.0 diffrax==0.7.2 neo-jax==1.3.0 gkx==2.6.0 dkx==2.14.0
+            $floors equinox==0.13.3 diffrax==0.7.2
       - name: Seed old dependencies, then install vmex[all] over them
         if: matrix.install == 'stale'
         run: |
@@ -173,11 +173,11 @@ jobs:
         # to skip in every lane -- which is how #354's aliased effective ripple
         # shipped.  This is the one job that exercises the released extras.
         run: |
-          python -m pip install ".[alfven,coils,turbulence,freeb,neoclassical,optimizers]" \
-            simsopt pytest pytest-xdist
+          python -m pip install ".[alfven,coils,turbulence,freeb,neoclassical,optimizers,stability]" \
+            simsopt pytest pytest-xdist "agnimhd @ git+https://github.com/rahulgaur104/AGNI@8ce24d787b8737db3e17631670ec5d3144522d38"
       - name: Verify imports
         run: |
-          python -c "import essos, gkx, virtual_casing_jax, neo_jax, jaxopt, optax; import alfvex"
+          python -c "import essos, gkx, virtual_casing_jax, neo_jax, jaxopt, optax, agnimhd; import alfvex"
           python -c "import simsopt"
       - name: Fetch reference assets
         run: python tools/fetch_assets.py --bundle reference-nc
@@ -186,6 +186,13 @@ jobs:
           FILES="$(python tools/test_manifest.py select optional)"
           pytest -q -n 2 -m "not full and not weekly" $FILES --durations=10 \
             --vmex-report=test-report-optional.json
+      # Global stability: the vacuum and continuum verdicts, AGNI's DSHAPE
+      # benchmark and the finite-beta QI families (a few minutes).
+      - name: Run AGNI stability benchmarks
+        env:
+          RUN_FULL: "1"
+        run: |
+          pytest -q tests/test_agni.py -m full --durations=5 --vmex-report=test-report-agni.json
       - name: Run direct-coil smoke
         env:
           RUN_FULL: "1"

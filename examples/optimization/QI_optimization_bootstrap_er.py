@@ -5,7 +5,7 @@ QI_optimization_bootstrap_dkx.py with a nonzero radial electric field and a
 fixed-point structure. In a quasi-isodynamic field the bootstrap current
 depends strongly on E_r, so the kinetic <j.B> of each kinetic surface is
 evaluated at its own ambipolar ion root (dkx.bootstrap.KineticBootstrapMismatch
-with ambipolar=True; pip install "dkx>=2.12.0"). The shape and the current are
+with ambipolar=True; pip install "vmex[neoclassical]"). The shape and the current are
 alternated:
 
 1. Picard step: the equilibrium is solved, DKX gives <j.B> at the ambipolar E_r
@@ -146,6 +146,7 @@ inp = replace(inp, pmass_type="power_series", am=am,
               pcurr_type="power_series", ac=ac, curtor=0.0)
 
 # One seed solve calibrates the profile amplitude to the requested beta.
+print(f"Running the equilibrium solve on {jax.default_backend()}")
 seed = opt.solve_equilibrium(inp)
 profile_scale = TARGET_BETA / float(seed.wout.betatotal)
 n0 *= profile_scale ** (1 / 3)
@@ -286,6 +287,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 # on the verification grid and judge the current against DKX there.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+print(f"Running the equilibrium solve on {jax.default_backend()}")
 final_equilibrium = opt.solve_equilibrium(final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
 

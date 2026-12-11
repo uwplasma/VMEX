@@ -10,6 +10,10 @@ from vmex.core import cli, multigrid
 from vmex.core.run_options import InputRequest, RunOptions
 
 
+def test_coil_optimization_defaults_to_disabled():
+    assert cli.build_parser().parse_args(["input.case"]).optimize_coils is False
+
+
 def test_device_option_parses_supported_choices():
     parser = cli.build_parser()
     assert parser.parse_args(["input.case"]).device == "auto"

@@ -88,6 +88,7 @@ setup = build_stellarator_mirror_hybrid(
 
 ### Solve the equilibrium #####################################################
 
+print("Running the fixed-boundary equilibrium solve")
 result = solve_fixed_boundary(
     setup.initial_state,
     setup.boundary,

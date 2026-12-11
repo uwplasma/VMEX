@@ -6,7 +6,7 @@ the artifact behind the number. It also names what is *not* validated, which
 is the part a reader checking a solver actually needs.
 
 Two rules run through the whole page. Where a number appears here it is a
-tolerance some test asserts or a value some committed artifact records — not
+tolerance some test asserts or a value some committed artifact records, not
 a remembered result. And where the honest answer is "this is a record, not a
 gate", the page says so instead of implying coverage.
 
@@ -25,7 +25,7 @@ question; none alone establishes accuracy for every supported model.
    analytic and native cross-code tests provide complementary checks.
 3. **Reference-code parity.** VMEC2000 is the reference implementation; VMEX
    reproduces its trajectory and its output file. This is the largest tier by
-   test count, and its weakness is structural — it can only show that VMEX
+   test count, and its weakness is structural. It can only show that VMEX
    agrees with VMEC2000, never that either is right.
 4. **Internal consistency.** Adjoint against finite difference, forward
    against transpose, CPU against accelerator, one lane against another.
@@ -42,20 +42,16 @@ python -c "import json,collections; print(collections.Counter(
     r[6] for r in json.load(open('tests/manifest.json'))['records']))"
 ```
 
-On VMEX 0.11.0 that reads `analytic` 53, `vmec2000` 18, `fd` 17,
-`none` 17, `external` 10, `golden` 7. Run it rather than trusting the
-snapshot; it moves with every test added.
-
 ## VMEC2000 parity, tier by tier
 
 Parity is checked at four different resolutions of detail. Each tier is a
 separate suite with its own gate.
 
-### Trajectory: the same iterations, not just the same answer
+### Agreement across solver iterations
 
-`tests/test_parity_breadth.py` runs six decks — `DSHAPE`,
+`tests/test_parity_breadth.py` runs six decks, `DSHAPE`,
 `circular_tokamak`, `li383_low_res`, `LandremanPaul2021_QA_lowres`,
-`nfp4_QH_warm_start`, `up_down_asymmetric_tokamak` — against stored VMEC2000
+`nfp4_QH_warm_start`, `up_down_asymmetric_tokamak`, against stored VMEC2000
 goldens and asserts:
 
 | quantity | gate |
@@ -69,7 +65,7 @@ goldens and asserts:
 
 The iteration window is the one to read carefully. Iteration counts are the
 parity quantity that legitimately moves with the floating-point path, so the
-enforced gate is `+-25%`, not equality — even though the counts observed on
+enforced gate is `+-25%`, not equality, even though the counts observed on
 the recorded runs match exactly on most decks. Anywhere this documentation
 prints an iteration table, it is reporting what a run did, not what CI
 requires.
@@ -82,7 +78,7 @@ every checked harmonic. Two decks are deliberately absent:
 `NuhrenbergZille_1988_QHS` (over the 120 s budget, no golden in the bundle)
 and `cth_like_free_bdy_lasym_small` (free boundary).
 
-These tests need no VMEC2000 binary — they read a stored, sha256-verified
+These tests need no VMEC2000 binary, they read a stored, sha256-verified
 golden bundle, resolved from `VMEX_GOLDEN_DIR`, then `~/vmex_notes/golden`,
 then a verified download. Tests that do need a live binary are marked
 `vmec2000_live` and run only under `--run-vmec2000`.
@@ -107,8 +103,9 @@ checksums. `tests/test_golden_digests.py` compares them at `rtol` `2e-4` for
 `wb` and `aspect`, `5e-4` for the volume, field, extent and geometry
 checksums, `3e-3` for the `iotaf` endpoints, and `3e-3` by default, all with
 `atol=1e-8` so quantities passing through zero do not produce false
-failures. Two cases run on every pull request; five more run under
-`RUN_FULL=1`. Regenerate with `python tools/make_golden_digests.py`.
+failures. All seven cases run on every pull request, and a case also fails
+when it needs more than 30 % more iterations than pinned. Regenerate with
+`python tools/make_golden_digests.py`.
 
 ### The output file: every variable, by class
 
@@ -146,27 +143,29 @@ Quote it by its measured maxima, never as "machine precision":
   **`2.5e-10`**, on `iotaf` for `HSX_QHS_vacuum_ns201`;
 - worst `betatotal` difference `2.2e-13`; worst `volume_p` difference
   `1.2e-16`;
-- worst boundary coefficient difference `1.4e-17` where it was measured;
+- worst boundary coefficient difference `2.8e-17` absolute (W7-X) where it
+  was measured;
 - iteration counts identical on five of six decks, and different by exactly
   one on `ITERModel` (1469 against 1470); Jacobian resets identical wherever
   recorded.
 
-The record, with deck and reference-binary hashes, is in git history at that
-commit; {doc}`/reference/performance` quotes its table.
+The record, with deck and reference-binary hashes, is in git history at
+commit `c2ea63e2` (`fresh_decks_vs_vmec2000_2026-09-02.json`);
+{doc}`/reference/performance` quotes its table.
 
 ## Continuous force, native states and WOUT reconstruction
 
 `vmex.core.strong_force` evaluates Cartesian `J × B − ∇p` independently of
 VMEC's discrete force residual. Its current/field tests include analytic
 fields and a native DESC reference. The closed-form finite-pressure Solov'ev
-state in `tests/test_strong_force_solovev.py` additionally verifies radial
+state in `tests/test_strong_force_solovev.py` verifies radial
 and Fourier convergence: this tests representation and differentiation of a
 known equilibrium, not convergence of a VMEX solve to that equilibrium.
 
 ### Cross-code reconstruction record
 
 [`benchmarks/strong_force_comparison_m4.json`](../../benchmarks/strong_force_comparison_m4.json)
-contains the following historical values of pointwise-normalized force L2
+records the pointwise-normalized force L2
 after each output has been sampled to WOUT and reconstructed by VMEX:
 
 | WOUT source | shaped tokamak | NFP=2 QA |
@@ -182,20 +181,20 @@ row does not demonstrate certified 3-D polishing. The original cases were
 selected for successful tokamak polishing, so they do not establish how often
 it helps on other configurations.
 
-![Historical WOUT reconstruction measurements](../_static/figures/readme_strong_force_comparison.webp)
+![WOUT reconstruction measurements](../_static/figures/readme_strong_force_comparison.webp)
 
 A separate native DESC measurement (2026-09-03)
 reports `<|F|>/<|grad p|> = 4.01e-6` on DESC's own shaped-tokamak equilibrium.
 Exporting that state to 129 surfaces and fitting VMEX splines gives pointwise
 normalized L2 `7.13e-2`. Those two norms are different; their quotient is not
-an error amplification factor. They establish that the old table cannot be
+an error amplification factor. So the table above cannot be
 used to claim VMEX is more accurate than DESC. A solver comparison must
 independently refine each native representation and use the same physical
 norm, region, boundary, profiles and flux conventions.
 
 Figure/source hashes remain checked in
 `tests/test_repo_consistency.py::test_strong_force_figure_matches_its_sources`.
-The checks preserve this historical record; they do not rerun the solvers or
+The checks pin this record; they do not rerun the solvers or
 certify a native accuracy ordering.
 
 ### Force-balance polish
@@ -216,7 +215,7 @@ but has no stationarity certificate or qualified WOUT export. See the
 
 The bundled `input.nfp4_QI_finite_beta` run reached **2.53% beta** at
 `ns=51` in 2,599 iterations. This is an equilibrium/diagnostic example, not
-a new optimization result or a continuous-force certificate. The README's QA
+an optimization result or a continuous-force certificate. The README's QA
 panel, from the bundled `input.nfp2_QA_finite_beta`, reached **2.70% beta** at
 `ns=45` in 757 iterations and is the same kind of example. Their inputs,
 figures and solve provenance are recorded in
@@ -292,8 +291,8 @@ every returned state satisfies both conditions. The ordinary refinement
 fallback and polished nonlinear stationarity gate remain under review.
 
 **Fixed boundary** (`tests/test_implicit_grad.py`, `tests/test_implicit_grad_fd.py`). Four adjoint gradients on
-`solovev` — `d(wb)/d(RBC)`, `d(aspect)/d(RBC)`, `d(wb)/d(phiedge)`,
-`d(wp)/d(pres_scale)` — must match central finite differences to
+`solovev`, `d(wb)/d(RBC)`, `d(aspect)/d(RBC)`, `d(wb)/d(phiedge)`,
+`d(wp)/d(pres_scale)`, must match central finite differences to
 `rel <= 1e-6`. The 3-D `li383_low_res` boundary gradient is checked at
 `rtol=2e-4` against a finite difference whose own noise floor is about
 `3e-5`. The adjoint preconditioner has its own certificate: the
@@ -314,7 +313,7 @@ example prints its adjoint-versus-finite-difference agreement and the test
 fails above `1e-4`. Documentation quotes that gate rather than a particular
 run's number.
 
-For solver-sensitive outputs — `iota`, `DMerc`, `jdotb`, `D_R` — an
+For solver-sensitive outputs (`iota`, `DMerc`, `jdotb`, `D_R`) an
 insufficiently converged re-solving finite difference can be dominated by
 solver noise. The frozen-path checks in
 {doc}`/explanation/adjoint-gradients` isolate linearization consistency; they
@@ -363,7 +362,7 @@ rotating-ellipse construction at `2e-15`, and the endpoint quarter-turn to
 
 Two gates are genuinely physical rather than round-off. The straight-field-line
 mirror's ellipticity and its flux-area-times-axis-field product are checked at
-`rtol=5e-4` — that is the paraxial truncation error at the chosen aspect
+`rtol=5e-4`. That is the paraxial truncation error at the chosen aspect
 ratio, not a numerical tolerance. And
 `tests/mirror/test_boundary_conditions.py` checks long-thin pressure balance
 with an *aspect-ratio-scaled* bound: the deviation of $p + B^2/2\mu_0$ across
@@ -380,7 +379,7 @@ see rather than what VMEX stores.
 |---|---|---|
 | Boozer tables (`vmex.core.boozer_tables`) | `bmnc`, `R`/`Z` tables, `iota`/`G`/`I` against the wout rows | `rtol=1e-8` |
 | ESSOS field handoff | `AbsB` and coordinates, wout path against in-memory equilibrium | `rtol=0.0` (exact) |
-| `neo_jax` effective ripple | `epsilon_eff` on three surfaces | `rtol=5e-5` |
+| `neo_jax` effective ripple | `epsilon_eff^(3/2)`, state route against wout route | `rtol=0.1` (QA), `2e-2` (non-symmetric) |
 | DESC | pointwise current and force through the shared oracle | `rtol=3e-13` / `3e-10` |
 
 The ESSOS and `neo_jax` tests are `importorskip`-gated, so they run in the
@@ -390,7 +389,7 @@ core lane. A green core run is not evidence that they passed.
 ## Device and lane consistency
 
 Float64 is required and enforced at solver import. Across devices the
-contract is numerical equivalence, not bit-identity — the batched tridiagonal
+contract is numerical equivalence, not bit-identity, the batched tridiagonal
 solver on an accelerator is a different algorithm from the CPU Thomas sweep.
 
 `tests/test_gpu_ci.py` (marked `gpu`, skipped without a real device) pins
@@ -403,8 +402,8 @@ backend really is the GPU, so a silently-CPU run cannot pass as a GPU lane.
 `tools/device_parity.py` is the standalone audit; its default tolerance
 is `rtol=1e-7`, recorded in every output JSON it writes.
 
-Lane consistency — jit against eager, and the traced against the stepped
-lane — is checked where it matters rather than in one suite: the Boozer
+Lane consistency (jit against eager, and the traced against the stepped
+lane) is checked where it matters rather than in one suite: the Boozer
 tables, the setup and geometry chains, the mgrid path and the bootstrap
 state-versus-wout lanes each carry their own comparison. The test session runs
 jitted, as users do; those comparisons turn jit off locally for the eager side.
@@ -414,25 +413,22 @@ jitted, as users do; those comparisons turn jit off locally for the eager side.
 This section is deliberately specific. Absence of a claim here does not mean
 a claim exists elsewhere.
 
-- **Free-boundary forward derivatives.** JVPs are `not-available`. The
-  reverse derivative of the reconverged free-boundary root is `limited` and
-  explicitly experimental, CPU only. Low-memory GPU compilation and failed-trial
-  handling are open promotion gates. `tests/test_repo_consistency.py`
-  asserts these statuses, so the claim cannot quietly widen.
-- **Free-boundary roots are anchored, not free.** A converged free-boundary
-  solve at `ftol = 1e-12` sat about 1.2e-2 from the root of its projected
-  coupled residual in coefficient norm on the 0.5 % beta single-stage deck,
-  and warm restarts from different references gave values differing by up to
-  12 %. The implicit free-boundary solve now Newton-anchors every certifiable
-  state on that root (#432), where the adjoint is exact (1e-9–6e-7 against
-  finite differences of anchored roots); `refine_tol=inf` skips the anchor.
-  The Newton work is an extra cost per trial.
+- **Free-boundary derivatives.** JVPs are `not-available`; the reverse
+  derivative is `limited` and experimental. VMEC's `ftol` test does not put a
+  free-boundary state on the root of its coupled plasma-vacuum residual, so
+  the implicit free-boundary solve Newton-anchors every certifiable state on
+  that root (`refine_tol=1e-10` by default; `refine_tol=inf` skips it, and a
+  state the anchor cannot land is a failed trial) and differentiates there.
+  The Newton work is an extra cost per trial. Cold compile time, GPU memory
+  and failed-trial recovery are open promotion gates.
+  `tests/test_repo_consistency.py` asserts these statuses, so the claim cannot
+  quietly widen.
 - **Zero-beta free boundaries that meet an island chain.** VMEC's model needs
   a nested flux surface that encloses PHIEDGE. When the coil field has an
   island chain or stochastic layer at that flux, no such equilibrium exists.
   VMEX, VMEC2000 and VMEC++ then limit-cycle instead of converging. One
   optimized single-stage coil set had a 4/9 chain at the boundary, confirmed
-  by field-line tracing. Nothing in VMEX detects this yet. Check it by
+  by field-line tracing. VMEX does not detect this. Check it by
   field-line tracing, or by whether the coil-field B.n/B on the boundary falls
   with resolution.
 - **Mirror beta above 10%.** The axisymmetric open-mirror free-boundary lane
@@ -452,9 +448,9 @@ a claim exists elsewhere.
   Solov'ev projection tests validate the oracle and representation. They
   do not establish that the nonlinear high-order solve recovers the analytic
   state from a perturbed guess or solves a finite-beta 3-D case.
-- **`virtual_casing.py` and `turbulence.py`** are excluded from the coverage
-  gate, because their finite-difference gradient tests are optional-dependency
-  gated and skip in the core lane.
+- **`virtual_casing.py`, `turbulence.py`, `gk_run.py` and `alfven_run.py`**
+  are excluded from the coverage gate, because they need optional extras and
+  their tests skip in the core lane.
 - **Memory figures** in {doc}`/reference/performance` are measurements on
   particular decks, not high-resolution upper bounds.
 
@@ -478,10 +474,10 @@ RUN_FULL=1 pytest -q $(python tools/test_manifest.py select full-core-d-f0)
 
 Four pytest markers gate the slower evidence: `full` (needs `RUN_FULL=1`),
 `weekly` (high-resolution campaigns, excluded from nightly), `gpu` (needs a
-real device; CI runs only the short `pr-gpu-ci` subset on self-hosted runners, so the full `gpu-smoke` lane is local-only) and
+real device; pull requests run the short `pr-gpu-ci` subset on self-hosted runners and the weekly workflow runs the whole `gpu-smoke` lane there with `RUN_FULL=1`) and
 `vmec2000_live` (needs `--run-vmec2000` and a local `xvmec2000`). There is no `nightly`, `slow` or `live` marker. Passing
 `--vmex-report PATH` writes a machine-readable record of what ran, what was
-slowest, and — importantly for reading a green run — every test that skipped
+slowest, and (importantly for reading a green run) every test that skipped
 and why.
 
 Regenerating the artifacts this page cites:
@@ -498,10 +494,10 @@ python tools/device_parity.py --devices cpu,gpu --output parity.json
 ```
 
 Figures carry their own provenance in
-`docs/_static/figures/figures.json` — generator, inputs, date, hardware, and
+`docs/_static/figures/figures.json`, generator, inputs, date, hardware, and
 two separate honesty fields: `reproducible` says what it takes to rebuild the
 figure, and `bytes_verified` says whether the committed pixels were actually
-re-derived and compared. A `command` figure with `bytes_verified` false can
-be rebuilt but its committed bytes predate the current renderer. `python
+re-derived and compared using the listed command. A `command` figure with
+`bytes_verified` false can be rebuilt with that command. `python
 tools/update_figure_manifest.py` refreshes the derived fields, and
 `tests/test_repo_consistency.py` fails when a figure and its row disagree.

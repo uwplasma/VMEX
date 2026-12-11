@@ -66,32 +66,19 @@ def test_released_essos_reads_bundled_coil_fixtures() -> None:
 
 
 def test_coil_examples_need_only_the_pinned_essos_release() -> None:
-    """Every coil example runs on the ESSOS the ``coils`` extra installs.
-
-    These examples used to raise with a ``pip install essos @ git+...`` line
-    because the API they need (uwplasma/ESSOS#58) was unreleased. ESSOS 0.17
-    carries it, the extra pins that floor, and the instruction is gone -- so
-    what has to stay true is that the floor and the API agree.
-    """
+    """Every coil example runs on the ESSOS the ``coils`` extra installs (uwplasma/ESSOS#58 is released)."""
     from importlib.metadata import version
 
     from packaging.version import Version
 
-    try:
-        import tomllib
-    except ModuleNotFoundError:  # Python 3.10
-        import tomli as tomllib
-
-    pyproject = tomllib.loads((REPO / "pyproject.toml").read_text())
-    coils = pyproject["project"]["optional-dependencies"]["coils"]
-    assert coils == ["essos>=0.22.0"], coils
+    from vmex._compat import floor
 
     for script in ESSOS_COIL_EXAMPLES:
         text = script.read_text()
         assert "git+https://github.com/uwplasma/ESSOS" not in text, script.name
 
     essos = pytest.importorskip("essos")
-    assert Version(version("essos")) >= Version("0.17"), version("essos")
+    assert Version(version("essos")) >= Version(floor("essos")), version("essos")
     from essos.coils import Coils
     from essos.dynamics import LevelsetStoppingCriterion, trace_field_lines
     from essos.objective_functions import (
@@ -209,7 +196,10 @@ EXECUTED_EXAMPLES = {
     "examples/optimization/stellarator_asymmetry/QH_optimization.py",
     "examples/optimization/stellarator_asymmetry/QI_optimization.py",
     "examples/optimization/stellarator_asymmetry/QP_optimization.py",
-    "examples/parallel_ensemble_scan.py",
+    "examples/parallel/gpu_jacobian_optimization.py",
+    "examples/parallel/multi_gpu_scan.py",
+    "examples/parallel/slurm_task_farm.py",
+    "examples/parallel/threaded_cpu_solve.py",
     "examples/plot_and_boozer.py",
     "examples/profiles_power_and_spline.py",
     "examples/run_from_json.py",
@@ -260,6 +250,8 @@ _NO_OUTPUT_NAME = {
 def test_examples_follow_the_flat_template() -> None:
     """Examples are flat scripts: no argparse, no ``__main__``, one smoke switch.
 
+    They write into the working directory, never into the tracked docs figures.
+
     Optimization examples also name their outputs from one top-of-script
     ``OUTPUT_NAME`` and read ``VMEX_EXAMPLES_CI`` through ``ci_smoke`` so the
     smoke budget has a single, visible place.
@@ -276,6 +268,9 @@ def test_examples_follow_the_flat_template() -> None:
             if (isinstance(node, ast.Compare) and isinstance(node.left, ast.Name)
                     and node.left.id == "__name__"):
                 found.append("has a __main__ guard")
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and (
+                    node.value == "_static" or ("_static/" in node.value and " " not in node.value)):
+                found.append("writes into docs/_static")
         if "optimization" in script.parts:
             assigned = {t.id for n in tree.body if isinstance(n, ast.Assign)
                         for t in n.targets if isinstance(t, ast.Name)}
@@ -395,7 +390,7 @@ def _run_example(script: Path, cwd: Path, timeout: int = 2400,
         assert str(script.relative_to(REPO)) in EXECUTED_EXAMPLES, (
             f"{script.relative_to(REPO)} is run by a test but is not listed in "
             "EXECUTED_EXAMPLES")
-    env = dict(os.environ, VMEX_EXAMPLES_CI="1", **extra_env)
+    env = dict(os.environ, **{"VMEX_EXAMPLES_CI": "1", **extra_env})
     env.pop("JAX_DISABLE_JIT", None)
     proc = subprocess.run(
         [sys.executable, str(script), *args], cwd=cwd, env=env,
@@ -528,7 +523,7 @@ def test_force_balance_polishing_example(tmp_path):
     assert near_axis is not None, out
     initial, final = (float(g) for g in near_axis.groups())
     assert final < 0.1 * initial, out
-    assert (outdir / "polish_before_after.webp").stat().st_size > 10_000
+    assert (outdir / "readme_polish_before_after.webp").stat().st_size > 10_000
 
 
 def test_hot_restart_scan(tmp_path):
@@ -539,13 +534,24 @@ def test_hot_restart_scan(tmp_path):
     assert len(warm) == 5 and max(warm) <= 5, f"warm restarts should be cheap: {warm}"
 
 
-def test_parallel_ensemble_scan(tmp_path):
-    out = _run_example(EXAMPLES / "parallel_ensemble_scan.py", tmp_path, timeout=900)
-    # the correctness contract: threaded ensemble is bit-identical to serial
-    assert "max|state diff| vs serial = 0.0e+00" in out
-    assert "iterations identical: True" in out
-    # the strong-scaling table printed at least one worker row
-    assert re.search(r"^\s*\d+\s+[0-9.]+\s+[0-9.]+x", out, re.M) is not None
+def test_threaded_cpu_solve(tmp_path):
+    out = _run_example(EXAMPLES / "parallel" / "threaded_cpu_solve.py", tmp_path, timeout=900)
+    assert "all converged True" in out and "first member identical to the single solve: True" in out
+
+
+@pytest.mark.full  # nightly: about 3 min together; GPU paths are checked on GPU hosts
+@pytest.mark.parametrize("script, expected", [
+    ("multi_gpu_scan", "stacked R_cos: ("),
+    ("slurm_task_farm", "saved output_task_farm/task_farm_rank0000.npz"),
+    ("gpu_jacobian_optimization", "relative difference of the two cost gradients"),
+])
+def test_parallel_examples(tmp_path, script, expected):
+    out = _run_example(EXAMPLES / "parallel" / f"{script}.py", tmp_path, timeout=900,
+                       VMEX_COMPILATION_CACHE_DIR=str(tmp_path / "cache"))
+    assert expected in out
+    if script == "gpu_jacobian_optimization":
+        # exact against central differences at the default step: agree to a few digits
+        assert float(re.search(r"cost gradients: ([0-9.e+-]+)", out).group(1)) < 1e-2
 
 
 @pytest.mark.full  # nightly: free-bdy NESTOR solve ~10s; parity already covered in shard-a
@@ -960,10 +966,12 @@ def test_free_boundary_relax_constraint(tmp_path):
     assert float(rows["relaxed"]) < 0.5 * float(rows["converged"]), out  # 3x at ns = 12
 
 
-@pytest.mark.full  # nightly: coarse free-boundary tokamak solve, one adjoint per observable and six re-solves
-def test_free_boundary_tokamak_pf_response(tmp_path):
+@pytest.mark.full  # weekly: free-boundary tokamak solve, one adjoint per observable and six re-solves
+@pytest.mark.parametrize("smoke", ["1", "0"], ids=["smoke", "shipped"])  # shipped: ns 16, mpol 8
+def test_free_boundary_tokamak_pf_response(tmp_path, smoke):
     pytest.importorskip("essos.fields")
-    out = _run_example(EXAMPLES / "free_boundary_tokamak_pf_response.py", tmp_path, timeout=1500)
+    out = _run_example(EXAMPLES / "free_boundary_tokamak_pf_response.py", tmp_path, timeout=1500,
+                       VMEX_EXAMPLES_CI=smoke)
     worst = float(re.search(r"relative to each row's largest entry: ([0-9.eE+-]+)", out).group(1))
     assert worst < 1e-3, out  # implicit derivative vs reconverged central differences
 
@@ -1223,15 +1231,22 @@ def test_qa_ballooning_optimization_example(tmp_path):
     script = EXAMPLES / "optimization" / "QA_optimization_ballooning.py"
     out = _run_example(script, tmp_path, timeout=1800)
     _assert_cost_decreased(out, "QA-ballooning")
+    assert "On one grid" in out and "seed, same grid" in out
     final = re.search(r"max lambda ([0-9.eE+-]+) -> ([0-9.eE+-]+)", out)
+    qs = re.search(r"QS total ([0-9.eE+-]+) -> ([0-9.eE+-]+), "
+                   r"aspect ([0-9.]+) -> ([0-9.]+)", out)
     mercier = re.search(r"min PHIEDGE\^2 DMerc ([0-9.eE+-]+) -> ([0-9.eE+-]+)", out)
     beta = re.search(r"beta ([0-9.]+)% -> ([0-9.]+)%", out)
-    assert final is not None and mercier is not None and beta is not None
+    assert (final is not None and mercier is not None and beta is not None
+            and qs is not None)
     # The seed must be the case the objective is for: ballooning-unstable while
     # Mercier says nothing is wrong.  Otherwise the example proves nothing.
     assert float(final.group(1)) > 0.0
     assert float(mercier.group(1)) > 0.0
-    # Ballooning improves without buying it with Mercier or beta.
+    # Ballooning improves on one grid, without buying it with Mercier or beta.
+    # The smoke pass (three evaluations, one zeta0) is no converged trade-off, so the
+    # QS residual is only reported; the aspect ratio has its own row and must hold.
+    assert abs(float(qs.group(4)) / float(qs.group(3)) - 1.0) < 1e-2
     assert float(final.group(2)) < float(final.group(1))
     assert float(mercier.group(2)) > 0.0
     assert abs(float(beta.group(2)) - float(beta.group(1))) < 0.1

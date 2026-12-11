@@ -106,6 +106,7 @@ monitor = opt.OptimizationMonitor()
 
 ### Run the optimization ######################################################
 
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
     print(f"\n===== LASYM QH stage, max_mode = {max_mode} =====")
@@ -137,6 +138,7 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 # on a finer radial grid to a tighter tolerance and quote that.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution, verbose=not ci_smoke,
     raise_on_max_iterations=True)

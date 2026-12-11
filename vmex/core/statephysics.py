@@ -4,10 +4,10 @@ One home for the small private helpers that :mod:`~vmex.core.optimize`,
 :mod:`~vmex.core.implicit`, :mod:`~vmex.core.bootstrap`,
 :mod:`~vmex.core.stability` and :mod:`~vmex.core.omnigenity` all need:
 
-- :func:`_field_chain` — geometry -> Jacobian -> metric -> fields -> energies
+- :func:`_field_chain`, geometry -> Jacobian -> metric -> fields -> energies
   of a core ``(SpectralState, SolverRuntime)`` pair, the evaluation chain
   behind every solver-native scalar target;
-- :func:`_iotas_half` / :func:`_iotas_half_from_fields` — the ``ncurr``-aware
+- :func:`_iotas_half` / :func:`_iotas_half_from_fields`, the ``ncurr``-aware
   half-mesh rotational transform (``add_fluxes.f90`` conventions);
 - the **canonical wout-parity scalar targets**:
   :func:`aspect_ratio` / :func:`volume` (``aspectratio.f`` boundary
@@ -20,14 +20,14 @@ One home for the small private helpers that :mod:`~vmex.core.optimize`,
   ``plasma_volume`` variants (shoelace boundary area on a fresh grid /
   ``sum(vp)``) because :class:`~vmex.core.implicit.ImplicitSolution`
   fields and the FD-cached gradient tables of ``tests/test_implicit_grad.py``
-  pin those exact quadratures — the two families agree to quadrature
+  pin those exact quadratures, the two families agree to quadrature
   resolution;
 - the half-mesh radial sampling primitives :func:`_half_grid` /
   :func:`_interp_half_grid` and the wout-table utilities :func:`_as_1d` /
   :func:`_mode_matrix`;
 - the ``L_grad_B`` primitives: :func:`_lgradb_grid`
   (the pointwise magnetic-gradient scale length from wout-convention
-  coefficient tables, pure jnp — shared by the wout-lane and traceable
+  coefficient tables, pure jnp, shared by the wout-lane and traceable
   objectives) and :func:`_lgradb_state_tables` (those tables rebuilt
   *traceably* from ``(state, runtime)``: physical ``rmnc/zmns`` from the
   spectral state and the ``wrout.f`` Nyquist analysis of ``B^u/B^v`` as jnp
@@ -61,6 +61,26 @@ Array = Any
 # ---------------------------------------------------------------------------
 # Small array / wout-table utilities
 # ---------------------------------------------------------------------------
+
+
+def _hard_max(values: Array, axis: int | None = None) -> Array:
+    """``jnp.max`` differentiated at the element it selects.
+
+    The element is the stop-gradient ``argmax``, so no equality test between
+    recomputed values locates it; at an exact tie it is the first tied
+    element, and the derivative is that element's, one valid subgradient.
+    Values equal ``jnp.max``'s bit for bit.
+    """
+    values = jnp.asarray(values)
+    if axis is None:
+        values, axis = values.ravel(), 0
+    index = jnp.expand_dims(jnp.argmax(jax.lax.stop_gradient(values), axis=axis), axis)
+    return jnp.squeeze(jnp.take_along_axis(values, index, axis=axis), axis)
+
+
+def _hard_min(values: Array, axis: int | None = None) -> Array:
+    """``jnp.min`` as ``-_hard_max(-values)``; see :func:`_hard_max`."""
+    return -_hard_max(-jnp.asarray(values), axis)
 
 
 def _as_1d(values, dtype=np.float64) -> jnp.ndarray:
@@ -406,11 +426,10 @@ def max_elongation(
 
     See :func:`elongation_profile`.  A hard maximum is deliberate: it matches
     the usual engineering constraint and is differentiable except when two
-    sampled cross-sections tie exactly.
+    sampled cross-sections tie exactly, where the derivative is one valid
+    subgradient (:func:`_hard_max`).
     """
-    return jnp.max(
-        elongation_profile(state, rt, ntheta=ntheta, nphi=nphi)
-    )
+    return _hard_max(elongation_profile(state, rt, ntheta=ntheta, nphi=nphi))
 
 
 def min_boundary_curvature_radius(state: SpectralState, rt: SolverRuntime) -> Array:
@@ -419,12 +438,13 @@ def min_boundary_curvature_radius(state: SpectralState, rt: SolverRuntime) -> Ar
     Coils at a finite distance cannot hold a boundary tip much sharper than
     their distance; a floor on this radius keeps such tips out of a design.
     Sampled on at least 96 poloidal and 24 toroidal points per field period.
+    At an exact tie the derivative is one valid subgradient (:func:`_hard_max`).
     """
     _, _, _, dR, dZ, d2R, d2Z = _boundary_sections(
         state, rt, max(16 * int(rt.resolution.mpol), 96), max(4 * int(rt.resolution.ntor) + 1, 24))
     cross = jnp.abs(dR * d2Z - dZ * d2R)
     flat = cross == 0.0  # an inflection or straight segment: infinite radius, zero gradient
-    return jnp.min(jnp.where(flat, jnp.inf, (dR**2 + dZ**2) ** 1.5 / jnp.where(flat, 1.0, cross)))
+    return _hard_min(jnp.where(flat, jnp.inf, (dR**2 + dZ**2) ** 1.5 / jnp.where(flat, 1.0, cross)))
 
 
 def mean_iota(state: SpectralState, rt: SolverRuntime) -> Array:
@@ -443,19 +463,21 @@ def min_abs_iota(state: SpectralState, rt: SolverRuntime) -> Array:
     minimum, not its average: a mean target is satisfiable while a shear
     reversal or a current-carried profile leaves an interior surface near
     zero transform.  The absolute value keeps the metric sign-free, since
-    only the magnitude of the transform is physical here.
+    only the magnitude of the transform is physical here.  At an exact tie
+    the derivative is one valid subgradient (:func:`_hard_max`).
     """
     iotas = _iotas_half(state, rt)
-    return jnp.min(jnp.abs(iotas[1:]))
+    return _hard_min(jnp.abs(iotas[1:]))
 
 
 def max_abs_iota(state: SpectralState, rt: SolverRuntime) -> Array:
     """Largest ``|iota|`` over the half-mesh surfaces (axis excluded).
 
     A ceiling on it keeps the profile below a low-order rational, ``iota = 1``
-    for pwO fields at three periods, whose resonance leaks fast ions.
+    for pwO fields at three periods, whose resonance leaks fast ions.  At an
+    exact tie the derivative is one valid subgradient (:func:`_hard_max`).
     """
-    return jnp.max(jnp.abs(_iotas_half(state, rt)[1:]))
+    return _hard_max(jnp.abs(_iotas_half(state, rt)[1:]))
 
 
 def soft_min_abs_iota(
@@ -483,13 +505,18 @@ def edge_jacobian_ratio(state: SpectralState, rt: SolverRuntime, *, cells: int =
     A ratio near zero marks a cell pinched flat at one point. It passes on the
     optimizer's grid but changes sign when the boundary is re-solved on a finer
     one, so a floor of about 0.25 keeps the final solve well posed.
+
+    On a stellarator-symmetric boundary the row extrema can tie between
+    mirror points; the derivative is then one valid subgradient
+    (:func:`_hard_max`), which differs from central differences along
+    symmetry-breaking directions and agrees along symmetry-preserving ones.
     """
     tau = (_field_chain(state, rt)[1].tau * rt.setup.signgs)[-cells:].reshape(cells, -1)
-    return jnp.min(tau, axis=1) / jnp.max(tau, axis=1)
+    return _hard_min(tau, axis=1) / _hard_max(tau, axis=1)
 
 
 def axis_excursion(state: SpectralState, rt: SolverRuntime) -> Array:
-    """RMS size of the magnetic axis' n != 0 harmonics, in metres."""
+    """RMS size of the magnetic axis' nonaxisymmetric harmonics, in metres."""
     modes = rt.modes
     helical = (np.asarray(modes.m) == 0) & (np.asarray(modes.n) != 0)
     # The state stores modes with a sqrt(2) scaling that this undoes.
@@ -501,8 +528,8 @@ def edge_iota(state: SpectralState, rt: SolverRuntime) -> Array:
     linear extrapolation of the half mesh, ``1.5 iotas[-1] - 0.5 iotas[-2]``).
 
     Naming note: ``optimize.edge_iota`` and
-    :func:`vmex.core.implicit.iota_edge` are the same physical scalar —
-    identical for ``ncurr = 1`` (both reconstruct iota from the converged
+    :func:`vmex.core.implicit.iota_edge` are the same physical scalar.
+    The two agree for ``ncurr = 1`` (both reconstruct iota from the converged
     ``chips``); at ``ncurr = 0`` this wout-parity version extrapolates the
     prescribed half-mesh ``iotas`` while the implicit variant evaluates the
     prescribed full-mesh ``iotaf`` endpoint directly.  ``iota_edge`` is
@@ -547,11 +574,11 @@ def _lgradb_grid(
     factor).  ``B^u``/``B^v`` are synthesized spectrally, the coordinate basis
     vectors and their derivatives spectrally from ``rmnc/zmns``, and radial
     derivatives use the native half/full-mesh finite differences (exact
-    half-mesh derivative of the full-mesh ``R/Z``; central — one-sided at the
-    edges — differences of the half-mesh field).  Returns the
+    half-mesh derivative of the full-mesh ``R/Z``; central, one-sided at the
+    edges. Differences of the half-mesh field).  Returns the
     ``(ntheta, nphi)`` array of ``L_grad_B`` values on a uniform
     ``(theta, phi)`` grid of the surface selected by ``s_index`` (indexing the
-    ``ns``-long half-mesh arrays; default edge).  Pure jnp — shared by the
+    ``ns``-long half-mesh arrays; default edge).  Pure jnp, shared by the
     wout-lane :func:`vmex.core.optimize.l_grad_b` and the traceable
     :func:`vmex.core.optimize.l_grad_b_state` (via
     :func:`_lgradb_state_tables`), which therefore agree to float round-off.
@@ -660,10 +687,10 @@ def _nyquist_analysis_constants(res: Resolution):
 
     The wout engine analyzes the internal-grid fields on the Nyquist-extended
     trig tables (:func:`vmex.core.wout.wout_from_state`); this rebuilds
-    the identical mode table and integration-weighted trig products —
+    the identical mode table and integration-weighted trig products.
     :func:`vmex.core.nyquist._wrout_theta_tables` /
     ``_wrout_zeta_tables`` / ``_wrout_dmult`` on
-    ``mode_table(max(ntheta1/2, mpol-1) + 1, max(nzeta/2, ntor))`` — as
+    ``mode_table(max(ntheta1/2, mpol-1) + 1, max(nzeta/2, ntor))``, as
     static NumPy constants so :func:`_wrout_cos_coeffs_state` can run the
     same analysis as traceable jnp einsums.  Cached per (hashable)
     :class:`~vmex.core.fourier.Resolution`.

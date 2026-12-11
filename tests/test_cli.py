@@ -194,7 +194,7 @@ def test_booz_and_plot_boozmn_smoke(solovev_cli, tmp_path):
 
 
 def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypatch):
-    """``--neoclassical`` hands the wout, profiles and Redl curve to DKX; missing DKX is named."""
+    """``--neoclassical`` hands the wout, profiles and Redl curve to DKX; an outdated DKX is named."""
     import sys
     import types
 
@@ -203,9 +203,15 @@ def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypat
     profiles.write_text('{"ne_coeffs": [1e20, -1e20], "Te_coeffs": [2e3, -2e3], "Ti_coeffs": [2e3, -2e3]}')
     argv = [str(wout_path), "--neoclassical", "--nc-preset", "quick", "--nc-profiles", str(profiles),
             "--nc-er", "-5", "--outdir", str(tmp_path), "--quiet"]
-    monkeypatch.setitem(sys.modules, "dkx.representative", None)
+    from vmex import _compat
+
+    found = {"dkx": "0.1"}  # below the floor: the upgrade command, not a TypeError
+    real_version = _compat.importlib_metadata.version
+    monkeypatch.setattr(_compat.importlib_metadata, "version",
+                        lambda name: found[name] if name in found else real_version(name))
     rc, stdout = run_cli(argv)
-    assert rc != 0 and 'pip install "dkx>=' in stdout
+    assert rc != 0 and f'needs dkx>={_compat.floor("dkx")} (found 0.1); run: pip install -U "dkx>=' in stdout
+    found["dkx"] = _compat.floor("dkx")
     calls = []
 
     def run_representative(path, *, out_path, quick, full, emit, er=None, profiles=None, redl_jdotb=None):
@@ -227,6 +233,51 @@ def test_neoclassical_calls_dkx_with_the_preset(solovev_cli, tmp_path, monkeypat
     (tmp_path / "boozmn_solovev.nc").touch()
     with pytest.raises(SystemExit):
         run_cli([str(tmp_path / "boozmn_solovev.nc"), "--neoclassical"])
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["input.x", "--neoclasical"], "unrecognized arguments: --neoclasical (did you mean --neoclassical?)"),
+    (["input.x", "--nc-er", "1"], "--nc-er applies only with --neoclassical"),
+    (["input.x", "--collisional"], "--collisional applies only with --trace"),
+    (["input.x", "--ftol", "-1"], "argument --ftol: must be at least zero, got -1"),
+    (["input.x", "--max-iter", "0"], "argument --max-iter: must be greater than zero, got 0"),
+])
+def test_cli_usage_errors_name_the_fix(argv, message, capsys):
+    """Command-line mistakes stop before any work with exit 5; 2 stays "more iterations required"."""
+    with pytest.raises(SystemExit) as caught:
+        cli.main(argv)
+    assert caught.value.code == INPUT_ERROR_FLAG and message in capsys.readouterr().err
+    with pytest.raises(SystemExit) as caught:
+        cli.main(["--help"])
+    assert caught.value.code == 0
+
+
+def test_cli_reports_a_missing_accelerator_and_an_unreadable_file(tmp_path, monkeypatch):
+    """An absent GPU and a non-netCDF wout give a message and exit code 5, not a traceback."""
+    (tmp_path / "wout_x.nc").write_text("not netCDF")
+    rc, stdout = run_cli([str(tmp_path / "wout_x.nc"), "--plot"])
+    assert rc == INPUT_ERROR_FLAG and "CANNOT READ OR WRITE A FILE" in stdout and "OSError: " in stdout
+    monkeypatch.setattr(jax, "local_devices", lambda backend: (_ for _ in ()).throw(RuntimeError(backend)))
+    rc, stdout = run_cli([str(SOLOVEV_DECK), "--device", "cuda"])
+    assert rc == INPUT_ERROR_FLAG and "NO CUDA DEVICE" in stdout and "--device auto" in stdout
+
+
+def test_cli_checks_flag_packages_first_and_shows_other_import_errors(monkeypatch):
+    """A missing package for a flag stops before the solve; a broken import keeps its traceback."""
+    from vmex import _compat
+
+    monkeypatch.setattr(_compat, "_module_version", lambda name: None)
+    monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
+        _compat.importlib_metadata.PackageNotFoundError(name)))
+    rc, stdout = run_cli([str(SOLOVEV_DECK), "--neoclassical"])
+    assert rc == INPUT_ERROR_FLAG and 'pip install "dkx>=' in stdout and "WOUT" not in stdout
+    monkeypatch.undo()
+    monkeypatch.setattr(cli, "_dispatch", lambda *a, **k: (_ for _ in ()).throw(ImportError("symbol not found")))
+    with pytest.raises(ImportError, match="symbol not found"):
+        run_cli([str(SOLOVEV_DECK)])
+    monkeypatch.setattr(cli, "_dispatch", lambda *a, **k: (_ for _ in ()).throw(BrokenPipeError()))
+    monkeypatch.setattr(cli.os, "dup2", lambda *a: None)
+    assert cli.main([str(SOLOVEV_DECK)]) == 141
 
 
 # ---------------------------------------------------------------------------
@@ -370,3 +421,17 @@ def test_polish_cli_flags_override_file_directives():
     options, sources = cli._resolve_polish_cli(args, file_options)
     assert options.polish is True and sources["polish"] == "cli"
     assert options.polish_fail == "error" and sources["polish_fail"] == "cli"
+
+
+def test_error_text_carries_the_hint_once(capsys):
+    """A library traceback shows the remedy; the CLI prints message and hint once each."""
+    from vmex.core.errors import VmecInputError
+
+    err = VmecInputError("NO GPU DEVICE", hint="install a JAX build for the accelerator")
+    assert str(err) == "NO GPU DEVICE\nHINT: install a JAX build for the accelerator"
+    assert str(VmecInputError("BAD")) == "BAD"
+    import jax
+
+    if jax.default_backend() == "cpu":
+        assert cli.main(["--device", "gpu", "missing.input"]) == 5
+        assert capsys.readouterr().out.count("HINT") == 1

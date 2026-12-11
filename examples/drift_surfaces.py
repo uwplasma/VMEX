@@ -12,6 +12,7 @@ the orbits in x = s cos(alpha), y = s sin(alpha).
 """
 
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import jax
@@ -31,6 +32,8 @@ from vmex.core.omnigenity import boozer_spectrum_state
 
 # Input deck:
 INPUT_FILE = Path(__file__).resolve().parent / "data" / "input.LandremanPaul2021_QA_lowres"
+# Iterations per multigrid stage; the deck's own 1000 at ns = 50 stop short of the 1115 it needs:
+NITER_ARRAY = [600, 1000, 1200]
 
 # Boozer surfaces the action J(s, alpha) is sampled on, and Boozer resolution:
 SURFACES = np.linspace(0.1, 1.0, 10)
@@ -61,7 +64,8 @@ if ci_smoke:
 
 ### Solve the equilibrium and transform to Boozer coordinates #################
 
-equilibrium = opt.solve_equilibrium(vj.VmecInput.from_file(INPUT_FILE))
+print(f"Running the equilibrium solve on {jax.default_backend()}")
+equilibrium = opt.solve_equilibrium(replace(vj.VmecInput.from_file(INPUT_FILE), niter_array=NITER_ARRAY))
 booz = boozer_spectrum_state(equilibrium.solution, equilibrium.solver_context,
                              surfaces=SURFACES, mboz=MBOOZ, nboz=NBOOZ)
 s_b = booz["psi_b"] / booz["psi_edge"]

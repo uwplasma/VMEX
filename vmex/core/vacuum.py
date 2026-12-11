@@ -7,27 +7,28 @@ normal component of the external field, following P. Merkel
 fouri,scalpot,vacuum}.f``).
 
 The math is ported from the legacy parity-proven implementation
-(``vmex.solvers.free_boundary.jax_nestor_operator`` — host table
-builders — and ``...free_boundary.adjoint.vmec_nestor`` — the JAX
+(``vmex.solvers.free_boundary.jax_nestor_operator``, host table
+builders (and ``...free_boundary.adjoint.vmec_nestor``) the JAX
 assembly), cleaned into one module:
 
-- :func:`vacuum_basis` — all geometry-independent tables (VMEC ``precal.f``:
+- :func:`vacuum_basis`, all geometry-independent tables (VMEC ``precal.f``:
   mode tables, weighted sin/cos projection bases, ``cmns`` analytic-integral
   coefficients, tan tables, per-period trig tables, ``fourp`` index maps).
   Host NumPy, cached per resolution.
-- :func:`make_vacuum_solver` — jit-compiled closures over a basis:
+- :func:`make_vacuum_solver`, jit-compiled closures over a basis:
 
   * ``full(boundary, bexni)``: the complete NESTOR update
     (``ivacskip == 0``): non-singular Green-function source/kernel
     (``greenf`` + ``fourp``), analytic singular terms (``analyt``), mode
     projection (``fouri``) and the dense ``mnpd2 x mnpd2`` solve
-    (``solver``) — returns ``potvac`` plus the cached pieces
+    (``solver``), returns ``potvac`` plus the cached pieces
     (``mode_matrix`` = ``amatsav``, ``bvec_nonsing`` = ``bvecsav``).
   * ``skip(boundary, bexni, bvec_nonsing, mode_matrix)``: the incremental
     update (``ivacskip != 0``): only the analytic source is recomputed and
     the cached matrix is reused (``scalpot.f`` skip branch).
+  * ``full_cached`` and ``skip_cached``: carry LU factors across skip updates.
 
-- :func:`vacuum_channels` — surface field from ``potvac``:
+- :func:`vacuum_channels`, surface field from ``potvac``:
   ``B_u = bexu + d(pot)/du`` etc., contravariant components through the
   boundary metric, and ``bsqvac = |B|^2/2`` (``vacuum.f`` tail).
 
@@ -44,17 +45,19 @@ Conventions (identical to VMEC NESTOR):
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, NamedTuple
 
 import numpy as np
 
 import jax
 import jax.numpy as jnp
+from jax.scipy.linalg import lu_factor, lu_solve
 
 __all__ = [
     "VacuumBasis",
     "VacuumBoundary",
+    "VacuumSkipCache",
     "build_cmns",
     "make_vacuum_solver",
     "precal_tan_tables",
@@ -349,8 +352,8 @@ def _full_grid_from_active(b: VacuumBoundary, basis: VacuumBasis) -> tuple[Array
     non-singular Green block needs all ``nu_full`` rows, rebuilt through
     stellarator symmetry ``(u, v) -> (-u, -v)``: ``R(-u,-v) = R(u,v)``,
     ``Z(-u,-v) = -Z(u,v)`` etc.  For ``lasym`` runs the active grid *is* the
-    full grid.  (Second derivatives are only consumed on the primed —
-    active — rows, so their mirrored rows stay zero, as in the legacy port.)
+    full grid.  (Second derivatives are only used on the primed (active)
+    rows, so their mirrored rows stay zero, as in the legacy port.)
     """
     ntheta3, nv = int(basis.ntheta3), int(basis.nzeta)
     nu_full = int(basis.nu_full)
@@ -575,7 +578,7 @@ def _tl_backward_tail(lmax: int) -> int:
 
     The zero-seed contamination decays like ``(B/A)^(-tail/2)`` and is worst
     at the switch ratio ``B/A = exp(threshold / lmax)``, giving
-    ``exp(-1.75 * threshold) ~ 3e-13`` for ``tail = 3.5 * lmax`` — vmecpp's
+    ``exp(-1.75 * threshold) ~ 3e-13`` for ``tail = 3.5 * lmax``, vmecpp's
     fixed 50 is enough only for ``lmax`` up to ~20.
     """
     return max(50, -(-7 * lmax // 2))  # ceil(3.5 * lmax)
@@ -658,7 +661,7 @@ def _tl_stable(
     unstable whenever ``B > A``: rounding excites the homogeneous modes
     (complex-conjugate roots of ``A r^2 + 2 cma r + B = 0``, modulus
     ``sqrt(B/A)``), which grow like ``(B/A)^{l/2}`` and destroy double
-    precision once ``(mf + nf) * ln(B/A)`` exceeds ``ln(1e10)`` — the
+    precision once ``(mf + nf) * ln(B/A)`` exceeds ``ln(1e10)``, the
     free-boundary onset sits around ``mpol``/``ntor`` ~ 12.  Following
     vmecpp (``free_boundary/singular_integrals/singular_integrals.cc``,
     commit f5dbf76), each evaluation point selects between the forward
@@ -871,14 +874,28 @@ def _mode_matrix_from_grpmn(grpmn: Array, basis: VacuumBasis) -> Array:
 # ---------------------------------------------------------------------------
 
 
+class VacuumSkipCache(NamedTuple):
+    """Matrix factors and nonsingular source from one full NESTOR update."""
+
+    factors: Array
+    pivots: Array
+    bvec_nonsing: Array
+
+
 @dataclass(frozen=True, eq=False)
 class VacuumSolver:
     """Jitted NESTOR update closures over one :class:`VacuumBasis`.
 
     ``assemble`` returns the unsolved ``(mode_matrix, rhs, ...)`` equation.
-    ``full``: complete update — returns ``(potvac, mode_matrix,
+    ``full``: complete update, returns ``(potvac, mode_matrix,
     bvec_nonsing, rhs, gsource, grpmn)``.  ``skip``: incremental update with
-    the cached ``(bvec_nonsing, mode_matrix)`` — returns ``(potvac, rhs)``.
+    the cached ``(bvec_nonsing, mode_matrix)``, returns ``(potvac, rhs)``.
+
+    ``full_cached(boundary, bexni)`` returns ``(full_result, cache)``.
+    Pass that cache to ``skip_cached(boundary, bexni, cache)`` for the ensuing
+    skip steps on this solver. Use a fresh cache after each full update,
+    including a vacuum restart. Skip steps refresh the analytic source and
+    intentionally keep the matrix and nonsingular source from the full step.
     """
 
     basis: VacuumBasis
@@ -886,6 +903,8 @@ class VacuumSolver:
     full: Any
     skip: Any
     assemble: Any = None
+    full_cached: Any = field(default=None, kw_only=True)
+    skip_cached: Any = field(default=None, kw_only=True)
 
 
 def make_vacuum_solver(basis: VacuumBasis, *, signgs: int = -1) -> VacuumSolver:
@@ -903,24 +922,36 @@ def make_vacuum_solver(basis: VacuumBasis, *, signgs: int = -1) -> VacuumSolver:
         mode_matrix = _mode_matrix_from_grpmn(grpmn, basis)
         return mode_matrix, rhs, bvec_nonsing, gsource, grpmn
 
-    def _full(boundary: VacuumBoundary, bexni: Array):
-        mode_matrix, rhs, bvec_nonsing, gsource, grpmn = _assemble(
-            boundary, bexni
+    def _full_cached(boundary: VacuumBoundary, bexni: Array):
+        mode_matrix, rhs, bvec_nonsing, gsource, grpmn = _assemble(boundary, bexni)
+        factors, pivots = lu_factor(mode_matrix)
+        potvac = lu_solve((factors, pivots), rhs)
+        return (
+            (potvac, mode_matrix, bvec_nonsing, rhs, gsource, grpmn),
+            VacuumSkipCache(factors, pivots, bvec_nonsing),
         )
-        potvac = jnp.linalg.solve(mode_matrix, rhs)
-        return potvac, mode_matrix, bvec_nonsing, rhs, gsource, grpmn
 
-    def _skip(boundary: VacuumBoundary, bexni: Array, bvec_nonsing: Array, mode_matrix: Array):
+    def _full(boundary: VacuumBoundary, bexni: Array):
+        return _full_cached(boundary, bexni)[0]
+
+    def _skip_rhs(boundary: VacuumBoundary, bexni: Array, bvec_nonsing: Array):
         bvec_analytic, _ = _analytic_terms(
             boundary, bexni, basis, signgs, include_kernel=False
         )
-        rhs = jnp.asarray(bvec_nonsing) + bvec_analytic
-        potvac = jnp.linalg.solve(jnp.asarray(mode_matrix), rhs)
-        return potvac, rhs
+        return jnp.asarray(bvec_nonsing) + bvec_analytic
+
+    def _skip(boundary: VacuumBoundary, bexni: Array, bvec_nonsing: Array, mode_matrix: Array):
+        rhs = _skip_rhs(boundary, bexni, bvec_nonsing)
+        return jnp.linalg.solve(jnp.asarray(mode_matrix), rhs), rhs
+
+    def _skip_cached(boundary: VacuumBoundary, bexni: Array, cache: VacuumSkipCache):
+        rhs = _skip_rhs(boundary, bexni, cache.bvec_nonsing)
+        return lu_solve((cache.factors, cache.pivots), rhs), rhs
 
     return VacuumSolver(
         basis=basis, signgs=int(signgs), full=jax.jit(_full),
         skip=jax.jit(_skip), assemble=jax.jit(_assemble),
+        full_cached=jax.jit(_full_cached), skip_cached=jax.jit(_skip_cached),
     )
 
 

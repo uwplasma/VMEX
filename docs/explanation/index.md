@@ -38,6 +38,7 @@ adjoint-gradients
 :maxdepth: 1
 
 confinement
+ideal-mhd-stability
 ```
 
 ## Mirrors and the code base

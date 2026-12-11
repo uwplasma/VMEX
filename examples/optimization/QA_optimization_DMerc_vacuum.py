@@ -157,6 +157,7 @@ monitor = opt.OptimizationMonitor()
 ### Run the optimization ######################################################
 
 # Optimize for QA first, then add the pressure-stability proxy locally.
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 for stage, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
     print(f"\n===== QA stage, max_mode = {max_mode} =====")
@@ -188,6 +189,7 @@ for stage, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
     if not ci_smoke:
         problem.compile_residual_and_jacobian()
     step = PARAMETER_STEP * problem.scales
+    print("Starting least-squares optimization")
     result = least_squares(
         problem.residual, problem.x0, jac=problem.residual_jac,
         x_scale=step, bounds=(problem.x0 - MAX_PARAMETER_CHANGE * step,
@@ -205,6 +207,7 @@ for stage, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
 final_input = replace(inp,
     ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
@@ -242,15 +245,18 @@ if not ci_smoke:
         pres_scale=CALIBRATION_PRES_SCALE,
         ns_array=np.array([CERTIFICATE_RESOLUTIONS[0]]),
         ftol_array=np.array([1.0e-12]), niter_array=np.array([8000]))
+    print("Running the equilibrium solve")
     certificate = opt.solve_equilibrium(calibration_input, initial_state=equilibrium.solution)
     pressure_scale = calibration_input.pres_scale * TRIAL_BETA / float(certificate.wout.betatotal)
     for fraction in CONTINUATION_FRACTIONS:
         continuation_input = replace(calibration_input, pres_scale=fraction * pressure_scale)
+        print("Running the equilibrium solve")
         certificate = opt.solve_equilibrium(continuation_input, initial_state=certificate.solution)
     for ns, max_nfev in zip(CERTIFICATE_RESOLUTIONS, CERTIFICATE_MAX_NFEV):
         certificate_input = replace(inp, pmass_type="power_series", am=am,
             pres_scale=pressure_scale, ns_array=np.array([ns]), ftol_array=np.array([1e-12]),
             niter_array=np.array([16000]))
+        print("Running the equilibrium solve")
         certificate = opt.solve_equilibrium(certificate_input, initial_state=certificate.solution,
             raise_on_max_iterations=True)
         s = np.linspace(0.0, 1.0, ns)[2:-1]
@@ -284,6 +290,7 @@ if not ci_smoke:
             max_mode=MAX_MODES[-1], use_ess=True, ess_alpha=ESS_ALPHA,
             restart_from=certificate, progress=True, evaluation_progress=True)
         step = CERTIFICATE_STEP * certificate_problem.scales
+        print("Starting least-squares optimization")
         certificate_result = least_squares(certificate_problem.residual, certificate_problem.x0,
             jac=certificate_problem.residual_jac, x_scale=step,
             bounds=(certificate_problem.x0 - CERTIFICATE_MAX_CHANGE * step,
@@ -292,6 +299,7 @@ if not ci_smoke:
         certificate_input = certificate_problem.input_from_x(certificate_result.x)
         certificate = certificate_problem.equilibrium_from_x(certificate_result.x)
     certificate_input = replace(certificate_input, ftol_array=np.array([1e-14]))
+    print("Running the equilibrium solve")
     certificate = opt.solve_equilibrium(certificate_input, initial_state=certificate.solution,
         verbose=True, raise_on_max_iterations=True)
     certificate_input_path = certificate_input.to_indata(f"input.{CERTIFICATE_NAME}")

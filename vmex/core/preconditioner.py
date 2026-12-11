@@ -2,19 +2,19 @@
 
 VMEC2000 counterparts
 ---------------------
-- ``Sources/General/precondn.f``  — :func:`precondn`: radial tridiagonal matrix
+- ``Sources/General/precondn.f``, :func:`precondn`: radial tridiagonal matrix
   *elements* for the R and Z force equations from ``ptau``-type flux-surface
   integrals.  VMEC calls it twice per refresh: once with the Z geometry
   derivatives (producing ``arm/ard/brm/brd/crd`` for the R force) and once
   with the R geometry derivatives (producing ``azm/azd/bzm/bzd`` for the Z
   force).
-- ``Sources/General/lamcal.f90``  — :func:`lamcal`: the *diagonal* lambda-force
+- ``Sources/General/lamcal.f90``, :func:`lamcal`: the *diagonal* lambda-force
   preconditioner ``faclam``.
-- ``Sources/General/scalfor.f``   — :func:`scalfor_matrices` (assembly of the
+- ``Sources/General/scalfor.f``, :func:`scalfor_matrices` (assembly of the
   tridiagonal system ``ax/bx/dx`` with the ``m**2`` and ``(n*nfp)**2`` mode
   weights, ``edge_pedestal`` and the ZC(0,0)(ns) stabilization) and
   :func:`scalfor` (application: solve the system in place of the force).
-- ``Sources/General/tridslv`` (``serial_tridslv`` in ``scalfor.f``) —
+- ``Sources/General/tridslv`` (``serial_tridslv`` in ``scalfor.f``).
   :func:`tridiagonal_solve`: Thomas algorithm, vectorized over all (m,n)
   columns and stacked right-hand-side fields simultaneously.
 
@@ -392,7 +392,7 @@ def lamcal(
     of the lambda force, with
 
     - ``sqrt(s)**min(m**2/256, 8)`` damping (only active for ``m > 16``),
-    - the ``(0,0)`` slot set to ``damping/(4*r0scale**2) / blam`` — VMEC's
+    - the ``(0,0)`` slot set to ``damping/(4*r0scale**2) / blam``, VMEC's
       chip/iota channel (the ``lamscale**2`` in ``p_factor`` cancels there),
     - the axis row zeroed except ``(0,0)`` (VMEC ``jlam(m) = 2``).
     """
@@ -553,7 +553,7 @@ def scalfor_matrices(
     Parameters
     ----------
     coefficients:
-        Output of :func:`precondn` — VMEC's ``(arm, ard, brm, brd, crd)`` for
+        Output of :func:`precondn`, VMEC's ``(arm, ard, brm, brd, crd)`` for
         the R force or ``(azm, azd, bzm, bzd, crd)`` for the Z force.
     delta_s:
         Radial spacing ``hs`` (only used by the edge stabilization factor).
@@ -561,8 +561,8 @@ def scalfor_matrices(
         Static resolution parameters.
     jmax:
         Number of evolved rows; defaults to ``ns-1`` (fixed boundary,
-        VMEC ``jmax = ns1``).  Pass ``ns`` for free-boundary-style solves —
-        only then do the ``EDGE_PEDESTAL`` and ZC(0,0) edge terms activate.
+        VMEC ``jmax = ns1``).  Pass ``ns`` for free-boundary-style solves.
+        This activates the ``EDGE_PEDESTAL`` and ZC(0,0) edge terms.
     stabilize_edge_zc00:
         Apply the ZC(0,0)(ns) ``fac = 0.25`` stabilization
         (``mult_fac = min(fac, fac*hs*15)``); VMEC applies it to the **Z**
@@ -674,25 +674,30 @@ def scalfor(
     block is solved on rows ``0..jmax-1``, the ``m >= 1`` blocks on rows
     ``1..jmax-1`` with the axis row of the solution set to zero.  Rows
     ``>= jmax`` (the fixed edge in fixed-boundary mode) keep the input force.
+    All columns go through one batched solve: row 0 of an ``m >= 1`` system
+    is replaced by the decoupled row ``dx[1] * x[0] = 0``, which leaves its
+    rows ``>= 1``, pivots and acceptance checks unchanged.
 
     Parameters
     ----------
     force:
-        ``(ns, mpol, ntor+1)`` spectral force (VMEC ``gcr``/``gcz``), or
-        ``(ns, mpol, ntor+1, nfields)`` to precondition several parity
-        channels (e.g. ``frcc/frss`` or ``fzsc/fzcs``) in one batched solve.
+        ``(ns, mpol, ntor+1, *columns)`` spectral force (VMEC ``gcr``/``gcz``),
+        optionally with one more trailing axis to precondition several parity
+        channels (e.g. ``frcc/frss`` or ``fzsc/fzcs``) in the same solve.
     matrices:
-        Output of :func:`scalfor_matrices` for the matching force family.
+        Output of :func:`scalfor_matrices` for the matching force family;
+        extra trailing ``columns`` axes (e.g. the R and Z families stacked)
+        are solved together.
     jmax:
         Same ``jmax`` used to assemble ``matrices`` (static).
     tridiagonal_method:
         Forwarded to SOLVAX's checked tridiagonal solve
         (``"auto"``/``"thomas"``/``"lax"``; static). The default selects
-        Thomas for at most 256 radial rows and at least four m>0 coefficient
-        columns; longer or narrower systems retain SOLVAX's
-        platform selection. Short, batched VMEC systems spend most CUDA
-        time launching cuSPARSE kernels; the checked Thomas sweep avoids
-        those launches while retaining the same acceptance checks.
+        Thomas for at least four m>0 coefficient columns at any radial
+        size; narrower systems retain SOLVAX's platform selection. On an
+        A100 the cuSPARSE solve made a QA iteration at ns = 301 six times
+        slower than the checked Thomas sweep, which keeps the same
+        acceptance checks; on the CPU the two measured within noise.
     return_safe:
         Also return a scalar status.  Production calls use SOLVAX's
         unregularized pivot and backward-residual checks.  A rejected column
@@ -700,43 +705,33 @@ def scalfor(
         status false, preventing a singular preconditioner from injecting a
         NaN/Inf update while retaining a diagnosable failure signal.
     """
-    ax, bx, dx = matrices
+    ax, bx, dx = (jnp.asarray(x) for x in matrices)
     f = jnp.asarray(force)
-    stacked = f.ndim == 4
+    stacked = f.ndim > dx.ndim
     if not stacked:
         f = f[..., None]
     jmax = int(jmax)
     mpol = int(f.shape[1])
-    if tridiagonal_method == "auto" and jmax <= 256 and (mpol - 1) * f.shape[2] >= 4:
+    if tridiagonal_method == "auto" and (mpol - 1) * f.shape[2] >= 4:
         tridiagonal_method = "thomas"
     out = f
     safe = jnp.asarray(True)
-
-    def checked_solve(superdiagonal, diagonal, subdiagonal, rhs):
-        result = _sx_tridiagonal_solve_checked(
-            subdiagonal,
-            diagonal,
-            superdiagonal,
-            rhs,
-            method=tridiagonal_method,
-            pivot_rtol=1.0e-8,
-            residual_rtol=1.0e-8,
-            fallback="identity",
-        )
-        return result.solution, jnp.all(~result.diagnostics.fallback_used)
-
     if jmax > 0:
-        solution_m0, safe_m0 = checked_solve(
-            ax[:jmax, 0, :], dx[:jmax, 0, :], bx[:jmax, 0, :], f[:jmax, 0, :, :],
+        m = slice(None) if jmax > 1 else slice(0, 1)
+        lower, diag, upper, rhs = bx[:jmax, m], dx[:jmax, m], ax[:jmax, m], f[:jmax, m]
+        if jmax > 1:
+            # Row 1's sub-diagonal moves to the ignored slot of row 0, so a
+            # non-finite entry there stays as unused as in a solve from row 1.
+            lower = lower.at[0, 1:].set(lower[1, 1:]).at[1, 1:].set(0.0)
+            upper, rhs = (x.at[0, 1:].set(0.0) for x in (upper, rhs))
+            diag = diag.at[0, 1:].set(diag[1, 1:])
+        result = _sx_tridiagonal_solve_checked(
+            lower, diag, upper, rhs, method=tridiagonal_method,
+            pivot_rtol=1.0e-8, residual_rtol=1.0e-8, fallback="identity",
         )
-        safe = safe & safe_m0
-        out = out.at[:jmax, 0].set(solution_m0)
-        if mpol > 1 and jmax > 1:
-            solution_m, safe_m = checked_solve(
-                ax[1:jmax, 1:, :], dx[1:jmax, 1:, :], bx[1:jmax, 1:, :], f[1:jmax, 1:, :, :],
-            )
-            safe = safe & safe_m
-            out = out.at[1:jmax, 1:].set(solution_m)
+        safe = jnp.all(~result.diagnostics.fallback_used)
+        out = out.at[:jmax, m].set(result.solution)
+        if jmax > 1:
             out = out.at[0, 1:].set(0.0)
 
     result = out[..., 0] if not stacked else out

@@ -10,6 +10,7 @@ ESSOS coils-file loading for ``--coils``).
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -21,7 +22,7 @@ import jax.numpy as jnp
 
 import vmex
 from vmex.core import cli
-from vmex.core.errors import VmecInputError
+from vmex.core.errors import INPUT_ERROR_FLAG, VmecInputError
 from vmex.core.mgrid import MgridField
 
 
@@ -30,26 +31,38 @@ from vmex.core.mgrid import MgridField
 # ---------------------------------------------------------------------------
 
 
-def test_version_matches_pyproject():
-    src = vmex._source_tree_version()
-    assert src is not None
-    assert vmex.__version__ == src
+def test_import_does_not_start_jax_backends():
+    """Importing VMEX leaves JAX device setup to the caller.
+
+    A script that imports VMEX before a package which sets
+    ``jax_num_cpu_devices`` must still get that package's device count, so no
+    import may start the JAX backends (``virtual_casing_jax`` builds arrays
+    on import and is therefore imported on first use).
+    """
+    code = (
+        "import vmex, vmex.core.virtual_casing, vmex.core.single_stage, vmex.core.solver\n"
+        "from vmex import optimize\n"
+        "from jax._src import xla_bridge\n"
+        "print(xla_bridge.backends_are_initialized())\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300,
+                          env={**os.environ, "JAX_PLATFORMS": "cpu"})
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.split()[-1] == "False", proc.stdout
 
 
-def test_source_tree_version_parses_pyproject():
-    # anchored to the PACKAGE (vmex/__init__.py), not this test file:
-    # parents[1] of vmex/__init__.py is the repo root.
-    pyproject = Path(vmex.__file__).resolve().parents[1] / "pyproject.toml"
-    expected = None
-    in_project = False
-    for line in pyproject.read_text().splitlines():
-        line = line.strip()
-        if line == "[project]":
-            in_project = True
-        elif in_project and line.startswith("version"):
-            expected = line.split("=", 1)[1].strip().strip('"')
-            break
-    assert vmex._source_tree_version() == expected
+def test_virtual_casing_names_resolve_on_first_use():
+    from vmex.core import virtual_casing as vc
+
+    if vc._HAVE_VCJ:
+        import virtual_casing_jax
+
+        assert vc.VmecSurfaceFieldData is virtual_casing_jax.VmecSurfaceFieldData
+        assert vc.ExteriorFieldConfig is virtual_casing_jax.ExteriorFieldConfig
+    else:  # pragma: no cover - optional dependency absent
+        assert vc.VmecSurfaceFieldData is vc._StandInSurfaceFieldData
+    with pytest.raises(AttributeError):
+        vc.not_a_name
 
 
 def test_every_lazy_export_resolves():
@@ -150,7 +163,7 @@ def test_coils_mgrid_field_rejects_malformed_file(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# CLI dispatch: --doctor and the argparse usage-error contract
+# CLI dispatch: --doctor and the usage-error exit code (input error, ier_flag 5)
 # ---------------------------------------------------------------------------
 
 
@@ -166,10 +179,11 @@ def test_cli_doctor_flag(capsys):
     ["--test", "input.solovev"],       # --test takes no input
     ["--test", "--plot", "x.nc"],      # --test and --plot are exclusive
 ])
-def test_cli_usage_errors_exit_2(argv):
+def test_cli_usage_errors_exit_input_error_flag(argv, capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(argv)
-    assert exc.value.code == 2
+    assert exc.value.code == INPUT_ERROR_FLAG
+    assert "vmex: error: " in capsys.readouterr().err
 
 
 def test_cli_wout_and_boozmn_require_plot_or_booz(tmp_path):
@@ -177,17 +191,17 @@ def test_cli_wout_and_boozmn_require_plot_or_booz(tmp_path):
     wout.write_bytes(b"")
     with pytest.raises(SystemExit) as exc:
         cli.main([str(wout)])
-    assert exc.value.code == 2
+    assert exc.value.code == INPUT_ERROR_FLAG
 
     boozmn = tmp_path / "boozmn_x.nc"
     boozmn.write_bytes(b"")
     with pytest.raises(SystemExit) as exc:
         cli.main([str(boozmn)])
-    assert exc.value.code == 2
+    assert exc.value.code == INPUT_ERROR_FLAG
 
     with pytest.raises(SystemExit) as exc:
         cli.main(["--plot", str(wout), str(boozmn)])  # both target forms
-    assert exc.value.code == 2
+    assert exc.value.code == INPUT_ERROR_FLAG
 
 
 def test_cli_coils_flag_requires_free_boundary_deck(capsys, tmp_path):

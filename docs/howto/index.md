@@ -21,6 +21,7 @@ trace-resolution
 trace-to-the-wall
 turbulence
 neoclassical-transport
+global-stability
 profiles
 scale-a-configuration
 ```
@@ -31,6 +32,7 @@ scale-a-configuration
 :maxdepth: 1
 
 optimize-a-boundary
+optimize-coils
 parallel-ensembles
 ```
 

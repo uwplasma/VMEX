@@ -10,8 +10,8 @@ The seams are directional, and this script walks both of them once:
    ``d(theta)/d(phi)`` is the rotational transform, compared against the wout
    ``iotaf`` vmex computed independently.
 2. **ESSOS -> vmex.**  ``vj.MgridField.from_coils`` tabulates an ESSOS coil
-   set's Biot-Savart field onto a cylindrical grid, giving the external field
-   a free-boundary solve consumes.  We measure the tabulation error against
+   set's Biot-Savart field onto the cylindrical grid a free-boundary solve
+   uses as its external field.  We measure the tabulation error against
    direct Biot-Savart, then solve a vacuum free boundary with it -- the LCFS
    is found by the coils rather than prescribed.
 

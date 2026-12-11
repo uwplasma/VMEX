@@ -1,145 +1,126 @@
 # Run on GPU
 
-Pass `--device gpu` (CLI) or `device="gpu"` (Python) to place a solve on an
-accelerator. The default `auto` uses a workload heuristic from an earlier
-benchmark campaign; it does not measure your hardware or guarantee a speedup.
-Compare CPU and GPU on your workload before choosing a device.
+VMEX runs on a GPU when JAX has one: install VMEX, then JAX for your accelerator
+({doc}`/installation`). The default `device="auto"` decides per solve stage whether
+the GPU or the CPU is faster, and an explicit `device="gpu"` or `"cpu"` (`--device`
+on the command line) always wins. `vmex --doctor` prints what VMEX found and what it
+will do; paste its output when asking for help.
 
-## Running on CPU, GPU and whole nodes
+JAX 0.11 GPU builds return wrong `jax.linearize` values for some programs; use JAX
+0.12.1 or later on GPUs.
 
-The defaults should cover most runs. They do the following:
+(gpu-auto-defaults)=
+## What VMEX does automatically, and how to change it
 
-- **Precision and cache.** float64, and a compilation cache under `~/.cache/vmex/jax_cache`, split per machine.
-- **CPU threads.** One solve uses XLA's thread pool over the CPUs the process may use.
-- **Device.** `auto` chooses per stage from problem size (below). Mirror solves and the dense vacuum
-  factor stay on CPU.
-- **GPU memory.** Allocated on demand, so several processes can share a GPU.
-- **Several GPUs.** A solve uses the first GPU unless you pass a `jax.Device`. VMEX does not shard one
-  solve across GPUs, and no multi-GPU speedup of one solve has been measured. Independent cases
-  scale across GPUs with one `device=` per case, or with one process per GPU; under
-  `jax.distributed`, `"cpu"`, `"gpu"` and `"auto"` name the process's own devices.
-- **Ensembles and finite differences.** `workers=None` runs up to one thread per available CPU,
-  honouring affinity and the scheduler's allocation.
-- **Jacobian chunks.** `jac_chunk_size="auto"` bounds memory and avoids compiling a second graph.
-
-| Setting | Default | Change it when |
+| What | Automatic behaviour | Change it with |
 | --- | --- | --- |
-| `device=` / `--device` | `auto` | Your timing shows the other device wins: the crossover varies by machine. `auto` runs eager free-boundary gradients on the GPU when the problem is large, and falls back to the CPU if GPU memory runs out |
-| `device=jax.devices("gpu")[i]` | first GPU | You assign independent cases to separate GPUs |
-| `workers=` | available CPUs, at most one per case | Sharing a node, or the case count exceeds what the cores can run well: each worker also uses XLA threads |
-| `adjoint_solver=` (free boundary) | `boundary_schur` | Use `coupled_gcrot` only to cross-check a gradient, or when the banded factor does not fit host memory |
-| `jac_chunk_size=` | `auto` | Memory runs out (smaller), or memory is ample and Jacobians are slow (larger) |
-| `NPROC`, `OPENBLAS_NUM_THREADS` | `min(available_cpus(), 16)` when unset | Set per-process shares before JAX backend initialization (`NPROC`) or BLAS loading; existing values are preserved |
-| `VMEX_COMPILATION_CACHE_DIR` | under `~/.cache` | The home filesystem is slow or small, or a cluster needs a shared path; `disabled` turns the cache off |
-| `XLA_PYTHON_CLIENT_PREALLOCATE=true` | `false` | A dedicated GPU, one process, and you want JAX's preallocation |
-| `VMEX_FAST_COMPILE=1` | off | Short CPU runs dominated by compile time; warm kernels get slightly slower |
+| CPU or GPU for a solve stage | `auto`, by surfaces and work ({ref}`gpu-auto-rule`); said once per process with the reason; a call whose GPU runs out of memory reruns on the CPU, and later `auto` solves stay there | `device="cpu"` / `"gpu"` / a `jax.Device`; `--device`; `JAX_PLATFORMS=cpu` or `jax.default_device(...)` turn `auto` off |
+| Which GPU | the process's first local GPU | `device=jax.local_devices(backend="gpu")[i]`, `CUDA_VISIBLE_DEVICES` |
+| Ensembles with several GPUs | `solve_ensemble` deals the members over the process's GPUs when it sees two or more, the first member is GPU-sized, and no other task of the Slurm step sees the same GPUs without `jax.distributed`; every stage of a member runs on its GPU; every result comes back on the first device | `devices=[...]`; `device=` (no spreading) |
+| Several processes (`jax.distributed`) | each process uses only its own devices; one equilibrium is never split over devices | one task per GPU (`srun --gpus-per-task=1`) |
+| XLA threads in one CPU solve | the CPUs the process may use (affinity, cgroup, Slurm/PBS/LSF), at most 16; the `vmex` command starts them on the physical cores of one L3 cache domain for a CPU solve up to `mnmax * ns` = 100 000 on Linux, and says so | `NPROC`, set before Python starts; `VMEX_CPU_CACHE_DOMAIN=0/1`, `vmex.configure(cpu_cache_domain=True)` |
+| Ensemble and finite-difference workers | one thread per available CPU, at most one per member | `workers=` |
+| Probe threads of an exact Jacobian | available CPUs, at most 8, on a CPU device; one on a GPU | `probe_workers=` |
+| BLAS threads | as XLA threads | `OPENBLAS_NUM_THREADS` |
+| Exact (implicit) Jacobians in optimization | the least-squares block Jacobian on the GPU when it is the default backend; per-parameter GMRES on the CPU | `device=` of `VmecProblem.from_tuples` |
+| Mirror solves and the dense free-boundary vacuum factor | CPU | `device=` of the mirror solvers |
+| GPU memory | allocated on demand, so processes can share a GPU | `XLA_PYTHON_CLIENT_PREALLOCATE=true` |
+| Compile cache | `~/.cache/vmex/jax_cache`, split per machine, bounded by free disk | `VMEX_COMPILATION_CACHE_DIR` (`disabled` turns it off), `VMEX_COMPILATION_CACHE_MAX_SIZE` |
+| Free-boundary gradients | eager solves of large problems on the GPU, back to the CPU if GPU memory runs out | `device=` |
 
-Measured on one Xeon W-2295 (36 logical CPUs, JAX 0.12.0.1), warm value plus gradient of a
-free-boundary problem at `mpol = ntor = 5`, `ns = 16`, `boundary_schur`, other jobs on the node:
+A value you set always wins. Environment variables take effect only when set
+before the JAX backend (or SciPy's BLAS) starts. `examples/parallel/` has one
+script per pattern: threads on a CPU (`threaded_cpu_solve.py`), a scan over the
+GPUs of one node (`multi_gpu_scan.py`), a Slurm task farm over nodes
+(`slurm_task_farm.py`), and an optimization with the exact Jacobian on the GPU
+against finite differences on CPU threads (`gpu_jacobian_optimization.py`).
 
-- Threads for one process, one run each at load 5-7: 1, 2, 4, 8 and 18 threads took 10.8, 6.4, 5.7,
-  5.0 and 6.3 s, using 10.8, 11.6, 16.4, 22.1 and 52.9 CPU-seconds. More cores soon stop helping.
-- `coupled_gcrot` took 301 s against 5-8 s for `boundary_schur`, with gradient norms agreeing to about
-  9 digits (one run, load about 30).
-- On 8 pinned cores at load 64-76, a 4-worker thread ensemble gave 0.14-0.17 evaluations/s against
-  0.07-0.08 for serial evaluations (two rounds), and the gradients matched.
+(gpu-auto-rule)=
+## How `auto` chooses
 
-These numbers are from one busy node; time your own deck before changing a default.
+A solve stage goes to the GPU when its per-iteration work `ns * mnmax * nznt`
+(radial surfaces x Fourier modes x angular grid points) is at least 100 000 with 32 or
+more surfaces, or at least 500 000 with fewer; otherwise it runs on the CPU, which was
+faster on those stages in the measurements below. Each choice is printed once per
+process as a `RuntimeWarning` with its reason and the `device=` that overrides it. If
+the GPU runs out of memory or cannot plan an FFT (another process may hold it), the
+call reruns on the CPU with one warning and later `auto` solves in the process stay
+there; `device="gpu"` stops on the error instead.
 
-## Select the device
+Measured on one A100 and 16 threads of its AMD EPYC 7763 host, float64, one stage
+with `ftol = 1e-11`, each first solve in a fresh process (an empty compilation cache,
+then a second process with that cache filled), the warm solve as the second call in
+the process; nodes with A100 40 GB and 80 GB, one round per cell up to `ns = 201` and
+the median of three above (one at `ns = 301` with 128 modes):
 
-```console
-vmex input.case --device gpu     # explicit: always wins
-vmex input.case --device cpu
-vmex input.case --device auto    # default: workload heuristic
-vmex input.case --device none    # leave placement to JAX
-```
+| Deck | `ns` | modes | work | warm: CPU / A100 | first solve, filled cache | first solve, empty cache | `auto` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| QA | 16 | 72 | 184 320 | 0.4 / 0.6 s | 1.7 / 2.3 s | 5.2 / 10.1 s | CPU |
+| QA | 25 | 128 | 768 000 | 1.1 / 0.7 s | 2.4 / 2.4 s | 6.0 / 10.4 s | GPU |
+| QA | 16 | 288 | 2 064 384 | 1.1 / 0.7 s | 2.5 / 2.4 s | 5.9 / 10.1 s | GPU |
+| QA | 51 | 32 | 156 672 | 1.2 / 1.0 s | 2.5 / 2.6 s | 5.8 / 9.9 s | GPU |
+| QA | 51 | 128 | 1 566 720 | 2.5 / 1.0 s | 3.8 / 2.7 s | 7.2 / 10.6 s | GPU |
+| QA | 51 | 512 | 18 800 640 | 6.9 / 1.2 s | 8.2 / 2.8 s | 11.9 / 12.1 s | GPU |
+| QA | 25 | 1152 | 41 932 800 | 7.2 / 0.9 s | 8.3 / 9.5 s | 12.4 / 17.8 s | GPU |
+| QA | 101 | 128 | 3 102 720 | 6.3 / 1.4 s | 7.6 / 2.9 s | 11.3 / 10.7 s | GPU |
+| QA | 201 | 128 | 6 174 720 | 15.5 / 2.4 s | 16.8 / 4.0 s | 20.4 / 12.0 s | GPU |
+| QA | 301 | 32 | 924 672 | 11.4 / 3.1 s | 12.4 / 4.6 s | 16.1 / 11.5 s | GPU |
+| QA | 301 | 128 | 9 246 720 | 35.5 / 4.2 s | 36.8 / 5.8 s | 40.4 / 13.4 s | GPU |
+| QA | 501 | 32 | 1 539 072 | 26.5 / 5.0 s | 27.2 / 6.5 s | 30.8 / 13.5 s | GPU |
+| DSHAPE (axisymmetric) | 51 | 24 | 34 272 | 0.3 / 0.5 s | 1.1 / 1.7 s | 3.3 / 6.4 s | CPU |
+| DSHAPE (axisymmetric) | 201 | 24 | 135 072 | 2.5 / 1.3 s | 3.4 / 2.4 s | 5.6 / 7.8 s | GPU |
+| DSHAPE (axisymmetric) | 301 | 24 | 202 272 | 4.6 / 1.6 s | 5.5 / 2.8 s | 7.8 / 7.9 s | GPU |
+| DSHAPE (axisymmetric) | 501 | 24 | 336 672 | 9.6 / 2.7 s | 10.8 / 3.7 s | 12.5 / 8.8 s | GPU |
 
-```python
-import vmex as vj
+Over 95 warm cases (QA and DSHAPE, `ns` 11 to 501, 4 to 1152 modes) the rule picks
+the slower device by more than 5 % once, by 1.11 times (0.1 s); over 24 first solves
+with a filled cache once, by 1.14 times (1.2 s). With an empty cache the CPU compiles
+about 4.5 s faster, so it is faster in 10 of 24 cases where `auto` picks the GPU, by
+at most 1.74 times (5.3 s); that cost is paid once per machine and resolution.
+A three-stage QA ladder to `ns = 201` with 1152 modes takes 6.1 s on the A100 and
+107 s on the host CPU.
 
-result = vj.solve_multigrid(inp, device="gpu")
-```
-
-Explicit `device=` always wins. `auto` stands down when you pinned a JAX
+`device=None` leaves placement to JAX. `auto` stands down when you chose a JAX
 default device or platform yourself (`jax.config.update("jax_default_device", ...)`,
-`JAX_PLATFORMS`, `jax.default_device(...)`), so VMEX never fights your
-placement. Install notes for GPU wheels: {doc}`/installation`.
-
-## When the GPU pays off
-
-The policy in {mod}`vmex.core.device` uses the historical measurements in
-`benchmarks/gpu_baseline.json` (regenerate with `tools/run_gpu_matrix.py`;
-`tools/device_parity.py` checks CPU/GPU agreement). These motivated the thresholds below; the later
-A4000 results show why they are not a portable performance guarantee:
-
-- Per-iteration throughput favors the GPU — up to 3x wall on
-  NuhrenbergZille-class decks — but the GPU pays fixed per-solve overheads
-  (~0.2-0.4 s dispatch/transfer floor plus compile/cache-load on cold
-  processes), so small decks that converge in under a second of CPU work
-  finish faster on the CPU.
-- The work proxy is `ns * mnmax * nznt` (radial surfaces x spectral modes x
-  angular grid — the cost driver of the batched `totzsps/tomnsps` matmuls).
-  Measured decks split into two clusters: proxies up to ~24e3 where the CPU
-  wins (and misclassification costs < 0.5 s either way), and >= ~490e3 where
-  the GPU wins 2-3x. `GPU_MIN_ITERATION_WORK = 100_000` sits between them
-  (geometric mean ~109e3). The range between the clusters is not calibrated.
-- Mode count is an independent guard: the measured GPU winners have at most
-  162 active modes, while a high-resolution HSX deck (`mnmax=858`) ran ~3.4x
-  *slower* on the GPU even warm despite a large work proxy.
-  `GPU_MAX_SPECTRAL_MODES = 512` sits between the largest measured GPU
-  winner (288 modes) and that high-mode CPU winner; the cutoff is not
-  claimed as a hardware-independent crossover.
-
-Ask the policy directly:
+`JAX_PLATFORMS`, `jax.default_device(...)`), so VMEX never fights your placement.
 
 ```python
-import vmex as vj
-from vmex.core.device import GPU_MIN_ITERATION_WORK, iteration_work, recommended_device
+from vmex.core.device import iteration_work, recommended_device
 from vmex.core.solver import resolution_from_input
 
-inp = vj.VmecInput.from_file("input.my_case")
-# The finest multigrid stage is the one that dominates the run.
 resolution = resolution_from_input(inp, ns=int(inp.ns_array[-1]))
-
-print(iteration_work(resolution), GPU_MIN_ITERATION_WORK)
-print(recommended_device(resolution))    # "cpu" or "gpu"
+print(iteration_work(resolution), recommended_device(resolution))
 ```
 
-On the two shipped decks that prints `1632 100000` / `cpu` for
-`input.circular_tokamak` and `1536000 100000` / `gpu` for
-`input.LandremanPaul2021_QA_lowres`.
 
-```{warning}
-**The crossover these thresholds encode does not transfer between machines.**
-They come from `benchmarks/gpu_baseline.json`, measured 2026-07-09. The same
-sweep re-run on 2026-09-16 on two RTX A4000s (JAX 0.11.1, driver 580.173,
-one process per cell, VMEX 0.9.1) found **no cell
-where the GPU wins**, warm wall in seconds:
+## Running on an HPC system
 
-| case | CPU warm | GPU warm | GPU gain |
-| --- | --- | --- | --- |
-| `solovev` | 0.07 | 0.31 | 0.21x |
-| `cth_like_fixed_bdy` | 0.42 | 0.74 | 0.57x |
-| `nfp4_QH_warm_start` | 0.32 | 1.45 | 0.22x |
-| `LandremanPaul2021_QA_lowres` | 0.29 | 0.43 | 0.67x |
-| `NuhrenbergZille_1988_QHS` | 110.91 | 133.64 | 0.83x |
-| synthetic nfp4 QH, ns 35 to 151 | 0.12–0.71 | 0.47–1.41 | 0.22–0.51x |
+VMEX solves each equilibrium on one device. Parallel work on a cluster is many
+independent solves: one process per GPU over nodes, or one process using every GPU
+of its node. With Slurm and 4 GPUs per node:
 
-`NuhrenbergZille_1988_QHS` is the largest case in the sweep at 111 s of warm CPU
-work, and the synthetic scan walks `ns` and `mnmax` up without crossing over, so
-this is not a threshold that is merely set too low here. Cold wall was about 2x
-the CPU's throughout, and the iteration counts match exactly between each deck's
-CPU and GPU cell (434, 2829, 125, 189), so the two ran the same physics. Peak
-device memory across every GPU cell was 4.8 to 113.5 MB.
-
-So treat `recommended_device` as a starting guess and time the deck you actually
-run: `python tools/run_gpu_matrix.py --skip-tridiag --out my_gpu_matrix.json`
-reproduces the table above on your own hardware (without `--out` it overwrites
-the committed `benchmarks/gpu_baseline.json`). The implicit-gradient path is the exception that
-does pay off — the single-stage finite-beta value-and-gradient is 1.3–1.6 s warm
-on the GPU against 2.15 s on that machine's CPU.
+```bash
+#!/bin/bash
+#SBATCH -N 4 --ntasks-per-node=4 --gpus-per-task=1 -c 32 -t 00:30:00
+export VMEX_COMPILATION_CACHE_DIR=$SCRATCH/vmex-cache    # shared by every task
+srun --cpu-bind=cores python examples/parallel/slurm_task_farm.py
 ```
+
+Each task solves `members[SLURM_PROCID::SLURM_NTASKS]` and writes its own file.
+
+For one node, a single process with `solve_ensemble(members)` uses all its GPUs.
+Programs that shard the coil or virtual-casing kernels of the dependencies need
+`jax.distributed`, started before any JAX computation
+(`solvax.parallel.initialize_distributed()`), one task per GPU and `--gpu-bind=none`;
+VMEX then uses each process's own devices but does not start it.
+
+- **Compile cache on scratch.** `~/.cache` is usually a small, slow, quota-limited home
+  file system. With the cache on scratch, the first solve of each task took 8 s once
+  filled, against 25 s with no cache and 42-48 s with an empty cache in `$HOME`.
+- **Threads.** VMEX follows the Slurm CPU mask; `--cpu-bind=cores` keeps the tasks of a
+  node apart. `NPROC` 16, 32 and 64 gave 12.2, 12.5 and 13.2 s for one CPU solve.
+- **Check.** `srun -n 1 vmex --doctor` shows the allocation as VMEX sees it.
+
 
 ## CUDA graphs
 
@@ -153,19 +134,6 @@ iteration on an A4000 from `ns = 16` to `101`. Turning command buffers off
 slow. Capturing `while` loops crashed and capturing conditionals was slower,
 so VMEX leaves both out.
 
-## CPU placement and optimization defaults
-
-- **Ensembles.** The ensemble helpers are CPU thread pools and assign no GPUs
-  ({doc}`parallel-ensembles`); give each case its own `device=` to use several.
-- **Implicit Jacobians in optimization.** High-level optimization defaults
-  its implicit-gradient path to CPU because it is launch-bound on the tested
-  GPUs; low-level {func}`vmex.core.implicit.run` follows JAX placement when
-  `device` is omitted, and accepts `device="gpu"` plus
-  {func}`~vmex.core.device.device_scope` for explicit accelerator gradients.
-- **The dense NESTOR factor.** On a GPU free-boundary run the plasma
-  iteration stays on the accelerator while the dense vacuum
-  assembly/factor/solve is explicitly placed on CPU
-  ({doc}`/explanation/nestor-vacuum`).
 
 ## Single-stage coil and exterior-field costs
 
@@ -184,13 +152,8 @@ virtual casing, and the coil geometry penalties. Their memory controls:
 vmex --doctor
 ```
 
-prints the JAX backend, visible devices, the active default device, and
-VMEX's forward/implicit placement policies. It also executes a small float64
-JIT calculation on the selected JAX device; on WSL2 it reports the NVIDIA GPU
-and Windows driver visible through `nvidia-smi`. See {doc}`/installation` for
-the upstream fixes to the warnings seen with JAX 0.9.2 and the required
-JAX/jaxlib upgrade. Per-deck CPU-vs-GPU timings and the decision sweep for a
-new machine are in {doc}`/reference/performance`.
+Per-deck CPU-vs-GPU timings are in {doc}`/reference/performance`.
+
 
 ## Separate cold compile, cache reload, and warm execution
 

@@ -3,7 +3,8 @@
 In this lesson you build the magnetic field outside a finite-beta equilibrium, read it
 at points from a minor radius out to a millimetre from the boundary, check how accurate
 it is, and differentiate it with respect to the point and to the boundary shape. It
-runs on `pip install "vmex[coils]"` and a CPU, in about five minutes.
+needs the virtual-casing extra, `pip install "vmex[freeb]"`, and runs on a CPU; the
+coil-mode example at the end also needs `vmex[coils]`.
 
 ![Accuracy against distance, the plasma field around the QA boundary, the shape derivative against re-solved equilibria, and a mirror](../_static/figures/readme_exterior_field.webp)
 
@@ -68,14 +69,17 @@ Panel (a) of the figure uses a harder test with an exact answer. The boundary fi
 QA surface is replaced by that of a current filament on the magnetic axis, a source only one
 minor radius from the surface. With 32 samples per period (this lesson's default) the field is
 then good to `4e-4` next to the boundary and the estimate says so; at 64 samples it is good to
-`1e-7` and at 96 to `1e-10`, from 1e-4 of a minor radius to one, while the direct rule
-alone is off by orders of magnitude within 10% of the minor radius.
+`1.3e-7` from 1e-4 of a minor radius to one, and at 96 to `1.2e-10` except near 0.2–0.3 minor
+radii, where the recorded error reaches `5e-9`. The direct
+rule alone is off by orders of magnitude within 10% of the minor radius.
+Run `python docs/_static/figures/sources/make_exterior_field_figure.py --record`
+to rebuild the figure and save `exterior_field_figure.npz` in `benchmarks/`.
+To redraw from the original measurements, download the archived cache there
+and run the script without `--record`. [Archived exterior field measurements](https://github.com/uwplasma/VMEX/blob/bafc9bf2fa1d6a1f5ed524979f25295402648308/benchmarks/exterior_field_figure.npz)
 
 ```python
-field = equilibrium.exterior_field(nphi=96, ntheta=96, accuracy_check="raise")
+field = equilibrium.exterior_field(nphi=96, ntheta=96, accuracy_check="raise")  # stop at a miss
 ```
-
-`accuracy_check="raise"` stops a script at the first point that misses `10**-digits`.
 
 ## Choose the quadrature
 
@@ -87,10 +91,9 @@ fast = field.with_graded_quadrature(nodes=(64, 128))   # fewer nodes: faster, le
 ```
 
 Use `"auto"` unless every target is known to be near the boundary (a field-line trace that
-starts a millimetre out) or known to be far from it. The graded rule costs a few milliseconds
-per point, about ten times the direct rule, and `"auto"` pays that only where the estimate
-says it must. Under `jit` the choice is made inside the traced function, so the same
-default works in `jax.jit(field.B)`.
+starts a millimetre out) or known to be far from it. The graded rule is the more expensive
+one, and `"auto"` uses it only where the estimate says it must. Under `jit` the choice is made
+inside the traced function, so the same default works in `jax.jit(field.B)`.
 
 ## Differentiate in the points
 

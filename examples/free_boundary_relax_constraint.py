@@ -94,6 +94,7 @@ def b_error(res):
     return errors
 
 
+print(f"Running the free-boundary equilibrium solve on {jax.default_backend()}")
 converged = vj.solve_free_boundary(inp, external_field=field, error_on_no_convergence=False, verbose=True)
 relaxed = vj.relax_free_boundary_constraint(inp, converged, external_field=field,
                                             iterations=RELAX_ITERATIONS, verbose=True)

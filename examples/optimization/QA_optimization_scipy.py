@@ -105,6 +105,7 @@ if METHOD == "L-BFGS-B":
     options.update(maxls=20, ftol=1.0e-12, maxcor=20)
 ### Run the optimization ######################################################
 
+print("Starting optimization")
 result = minimize(cost, np.zeros_like(x0), jac=gradient, method=METHOD,
                   bounds=[(-PARAMETER_BOUND, PARAMETER_BOUND)] * x0.size if METHOD == "L-BFGS-B" else None,
                   callback=monitor_y, options=options)
@@ -120,6 +121,7 @@ final_input = replace(inp,
     ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)

@@ -166,7 +166,7 @@ class Evaluation:
         ``(residual.size, x.size)``, or ``None`` when derivatives were not
         requested or the problem provides no Jacobian.
     status:
-        ``"success"``, or — from a VMEC-backed problem —
+        ``"success"``, or (from a VMEC-backed problem)
         ``"failed_solve"`` when the equilibrium solve at ``x`` raised, and
         ``"under_converged"`` when it returned but its force residual
         exceeds the threshold below which implicit derivatives are
@@ -179,7 +179,7 @@ class Evaluation:
         :class:`FunctionProblem`.  A :class:`VmecProblem` adds the
         cumulative ``failed_trials`` and ``derivative_fallbacks`` counters,
         a ``solve_stats`` mapping when the implicit lane recorded one, and
-        — when the equilibrium at ``x`` could be materialised — the summed
+        - when the equilibrium at ``x`` could be materialised, the summed
         force residual ``fsq``, its ``fsq_ratio`` to the solve tolerance,
         the configured ``max_fsq_ratio``, and the boolean
         ``derivative_certified``.  A failed solve also carries
@@ -221,7 +221,7 @@ class FunctionProblem:
     caller traces and must stay traceable.
 
     Two independent one-entry caches, each keyed on the exact bytes of ``x``
-    (shape, dtype, and contents — no tolerance), avoid repeating work across
+    (shape, dtype, and contents, no tolerance), avoid repeating work across
     the split calls an optimizer makes at one iterate.  The scalar cache is
     filled by :meth:`value_and_grad` and so covers ``value_and_grad`` alone,
     ``fun`` together with ``grad``, or ``residual_and_jac``.  The
@@ -277,7 +277,7 @@ class FunctionProblem:
         ``x[0], x[1], ...``; a length other than ``x0.size`` raises
         :exc:`ValueError`.
     bounds:
-        Box constraints stored verbatim for the optimizer to consume — a
+        Box constraints stored verbatim for the optimizer to consume, a
         SciPy :class:`~scipy.optimize.Bounds`, or a ``(lower, upper)``
         pair.  This class neither interprets nor enforces them.
     scales:
@@ -820,8 +820,8 @@ class VmecProblem(FunctionProblem):
         ``names``, ``bounds``, ``scales``, and ``metadata``.
     input_from_x:
         Required.  ``x -> VmecInput``: a new input deck carrying the
-        boundary coefficients — and the current degrees of freedom, when
-        the problem parameterizes them — of this decision vector.  Nothing
+        boundary coefficients, and the current degrees of freedom, when
+        the problem parameterizes them, of this decision vector.  Nothing
         is solved.
     x_from_input:
         Required.  The inverse, ``VmecInput -> array``: the decision vector
@@ -843,7 +843,7 @@ class VmecProblem(FunctionProblem):
         coefficients: ``(rbc, zbs)`` for a stellarator-symmetric input and
         ``(rbc, zbs, rbs, zbc)`` when ``lasym``.  Each is a full dense
         INDATA-layout array of shape ``(2 * ntor + 1, mpol)`` indexed
-        ``[n + ntor, m]`` in metres — not the trimmed decision vector — and
+        ``[n + ntor, m]`` in metres (not the trimmed decision vector) and
         is a JAX array, so it composes with coil or surface objectives
         under :func:`jax.grad`.  ``None`` makes :meth:`boundary_from_x`
         raise :exc:`AttributeError`.
@@ -893,7 +893,7 @@ class VmecProblem(FunctionProblem):
 
             ``function`` is normally a traceable
             ``function(state, runtime) -> scalar or vector``, evaluated on
-            the converged equilibrium — the two arguments are also spelled
+            the converged equilibrium. The two arguments are also spelled
             ``(equilibrium_state, solver_context)``.  An objective *object*
             exposing a ``residuals_state`` method may be passed instead
             (whole instance or bound method), in which case its full
@@ -904,7 +904,7 @@ class VmecProblem(FunctionProblem):
 
             ``target`` is the value the term is driven toward, coerced with
             :func:`float`, so it must be scalar even when ``function``
-            returns a vector — the same target is then subtracted from
+            returns a vector. The same target is then subtracted from
             every row.  Pass ``opt.at_least(x)``, ``opt.at_most(x)`` or
             ``opt.between(a, b)`` instead for a one-sided or two-sided limit:
             the rows are the distance outside the limit, zero while it holds.
@@ -951,16 +951,16 @@ class VmecProblem(FunctionProblem):
             return a single value: a vector-valued objective belongs in
             :meth:`from_tuples`, or must be reduced here explicitly.
             Unlike an ``objective_terms`` entry it is used exactly as
-            written — an object's ``residuals_state`` is never substituted
+            written, an object's ``residuals_state`` is never substituted
             for it.
         **kwargs:
             As for :meth:`from_tuples`.
 
         Returns
         -------
-        A :class:`VmecProblem` exposing only the scalar lane —
+        A :class:`VmecProblem` exposing only the scalar lane.
         :meth:`~FunctionProblem.fun`, :meth:`~FunctionProblem.grad`, and
-        their traceable counterparts — for a gradient optimizer such as
+        their traceable counterparts, for a gradient optimizer such as
         BFGS, L-BFGS-B, or Adam.  It provides no residual or Jacobian.
         """
         from .optimize import make_problem
@@ -994,9 +994,9 @@ class VmecProblem(FunctionProblem):
         """Return this problem restricted to one continuation stage.
 
         Pass ``max_mode`` to free exactly the boundary harmonics a problem
-        built at that ``max_mode`` would have had — plus every non-boundary
+        built at that ``max_mode`` would have had, plus every non-boundary
         degree of freedom, such as the current dofs, which no stage freezes
-        — and hold every higher harmonic at its value in ``x``.  Pass
+        - and hold every higher harmonic at its value in ``x``.  Pass
         ``active`` instead to choose the free variables directly, as for
         :meth:`FunctionProblem.subproblem`.
 
@@ -1004,8 +1004,8 @@ class VmecProblem(FunctionProblem):
         fresh problem per stage does not: the decision vector changes
         length, so every jitted residual, Jacobian and predictor graph is a
         cache miss, even though ``MINIMUM_MPOL``-style examples keep the
-        equilibrium resolution — and therefore every array shape inside
-        the solve — identical from stage to stage.  A stage that *does*
+        equilibrium resolution, and therefore every array shape inside
+        the solve, identical from stage to stage.  A stage that *does*
         raise the resolution still needs its own problem; group the stages
         that share one.
 

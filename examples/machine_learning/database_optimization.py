@@ -114,6 +114,7 @@ predictions = features(X[test]) @ weights
 for step in range(ACTIVE_STEPS):
     pool = 2 * qmc.Sobol(len(DOF_NAMES), seed=SEED + 1 + step).random_base2(11) - 1
     starts = pool[np.argsort(surrogate_loss(pool))[:8]]
+    print("Starting optimization")
     polished = [minimize(lambda x: surrogate_loss(x)[0], s, method="L-BFGS-B",
                          bounds=[(-1, 1)] * len(DOF_NAMES)).x for s in starts]
     x = min(polished, key=lambda s: surrogate_loss(s)[0])
@@ -140,6 +141,7 @@ axes[0].set(xlabel="Held-out aspect ratio", ylabel="Surrogate", title="Held-out 
 axes[1].semilogy(np.minimum.accumulate(proposals), "o-")
 axes[1].set(xlabel="Active step", ylabel="Best verified loss", title="Verified proposals")
 for x, style, label in ((X[0], "-", "Seed"), (selected, "--", "Selected")):
+    print("Running the equilibrium solve")
     wout = opt.solve_equilibrium(input_from_x(x), raise_on_max_iterations=True).wout
     r, z = surface_rz(wout, s_index=wout.ns - 1, theta=np.linspace(0, 2 * np.pi, 200),
                       phi=np.array([0.18 * 2 * np.pi / wout.nfp]))

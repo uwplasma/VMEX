@@ -58,7 +58,7 @@ class Prec2DConfig:
     threshold:
         Activate the Newton step once ``fsqr + fsqz + fsql < threshold`` on the
         finest grid (VMEC2000 ``prec2d_threshold`` / ``evolve.f``).  The default
-        input value ``1e-30`` means "never" — the caller supplies a finite
+        input value ``1e-30`` means "never", the caller supplies a finite
         threshold to switch it on.
     start_iteration:
         Earliest iteration at which the Newton step may activate (VMEC2000
@@ -78,10 +78,6 @@ class Prec2DConfig:
         Inner GMRES tolerances on ``||b - J delta||``.  A loose ``rtol`` gives
         an *inexact* Newton step (cheaper, still super-linear far from the
         asymptotic regime); tighten for a near-exact step.
-    finest:
-        Whether this runtime is the finest multigrid stage (VMEC2000
-        ``ns == ns_maxval``).  Single-grid solves are always finest; only the
-        last multigrid stage sets this ``True``.
     """
 
     threshold: float
@@ -91,7 +87,6 @@ class Prec2DConfig:
     gmres_max_restarts: int = 3
     gmres_rtol: float = 1.0e-2
     gmres_atol: float = 0.0
-    finest: bool = True
 
 
 def flat_operator(
@@ -100,7 +95,7 @@ def flat_operator(
     """Flat matrix-free Jacobian operator of ``force_map`` linearized at ``x0``.
 
     Returns ``(matvec, unravel, n)`` where ``matvec(v_flat) = J @ v_flat`` with
-    ``J = d force_map / d x`` evaluated at ``x0`` (one ``jax.jvp`` — an exact
+    ``J = d force_map / d x`` evaluated at ``x0`` (one ``jax.jvp``, an exact
     Hessian-vector product, no finite differences), ``unravel`` reconstructs the
     pytree from a flat vector, and ``n`` is the flattened dimension.  The output
     pytree of ``force_map`` must share the structure of ``x0`` (a square

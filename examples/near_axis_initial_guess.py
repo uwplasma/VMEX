@@ -79,6 +79,7 @@ if USE_LAMBDA_SEED:
     initial = replace(initial, L_sin=jnp.asarray(coefficients) * scale[None, :]
         * runtime.setup.phipf[:, None] / runtime.setup.lamscale)
 
+print("Running the equilibrium solve")
 result = vmex.solve(inp, initial_state=initial, polish=False, verbose=True)
 wout = vmex.wout_from_result(inp, result)
 path = vmex.write_wout(OUTPUT_DIR / "wout_near_axis.nc", wout)

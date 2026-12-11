@@ -412,19 +412,17 @@ def _sum_atan(coefficients, x):
     ``f(x) = c0 + (2/pi) sum_k c[1+4k] atan(c[2+4k] x**c[3+4k] /
     (1-x)**c[4+4k])`` over ``k = 0..4``, using ``c[0:21]``.
 
-    VMEC hardcodes the edge rather than taking the limit: at ``x >= 1`` it
-    returns ``c0 + c1 + c5 + c9 + c13 + c17``, which is that limit only when
-    every ``c[2+4k]`` and ``c[4+4k]`` is positive.  Reproduced as written,
-    because parity with ``pcurr``/``piota`` is the contract.
+    At ``x >= 1`` each term takes its limit as ``x -> 1``: ``sign(c[2+4k])
+    pi/2`` for a positive exponent ``c[4+4k]`` of ``1 - x``, ``atan(c[2+4k])``
+    for a zero one and ``0`` for a negative one. PARVMEC evaluates the terms
+    with ``ATAN2``. Positive scales and edge exponents recover the VMEC2000
+    sum ``c0 + c1 + c5 + c9 + c13 + c17``.
 
-    Only the denominator is guarded.  An untaken ``jnp.where`` branch is still
-    evaluated, so ``1 - x`` is floored away from zero to keep the ``x >= 1``
-    branch from putting a NaN into the gradient of the taken one; the floor is
-    far below any representable ``1 - x``, so interior values are exact and
-    the guarded expression still tends to ``atan(inf) = pi/2``.  ``x`` itself
-    is handled by :func:`_pow_at_zero` instead, because clamping it low would
-    move ``f(0)`` whenever an exponent ``c[3+4k]`` is fractional (at
-    ``eps = 1e-12`` and ``c = 0.5``, by 2e-7).
+    The interior expression uses ``1`` in place of ``1 - x`` at ``x >= 1``
+    to keep a zero base out of the unused denominator during differentiation.
+    The denominator floor leaves representable interior distances unchanged.
+    :func:`_pow_at_zero` gives the numerator its exact axis value for each
+    exponent.
     """
     c = _coeffs_padded(coefficients, 21)
     x = jnp.asarray(x)
@@ -435,7 +433,12 @@ def _sum_atan(coefficients, x):
         total = total + c[1 + 4 * k] * jnp.arctan(
             c[2 + 4 * k] * _pow_at_zero(x, c[3 + 4 * k])
             / one_minus ** c[4 + 4 * k])
-    edge = c[0] + c[1] + c[5] + c[9] + c[13] + c[17]
+    edge = c[0]
+    for k in range(5):
+        amplitude, scale, exponent = c[1 + 4 * k], c[2 + 4 * k], c[4 + 4 * k]
+        limit = jnp.where(exponent > 0, jnp.sign(scale) * (jnp.pi / 2),
+                          jnp.where(exponent == 0, jnp.arctan(scale), 0.0))
+        edge = edge + (2.0 / jnp.pi) * amplitude * limit
     return jnp.where(interior, c[0] + (2.0 / jnp.pi) * total, edge)
 
 
@@ -561,37 +564,6 @@ def _pcurr_pedestal_i(coefficients, x):
 # ----------------------------------------------------------------------------
 
 
-def _cubic_endpoint_derivatives(x_knots, y_knots):
-    """Endpoint slopes used by VMEC's ``spline_cubic``.
-
-    VMEC fixes the first derivative at each endpoint with a quadratic fit
-    through the first/last three knots (not a natural spline); with only two
-    knots this reduces to the secant slope.
-    """
-    n = int(x_knots.shape[0])
-    if n <= 1:
-        zero = jnp.zeros((), dtype=y_knots.dtype)
-        return zero, zero
-    if n == 2:
-        slope = (y_knots[1] - y_knots[0]) / (x_knots[1] - x_knots[0])
-        return slope, slope
-    c_left = (
-        (y_knots[2] - y_knots[0]) / (x_knots[2] - x_knots[0])
-        - (y_knots[1] - y_knots[0]) / (x_knots[1] - x_knots[0])
-    ) / (x_knots[2] - x_knots[1])
-    yp1 = (y_knots[1] - y_knots[0]) / (x_knots[1] - x_knots[0]) - c_left * (
-        x_knots[1] - x_knots[0]
-    )
-    c_right = (
-        (y_knots[-3] - y_knots[-1]) / (x_knots[-3] - x_knots[-1])
-        - (y_knots[-2] - y_knots[-1]) / (x_knots[-2] - x_knots[-1])
-    ) / (x_knots[-3] - x_knots[-2])
-    ypn = (y_knots[-2] - y_knots[-1]) / (x_knots[-2] - x_knots[-1]) - c_right * (
-        x_knots[-2] - x_knots[-1]
-    )
-    return yp1, ypn
-
-
 def _knot_setup(x_knots, y_knots, x):
     """Shared bracket lookup: clip to the knot range and find the interval."""
     n = int(x_knots.shape[0])
@@ -626,8 +598,8 @@ def _cubic_spline(x_knots, y_knots, x, *, integrate: bool, akima: bool = False):
     if akima and n >= 4:
         spline = cubic_spline(x_knots, y_knots, slopes="akima")
     else:
-        slopes = _cubic_endpoint_derivatives(x_knots, y_knots)
-        spline = cubic_spline(x_knots, y_knots, bc="clamped", end_slopes=slopes)
+        # VMEC's spline_cubic clamps each end to the parabola through its three end knots.
+        spline = cubic_spline(x_knots, y_knots, bc="clamped", end_slopes="bessel")
     x = jnp.clip(x, x_knots[0], x_knots[-1])
     if integrate:
         return cubic_spline_antiderivative(spline, x)

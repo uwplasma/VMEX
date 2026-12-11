@@ -152,7 +152,7 @@ packing.
 
 Stellarator symmetry also halves the angular grid: the stored poloidal extent
 is :math:`\theta \in [0,\pi]` (``ntheta2``) for symmetric runs and the full
-:math:`[0, 2\pi)` (``ntheta1``) when ``lasym`` — the ``ntheta3`` property of
+:math:`[0, 2\pi)` (``ntheta1``) when ``lasym``, the ``ntheta3`` property of
 :class:`~vmex.core.fourier.Resolution`. For ``lasym`` runs, the force
 kernels are first split into symmetric/antisymmetric parts on the reduced
 interval (VMEC ``symforce.f``, :func:`~vmex.core.transforms.symforce_split`,
@@ -242,7 +242,7 @@ form: the unknowns are the Fourier **moments**
 :math:`R_{mn}(s), Z_{mn}(s), \lambda_{mn}(s)` of the flux-surface geometry,
 not field values on a spatial grid. Varying :math:`W` with respect to each
 moment gives one Euler–Lagrange equation per ``(m,n)`` mode and radial
-surface — the *spectral force residuals*
+surface, the *spectral force residuals*
 
 .. math::
 
@@ -566,10 +566,10 @@ cylindrical toroidal metric, and it carries no ``NFP`` factor precisely because
 
    |B|^2 = B^u B_u + B^v B_v.
 
-The chain — angular derivatives of :math:`(R, Z, \lambda)` from
+The chain, angular derivatives of :math:`(R, Z, \lambda)` from
 :func:`~vmex.core.geometry.real_space_geometry`, half-mesh
 :math:`\sqrt{g}` from :func:`~vmex.core.geometry.half_mesh_jacobian`,
-metric elements, then :math:`B^u, B^v \to B_u, B_v \to |B|^2` — is assembled
+metric elements, then :math:`B^u, B^v \to B_u, B_v \to |B|^2`, is assembled
 in :func:`~vmex.core.fields.magnetic_fields`, which returns the
 contravariant/covariant components together with the total pressure
 :math:`\mathrm{bsq} = |B|^2/2 + p` and the differential volume
@@ -685,6 +685,7 @@ The total volume-averaged beta is computed by VMEC as:
    \beta_{\mathrm{total}} = \frac{W_P}{W_B}.
 
 VMEX follows the same normalization when emitting ``wout`` files.
+
 Source references
 -----------------
 

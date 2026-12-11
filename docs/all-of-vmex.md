@@ -1,9 +1,9 @@
 # All of VMEX
 
-One page, the whole mental model: an input deck goes in, a solver iterates
-Fourier moments to force balance, a `wout_*.nc` file comes out — and because
-the solve is a JAX fixed point, you can differentiate through it and optimize
-the boundary. Everything else in these docs is detail on one of those steps.
+An input deck goes in, a solver iterates Fourier moments to force balance,
+and a `wout_*.nc` file comes out. The converged state is a fixed point of JAX
+code, so it can be differentiated and the boundary optimized. The rest of
+these docs details one of those steps.
 
 ## The pipeline: input → solve → wout
 
@@ -74,7 +74,7 @@ is described in {doc}`explanation/architecture` and {doc}`howto/run-on-gpu`.
 
 ## The multigrid ladder
 
-`NS_ARRAY = 5 17 51` solves at ns=5, interpolates to 17, re-solves, then 51 —
+`NS_ARRAY = 5 17 51` solves at ns=5, interpolates to 17, re-solves, then 51.
 VMEC2000's exact `interp.f` transfer ({doc}`explanation/iteration`). The same
 seam gives hot restart: seed any solve from a previous state
 (`initial_state=`) or from any wout file (`restart_from=` / `--restart`),
@@ -85,31 +85,31 @@ skipping rungs the seed already covers
 
 Fixed-boundary equilibria are differentiable in boundary Fourier
 coefficients, profiles, `phiedge`, `pres_scale`, and `curtor` through the
-implicit function theorem on the converged fixed point — checked against
+implicit function theorem on the converged fixed point, checked against
 central finite differences on the bundled Solovev case
 (`examples/take_fixed_boundary_gradients.py`, which prints the relative
 agreement it reaches;
-`tests/test_examples.py::test_take_fixed_boundary_gradients` fails above
-`1e-4`). Coil/`extcur` derivatives on a specified
-boundary go through the virtual-casing residual — the mature single-stage
-lane. VMEX also differentiates the reconverged
-VMEC--NESTOR free-boundary root itself:
-{func}`vmex.core.freeboundary_implicit.solve_free_boundary_implicit` takes the
-reverse-mode derivative of the coupled fixed point with respect to plasma
-profiles and direct coil shape/current dofs. The default transpose is
-`boundary_schur`; `coupled_gcrot` is the advanced cross-check. Its example,
-`examples/take_free_boundary_gradients.py`, needs ESSOS
-(`pip install "vmex[coils]"`). This path remains experimental because its
-cold compile, memory use, and failed-trial recovery are not yet bounded. See
-{doc}`reference/capabilities` for its validation grade and
-{doc}`explanation/adjoint-gradients` for the method.
+the nightly `tests/test_examples.py::test_take_fixed_boundary_gradients`
+fails above `1e-4`). Coil/`extcur` derivatives on a prescribed boundary go
+through the virtual-casing residual. VMEX also differentiates the coupled
+VMEC--NESTOR free-boundary root:
+{func}`vmex.core.freeboundary_implicit.solve_free_boundary_implicit` Newton-anchors
+each converged solve on that root (`refine_tol=1e-10`) and takes the
+reverse-mode derivative there with respect to plasma profiles and direct coil
+shape/current dofs. The default transpose is `boundary_schur`;
+`coupled_gcrot` is a cross-check. The example
+`examples/take_free_boundary_gradients.py` needs ESSOS
+(`pip install "vmex[coils]"`). The support contract
+({doc}`reference/capabilities`) grades this path `limited`: there is no
+forward JVP, and cold compile time, GPU memory and failed-trial recovery are
+not ready for routine use. {doc}`explanation/adjoint-gradients` has the method.
 
 ## Where objectives plug in
 
-Objectives are plain functions of `(equilibrium_state, solver_context)` —
-the solved spectral coefficients and the grids/profile data used to evaluate
-them — including quasisymmetry,
-omnigenity/QI, aspect ratio, iota, Mercier, bootstrap, turbulence proxies
+Objectives take the solved spectral coefficients and the evaluation grids
+and profiles as `(equilibrium_state, solver_context)`. The available terms
+include quasisymmetry, omnigenity/QI, aspect ratio, iota, Mercier, bootstrap,
+and turbulence proxies
 ({doc}`reference/objectives`). The driver
 {func}`vmex.core.optimize.least_squares` takes simsopt-style
 `(function, target, weight)` terms over the boundary dofs with exact implicit
@@ -118,7 +118,7 @@ campaign recipe.
 
 ## Where to go next
 
-Each stage has a tutorial that runs a script CI executes:
+Each stage has a tutorial built on a script CI runs:
 {doc}`tutorials/first-equilibrium` (solve, write, plot and Boozer-transform),
 {doc}`tutorials/first-gradient` (differentiate), and
 {doc}`tutorials/first-optimization` (optimize a boundary).

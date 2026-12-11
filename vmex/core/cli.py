@@ -10,8 +10,8 @@ The solve path is the clean-room core end to end:
 :func:`vmex.core.multigrid.solve_multigrid` (fixed boundary) or
 :func:`vmex.core.multigrid.solve_free_boundary_multigrid` (free boundary) ->
 :func:`vmex.core.wout.wout_from_state` -> :func:`vmex.core.wout.write_wout`,
-plus the core plotting (``--plot``), Boozer (``--booz``) and alpha-particle
-tracing (``--trace``, ESSOS) drivers.
+plus the core plotting (``--plot``), Boozer (``--booz``), alpha-particle
+tracing (``--trace``, ESSOS) and coil optimization (``--coils``, ESSOS) drivers.
 
 Zero-crash policy: every failure maps to a typed
 :class:`vmex.core.errors.VmecError`; the CLI prints the VMEC2000
@@ -25,9 +25,9 @@ Free-boundary routing (``LFREEB = T``):
   console output (``In VACUUM`` block, ``VACUUM PRESSURE TURNED ON`` banner)
   and free-boundary wout metadata (``nextcur``/``extcur``/``curlabel``/
   ``mgrid_mode``);
-- a missing mgrid file is an input error (exit code 5), as in STELLOPT's VMEC:
-  a free-boundary deck never silently runs as a fixed-boundary one;
-- ``MGRID_FILE = 'DIRECT_COILS'`` (or the ``--coils`` flag) builds the external
+- a missing mgrid file is an input error (exit code 5), so a free-boundary
+  deck never runs as a fixed-boundary one (VMEC2000 warns and does);
+- ``MGRID_FILE = 'DIRECT_COILS'`` (or the ``--coils PATH`` flag) builds the external
   field from an ESSOS coils file (``essos.coils.Coils``): the Biot-Savart field
   is tabulated directly into an in-memory
   :class:`vmex.core.mgrid.MgridField` via ``MgridField.from_coils``
@@ -38,7 +38,7 @@ exported to wout.
 
 Iteration-budget exhaustion (``ier_flag = 2``): the CLI keeps the final
 state, writes the WOUT, and prints the full equilibrium summary +
-``MORE ITERATIONS REQUIRED`` termination block — the VMEC2000 ``fileout.f``
+``MORE ITERATIONS REQUIRED`` termination block, the VMEC2000 ``fileout.f``
 behavior, where a mere NITER exhaustion of the final grid still terminates
 normally through the output path.  The exit code remains the distinct
 ``ier_flag = 2``.  Fatal numerical/Jacobian errors never produce a WOUT
@@ -81,15 +81,13 @@ from .errors import (
 _TEST_INPUT_NAME = "input.nfp4_QH_warm_start"
 _TEST_FTOL = 1.0e-12
 _PLOT_AUTO = "__vmex_plot_auto__"
+_OPTIMIZE_COILS = "__vmex_optimize_coils__"
 
 
 def _package_version() -> str:
-    try:
-        from importlib.metadata import version
+    from .._compat import declared
 
-        return version("vmex")
-    except Exception:  # pragma: no cover - metadata unavailable in-place
-        return "unknown"
+    return declared()[0]
 
 
 # ---------------------------------------------------------------------------
@@ -151,9 +149,28 @@ def _restart_source(args, inp, input_path: Path) -> Path | None:
 # ---------------------------------------------------------------------------
 
 
+def _positive(kind, *, zero: bool = False):
+    """argparse type: a ``kind`` (int or float) greater than zero, or at least zero with ``zero``."""
+    def parse(text: str):
+        value = kind(text)
+        if not (value >= 0 if zero else value > 0):
+            raise argparse.ArgumentTypeError(f"must be {'at least' if zero else 'greater than'} zero, got {text}")
+        return value
+
+    return parse
+
+
+class _Parser(argparse.ArgumentParser):
+    """Command-line mistakes exit 5 like every other input error; 2 stays "more iterations required"."""
+
+    def error(self, message: str):
+        self.print_usage(sys.stderr)
+        self.exit(INPUT_ERROR_FLAG, f"{self.prog}: error: {message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the command-line parser for the ``vmex`` executable (``vmec`` alias)."""
-    p = argparse.ArgumentParser(
+    p = _Parser(
         prog="vmex",
         description=(
             "vmex equilibrium solver (fixed- and free-boundary core).\n\n"
@@ -166,6 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  vmex --turbulence input.X — solve, then GKX linear + nonlinear turbulence\n"
             "  vmex --neoclassical wout_*.nc — DKX neoclassical transport, plot panels\n"
             "  vmex --alfven wout_*.nc — ALFVEX Alfven continuum gaps and a gap mode\n"
+            "  vmex --stability wout_*.nc — AGNI finite-n ideal-MHD stability per mode family\n"
             "  vmex --scale input.X [B R] — scale an input or WOUT\n"
             "  vmex --to-input wout_*.nc — reconstruct input.* from a WOUT\n"
             "  vmex --doctor          — installation and JAX backend diagnostics\n"
@@ -173,6 +191,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    p.set_defaults(optimize_coils=False)
     p.add_argument(
         "input",
         type=str,
@@ -235,8 +254,8 @@ def build_parser() -> argparse.ArgumentParser:
             "wout_*.nc file, and write boozmn_*.nc."
         ),
     )
-    p.add_argument("--mbooz", type=int, default=32, help="Boozer poloidal resolution (default: 32).")
-    p.add_argument("--nbooz", type=int, default=32, help="Boozer toroidal resolution (default: 32).")
+    p.add_argument("--mbooz", type=_positive(int), default=32, help="Boozer poloidal resolution (default: 32).")
+    p.add_argument("--nbooz", type=_positive(int), default=32, help="Boozer toroidal resolution (default: 32).")
     p.add_argument(
         "--booz-surfaces",
         type=str,
@@ -256,11 +275,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument(
-        "--trace-tmax", type=float, default=1e-2,
+        "--trace-tmax", type=_positive(float), default=1e-2,
         help="Tracing horizon in seconds (default: 1e-2; cost is linear in it).",
     )
     p.add_argument(
-        "--trace-particles", type=int, default=500,
+        "--trace-particles", type=_positive(int), default=500,
         help="Number of particles (default: 500; cost is linear, sigma ~ 1/sqrt(N)).",
     )
     p.add_argument("--trace-energy-eV", type=float, default=None, help="Kinetic energy [eV]; default fusion-alpha energy.")
@@ -288,7 +307,7 @@ def build_parser() -> argparse.ArgumentParser:
              "rk4, dopri5 and dopri8 take fixed steps of --trace-timestep).",
     )
     p.add_argument(
-        "--trace-tolerance", type=float, default=None,
+        "--trace-tolerance", type=_positive(float), default=None,
         help="Embedded-error tolerance of the adaptive integrators (default: 3e-7).",
     )
     p.add_argument(
@@ -296,14 +315,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Compact early losses when supported (default: on; --no-trace-compact disables it).",
     )
     p.add_argument(
-        "--trace-timestep", type=float, default=None,
+        "--trace-timestep", type=_positive(float), default=None,
         help=(
             "Fixed-step methods: the orbit step in seconds (default: 1.25e-7 times "
             "Aminor_p/1.7044 m). Adaptive methods: only the first trial step."
         ),
     )
     p.add_argument(
-        "--trace-times", type=int, default=1000,
+        "--trace-times", type=_positive(int), default=1000,
         help="Samples of the loss-fraction curve (default: 1000).",
     )
     p.add_argument(
@@ -326,11 +345,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument(
-        "--trace-ne0", type=float, default=4e20,
+        "--trace-ne0", type=_positive(float), default=4e20,
         help="On-axis electron density [m^-3] for --collisional and volume births (default: 4e20).",
     )
     p.add_argument(
-        "--trace-te0", type=float, default=12.0,
+        "--trace-te0", type=_positive(float), default=12.0,
         help="On-axis temperature [keV] for --collisional and volume births (default: 12).",
     )
     p.add_argument(
@@ -340,8 +359,10 @@ def build_parser() -> argparse.ArgumentParser:
             "tube of the solved equilibrium or a wout_*.nc: linear ky scan (gamma, omega, "
             "eigenfunction) plus a nonlinear ITG run to saturation (heat/particle flux, spectra, "
             "phi(x,y)). Defaults: s=0.5, alpha=0, a/LTi=3, a/Ln=1, adiabatic electrons, 96x96 grid, "
-            "three poloidal turns, float32. Writes *_turbulence.out.nc (GKX), *_turbulence*.png, "
-            "*_turbulence.json and the GKX decks; everything else is TurbulenceSettings in Python."
+            "three poloidal turns, float32. The nonlinear run sets the cost: up to t=800 it took about 25 minutes on one "
+            "A100 GPU (one Landreman-Paul QA run at the defaults); on 32 CPU cores its first chunk (t=15) took over "
+            "6 minutes; --turbulence-tmax caps it. Writes *_turbulence.out.nc (GKX), "
+            "*_turbulence*.png, *_turbulence.json and the GKX decks; everything else is TurbulenceSettings in Python."
         ),
     )
     p.add_argument("--turbulence-s", type=float, default=0.5,
@@ -351,7 +372,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="a/L_T and a/L_n of every species (default: 3 1).")
     p.add_argument("--turbulence-kinetic-electrons", action="store_true",
                    help="Kinetic electrons (m_e/m_i = 1/3670) on a coarse 16x16 grid instead of adiabatic ones; slower.")
-    p.add_argument("--turbulence-tmax", type=float, default=None,
+    p.add_argument("--turbulence-tmax", type=_positive(float), default=None,
                    help="Cap on the nonlinear run in a/v_ti; GKX stops earlier once the heat flux saturates (default: 800).")
     p.add_argument("--outdir", type=str, default=None, help="Directory for wout/boozmn/figure output (default: alongside the input).")
     p.add_argument("--quiet", action="store_true", help="Silence the VMEC-style stdout.")
@@ -408,8 +429,8 @@ def build_parser() -> argparse.ArgumentParser:
             "state (fallback), or return it with a warning (warn)."
         ),
     )
-    p.add_argument("--ftol", type=float, default=None, help="Override the final-stage FTOL_ARRAY tolerance.")
-    p.add_argument("--max-iter", type=int, default=None, help="Override the final-stage NITER_ARRAY iteration cap.")
+    p.add_argument("--ftol", type=_positive(float, zero=True), default=None, help="Override the final-stage FTOL_ARRAY tolerance.")
+    p.add_argument("--max-iter", type=_positive(int), default=None, help="Override the final-stage NITER_ARRAY iteration cap.")
     p.add_argument(
         "--restart",
         metavar="WOUT",
@@ -445,15 +466,36 @@ def build_parser() -> argparse.ArgumentParser:
         "--coils",
         metavar="PATH",
         type=str,
+        nargs="?",
+        const=_OPTIMIZE_COILS,
         default=None,
         help=(
-            "ESSOS coils file (.json or .npz with dofs_curves, dofs_currents, "
+            "Without a path: optimize coils for the equilibrium (ESSOS; wout_*.nc, or an "
+            "input file after solving it), scaled with the boundary's major radius R: print the "
+            "|B.n|/|B| and distance checks and write *_coils.json, *_coils_summary.json, "
+            "*_coils.png and *_coils_3d.png. With --scale the equilibrium is scaled to ARIES-CS size "
+            "first. With a path: an ESSOS coils file (.json or .npz with dofs_curves, dofs_currents, "
             "n_segments, nfp, stellsym) supplying the external field of an "
             "LFREEB = T deck: tabulated via ESSOS into an in-memory mgrid "
             "instead of a standalone mgrid file (pairs with MGRID_FILE = "
             "'DIRECT_COILS'; requires ESSOS)."
         ),
     )
+    p.add_argument("--coils-count", type=int, default=None,
+                   help="With --coils: coils per half field period (default: 4).")
+    p.add_argument("--coils-order", type=int, default=None,
+                   help="With --coils: Fourier order of each coil coordinate (default: 5).")
+    p.add_argument("--coils-max-evaluations", type=int, default=None, metavar="N",
+                   help="With --coils: L-BFGS-B evaluations of the objective and its gradient (default: 500, "
+                        "about 450 iterations; cost is linear in it).")
+    p.add_argument("--coils-max-length", type=float, default=None, metavar="L",
+                   help="With --coils: coil length [m] above which it is penalized (default: 3 pi R / 2).")
+    p.add_argument("--coils-max-curvature", type=float, default=None, metavar="K",
+                   help="With --coils: curvature [1/m] above which it is penalized (default: 5 / R).")
+    p.add_argument("--coils-min-distance", type=float, default=None, metavar="D",
+                   help="With --coils: coil-coil distance [m] below which it is penalized (default: R / 10).")
+    p.add_argument("--coils-min-surface-distance", type=float, default=None, metavar="D",
+                   help="With --coils: coil-boundary distance [m] below which it is penalized (default: 0.3 R).")
     p.add_argument(
         "--neoclassical",
         action="store_true",
@@ -491,10 +533,30 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--alfven-config", metavar="TOML", default=None,
                    help="--alfven harmonics, grid and plasma from an `alfvex run` case file (unknown keys are rejected).")
-    p.add_argument("--alfven-density", type=float, default=None, metavar="M3",
+    p.add_argument("--alfven-density", type=_positive(float), default=None, metavar="M3",
                    help="--alfven ion number density [m^-3] (default: 1e19).")
-    p.add_argument("--alfven-ion-mass", type=float, default=None, metavar="AMU",
+    p.add_argument("--alfven-ion-mass", type=_positive(float), default=None, metavar="AMU",
                    help="--alfven ion mass [amu] (default: 2).")
+    p.add_argument(
+        "--stability", action="store_true",
+        help=(
+            "Global ideal-MHD stability with AGNI (pip install 'vmex[stability]', Python 3.12+) after "
+            "solving an input file, or from a wout_*.nc: the most unstable mode of each toroidal mode "
+            "family (fixed boundary), a table of gamma^2 and *_finite_n.png with xi^rho at three planes."
+        ),
+    )
+    p.add_argument("--stability-families", type=int, nargs="+", default=None, metavar="Q",
+                   help="--stability families: q in 0..NFP-1 (n = q + NFP k), or toroidal mode numbers n "
+                        "for an axisymmetric equilibrium (default: every family; n = 1 2 3).")
+    p.add_argument("--stability-resolution", type=int, nargs=3, default=None, metavar=("NRHO", "MPOL", "NTOR"),
+                   help="--stability radial shells and displacement bandwidth "
+                        "(default: 10 5 4 for stellarators, 32 12 0 for tokamaks).")
+    p.add_argument("--stability-ballooning", choices=("off", "profile", "scan"), default="profile",
+                   help="--stability infinite-n ballooning check, run before AGNI: lambda per surface and the "
+                        "most unstable eigenfunction in *_ballooning.png (profile, default), plus lambda against "
+                        "field line and ballooning angle on that surface (scan), or off.")
+    p.add_argument("--stability-no-reconverge", action="store_true",
+                   help="--stability on a wout_*.nc: use it as written instead of re-converging it at its ns first.")
     p.add_argument(
         "--doctor",
         action="store_true",
@@ -560,10 +622,10 @@ def _threed1_summary(wout) -> str:
     full-mesh endpoints, ``b0`` (eqfor.f: ``rbtor0 / R_axis(v=0)``, the
     toroidal field at the v=0 axis point), and the ``(m=0, n=0)`` mode of
     ``bmnc`` on the outermost HALF-mesh surface (the angular average of
-    |B| there — the closest edge-|B| scalar the wout carries).
+    |B| there, the closest edge-|B| scalar the wout carries).
 
-    Quantities that can be legitimately tiny — iota (near-axisymmetric
-    decks have |iota| ~ 1e-10), beta, and the MHD energy — print in
+    Quantities that can be legitimately tiny, iota (near-axisymmetric
+    decks have |iota| ~ 1e-10), beta, and the MHD energy, print in
     E-notation; fixed-point %f would render them as ``-0.000000``.  The
     |B|, radius, and volume lines are O(1)-positive and stay fixed-point.
     """
@@ -663,14 +725,14 @@ def _coils_mgrid_field(path: Path, *, nr: int = 96, nphi: int = 32,
                        nz: int = 96):  # pragma: no cover  (ESSOS-only; unavailable in CI)
     """:class:`~vmex.core.mgrid.MgridField` from an ESSOS coils file.
 
-    vmex keeps no coil code — coils live in ESSOS (:class:`essos.coils.Coils`).
+    vmex keeps no coil code, coils live in ESSOS (:class:`essos.coils.Coils`).
     Accepts the ``Coils.to_json`` layout (``.json``) or the same keys in an
     ``.npz`` archive (``dofs_curves`` of shape ``(n_base_coils, 3,
     2*order + 1)``, ``dofs_currents``, ``n_segments``, ``nfp``, ``stellsym``,
     optional ``currents_scale``).  File loading is all this adds over the
     library seam :meth:`~vmex.core.mgrid.MgridField.from_coils`, which spans
     the coil bounding box and tabulates the Biot-Savart field into an
-    in-memory :class:`~vmex.core.mgrid.MgridField` — the same field type the
+    in-memory :class:`~vmex.core.mgrid.MgridField`, the same field type the
     mgrid-file lane produces, with no temporary file.  Requires ESSOS
     (``pip install essos``).
     """
@@ -678,11 +740,8 @@ def _coils_mgrid_field(path: Path, *, nr: int = 96, nphi: int = 32,
 
     from .._compat import require_optional
 
-    try:
-        require_optional("essos", "--coils")
-        from essos.coils import Coils, Curves
-    except ImportError as exc:
-        raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
+    require_optional("essos", "--coils")
+    from essos.coils import Coils, Curves
 
     from .mgrid import MgridField
 
@@ -760,7 +819,8 @@ def _free_boundary_plan(args, inp, input_path: Path, *, emit):
     if not mgrid.exists():
         raise VmecInputError(
             WERROR_MESSAGES[INPUT_ERROR_FLAG],
-            hint=f"mgrid file not found: {mgrid}",
+            hint=(f"mgrid file not found: {mgrid}; set MGRID_FILE to an existing mgrid file, "
+                  "or set MGRID_FILE = 'DIRECT_COILS' and pass --coils with an ESSOS coils file"),
         )
 
     from .mgrid import deck_extcur, read_mgrid
@@ -1014,12 +1074,16 @@ def _solve_input_file(args, input_path: Path, outdir: Path | None, *, emit) -> i
         )
     if bool(args.trace):
         _run_trace(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
+    if args.optimize_coils:
+        _run_coils(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
     if bool(args.turbulence):
         _run_turbulence(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
     if bool(args.neoclassical):
         _run_neoclassical(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
     if bool(args.alfven):
         _run_alfven(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet))
+    if bool(args.stability):
+        _run_stability(wout_path, args, plot_dir, emit=emit, quiet=bool(args.quiet), solved=True)
     if not bool(result.converged):  # NITER exhaustion: wout kept, distinct code
         return int(result.ier_flag) or 1
     return 0
@@ -1101,14 +1165,11 @@ def _run_neoclassical(wout_path: Path, args, outdir: Path, *, emit, quiet: bool)
     own split of the pressure, and VMEX's Redl ``<j.B>`` on the same profiles
     is drawn beside DKX's.
     """
-    from .._compat import OPTIONAL_MINIMUMS
+    from .._compat import require_optional
 
-    pin = f'"dkx>={OPTIONAL_MINIMUMS["dkx"]}"'
-    try:
-        from dkx.representative import run_representative
-    except ImportError as exc:
-        raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY",
-                             hint=f"--neoclassical needs {pin}; run: pip install {pin}") from exc
+    require_optional("dkx", "vmex --neoclassical")
+    from dkx.representative import run_representative
+
     extra: dict[str, object] = {} if args.nc_er is None else {"er": float(args.nc_er)}
     if args.nc_profiles:
         import json
@@ -1227,11 +1288,6 @@ def _run_trace(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> Non
             energy_eV=args.trace_energy_eV, mass=args.trace_mass_kg, charge=args.trace_charge_coulomb,
             check_resolution=False,
         )
-    except ImportError as exc:
-        raise VmecInputError(
-            "MISSING OR OUTDATED OPTIONAL DEPENDENCY",
-            hint=str(exc),
-        ) from exc
     except ValueError as exc:  # e.g. lasym equilibria
         raise VmecInputError(
             WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=str(exc)
@@ -1277,6 +1333,68 @@ def _run_trace(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> Non
             emit(f"   Saved {key}: {path}")
 
 
+def _run_coils(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> None:
+    """Coil optimization driver for ``--coils`` (requires ESSOS)."""
+    from .coils import COILS_PER_HALF_PERIOD, MAXEVAL, ORDER, optimize_coils
+    from .plotting import plot_coils
+
+    count = COILS_PER_HALF_PERIOD if args.coils_count is None else args.coils_count
+    order = ORDER if args.coils_order is None else args.coils_order
+    max_evaluations = MAXEVAL if args.coils_max_evaluations is None else args.coils_max_evaluations
+    if not quiet:
+        emit(
+            f" Optimizing {count} coils per half period of order {order} for {wout_path.name} "
+            f"(L-BFGS-B, up to {max_evaluations} evaluations; thresholds scale with the boundary's major radius R)"
+        )
+        emit(
+            "   Change with --coils-count N, --coils-order K, --coils-max-evaluations N, --coils-max-length L, "
+            "--coils-max-curvature K, --coils-min-distance D, --coils-min-surface-distance D"
+        )
+    try:
+        result = optimize_coils(
+            wout_path, coils_per_half_period=count, order=order, max_evaluations=max_evaluations,
+            max_length=args.coils_max_length, max_curvature=args.coils_max_curvature,
+            min_coil_distance=args.coils_min_distance, min_surface_distance=args.coils_min_surface_distance,
+        )
+    except ImportError as exc:
+        raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
+    except ValueError as exc:  # lasym equilibria, nonpositive options
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=str(exc)) from exc
+    except RuntimeError as exc:  # a non-finite objective
+        raise VmecInputError("COIL OPTIMIZATION FAILED", hint=str(exc)) from exc
+    s = result.summary
+    if not quiet:
+        lengths, curvatures = s["lengths_m"], s["max_curvatures_per_m"]
+        emit(
+            f" Optimization took {s['total_wall_time_s']:.2f} s (optimization {s['optimize_time_s']:.2f} s, JAX compile "
+            f"{s['compile_time_s']:.2f} s included): {s['iterations']} iterations, {s['evaluations']} evaluations, "
+            f"{s['platform']}; objective {s['loss_initial']:.3g} -> {s['loss_final']:.3g}"
+        )
+        emit(f" Boundary major radius R = {s['settings']['major_radius_m']:.4g} m")
+        emit(f" |B.n|/|B| on the boundary: mean {s['mean_abs_B_dot_n_over_B']:.3g}, max {s['max_abs_B_dot_n_over_B']:.3g}")
+        emit(
+            f" Coil length: {min(lengths):.4g} to {max(lengths):.4g} m (limit {s['settings']['max_length_m']:.4g}); "
+            f"max curvature {max(curvatures):.4g} 1/m (limit {s['settings']['max_curvature_per_m']:.4g})"
+        )
+        emit(
+            f" Min coil-coil distance: {s['min_coil_coil_distance_m']:.4g} m (limit {s['settings']['min_coil_distance_m']:.4g}); "
+            f"min coil-boundary distance: {s['min_coil_boundary_distance_m']:.4g} m "
+            f"(limit {s['settings']['min_surface_distance_m']:.4g}); linking number {s['linking_number']}"
+        )
+        emit(
+            f" On-axis |B|: {s['coil_on_axis_B_T']:.5g} T from the coils against {s['on_axis_B_T']:.5g} T in the wout "
+            f"(direction cosine {s['on_axis_B_direction_cosine']:.4f}), from currents of up to "
+            f"{max(abs(c) for c in s['currents_A']):.4g} A"
+        )
+    label = wout_path.stem.removeprefix("wout_")
+    outdir.mkdir(parents=True, exist_ok=True)
+    written = dict(zip(("coils", "summary"), result.save(outdir / label)))
+    written.update(plot_coils(result, outdir, name=label))
+    for key, path in written.items():
+        if not quiet:
+            emit(f"   Saved {key}: {path}")
+
+
 def _run_turbulence(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> None:
     """Gyrokinetic driver for ``--turbulence`` (requires GKX)."""
     from .gk_run import TurbulenceSettings, run_turbulence
@@ -1287,10 +1405,7 @@ def _run_turbulence(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -
         tprim=float(args.turbulence_gradients[0]), fprim=float(args.turbulence_gradients[1]),
         kinetic_electrons=bool(args.turbulence_kinetic_electrons), **extra,
     )
-    try:
-        run_turbulence(wout_path, outdir, cfg, emit=(lambda *a, **k: None) if quiet else emit)
-    except ImportError as exc:
-        raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
+    run_turbulence(wout_path, outdir, cfg, emit=(lambda *a, **k: None) if quiet else emit)
 
 
 def _run_alfven(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> None:
@@ -1300,10 +1415,26 @@ def _run_alfven(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> No
     try:
         run_alfven(wout_path, outdir, config=args.alfven_config, density=args.alfven_density,
                    ion_mass=args.alfven_ion_mass, emit=(lambda *a, **k: None) if quiet else emit)
+    except ValueError as exc:  # a case file with unknown keys, or a grid ALFVEX rejects
+        grid = re.search(r"\b(ntheta|nzeta)\b", str(exc)) and not args.alfven_config
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+            f"{exc}; set it in the [run] table of an --alfven-config case file" if grid
+            else f"--alfven-config: {exc}" if args.alfven_config else str(exc))) from exc
+
+
+def _run_stability(wout_path: Path, args, outdir: Path, *, emit, quiet: bool, solved: bool = False) -> None:
+    """``--stability`` driver (requires agnimhd); a WOUT this run did not solve is re-converged first."""
+    from .agni import run_stability
+
+    outdir.mkdir(parents=True, exist_ok=True)
+    try:
+        run_stability(wout_path, outdir, families=args.stability_families, resolution=args.stability_resolution,
+                      reconverge=not (solved or args.stability_no_reconverge), ballooning=args.stability_ballooning,
+                      emit=(lambda *a, **k: None) if quiet else emit)
     except ImportError as exc:
         raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
-    except ValueError as exc:  # a case file with unknown keys
-        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=f"--alfven-config: {exc}") from exc
+    except (ValueError, NotImplementedError) as exc:  # a family out of range, or lasym/lflip/APHI
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=f"--stability: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -1524,6 +1655,13 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
         from ..doctor import main as doctor_main
 
         return int(doctor_main())
+    if bool(args.stability):  # before a solve whose result it could not analyse
+        from .agni import require_agnimhd
+
+        try:
+            require_agnimhd()
+        except ImportError as exc:
+            raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
 
     if bool(args.test):
         return _run_bundled_test(args, parser, emit=emit)
@@ -1552,7 +1690,7 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
 
     if args.to_input:
         if (not _is_wout_path(input_path) or plot_requested or args.booz or args.trace
-                or args.neoclassical or args.scale):
+                or args.neoclassical or args.scale or args.optimize_coils):
             parser.error("--to-input requires a WOUT path and no other operation")
         from .input import VmecInput
 
@@ -1575,10 +1713,16 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
         if plot_requested or args.booz or args.trace or args.neoclassical or args.test:
             parser.error("--scale cannot be combined with --plot, --booz, --trace, "
                          "--neoclassical, or --test")
-        return _scale_file(args, input_path, outdir, emit=emit)
+        if args.optimize_coils and not _is_wout_path(input_path):
+            parser.error("--scale with --coils needs a wout_*.nc input")
+        rc = _scale_file(args, input_path, outdir, emit=emit)
+        if not args.optimize_coils:
+            return rc
+        input_path = _scaled_path(input_path, outdir)  # optimize the coils of the scaled equilibrium
 
-    if (_is_boozmn_path(input_path) or _is_mout_path(input_path)) and (args.trace or args.neoclassical):
-        parser.error("--trace and --neoclassical require toroidal wout_*.nc inputs")
+    if (_is_boozmn_path(input_path) or _is_mout_path(input_path)) and (
+            args.trace or args.neoclassical or args.optimize_coils):
+        parser.error("--trace, --coils and --neoclassical require toroidal wout_*.nc inputs")
     if _is_boozmn_path(input_path):
         if not plot_requested:
             parser.error("boozmn_*.nc inputs are plot-only; use --plot boozmn_*.nc")
@@ -1594,29 +1738,33 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
         return 0
 
     if _is_wout_path(input_path):
-        if not (plot_requested or args.booz or args.trace or args.turbulence or args.neoclassical
-                or args.alfven):
-            parser.error("wout_*.nc inputs require --plot, --booz, --trace, --turbulence, "
-                         "--neoclassical, and/or --alfven")
+        if not (plot_requested or args.booz or args.trace or args.optimize_coils or args.turbulence
+                or args.neoclassical or args.alfven or args.stability):
+            parser.error("wout_*.nc inputs require --plot, --booz, --trace, --coils, --turbulence, "
+                         "--neoclassical, --alfven, and/or --stability")
         if plot_requested:
             _plot_wout_file(input_path, plot_outdir, emit=emit, quiet=quiet)
         if bool(args.booz):
             _run_booz(input_path, args, plot_outdir, plot=plot_requested, emit=emit, quiet=quiet)
         if bool(args.trace):
             _run_trace(input_path, args, plot_outdir, emit=emit, quiet=quiet)
+        if args.optimize_coils:
+            _run_coils(input_path, args, plot_outdir, emit=emit, quiet=quiet)
         if bool(args.turbulence):
             _run_turbulence(input_path, args, plot_outdir, emit=emit, quiet=quiet)
         if bool(args.neoclassical):
             _run_neoclassical(input_path, args, plot_outdir, emit=emit, quiet=quiet)
         if bool(args.alfven):
             _run_alfven(input_path, args, plot_outdir, emit=emit, quiet=quiet)
+        if bool(args.stability):
+            _run_stability(input_path, args, plot_outdir, emit=emit, quiet=quiet)
         return 0
 
     from vmex.mirror.free_boundary import is_mirror_input
 
     if is_mirror_input(input_path):
-        if args.booz or args.trace or args.neoclassical:
-            parser.error("--booz, --trace and --neoclassical require toroidal inputs, not &MIRROR decks")
+        if args.booz or args.trace or args.neoclassical or args.optimize_coils:
+            parser.error("--booz, --trace, --coils and --neoclassical require toroidal inputs, not &MIRROR decks")
         return _solve_mirror_file(input_path, outdir, plot=plot_requested, emit=emit, quiet=quiet)
 
     from .desc import is_desc_file, write_desc_input
@@ -1626,6 +1774,26 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
         if not quiet:
             emit(f" Wrote DESC-derived VMEC input: {input_path}")
     return _solve_input_file(args, input_path, outdir, emit=emit)
+
+
+_COIL_OPTIONS = ("coils_count", "coils_order", "coils_max_evaluations", "coils_max_length", "coils_max_curvature",
+                 "coils_min_distance", "coils_min_surface_distance")
+
+
+def _normalize_coils(args, parser: argparse.ArgumentParser) -> None:
+    """Tell ``--coils`` without a path (optimize coils) from ``--coils PATH`` (a free-boundary field).
+
+    Sets ``args.optimize_coils``; ``vmex --coils wout_*.nc`` takes the wout as the input, as ``--plot`` does.
+    """
+    args.optimize_coils = args.coils == _OPTIMIZE_COILS
+    if args.optimize_coils:
+        args.coils = None
+    elif args.coils is not None and args.input is None and _is_wout_path(Path(args.coils)):
+        args.input, args.coils, args.optimize_coils = args.coils, None, True
+    elif args.coils is not None and args.input is not None and _is_wout_path(Path(args.input)):
+        parser.error("--coils takes no path with a wout_*.nc input: it optimizes new coils (--outdir sets where they go)")
+    if not args.optimize_coils and any(getattr(args, name) is not None for name in _COIL_OPTIONS):
+        parser.error("these coil options require --coils")
 
 
 def _trace_cpu_devices() -> int:
@@ -1667,29 +1835,110 @@ def _split_host_devices() -> None:
         pass
 
 
+#: Largest ``mnmax * ns`` for which the command runs a CPU solve on one L3
+#: cache domain (see :func:`_cpu_cache_domain_pays`).  On 32 cores of an AMD
+#: EPYC 7763 node (four L3 domains) one domain was 22-47% faster per iteration
+#: up to 512 modes at ns = 99 (51k), and 19% slower at 1152 modes, ns = 201 (232k).
+_CACHE_DOMAIN_MAX_SIZE = 100_000
+
+
+def _cpu_cache_domain_pays(args) -> bool:
+    """Whether this command run should compute on one L3 cache domain.
+
+    The command owns its process and reads the deck before JAX starts, so it
+    can choose what a library call must not: for a CPU solve up to
+    :data:`_CACHE_DOMAIN_MAX_SIZE` (``mnmax * ns``), XLA's threads start on
+    one L3 domain (:func:`vmex._compat._pin_cache_domain`, which also leaves
+    any user choice of threads alone).  Never for GPU solves, MPI launches,
+    tracing, or a CPU mask the user narrowed outside a batch scheduler.
+    """
+    from .input import VmecInput
+
+    if (args.trace or args.doctor or args.test or args.plot is not None or args.input is None
+            or any(getattr(args, flag, None) for flag in _FLAG_PACKAGES)   # other codes run in-process
+            or os.environ.get("VMEX_CPU_CACHE_DOMAIN", "").strip().lower() in ("0", "false", "no", "off")
+            or args.device not in ("auto", "cpu", "none")
+            or any(os.environ.get(k) for k in ("OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "PMIX_RANK"))
+            or int(os.environ.get("SLURM_NTASKS", "1") or 1) > 1
+            or not hasattr(os, "sched_getaffinity")):
+        return False
+    if args.device != "cpu":
+        # JAX can be directed to an accelerator before its device node is visible.
+        platforms = os.environ.get("JAX_PLATFORMS", "").strip().lower()
+        platform = os.environ.get("JAX_PLATFORM_NAME", "").strip().lower()
+        if platforms != "cpu" and (
+            platforms or platform not in ("", "cpu")
+            or any(os.path.exists(node) for node in ("/dev/nvidiactl", "/dev/kfd", "/dev/dxg"))
+        ):
+            return False
+    if "SLURM_JOB_ID" not in os.environ and len(os.sched_getaffinity(0)) < (os.cpu_count() or 1):
+        return False
+    try:
+        inp = VmecInput.from_file(str(Path(args.input).expanduser()))
+        mnmax = int(inp.ntor) + 1 + (int(inp.mpol) - 1) * (2 * int(inp.ntor) + 1)
+        return mnmax * max(int(n) for n in inp.ns_array) <= _CACHE_DOMAIN_MAX_SIZE
+    except Exception:       # not a VMEC deck (wout, mout, ...): nothing to size
+        return False
+
+
+#: Optional package each post-solve flag needs, checked before the solve (--coils is checked at setup).
+_FLAG_PACKAGES = {"trace": ("essos", "alpha-particle tracing"),
+                  "turbulence": ("gkx", "vmex --turbulence"), "neoclassical": ("dkx", "vmex --neoclassical"),
+                  "alfven": ("alfvex", "vmex --alfven")}
+
+#: Options that act only with the flag they belong to (dest prefixes).
+_OPTION_GROUPS = {"trace": ("trace_", "collisional"), "turbulence": ("turbulence_",),
+                  "neoclassical": ("nc_",), "alfven": ("alfven_",), "booz": ("booz_",)}
+
+
+def _check_device(device: str) -> None:
+    """Refuse an explicit accelerator that JAX cannot see, before any work."""
+    if device not in ("gpu", "cuda", "rocm", "tpu"):
+        return
+    import jax
+
+    try:
+        jax.local_devices(backend="tpu" if device == "tpu" else "gpu")
+    except RuntimeError:
+        found = ", ".join(sorted({d.platform for d in jax.devices()}))
+        raise VmecInputError(
+            f"NO {device.upper()} DEVICE",
+            hint=(f"--device {device}: JAX sees only {found} devices. Install a JAX build for the "
+                  "accelerator (https://docs.jax.dev/en/latest/installation.html), or use "
+                  "--device auto, which runs on the CPU when there is no accelerator")) from None
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the ``vmec`` command-line entry point (zero-crash).
 
     Cold-run compile scheduling: the first-ever run of a configuration is
     served by the multigrid compile prefetch (rung k+1's executable is
-    built on a background thread while rung k iterates — see
+    built on a background thread while rung k iterates, see
     :func:`vmex.core.multigrid.solve_multigrid`).  SECONDARY to that, the
-    persistent XLA compilation cache — enabled package-wide on import in
-    the machine-fingerprinted ``~/.cache/vmex/jax_cache/<fingerprint>``
+    persistent XLA compilation cache, enabled package-wide on import in
+    the CPU-fingerprinted ``$XDG_CACHE_HOME/vmex/jax_cache/<fingerprint>``
     directory (``vmex._compat``, knobs ``VMEX_COMPILATION_CACHE*`` /
-    ``JAX_COMPILATION_CACHE_DIR``) — makes repeat processes of the same
+    ``JAX_COMPILATION_CACHE_DIR``), makes repeat processes of the same
     configuration skip compilation entirely.
     """
-    from .._compat import configure
+    from .._compat import _pin_cache_domain, configure
 
     configure()  # the command's JAX settings: float64, cache, sync CPU dispatch
     parser = build_parser()
-    args = parser.parse_args(argv)
-    if (args.collisional or args.trace_birth != "surface"
-            or args.trace_mode_cut is not None or args.trace_tolerance is not None
-            or args.trace_angle_grid is not None
-            or any(v is not None for v in (args.trace_energy_eV, args.trace_mass_kg, args.trace_charge_coulomb))) and not args.trace:
-        parser.error("these tracing options require --trace")
+    args, unknown = parser.parse_known_args(argv)
+    if unknown:
+        import difflib
+
+        close = difflib.get_close_matches(unknown[0].split("=")[0], parser._option_string_actions, n=1)
+        parser.error(f"unrecognized arguments: {' '.join(unknown)}"
+                     + (f" (did you mean {close[0]}?)" if close else ""))
+    _normalize_coils(args, parser)
+    for flag, prefixes in _OPTION_GROUPS.items():
+        used = [d for d in vars(args) if d.startswith(prefixes) and getattr(args, d) != parser.get_default(d)]
+        if used and not getattr(args, flag):
+            parser.error(f"--{used[0].replace('_', '-')} applies only with --{flag}")
+    if _cpu_cache_domain_pays(args):
+        _pin_cache_domain()     # the command's own choice: announced only when it applies
     if bool(args.trace):
         _split_host_devices()
     # Flushing sink: with stdout redirected to a file (cluster batch logs),
@@ -1697,14 +1946,28 @@ def main(argv: list[str] | None = None) -> int:
     # compile notices; every CLI line must reach the file immediately.
     from .printing import emit_flushed as emit
 
+    from .._compat import OptionalDependencyError, require_optional
+
     try:
+        _check_device(args.device)
+        for flag, (package, feature) in _FLAG_PACKAGES.items():  # before any solve
+            if getattr(args, flag):
+                require_optional(package, feature)
         return _dispatch(args, parser, emit=emit)
-    except VmecError as err:
-        emit(f"\n {err.message}\n")
-        if err.hint:
-            emit(f" HINT : {err.hint}")
-        code = int(err.ier_flag)
-        return code if code != 0 else 1
+    except OptionalDependencyError as exc:
+        err = VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc))
+    except BrokenPipeError:  # the reader closed early (vmex ... | head): stop quietly
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 141
+    except OSError as exc:  # unreadable, missing or non-netCDF file, permissions, full disk
+        err = VmecInputError("CANNOT READ OR WRITE A FILE", hint=f"{type(exc).__name__}: {exc}")
+    except VmecError as exc:
+        err = exc
+    emit(f"\n {err.message}\n")
+    if err.hint:
+        emit(f" HINT : {err.hint}")
+    code = int(err.ier_flag)
+    return code if code != 0 else 1
 
 
 if __name__ == "__main__":  # pragma: no cover

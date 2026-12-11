@@ -78,13 +78,11 @@ AXISYMMETRIC_MIRROR_STRENGTH = 0.5
 # Directory for the MOUT files, per-case figures and summary.json:
 OUTPUT_DIR = Path("results/mirror_fixed_boundary_nonaxisymmetric")
 
-# The paired 3-D figure the docs embed is written straight into the
-# documentation tree as lossless WebP, so re-running this script reproduces
-# the committed bytes. VMEX_EXAMPLES_CI=1 is the smoke pass the test suite
-# runs; it sends that figure to OUTPUT_DIR instead:
+# The paired 3-D figure the docs embed is written to OUTPUT_DIR as lossless
+# WebP; copying it over the committed one in docs/_static/figures reproduces
+# those bytes. VMEX_EXAMPLES_CI=1 is the smoke pass the test suite runs:
 ci_smoke = os.environ.get("VMEX_EXAMPLES_CI") == "1"
-REPO_ROOT = Path(__file__).resolve().parents[2]
-FIGURE_DIR = OUTPUT_DIR if ci_smoke else REPO_ROOT / "docs" / "_static" / "figures"
+FIGURE_DIR = OUTPUT_DIR
 
 ###############################################################################
 # End of input parameters.
@@ -165,6 +163,7 @@ for case in CASES:
             )
             if case == "straight_field_line":
                 axial_flux_derivative = initialized.axial_flux_derivative
+        print("Running the fixed-boundary equilibrium solve")
         spline_result = solve_fixed_boundary(
             coefficient_state,
             final_boundary,
@@ -214,6 +213,7 @@ for case in CASES:
             varied_boundary = SplineMirrorBoundary(
                 final_boundary.radius_coefficients + sign * FINITE_DIFFERENCE_STEP * direction
             )
+            print("Running the fixed-boundary equilibrium solve")
             varied = solve_fixed_boundary(
                 discretization.transfer_boundary(
                     spline_result.coefficient_state,

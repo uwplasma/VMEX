@@ -5,12 +5,12 @@ Wires the gyrokinetic turbulence proxies of `GKX
 flux-tube solver; PyPI ``gkx`` >= 2.6.0) to converged ``(SpectralState, SolverRuntime)`` pairs, in
 two layers:
 
-1. **Geometry adapter** — :func:`gk_fieldline_geometry` samples one field
+1. **Geometry adapter**, :func:`gk_fieldline_geometry` samples one field
    line of the converged interior solution and emits the flux-tube
    geometry contract of ``gkx.geometry.flux_tube_contract.flux_tube_geometry_from_mapping``
    (``bmag``, ``gradpar``, ``gds2/gds21/gds22``, ``gbdrift/gbdrift0``,
    ``cvdrift/cvdrift0``, ``bgrad``, …) in the GS2/GX normalizations of
-   simsopt's ``vmec_fieldlines`` (Landreman) — the conventions of the
+   simsopt's ``vmec_fieldlines`` (Landreman), the conventions of the
    ballooning objective in :mod:`vmex.core.stability`, whose spectral
    point-evaluation machinery is reused here, extended with the
    ``grad s``/``grad psi`` metric and drift projections.  Exact trig sums
@@ -18,19 +18,19 @@ two layers:
    :func:`gk_fieldline_geometry_from_wout` route evaluates the same contract
    from any compatible WOUT without reconstructing or re-solving a state.
 
-2. **Objective wrappers** — thin two-positional ``(state, runtime)``
+2. **Objective wrappers**, thin two-positional ``(state, runtime)``
    callables around the proxies GKX itself promotes for VMEX-side
    optimization (its ``VMEXTransportObjectiveConfig`` kinds, docs
    ``stellarator_optimization.rst``), composing with
    :func:`vmex.core.optimize.least_squares`:
 
-   - :func:`turbulent_growth_rate` — kind ``"growth"``: dominant linear
+   - :func:`turbulent_growth_rate`, kind ``"growth"``: dominant linear
      ITG/TEM-branch growth rate ``gamma`` on the sampled flux tube.
      Traceable in both AD modes (``jac=None`` and ``jac="implicit"``).
-   - :func:`quasilinear_flux_proxy` — kind ``"quasilinear_flux"``: the
+   - :func:`quasilinear_flux_proxy`, kind ``"quasilinear_flux"``: the
      mixing-length quasilinear heat-flux proxy
      ``gamma * W_Q / k_perp_eff^2``.
-   - :func:`turbulence_objective_vector` — the underlying ordered
+   - :func:`turbulence_objective_vector`, the underlying ordered
      ``SOLVER_OBJECTIVE_NAMES`` vector
      (:data:`TURBULENCE_OBJECTIVE_NAMES`).
 
@@ -41,8 +41,7 @@ two layers:
    Traceability is validated in ``tests/test_turbulence.py``.
 
 The heavy dependency is optional: only the objective wrappers import
-``gkx`` (>= 2.6.0; ``pip install 'vmex[turbulence]'`` or
-``pip install 'gkx>=2.6.0'``; its ``solvax`` pin is satisfied API-wise by
+``gkx`` (``pip install 'vmex[turbulence]'``; its ``solvax`` pin is satisfied API-wise by
 the in-house solvax's ``gmres``/``tridiagonal_solve``/``chunked_jacfwd``).
 The geometry adapter works without it.
 
@@ -132,24 +131,16 @@ TURBULENCE_OBJECTIVE_NAMES = (
 
 
 def _gkx():
-    """Import the optional GKX dependency with a helpful error.
+    """Import GKX, or raise ImportError naming the install command.
 
-    Needs ``gkx`` >= 2.6.0: the objective wrappers import
-    ``gkx.objectives`` submodules directly.
+    The geometry adapter :func:`gk_fieldline_geometry` works without it.
     """
     from .._compat import require_optional
 
     require_optional("gkx", "the turbulence objectives")
-    try:
-        import gkx
+    import gkx
 
-        return gkx
-    except ImportError as err:  # pragma: no cover - exercised via message test
-        raise ImportError(
-            "the turbulence objectives need the optional dependency "
-            "gkx >= 2.6.0 (github.com/uwplasma/GKX): pip install 'vmex[turbulence]' "
-            "or pip install 'gkx>=2.6.0'.  The geometry adapter "
-            "gk_fieldline_geometry works without it.") from err
+    return gkx
 
 
 # ---------------------------------------------------------------------------
@@ -304,7 +295,7 @@ def _gk_fieldline_geometry_from_context(
     ``Rmajor_p`` in metres -- GKX's meaning of both keys (module notes).  A
     ``"vmex"`` sub-dict carries diagnostics used by the parity tests
     (``dp_drho``, ``gradpar_profile``, ``L_ref``/``B_ref``/``R_major``, the
-    sampled PEST angles, …).  Pure jnp — traceable and differentiable
+    sampled PEST angles, …).  Pure jnp, traceable and differentiable
     w.r.t. ``(state, runtime)``; no gkx import.
 
     Parameters
@@ -322,7 +313,7 @@ def _gk_fieldline_geometry_from_context(
         toroidal angle of the tube center.
     ntheta:
         Parallel samples over one poloidal turn; the emitted ``theta`` is
-        ``linspace(-pi, pi, ntheta, endpoint=False)`` — exactly the
+        ``linspace(-pi, pi, ntheta, endpoint=False)``, exactly the
         GKX solver z grid.
     equal_arc:
         Resample the parallel coordinate so ``b . grad z`` is constant
@@ -575,7 +566,7 @@ def flux_tube_geometry(
     Thin wrapper: :func:`gk_fieldline_geometry` ->
     ``gkx.geometry.flux_tube_contract.flux_tube_geometry_from_mapping``.  ``validate=True`` turns
     on gkx's host-side finite/constant-``gradpar`` checks (concrete
-    arrays only — leave ``False`` under jit/grad tracing).
+    arrays only, leave ``False`` under jit/grad tracing).
     """
     _gkx()
     from gkx.geometry.flux_tube_contract import flux_tube_geometry_from_mapping
@@ -677,7 +668,7 @@ def turbulence_objective_vector(
 
     The drive gradients live in GKX's ``LinearParams`` (``params_linear``;
     default: its collisionless optimization defaults ``a/L_n = 0.8``,
-    ``a/L_Ti = 2.49`` — the Cyclone-base ITG drive at that case's
+    ``a/L_Ti = 2.49``, the Cyclone-base ITG drive at that case's
     ``R/a = 2.77``).  ``r_over_lt``/``r_over_ln`` override them in ``R/L``,
     divided by this equilibrium's aspect ratio on the way in, since GKX's
     operator consumes ``a/L``; pass ``params_linear`` to supply ``a/L``
@@ -734,7 +725,7 @@ def quasilinear_flux_proxy(state: SpectralState, rt: SolverRuntime, **kwargs) ->
 
     GKX objective kind ``"quasilinear_flux"``: ``gamma * W_Q /
     max(kperp_eff^2, 1e-12)`` with ``W_Q`` the dominant mode's normalized
-    heat-flux weight — the mixing-length saturation rule of its quasilinear
+    heat-flux weight, the mixing-length saturation rule of its quasilinear
     transport lane.  Eigenvector-weighted; GKX's implicit eigenpair rule
     differentiates it in both modes.  Keyword arguments as
     :func:`turbulence_objective_vector`.

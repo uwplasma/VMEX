@@ -85,6 +85,7 @@ report = opt.EquilibriumReporter(
     ("elongation", opt.max_elongation, ".4f"),
     ("mirror", opt.mirror_ratio, ".4f"))
 monitor = opt.OptimizationMonitor()
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 
 ### Run the optimization ######################################################
@@ -133,6 +134,7 @@ for max_mode, maxiter in zip(MAX_MODES, MAXITER):
         monitor({"x": x0 + step * intermediate_result.x, "fun": intermediate_result.fun})
 
     initial_value = float(value_and_gradient(np.zeros_like(x0))[0])
+    print("Starting optimization")
     result = minimize(
         value_and_gradient, np.zeros_like(x0), jac=True, method="L-BFGS-B",
         bounds=[(-MAX_PARAMETER_CHANGE, MAX_PARAMETER_CHANGE)] * x0.size,
@@ -152,6 +154,7 @@ for max_mode, maxiter in zip(MAX_MODES, MAXITER):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)

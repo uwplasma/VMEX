@@ -234,3 +234,22 @@ def test_jit_value_and_grad_first_call_matches_eager():
     for a, b in zip(jax.tree.leaves(g_jit), jax.tree.leaves(g_eager)):
         np.testing.assert_allclose(np.asarray(a), np.asarray(b), rtol=1e-8, atol=1e-12)
     assert any(np.any(np.asarray(a) != 0.0) for a in jax.tree.leaves(g_jit))
+
+
+def test_device_pin_under_jit_keeps_home_constants_concrete():
+    """A traced runtime keeps its p-independent arrays (the radial grid) concrete.
+
+    DKX's bootstrap rows read ``rt.setup.s_full`` on the host; a staged
+    ``device_put`` of that constant raised TracerArrayConversionError on a GPU.
+    """
+    from types import SimpleNamespace
+
+    cfg = SimpleNamespace(device=_device("cpu"))
+    s_full = jax.device_put(np.linspace(0.0, 1.0, 5), cfg.device)
+
+    def pinned(x):
+        grid, value = im._device_pin(cfg, (s_full, x))
+        assert grid is s_full and isinstance(value, jax.core.Tracer)
+        return value * np.asarray(grid)
+
+    np.testing.assert_array_equal(jax.jit(pinned)(np.ones(5)), np.linspace(0.0, 1.0, 5))

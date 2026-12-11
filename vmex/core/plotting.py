@@ -6,7 +6,7 @@ Self-contained matplotlib (Agg) figure set read from a ``wout_*.nc`` file
 - ``summary``   3x3 publication diagnostic set: rotational transform (full
   mesh), pressure with the confinement diagnostics ``eps_eff^(3/2)`` (NEO_JAX) and
   ``Gamma_c`` sharing one right axis (bounded-resolution radial trends,
-  cached per in-memory WOUT — see :class:`ConfinementSummary`), relative
+  cached per in-memory WOUT, see :class:`ConfinementSummary`), relative
   radial force error with the equilibrium's parallel current ``<J.B>`` on its right
   axis, Mercier ``DMerc``
   and Glasser ``D_R`` with ``V''(s)`` on the right axis, a 3-D LCFS,
@@ -21,7 +21,7 @@ Self-contained matplotlib (Agg) figure set read from a ``wout_*.nc`` file
 
 Both stellarator-symmetric and ``lasym`` (asymmetric) equilibria are
 supported: the sine/cosine partner tables (``rmns``, ``zmnc``, ``bmns``,
-...) are included whenever present — including in the ``D_R``
+...) are included whenever present, including in the ``D_R``
 reconstruction, whose ``mercier.f`` integrals carry the full parity
 content and stay guarded by their stored-``DMerc`` self-check for both
 symmetry modes.  All figures use the Agg backend
@@ -33,8 +33,10 @@ Public API
 ----------
 ``plot_wout(path_or_WoutData, outdir, which=(...)) -> dict[str, Path]``
 ``plot_boozmn(path, outdir) -> dict[str, Path]``
-``plot_tracing(result, outdir) -> dict[str, Path]`` — the alpha-tracing
+``plot_tracing(result, outdir) -> dict[str, Path]``, the alpha-tracing
 summary and 3-D loss figures for a :class:`~vmex.core.tracing.AlphaTracingResult`.
+``plot_coils(result, outdir) -> dict[str, Path]``, the coil-optimization
+summary and 3-D figures for a :class:`~vmex.core.coils.CoilResult`.
 """
 
 from __future__ import annotations
@@ -109,7 +111,7 @@ def plot_optimization_objects(
         Destination image file.  Its suffix selects the format via
         matplotlib.
     *panels:
-        One or more ``(title, object, ...)`` tuples — a panel title followed
+        One or more ``(title, object, ...)`` tuples, a panel title followed
         by at least one drawable object.  Passing no panel, or a tuple
         shorter than two entries, raises :exc:`ValueError`.
     dpi:
@@ -165,7 +167,7 @@ def plot_optimization_movie(
     """Animate accepted surface and coil geometries from an optimization.
 
     One frame per sampled optimization iterate, all drawn on a single 3-D
-    axis whose limits are the cube enclosing *every* frame — so apparent
+    axis whose limits are the cube enclosing *every* frame, so apparent
     motion is real motion, not autoscaling.  The frame title names the
     accepted-iteration index it came from.  Objects that expose an
     ``area_element`` attribute are treated as surfaces (mesh wireframe, or a
@@ -187,7 +189,7 @@ def plot_optimization_movie(
         raises :exc:`TypeError`.
     color_factory:
         Optional ``color_factory(x, objects)`` returning one scalar per point
-        of the first surface, with exactly that surface's grid shape — this is
+        of the first surface, with exactly that surface's grid shape. This is
         what lets ``|B|``, ``B.n/|B|``, bootstrap current, or any other field
         colour the animation without VMEX importing a coil package.  Requires
         an object with ``area_element``; a shape mismatch raises
@@ -204,7 +206,7 @@ def plot_optimization_movie(
         Upper bound on frames.  The history is subsampled uniformly to this
         many indices, always keeping the first and last (at least 2).
     dpi:
-        Output resolution, default 100 — deliberately below the still-figure
+        Output resolution, default 100, deliberately below the still-figure
         default, since every frame is rendered.
 
     Returns
@@ -331,7 +333,7 @@ def plot_bootstrap_current(path: str | Path, equilibrium, mismatch, *, dpi: int 
 
     The annotation box reports the RMS of the pointwise difference divided by
     the larger peak magnitude of the two series, as a percentage.  That is a
-    display statistic for reading the figure — it is *not* the objective's
+    display statistic for reading the figure. It is *not* the objective's
     ``f_boot``, which uses the self-normalizing simsopt/paper denominator; see
     :class:`~vmex.core.bootstrap.RedlBootstrapMismatch`.
 
@@ -532,7 +534,7 @@ def surface_modB(wout, *, s_index: int, theta: np.ndarray, phi: np.ndarray):
 
     VMEC stores ``|B|`` on the **half mesh** and on the Nyquist mode set, so
     ``s_index`` is a row of ``bmnc``/``bmns`` and ``xm_nyq``/``xn_nyq`` are the
-    mode numbers used — not the geometry tables of :func:`surface_rz`.  Row
+    mode numbers used, not the geometry tables of :func:`surface_rz`.  Row
     ``0`` of the half-mesh tables is unused padding; row ``ns - 1`` is the
     outermost half-mesh surface, half a radial cell inside the LCFS.
 
@@ -631,7 +633,7 @@ def _glasser_d_r_from_wout(wout) -> dict[str, Any]:
     few percent of ``D_R`` for ``lasym``, where ``D_R`` is a near-cancelling
     difference of ``DMerc``-scale integrals).  Both symmetry
     modes are supported: for ``lasym`` equilibria every field carries its
-    sine/cosine partner table, making this the independent lasym-complete
+    sine/cosine partner table. This is the independent lasym-complete
     NumPy reference for the Mercier integrals.  The reconstruction is
     self-checking: the same integrals must reproduce the stored ``DMerc``
     profile; on mismatch the result is flagged invalid so callers can omit
@@ -942,7 +944,7 @@ class ConfinementSummary:
     validity:
         Whether each diagnostic produced a usable profile.
     notes:
-        Empty string when valid; otherwise why not — a missing optional
+        Empty string when valid; otherwise why not, a missing optional
         dependency, an unsupported symmetry, or the exception type raised.
         Print it rather than plotting a placeholder value.
     timing:
@@ -1113,7 +1115,7 @@ def _confinement_panel(ax, conf: ConfinementSummary):
     share one dimensionless right axis with distinct markers/linestyles; log
     scale only when every plotted value is positive and the combined dynamic
     range justifies it.  Unavailable diagnostics keep their reason in
-    ``conf.notes`` — the panel draws only what is valid.
+    ``conf.notes``. The panel draws only what is valid.
     """
     axis = ax.twinx()
     lines = []
@@ -1205,10 +1207,11 @@ def _branch_outliers(values: np.ndarray, *, tolerance: float = 6.0, jump: float 
     Wells appear and disappear as the pitch crosses a local maximum, so ``J``
     of the selected well jumps between branches. A sample is flagged when it
     differs from the median of its 3 x 3 neighbourhood (periodic in ``alpha``)
-    by more than ``tolerance`` robust standard deviations of that residual,
+    by more than ``tolerance`` times the scale estimated from the median
+    absolute deviation,
     or when a step to a neighbour exceeds ``jump`` times the 90th percentile
-    of the steps in that direction (in ``alpha`` or in ``s``). Both limits are floored at 3 % of the robust range, so a
-    smooth map is never masked.
+    of the steps in that direction (in ``alpha`` or in ``s``). Both limits are
+    floored at 3 % of the 2nd-to-98th percentile span so smooth maps stay visible.
     """
     padded = np.pad(values, ((1, 1), (0, 0)), constant_values=np.nan)
     stack = np.stack([np.roll(padded, shift, axis=1)[row:row + values.shape[0]]
@@ -1251,7 +1254,7 @@ def _j_invariant_map(
     trapping interval common to every plotted surface; ``pitch`` can instead
     select the physical ``lambda`` used by an optimization. Omnigenity makes ``J``
     independent of ``alpha``, so its contours in ``x=s*cos(alpha)``,
-    ``y=s*sin(alpha)`` become concentric circles; maximum-J additionally makes
+    ``y=s*sin(alpha)`` become concentric circles; maximum-J makes
     ``J`` decrease radially. ``J`` is normalized to ``J/(v R0)`` and the
     bounce integrals reuse the differentiable sine-mapped Gauss-Legendre
     kernel of :func:`vmex.core.bounce.bounce_action`, also used by DESC.
@@ -1481,7 +1484,7 @@ def _j_map_panel(ax, fig, j_info: dict[str, Any], r_major: float) -> None:
     periodic = np.ma.concatenate([masked, masked[:, :1]], axis=1)
     alpha2d, s2d = np.meshgrid(alpha, j_info["s_b"])
     x, y = s2d * np.cos(alpha2d), s2d * np.sin(alpha2d)
-    # Color limits from robust percentiles: a few extreme wells never wash out
+    # Color limits from percentiles: a few extreme wells never wash out
     # the map. Values outside the limits keep the end colors (extend arrows).
     low, high = np.percentile(masked.compressed(), [2.0, 98.0])
     if not high > low:
@@ -1938,7 +1941,7 @@ def plot_summary(
        with the physical ``d2V/ds2`` on the right axis;
     5. the 3-D last closed flux surface coloured by ``|B|`` in T;
     6. the second adiabatic invariant as a polar map of ``J/(v R0)`` in
-       ``x = s cos(alpha)``, ``y = s sin(alpha)`` — concentric contours mean
+       ``x = s cos(alpha)``, ``y = s sin(alpha)``, concentric contours mean
        omnigenity, contours shrinking outward mean maximum-J;
     7. a scalar card of threed1-style global quantities;
     8. and 9. ``|B|`` line contours in Boozer angles at mid radius and on the
@@ -1948,7 +1951,7 @@ def plot_summary(
     and the effective ripple of panel 2, so ``vmex --plot`` needs no separate
     ``--booz`` pass.  If that transform or the ``J`` map fails, the affected
     panel carries the reason as text and the rest of the figure is still
-    written — this function does not raise for a missing diagnostic.
+    written. This function does not raise for a missing diagnostic.
 
     Parameters
     ----------
@@ -1987,14 +1990,14 @@ def plot_stability(
 ) -> Path:
     """Write the two-panel Mercier and pressure-margin stability figure.
 
-    Left panel: the WOUT Mercier decomposition against ``s = psi/psi_edge`` —
-    the total ``DMerc`` in black plus its four contributions ``DShear``,
+    Left panel: the WOUT Mercier decomposition against ``s = psi/psi_edge``.
+    It shows the total ``DMerc`` in black plus its four contributions ``DShear``,
     ``DWell``, ``DCurr``, ``DGeod``, with a zero line.  Positive is
     interchange-stable in VMEC's sign convention.
 
     Right panel: a *frozen-equilibrium* pressure scan.  For 41 trial volume
     averaged betas from 0 to ``beta_max``, the explicit ``p'`` terms are
-    re-evaluated at fixed geometry — the equilibrium is never re-solved, so
+    re-evaluated at fixed geometry. The equilibrium is never re-solved, so
     this is a margin trend, not a family of equilibria.  Four curves against
     trial ``<beta>`` in percent: the ideal margin ``min_s DMerc``, the
     resistive margin ``min_s(-D_R)``, and each of those at the surface
@@ -2116,7 +2119,7 @@ def plot_surfaces(
     """Write flux-surface cross-sections at several toroidal angles.
 
     One subplot per toroidal cut, at ``phi = 2*pi*k/(nfp*nzeta)`` radians for
-    ``k = 0 ... nzeta-1`` — one field period with the endpoint excluded, since
+    ``k = 0 ... nzeta-1``, one field period with the endpoint excluded, since
     that plane repeats the next period's first.  Each subplot draws ``R``
     against ``Z`` in meters on equal axes, with one closed curve per plotted
     surface and a black cross at the magnetic axis.  Subplots are laid out at
@@ -2190,7 +2193,7 @@ def plot_modB(
     its own colorbar: the toroidal angle ``phi`` in radians on the abscissa
     over one field period ``[0, 2*pi/nfp]``, the poloidal angle ``theta`` in
     radians on the ordinate over ``[0, 2*pi]`` with ticks in multiples of
-    ``pi``.  These are the geometric VMEC angles, not Boozer angles — for the
+    ``pi``.  These are the geometric VMEC angles, not Boozer angles, for the
     Boozer picture use :func:`plot_boozmn_modB`.
 
     The two radii are half-mesh rows ``ns // 2`` and ``ns - 1``, labelled
@@ -2254,7 +2257,7 @@ def plot_boundary_3d(
 
     The geometry is the full-mesh LCFS (row ``ns - 1`` of ``rmnc``/``zmns``),
     while the colours come from the outermost *half-mesh* ``|B|`` row, which
-    is where VMEC stores field strength — half a radial cell inside.  The
+    is where VMEC stores field strength, half a radial cell inside.  The
     colour normalization spans that row's own min and max.
 
     Parameters
@@ -2267,7 +2270,7 @@ def plot_boundary_3d(
         Poloidal samples of the rendered mesh.
     nzeta:
         Toroidal samples over the full torus.  ``None`` picks
-        ``min(720, max(360, 120 * nfp))`` — enough that a high-period
+        ``min(720, max(360, 120 * nfp))``, enough that a high-period
         stellarator still reads as smooth.
 
     Returns
@@ -2406,12 +2409,12 @@ def boozer_modB_on_surface(boozmn, *, s_index: int = -1, ntheta: int = 90, nphi:
     indexes the computed Boozer surfaces; ``-1`` (the default) selects the
     outermost surface, i.e. ``|B|`` in Boozer coordinates on the LCFS.
 
-    This returns the data rather than a figure — it is the seam for building
+    This returns the data rather than a figure. It is the seam for building
     a custom panel where :func:`plot_boozmn_modB` would write a whole file.
 
     Returns ``(theta_B, phi_B, B)``: the Boozer poloidal angle sampled on
     ``[0, 2*pi]`` in radians, shape ``(ntheta,)``; the Boozer toroidal angle
-    sampled on ``[0, 2*pi/nfp]`` in radians — one field period — shape
+    sampled on ``[0, 2*pi/nfp]`` in radians (one field period) shape
     ``(nphi,)``; and ``|B|`` in T with shape ``(ntheta, nphi)``, suitable for
     a ``jet`` contour plot.  An ``s_index`` outside the computed range raises
     :exc:`IndexError`.
@@ -2437,14 +2440,14 @@ def plot_boozmn_modB(
     over one field period ``[0, 2*pi/nfp]``, the Boozer poloidal angle
     ``theta_B`` in radians on the ordinate over ``[0, 2*pi]`` with ticks in
     multiples of ``pi``.  In these angles a quasi-symmetric field shows
-    straight, parallel ``|B|`` contours — which is the point of looking at
+    straight, parallel ``|B|`` contours, which is the point of looking at
     them rather than the geometric angles of :func:`plot_modB`.
 
     The two panels are the computed Boozer surfaces ``ns_b // 2`` and
     ``ns_b - 1``.  Boozer transforms are usually run on a subset of the
     equilibrium's surfaces, so "mid radius" means the middle *computed*
-    surface.  When those two indices coincide — a transform with one or two
-    computed surfaces — only the outermost panel is drawn.
+    surface.  When those two indices coincide, a transform with one or two
+    computed surfaces, only the outermost panel is drawn.
 
     Parameters
     ----------
@@ -2501,9 +2504,9 @@ def plot_boozmn_mode_profiles(boozmn, out_path: str | Path, *, max_modes: int = 
     One log-scaled panel: the mode amplitude
     ``|B_mn| = sqrt(bmnc_b**2 + bmns_b**2)`` in T against the Boozer
     surface label ``s = psi/psi_edge``, one line per mode.  Each line is
-    coloured by the symmetry family its ``(m, n)`` belongs to — ``B00``, ``QA
+    coloured by the symmetry family its ``(m, n)`` belongs to, ``B00``, ``QA
     (n = 0)``, ``Mirror (m = 0)``, ``QH+`` (``n = nfp*m``), ``QH-``
-    (``n = -nfp*m``), or ``Other`` — with one legend entry per family and the
+    (``n = -nfp*m``), or ``Other``, with one legend entry per family and the
     ``Other`` family drawn thinner.  A quasi-symmetric design is read off
     this figure as a large gap between its own family and ``Other``.
 
@@ -2520,7 +2523,7 @@ def plot_boozmn_mode_profiles(boozmn, out_path: str | Path, *, max_modes: int = 
         Destination image file.
     max_modes:
         How many modes to draw, taken in descending order of amplitude *on
-        the outermost computed surface* — so a mode that matters only in the
+        the outermost computed surface*, so a mode that matters only in the
         core can be cut.  At least one, capped at the number of modes
         present.
 
@@ -2812,6 +2815,84 @@ def plot_tracing(result, outdir: str | Path, *, name: str = "trace") -> dict[str
         ax3.set_box_aspect((1, 1, 0.35))
         ax3.set_title(f"{name}: {int(lost.sum())} particle loss locations")
         path = outdir / f"{name}_trace_3d.png"
+        _save_figure(fig, path, dpi=_DPI)
+        plt.close(fig)
+        written["3d"] = path
+    return written
+
+
+def plot_coils(result, outdir: str | Path, *, name: str = "coils") -> dict[str, Path]:
+    """Write the ``--coils`` figure set for a :class:`~vmex.core.coils.CoilResult`.
+
+    ``<name>_coils.png`` has four panels: ``B.n/|B|`` on the boundary over one
+    field period; the terms of the objective against the L-BFGS-B iteration; the
+    length and largest curvature of each base coil against their limits; and a
+    top view of the boundary and the coils.  ``<name>_coils_3d.png`` shows the
+    coils over the boundary coloured by ``B.n/|B|``.
+    """
+    plt = _import_matplotlib()
+    outdir = _ensure_outdir(outdir)
+    s, bn, history = result.summary, np.asarray(result.bn), np.asarray(result.history)
+    nfp, st = s["nfp"], s["settings"]
+    gamma = np.asarray(result.coils.gamma)
+    surf = np.asarray(result.surface.gamma)  # (nphi, ntheta, 3), one full torus
+    nphi = bn.shape[0] // nfp
+    limit = max(float(np.max(np.abs(bn))), 1e-12)
+    written = {}
+    with _rc_context():
+        fig, ((a_bn, a_h), (a_c, a_top)) = plt.subplots(2, 2, figsize=(11, 8.4), layout="constrained")
+        h = a_bn.imshow(bn[:nphi].T, origin="lower", aspect="auto", cmap="RdBu_r", vmin=-limit, vmax=limit,
+                        extent=(0, 360 / nfp, 0, 360))
+        fig.colorbar(h, ax=a_bn, label=r"$B\cdot n/|B|$")
+        a_bn.set(xlabel=r"$\phi$ [deg] (one period)", ylabel=r"$\theta$ [deg]", title="normal field on the boundary")
+        a_h.semilogy(history.sum(axis=1), color="0.4", lw=3, alpha=0.5, label="total")
+        for k, term in enumerate(("normal field", "length", "curvature", "coil-coil distance", "coil-boundary distance")):
+            if history[:, k].max() > 0:
+                a_h.semilogy(np.where(history[:, k] > 0, history[:, k], np.nan), label=term)
+        a_h.set(xlabel="L-BFGS-B iteration", ylabel="objective term", title="optimization",
+                ylim=(max(history.sum(axis=1).min() * 1e-4, 1e-300), None))
+        a_h.legend(fontsize=9)
+        index = np.arange(len(s["lengths_m"]))
+        a_c.bar(index - 0.2, np.asarray(s["lengths_m"]) / st["max_length_m"], 0.4, label="length / limit")
+        a_c.bar(index + 0.2, np.asarray(s["max_curvatures_per_m"]) / st["max_curvature_per_m"], 0.4,
+                label="max curvature / limit")
+        a_c.axhline(1.0, color="k", lw=1, ls="--")
+        a_c.set(xlabel="coil", xticks=index, ylabel="ratio to the limit", ylim=(0, 1.35),
+                title=(f"min distance: coil-coil {s['min_coil_coil_distance_m']:.3g} m (limit {st['min_coil_distance_m']:.3g})\n"
+                       f"coil-boundary {s['min_coil_boundary_distance_m']:.3g} m (limit {st['min_surface_distance_m']:.3g})"))
+        a_c.legend(fontsize=9, ncol=2, loc="upper center")
+        a_top.plot(surf[..., 0].ravel(), surf[..., 1].ravel(), ",", color="0.75")
+        for c in gamma:
+            a_top.plot(*np.vstack([c, c[:1]])[:, :2].T, lw=1.2)
+        a_top.set(xlabel="x [m]", ylabel="y [m]", aspect="equal", title="top view")
+        fig.suptitle(f"{name}: {s['coils']} coils, mean |B.n|/|B| {s['mean_abs_B_dot_n_over_B']:.2g}, "
+                     f"max {s['max_abs_B_dot_n_over_B']:.2g}, {s['optimize_time_s']:.0f} s on {s['platform']}", fontsize=11)
+        path = outdir / f"{name}_coils.png"
+        _save_figure(fig, path, dpi=_DPI)
+        plt.close(fig)
+        written["figure"] = path
+
+        # mplot3d sorts whole artists by depth: the boundary in toroidal sectors and the coils in pieces let the
+        # parts behind the plasma stay hidden.
+        fig = plt.figure(figsize=(7, 6), layout="constrained")
+        ax3 = fig.add_subplot(projection="3d")
+        norm, cmap = plt.Normalize(-limit, limit), plt.get_cmap("RdBu_r")
+        for k in range(0, len(surf) - 1, 8):
+            part = slice(k, k + 9)
+            ax3.plot_surface(*surf[part].transpose(2, 0, 1), facecolors=cmap(norm(bn[part])), rcount=9,
+                             ccount=surf.shape[1], linewidth=0, antialiased=False, shade=False)
+        step = max(1, gamma.shape[1] // 16)
+        for c in gamma:
+            c = np.vstack([c, c[:1]])
+            for k in range(0, len(c) - 1, step):
+                ax3.plot(*c[k:k + step + 1].T, color="0.15", lw=1.3)
+        extent = np.ptp(gamma.reshape(-1, 3), axis=0)
+        ax3.set_box_aspect(extent / extent.max(), zoom=1.5)
+        ax3.view_init(elev=40, azim=-60)
+        ax3.set_axis_off()
+        fig.colorbar(plt.cm.ScalarMappable(norm, cmap), ax=ax3, shrink=0.6, label=r"$B\cdot n/|B|$ on the boundary")
+        ax3.set_title(f"{name}: {s['coils']} coils over the boundary")
+        path = outdir / f"{name}_coils_3d.png"
         _save_figure(fig, path, dpi=_DPI)
         plt.close(fig)
         written["3d"] = path

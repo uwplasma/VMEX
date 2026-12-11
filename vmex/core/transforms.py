@@ -2,15 +2,15 @@
 
 VMEC2000 counterparts
 ---------------------
-- ``Sources/General/totzsp_mod.f`` (``totzsps``/``totzspa``) — synthesis of the
+- ``Sources/General/totzsp_mod.f`` (``totzsps``/``totzspa``), synthesis of the
   real-space geometry fields R, Z, lambda and their poloidal/toroidal
   derivatives from spectral coefficients: :func:`fourier_to_real`.
-- ``Sources/General/tomnsp_mod.f`` (``tomnsps``/``tomnspa``) — projection of the
+- ``Sources/General/tomnsp_mod.f`` (``tomnsps``/``tomnspa``), projection of the
   real-space MHD force kernels back onto the Fourier basis:
   :func:`tomnsps` / :func:`tomnspa`.
-- ``Sources/General/symforce.f`` — symmetric/antisymmetric decomposition of the
+- ``Sources/General/symforce.f``, symmetric/antisymmetric decomposition of the
   force kernels for ``lasym=True`` runs: :func:`symforce_split`.
-- ``Sources/Initialization_Cleanup/profil3d.f`` (``scalxc``) — the odd-m
+- ``Sources/Initialization_Cleanup/profil3d.f`` (``scalxc``), the odd-m
   ``1/sqrt(s)`` internal scaling: :func:`odd_m_sqrt_s_scaling`.
 
 Structure
@@ -114,7 +114,7 @@ def _einsum(expr: str, *operands: Array) -> Array:
 def physical_to_internal_scale(modes: ModeTable, trig: TrigTables) -> np.ndarray:
     """Per-mode factor converting physical (wout) to VMEC-internal coefficients.
 
-    VMEC2000: ``fixaray.f`` — internal spectral coefficients are stored divided
+    VMEC2000: ``fixaray.f``. Internal spectral coefficients are stored divided
     by ``mscale(m) * nscale(|n|)`` because the trig tables carry those factors.
     Returns a static ``(mnmax,)`` array ``1 / (mscale[m] * nscale[|n|])``.
     """
@@ -134,8 +134,8 @@ def odd_m_sqrt_s_scaling(s: Array, mpol: int) -> Array:
     with ``scalxc = 1`` for even m, ``sqrt(s_ns)`` clamped to exactly 1 at the
     edge, and the axis clipped to the first interior half-mesh value.  The same
     factors multiply the force coefficients after ``tomnsps`` (``funct3d.f``:
-    ``gc = gc * scalxc``), making them part of the definition of the reported
-    residuals ``fsqr/fsqz/fsql``.
+    ``gc = gc * scalxc``). The reported residuals ``fsqr/fsqz/fsql`` include
+    this scaling.
     """
     s = jnp.asarray(s)
     ns = int(s.shape[0])
@@ -273,7 +273,7 @@ def fourier_to_real(
 ) -> tuple[Array, ...]:
     """Synthesize real-space fields on the VMEC internal angular grid.
 
-    VMEC2000: ``totzsp_mod.f`` — ``totzsps`` synthesizes the stellarator-
+    VMEC2000: ``totzsp_mod.f``, ``totzsps`` synthesizes the stellarator-
     symmetric blocks (``rmncc/rmnss``, ``zmnsc/zmncs``, ``lmnsc/lmncs``) and
     ``totzspa`` the antisymmetric ones (``rmnsc/rmncs``, ``zmncc/zmnss``,
     ``lmncc/lmnss``).  In the signed-(m, n) mode packing used here (one cos and
@@ -303,7 +303,7 @@ def fourier_to_real(
         coefficients and the conversion is applied here.
     odd_m_sqrt_s:
         If True apply the odd-m ``1/sqrt(s)`` factors (``profil3d.f`` scalxc)
-        to the coefficients before synthesis — VMEC's ``totzsps`` consumes
+        to the coefficients before synthesis, VMEC's ``totzsps`` consumes
         internal coefficients that carry this scaling.
     odd_m_scaling:
         Optional precomputed ``(ns, mpol)`` scaling table. This preserves
@@ -450,8 +450,8 @@ def _tomnsp_theta_stage(
     The theta integration is restricted to the reduced interval
     ``theta in [0, pi]`` (``ntheta2`` points) in both transforms, and the
     even/odd-m planes are combined by selecting per poloidal mode parity.
-    Returns the twelve parity-selected work arrays, each ``(3-stack-free)``
-    shape ``(ns, mpol, nzeta)``.
+    Returns the twelve parity-selected work arrays, each of shape
+    ``(ns, mpol, nzeta)``.
     """
     n_theta2 = int(trig.ntheta2)
 
@@ -459,62 +459,46 @@ def _tomnsp_theta_stage(
     if reference is None:
         raise ValueError("force_R_even is required")
     reference = jnp.asarray(reference)[:, :n_theta2, :]
+    ns = int(reference.shape[0])
 
-    def prep(name: str) -> Array:
-        value = kernels[name]
-        if value is None:
-            return jnp.zeros_like(reference)
-        return jnp.asarray(value)[:, :n_theta2, :]
+    # Even-m modes read the even plane and odd-m modes the odd plane (VMEC
+    # mparity = mod(m, 2)).  Each plane meets a [cos | sin] table whose
+    # other-parity columns are zero, so the planes are never stacked or
+    # interleaved, and the table is broadcast over s so the contraction reads
+    # each kernel in its stored (s, theta, zeta) layout.
+    parity = np.tile(np.arange(mpol) % 2, 2)
 
-    def pair(name: str) -> Array:
-        return jnp.stack([prep(f"{name}_even"), prep(f"{name}_odd")], axis=0)
+    def tables(cos_table: np.ndarray, sin_table: np.ndarray) -> tuple[Array, Array]:
+        both = np.concatenate(
+            [cos_table[:n_theta2, :mpol], sin_table[:n_theta2, :mpol]], axis=1)
+        return tuple(
+            jnp.broadcast_to(jnp.asarray((both * (parity == p)).T), (ns, 2 * mpol, n_theta2))
+            for p in (0, 1))
 
-    # Channels projected with the plain integration tables (cosmui/sinmui):
-    # order matches the legacy kernel: armn, crmn, azmn, czmn, arcon, azcon, clmn.
-    stack_plain = jnp.stack(
-        [
-            pair("force_R"),
-            pair("force_R_dv"),
-            pair("force_Z"),
-            pair("force_Z_dv"),
-            pair("constraint_R"),
-            pair("constraint_Z"),
-            pair("force_lambda_dv"),
-        ],
-        axis=0,
-    )  # (7, 2, ns, ntheta2, nzeta)
-    # Channels projected with the theta-derivative tables (cosmumi/sinmumi):
-    # brmn, bzmn, blmn.
-    stack_dtheta = jnp.stack(
-        [pair("force_R_du"), pair("force_Z_du"), pair("force_lambda_du")],
-        axis=0,
-    )  # (3, 2, ns, ntheta2, nzeta)
+    def project(name: str, table: tuple[Array, Array]) -> tuple[Array, Array]:
+        out = jnp.zeros((ns, 2 * mpol, reference.shape[-1]), reference.dtype)
+        for plane, parity_table in zip(("even", "odd"), table):
+            value = kernels[f"{name}_{plane}"]
+            if value is not None:
+                out = out + _einsum("smi,sik->smk", parity_table,
+                                    jnp.asarray(value)[:, :n_theta2, :])
+        return out[:, :mpol], out[:, mpol:]
 
-    cosmui = jnp.asarray(trig.cosmui[:n_theta2, :mpol])
-    sinmui = jnp.asarray(trig.sinmui[:n_theta2, :mpol])
-    cosmumi = jnp.asarray(trig.cosmumi[:n_theta2, :mpol])
-    sinmumi = jnp.asarray(trig.sinmumi[:n_theta2, :mpol])
-
-    def project(stack: Array, table: Array) -> Array:
-        # Even-m modes read the even plane and odd-m modes the odd plane
-        # (VMEC mparity = mod(m, 2)): contract each plane with its own
-        # columns only, then interleave back to m = 0 .. mpol-1.
-        even = _einsum("csik,im->csmk", stack[:, 0], table[:, 0::2])
-        odd = _einsum("csik,im->csmk", stack[:, 1], table[:, 1::2])
-        if mpol % 2:
-            odd = jnp.pad(odd, [(0, 0), (0, 0), (0, 1), (0, 0)])
-        merged = jnp.stack([even, odd], axis=-2)
-        return merged.reshape(*even.shape[:2], -1, even.shape[-1])[:, :, :mpol]
-
-    plain_cos = project(stack_plain, cosmui)
-    plain_sin = project(stack_plain, sinmui)
-    dtheta_sin = project(stack_dtheta, sinmumi)
-    dtheta_cos = project(stack_dtheta, cosmumi)
-
-    (fR_cos, fRdv_cos, fZ_cos, fZdv_cos, conR_cos, conZ_cos, fLdv_cos) = plain_cos
-    (fR_sin, fRdv_sin, fZ_sin, fZdv_sin, conR_sin, conZ_sin, fLdv_sin) = plain_sin
-    (fRdu_sin, fZdu_sin, fLdu_sin) = dtheta_sin
-    (fRdu_cos, fZdu_cos, fLdu_cos) = dtheta_cos
+    # Plain integration tables (cosmui/sinmui) for armn, crmn, azmn, czmn,
+    # arcon, azcon, clmn; theta-derivative tables (cosmumi/sinmumi) for brmn,
+    # bzmn, blmn.
+    plain = tables(trig.cosmui, trig.sinmui)
+    dtheta = tables(trig.cosmumi, trig.sinmumi)
+    fR_cos, fR_sin = project("force_R", plain)
+    fRdv_cos, fRdv_sin = project("force_R_dv", plain)
+    fZ_cos, fZ_sin = project("force_Z", plain)
+    fZdv_cos, fZdv_sin = project("force_Z_dv", plain)
+    conR_cos, conR_sin = project("constraint_R", plain)
+    conZ_cos, conZ_sin = project("constraint_Z", plain)
+    fLdv_cos, fLdv_sin = project("force_lambda_dv", plain)
+    fRdu_cos, fRdu_sin = project("force_R_du", dtheta)
+    fZdu_cos, fZdu_sin = project("force_Z_du", dtheta)
+    fLdu_cos, fLdu_sin = project("force_lambda_du", dtheta)
 
     # Spectral-condensation constraint multiplier xmpq(m, 1) = m*(m-1)
     # (fixaray.f); weights the arcon/azcon channels.
@@ -561,19 +545,15 @@ def _tomnsp_zeta_stage(
     sinnvn = jnp.asarray(trig.sinnvn[:, :n_cols])
     lthreed = ntor > 0
 
-    w_a = jnp.stack([work[a] for a, _ in cos_pairs], axis=0)
-    cos_block = _einsum("csmk,kn->csmn", w_a, cosnv)
-    if lthreed:
-        w_b = jnp.stack([work[b] for _, b in cos_pairs], axis=0)
-        cos_block = cos_block + _einsum("csmk,kn->csmn", w_b, sinnvn)
-    cos_out = (cos_block[0], cos_block[1], cos_block[2])
+    def contract(first: Array, first_table: Array, second: Array, second_table: Array) -> Array:
+        return (_einsum("smk,kn->smn", first, first_table)
+                + _einsum("smk,kn->smn", second, second_table))
 
     if not lthreed:
-        return cos_out, None
-    w_c = jnp.stack([work[c] for c, _ in sin_pairs], axis=0)
-    w_d = jnp.stack([work[d] for _, d in sin_pairs], axis=0)
-    sin_block = _einsum("csmk,kn->csmn", w_c, sinnv) + _einsum("csmk,kn->csmn", w_d, cosnvn)
-    return cos_out, (sin_block[0], sin_block[1], sin_block[2])
+        return tuple(_einsum("smk,kn->smn", work[a], cosnv) for a, _ in cos_pairs), None
+    cos_out = tuple(contract(work[a], cosnv, work[b], sinnvn) for a, b in cos_pairs)
+    sin_out = tuple(contract(work[c], sinnv, work[d], cosnvn) for c, d in sin_pairs)
+    return cos_out, sin_out
 
 
 def _validate_tomnsp_inputs(force_R_even: Array, trig: TrigTables, mpol: int, ntor: int) -> None:
@@ -617,7 +597,7 @@ def tomnsps(
 ) -> SpectralForce:
     """Project real-space forces onto the stellarator-symmetric Fourier blocks.
 
-    VMEC2000: ``Sources/General/tomnsp_mod.f``, ``tomnsps`` — the real-space ->
+    VMEC2000: ``Sources/General/tomnsp_mod.f``, ``tomnsps``, the real-space ->
     Fourier-space transform of the MHD force kernels for the symmetric blocks
     ``frcc/frss`` (R), ``fzsc/fzcs`` (Z) and ``flsc/flcs`` (lambda).
 
@@ -703,7 +683,7 @@ def tomnspa(
 ) -> SpectralForce:
     """Project real-space forces onto the antisymmetric Fourier blocks.
 
-    VMEC2000: ``Sources/General/tomnsp_mod.f``, ``tomnspa`` — used for
+    VMEC2000: ``Sources/General/tomnsp_mod.f``, ``tomnspa``, used for
     ``lasym=True`` runs after :func:`symforce_split` has separated each kernel
     into its symmetric and antisymmetric parts.  Produces the antisymmetric
     blocks ``frsc/frcs`` (R), ``fzcc/fzss`` (Z) and ``flcc/flss`` (lambda).
@@ -765,7 +745,7 @@ def _reflect_stellarator(a: Array, n_theta2: int) -> Array:
 
     The reflected theta rows are row 0 followed by the reversed tail rows
     ``[n_theta2 - 1, ntheta1)``; zeta likewise keeps column 0 and reverses
-    the rest.  Built from slice/reverse/concatenate — bit-identical to the
+    the rest.  Built from slice/reverse/concatenate, bit-identical to the
     equivalent index gather, but XLA lowers reverses to fast copies while the
     gather's transposed scatter dominated the LASYM adjoint (measured in
     context: the symforce pullback cost 2x more than the entire projection
@@ -792,7 +772,7 @@ def symforce_split(
     :func:`tomnspa` (antisymmetric part).
 
     ``reflect_even`` selects the dominant symmetry of the kernel (the mapping
-    is not uniform across kernels — see ``symforce.f``):
+    is not uniform across kernels, see ``symforce.f``):
 
     - ``True``  (VMEC kinds ``ars/bzs/bls/rcs/czs/cls``, i.e. ``armn``,
       ``bzmn``, ``blmn``, ``arcon``, ``czmn``, ``clmn``):

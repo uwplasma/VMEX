@@ -5,28 +5,28 @@ and 19-21, on the Sauter, Angioni & Lin-Liu, Phys. Plasmas 6, 2834 (1999)
 collisionalities (eqs. 18b-18e); the self-consistent lane follows Landreman,
 Buller & Drevlak, Phys. Plasmas 29, 082501 (2022).
 
-- :func:`compute_trapped_fraction` — effective trapped fraction, epsilon and
+- :func:`compute_trapped_fraction`, effective trapped fraction, epsilon and
   the flux-surface averages ``<B^2>``, ``<1/B>`` from ``|B|``/``sqrt(g)``.
   Differentiable rewrite of simsopt
   ``simsopt.mhd.bootstrap.compute_trapped_fraction`` (fixed-order
   Gauss-Legendre lambda quadrature instead of adaptive ``scipy.integrate.quad``;
   plain grid max/min instead of spline-refined extrema; double-where guard on
   the ``sqrt(1 - lambda B)`` near-singularity so reverse-mode AD stays finite).
-- :func:`j_dot_B_redl` — the Redl et al., Phys. Plasmas 28, 022502 (2021)
+- :func:`j_dot_B_redl`, the Redl et al., Phys. Plasmas 28, 022502 (2021)
   ``<J.B>`` formula (eqs. 10-16, 19-21 with the Sauter 18b-18e
   collisionalities), transcribed verbatim from simsopt ``j_dot_B_Redl``
   including its quasisymmetry isomorphism: ``iota -> iota - nfp*helicity_n``
   everywhere iota appears, with the prefactor ``G -> G + N*I``.
-- :class:`KineticProfiles` / :func:`profile_value_and_dds` — polynomial
+- :class:`KineticProfiles` / :func:`profile_value_and_dds`, polynomial
   ``ne/Te/Ti/Zeff`` profiles in ``s`` (lowest order first, simsopt
   ``ProfilePolynomial`` convention), value + analytic d/ds via Horner.
-- :func:`redl_geometry_from_wout` — parity lane mirroring simsopt
+- :func:`redl_geometry_from_wout`, parity lane mirroring simsopt
   ``RedlGeomVmec.__call__`` (half-mesh interpolation of
   ``iotas/bvco/buco/gmnc/bmnc``, cosine synthesis of ``|B|``/``sqrt(g)``).
-- :func:`redl_geometry_from_state` — traceable lane on
+- :func:`redl_geometry_from_state`, traceable lane on
   ``(SpectralState, SolverRuntime)`` using the solver's half-mesh internal
   grid; iota/G/I from ``_iotas_half``/``surface_currents``.
-- :func:`vmec_j_dot_B` — equilibrium
+- :func:`vmec_j_dot_B`, equilibrium
   ``<J.B>`` via the MHD identity (validated against the Zenodo
   ``convertSfincsToVmecCurrentProfile`` script and the wout ``jdotb``):
 
@@ -35,11 +35,11 @@ Buller & Drevlak, Phys. Plasmas 29, 082501 (2022).
 
   (``signgs`` matches VMEC's ``ctor = signgs*(2 pi/mu0)*buco(ns)``
   convention, so the identity reproduces the sign of the wout ``jdotb``).
-- :class:`RedlBootstrapMismatch` — the paper/simsopt ``f_boot`` normalized
+- :class:`RedlBootstrapMismatch`, the paper/simsopt ``f_boot`` normalized
   residual comparing ``<J.B>_vmec`` against :func:`j_dot_B_redl`; same wout /
   traceable-state dual-lane shape as ``QuasisymmetryRatioResidual`` (composes
   with ``least_squares`` at ``jac=None`` and ``jac="implicit"``).
-- :func:`self_consistent_bootstrap` — fixed-boundary Picard iteration
+- :func:`self_consistent_bootstrap`, fixed-boundary Picard iteration
   ``AC/CURTOR <- current profile implied by the Redl <J.B>`` (the Zenodo
   script's "smooth method").
 
@@ -171,14 +171,14 @@ def compute_trapped_fraction(modB: Array, sqrtg: Array, *, n_lambda: int = N_LAM
 
     Args:
         modB: ``(nsurf, ntheta, nzeta)`` array of :math:`|B|` on a uniform
-            angular grid (leading surface axis — note simsopt uses trailing).
+            angular grid (leading surface axis. Note simsopt uses trailing).
         sqrtg: same shape, the Jacobian :math:`\sqrt{g}` on the grid.
         n_lambda: fixed Gauss-Legendre order after the substitution
             :math:`y=\sqrt{1-\lambda B_{\max}}` (replaces simsopt's
             adaptive quadrature).
 
     Returns:
-        ``(Bmin, Bmax, epsilon, fsa_B2, fsa_1overB, f_t)`` — 1D arrays of
+        ``(Bmin, Bmax, epsilon, fsa_B2, fsa_1overB, f_t)``, 1D arrays of
         length ``nsurf`` (same tuple as simsopt).  ``Bmin/Bmax`` are hard grid
         extrema: piecewise-smooth gradients, adequate for trust-region least
         squares (same stance as :func:`vmex.core.optimize.mirror_ratio`).
@@ -341,7 +341,7 @@ class _HalfMeshFields(NamedTuple):
     ``bmag``/``w`` are ``(ns-1, ntheta1, nzeta)`` on the mirrored full theta
     circle; the per-surface arrays are 1D of length ``ns-1``.  ``p_int`` is
     the kinetic pressure in internal units (``mu0*Pa``); ``phi_edge`` is
-    ``phi(s=1)/(2 pi)`` [Wb/rad] (the un-negated wout convention — the Redl
+    ``phi(s=1)/(2 pi)`` [Wb/rad] (the un-negated wout convention, the Redl
     ``psi_edge`` is its negative).
     """
 
@@ -475,7 +475,7 @@ def redl_geometry_from_state(
     Per-surface scalars and the angular fields are linearly interpolated from
     the half mesh onto ``surfaces`` before :func:`compute_trapped_fraction`.
 
-    Default ``surfaces``: ``linspace(0.05, 0.95, 16)`` — interior only; do
+    Default ``surfaces``: ``linspace(0.05, 0.95, 16)``, interior only; do
     not sample ``s -> 1`` where ``Te, Ti -> 0`` blows up the collisionality.
     """
     if surfaces is None:
@@ -720,7 +720,7 @@ def _dds_half(f: Array, hs) -> Array:
 
     Central differences in the interior, one-sided two-point stencils at the
     ends (the spec's "half -> full central differences, ends extrapolated"
-    evaluated back on the half mesh — identical values, no regridding).
+    evaluated back on the half mesh, identical values, no regridding).
     Works on 1D per-surface arrays (leading radial axis).
     """
     f = jnp.asarray(f)
@@ -765,7 +765,7 @@ def vmec_j_dot_B(
     :func:`redl_geometry_from_state`).
 
     Agrees with the wout-engine ``jdotb`` (jxbforce.f) to a few 1e-4
-    relative on the Zenodo finite-beta optima — no ``bsubs`` port needed.
+    relative on the Zenodo finite-beta optima, no ``bsubs`` port needed.
     """
     if surfaces is None:
         surfaces = np.linspace(0.05, 0.95, 16)
@@ -791,13 +791,13 @@ class RedlBootstrapMismatch:
         f_boot = int ds [<J.B>_vmec - <J.B>_Redl]^2
                  / int ds [<J.B>_vmec + <J.B>_Redl]^2
 
-    (bounded by 1; the denominator depends on the dofs — the simsopt/paper
+    (bounded by 1; the denominator depends on the dofs, the simsopt/paper
     self-normalizing convention, kept as is).  Dual-lane shape mirroring
     :class:`~vmex.core.optimize.QuasisymmetryRatioResidual`:
 
     - :meth:`J`/:meth:`residuals` (wout lane, FD-only): ``Jr`` from
       :func:`redl_geometry_from_wout`, ``Jv`` from the wout ``jdotb``
-      (jxbforce.f) interpolated onto ``surfaces`` — simsopt parity.
+      (jxbforce.f) interpolated onto ``surfaces``, simsopt parity.
     - :meth:`residuals_state` (traceable lane): one
       :func:`_half_mesh_fields` pass feeds both the Redl geometry and the
       MHD-identity ``Jv``, so the term composes with
@@ -805,7 +805,7 @@ class RedlBootstrapMismatch:
 
     ``helicity_n`` is 0 for QA, -1/+1 for QH (units of ``nfp``, simsopt
     convention).  Default ``surfaces``: ``linspace(0.05, 0.95, 16)``
-    (interior only — never sample ``s -> 1``).  Usage as
+    (interior only, never sample ``s -> 1``).  Usage as
     an objective term (target 0; the normalization already scales it)::
 
         terms = [(qs.residuals_state, 0.0, 1.0),
@@ -882,7 +882,7 @@ class RedlBootstrapMismatch:
         """Traceable residual vector (implicit lane; ``sum(r**2) = total_state``).
 
         Same ``R_j`` with ``Jr`` from :func:`redl_geometry_from_state` and
-        ``Jv`` from :func:`vmec_j_dot_B` — one shared field-chain pass.
+        ``Jv`` from :func:`vmec_j_dot_B`, one shared field-chain pass.
         Agrees with :meth:`residuals` at discretization level (solver
         internal grid + the identity ``Jv`` vs the 64x65 wout synthesis +
         jxbforce ``jdotb``).
@@ -980,7 +980,7 @@ def self_consistent_bootstrap(
        (dense collocation solve, :func:`_picard_dds_matrix`), then recompute
        the *smooth* ``dI/ds = (2 pi psi_a Jr - mu0 I dp/ds)/<B^2>``;
     4. under-relax ``I' <- (1 - relax) I'_prev + relax I'_new``, refit the
-       VMEC ``AC`` power series (``numpy.polynomial.polyfit``, ascending —
+       VMEC ``AC`` power series (``numpy.polynomial.polyfit``, ascending.
        ``pcurr_type="power_series"`` parameterizes ``I'``) and set
        ``CURTOR = I(1)``;
     5. stop when ``delta = max|I'_new - I'_applied| / max|I'_new| <= tol``.

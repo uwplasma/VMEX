@@ -1,12 +1,12 @@
 # Adjoint gradients and SOLVAX
 
 VMEX differentiates converged fixed-boundary equilibria by applying the
-implicit function theorem at the converged fixed point — one linear solve per
+implicit function theorem at the converged fixed point, one linear solve per
 scalar objective, O(1) memory in the iteration count, no unrolling, no
-finite-difference step size. All of that linear algebra runs on
-[SOLVAX](https://pypi.org/project/solvax/), the linear/adjoint solver layer
-factored out of this code base; this page states the formulation and the six
-SOLVAX solve classes exactly as the code uses them.
+finite-difference step size. That linear algebra runs on
+[SOLVAX](https://pypi.org/project/solvax/), a separate linear/adjoint solver
+package; this page states the formulation and the solve classes as the code
+uses them.
 
 ## The implicit function theorem on the fixed point
 
@@ -72,8 +72,7 @@ singular values can amplify an apparently small residual. For example, a
 solve reported converged at `ftol = 1e-12` on the non-stellarator-symmetric
 `basic_non_stellsym_simsopt` deck returned with a residual of 2.7e-07; where
 $\partial F/\partial z$ carries a small singular value (the lasym $m = 1$
-families: 1.5e-04) that residual is a 1.8e-03 displacement of the state —
-enough to move a solver-sensitive metric by more than the derivative being
+families: 1.5e-04) that residual is a 1.8e-03 displacement of the state, enough to move a solver-sensitive metric by more than the derivative being
 measured.
 
 VMEX therefore attempts Newton refinement inside the host callback before
@@ -87,17 +86,19 @@ gradient agrees with that reference to rel 5.4e-07 when they do, against
 4.2e-03 at the host stopping point and 5.7e-03 with the linearization alone
 refined.
 
-Nearby optimization trials reuse the previous Newton displacement as a guess.
-VMEX evaluates the new frozen residual before accepting that guess; if it does
-not reach `refine_tol`, VMEX discards it and replays the original refinement.
+Nearby optimization trials start the Newton refinement from the previous
+trial's displacement and continue it to the residual floor, so the anchored
+state does not depend on which trial came before. If the refinement from that
+guess does not reach `refine_tol`, VMEX discards it and replays the original
+refinement.
 
 A single refinement pass can stall above `refine_tol` when its first Newton
 step is accurate but too long: the residual rises, and the pass keeps the best
 iterate it saw. VMEX then restarts from that iterate, refactorizing there, for
 at most two more passes and only while each pass still lowers the residual.
 The restarted state is kept only when it reaches `refine_tol`; an uncertified
-restart from a far line-search trial otherwise becomes the next trial's warm
-start and stalled the single-stage example after one L-BFGS-B iteration. On
+restart from a far line-search trial would otherwise become the next trial's
+warm start and can stall an optimization. On
 an exact integer-family deck (NS=65, TCON0=0) one pass stopped at 1.2e-07;
 with the restart the same call reaches 6.2e-14. The returned state is never
 worse than the host state. The measured case and its per-step trace are in the
@@ -109,19 +110,19 @@ tangents, `solve_implicit_status` reports status 3, the optimizers treat the
 trial as a failed one, and the anchor residual of the latest refinement is
 `anchor_residual` in the solve statistics. The batched pullback
 `implicit_state_pullback_multi_rhs` returns NaN in the same case. With
-`refine_tol = numpy.inf` the check is skipped and the previous behaviour is
-kept. The free-boundary implicit lane has its own anchor and status and is
+`refine_tol = numpy.inf` the refinement and this check are skipped. The free-boundary implicit lane has its own anchor and status and is
 not gated by this check.
 
 Public optimization factories expose the same `refine_tol`. Its default is
 a refinement target, not a universal observable-accuracy certificate. Qualify
 any change against nonlinear residuals and independently reconverged observable
-derivatives; disabling refinement with `numpy.inf` is a legacy comparison.
+derivatives; `numpy.inf` is for comparisons against the unrefined root.
 
-## The six SOLVAX solve classes
+## The solve classes
 
-Every linear solve in the gradient stack goes through SOLVAX. The complete
-inventory, with the call site each class serves:
+Every linear solve in the fixed-boundary gradient stack goes through SOLVAX;
+the free-boundary Schur transpose adds LAPACK and SciPy. The inventory, with
+the call site each class serves:
 
 1. `solvax.gmres` / `solvax.gcrot` provide tangent solves, response corrections
    and the host-eager scalar-adjoint fallback in `vmex/core/implicit.py`.
@@ -137,7 +138,7 @@ inventory, with the call site each class serves:
    certificates against the exact operator.
 3. `solvax.tridiagonal_solve(_checked)` performs the per-mode radial 1D
    preconditioner solves (`vmex/core/preconditioner.py`; the `precondn.f` /
-   `scalfor.f` analogue — see {doc}`iteration`).
+   `scalfor.f` analogue, see {doc}`iteration`).
 4. `solvax.gmres`, preconditioned by `solvax.block_thomas_factor` /
    `block_thomas_solve` on the assembled radial Hessian, solves the 2D
    block-preconditioner Newton direction (`vmex/core/preconditioner_2d.py`;
@@ -198,14 +199,12 @@ The lasym `n = 0` entry is held too: at finite `mpol` it moves the surfaces (by
 makes the 2-D asymmetric gradient equal re-solved differences to 1e-10
 (`tests/test_implicit_grad.py::test_lasym_2d_gradient_matches_resolved_central_differences`).
 
-For free-boundary solves, compare against re-solves anchored by Newton steps
-on the same projected coupled residual. A converged free-boundary solve at
-`ftol = 1e-12` can sit about 1e-2 from that root in coefficient norm, so
-differences of warm-started re-solves do not measure the adjoint. Against
-anchored roots the free-boundary adjoint agreed to 1e-9–6e-7 on the 0.5 %
-beta single-stage objective. The values the optimizer receives are those
-unanchored states, so the gradient and the value can refer to slightly
-different points (see the [research plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md), lane A).
+For free-boundary solves, VMEC's `ftol` test does not put the state on the
+root of the projected coupled residual, so differences of warm-started
+re-solves do not measure the adjoint. The implicit free-boundary solve
+Newton-anchors every certifiable state on that root (its own `refine_tol`,
+default 1e-10) and returns the value and the derivative there; compare against
+re-solves anchored the same way.
 
 Mirror ratio, iota and Boozer/QI diagnostics can amplify root, sampling or
 branch-selection differences. On `li383_low_res`,
@@ -215,8 +214,51 @@ sign, inspect those causes rather than dismissing the check or assuming the
 adjoint is wrong. Compare raw/projected residuals, frozen state components and
 independently refined diagnostics. If no agreement window is resolved, report
 that observable's derivative as unqualified; frozen-path agreement alone does
-not close the gap. See the [validation record](validation.md) and current
-[research plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md) for the measured scope.
+not close the gap. See the [validation record](validation.md) for the
+measured scope.
+
+## Measured accuracy
+
+Measured in float64 on the host cores and one A100 of an HPC node, on a
+shaped tokamak, a quasi-axisymmetric finite-beta stellarator, a W7-X-like
+stellarator and a non-stellarator-symmetric 3-D equilibrium (ns 11 to 13), a
+free-boundary equilibrium in a coil field, and the mirror spline lane:
+
+- Gradients are derivatives of the discrete equilibrium equations at the
+  Newton-refined root (`refine_tol = 1e-10`). Reverse mode (`jax.grad`) and
+  forward mode (`implicit_state_tangent_multi_rhs`) agree with each other to
+  1e-9 or better and satisfy the adjoint identity
+  $\langle J v, w\rangle = \langle v, J^{\top} w\rangle$ to 1e-8 or better.
+- Against Richardson-extrapolated central differences of re-solved
+  equilibria they agree within the finite-difference uncertainty (1e-13 to
+  1e-6 relative) for geometric, energy, iota, well, mirror-ratio,
+  quasisymmetry, Mercier, Glasser, ballooning, Boozer, bootstrap and
+  gyrokinetic-growth objectives, and for free-boundary equilibria with
+  respect to coil shapes, coil currents, pressure and flux.
+- Without the Newton anchor the error grows in proportion to the force
+  residual (Christianson 1994; Griewank and Walther 2008, ch. 15): at
+  $|F| = 3\times 10^{-7}$ it reaches 5e-3 on the quasisymmetry ratio, so
+  `refine_tol = numpy.inf` is for comparison only.
+- With the anchor the gradient does not depend on `ftol`: gradients at
+  `ftol` 1e-9 and 1e-12 agree to 1e-11.
+- Least-squares Jacobian columns are back-solved through one block
+  factorization; they equal the tightly certified tangents to round-off in
+  every case measured, although their certificate tolerance
+  (`jacobian_adjoint_tol`) is 1e-4.
+- CPU and GPU gradients agree to 1e-10 relative to the gradient norm, except
+  for objectives whose value already differs between devices (the fast-ion
+  $\Gamma_c$, 4e-9). Hard maxima and minima (elongation, curvature radius,
+  iota extrema, edge Jacobian ratio, mirror ratio, $L_{\nabla B}$) are
+  differentiated at the element they select; at an exact tie, for instance
+  between mirror points of a stellarator-symmetric boundary, the derivative is
+  one valid subgradient and differs from central differences along
+  symmetry-breaking directions.
+- Quasi-isodynamic, fast-ion and effective-ripple objectives are rough on the
+  scale of a 1e-5 relative boundary change: their derivatives are exact for
+  the discretized objective, but central differences of re-solved equilibria
+  do not verify them.
+- Second derivatives are not available: the forward solve is a host callback,
+  and forward-over-reverse differentiation raises.
 
 ## Forward mode for least-squares Jacobians
 
@@ -234,7 +276,7 @@ one linear solve per dof. Rather than an independent GMRES per column, the
 vector-residual path (`jac_solver="block"`, SOLVAX class 2 above) exploits a
 structural fact: in the **raw** force formulation the radial coupling of
 $\partial F/\partial z$ is exactly nearest-neighbor, so the operator is
-*exactly* block-tridiagonal — `ns` dense $(3\,mn \times 3\,mn)$ blocks.
+*exactly* block-tridiagonal, `ns` dense $(3\,mn \times 3\,mn)$ blocks.
 (The preconditioned scalar fallback is dense in radius,
 because the 1D preconditioner's inverse is.) The block path factors those
 blocks once, back-solves every dof right-hand side, and checks each column
@@ -242,7 +284,7 @@ against the exact raw operator, applying correction when necessary.
 No committed record measures its cost against
 the per-column GMRES fallback (`jac_solver="gmres"`), so this page quotes no
 speedup. The same per-dof responses $dz_j$ double as a first-order
-perturbation warm start for the optimizer's next trial solves — the
+perturbation warm start for the optimizer's next trial solves, the
 DESC-style `eq.perturb` pattern, and the default
 `warm_start="perturbation"`. This supplies an initial guess; verify that
 restarts preserve the selected root family and final observables. Its saving

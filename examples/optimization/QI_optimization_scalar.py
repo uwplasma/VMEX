@@ -8,10 +8,9 @@ receives a value and a gradient from one reverse equilibrium adjoint instead of
 a residual vector and its full Jacobian.
 
 Seed, weights, radial grid and number of equilibrium solves are those of
-QI_optimization.py. On that equal footing (laptop, 2026-10-15) this run ends
+QI_optimization.py. On that equal footing this run ends
 at constructed QI 2.0e-3 (fine-grid 1.97e-3) against 3.0e-3 (2.76e-3) for
-least squares; the earlier 17x gap came from a different seed and weights.
-The summed scalar holds the aspect row more loosely: 9.7 against 8.8 (target
+least squares. The summed scalar holds the aspect row more loosely: 9.7 against 8.8 (target
 8).
 """
 
@@ -89,6 +88,7 @@ report = opt.EquilibriumReporter(
     ("mirror", opt.mirror_ratio, ".4f"),
     ("elongation", opt.max_elongation, ".4f"))
 monitor = opt.OptimizationMonitor()
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 
 ### Run the optimization ######################################################
@@ -137,6 +137,7 @@ for max_mode, maxiter in zip(MAX_MODES, MAXITER):
         monitor({"x": x0 + step * intermediate_result.x, "fun": intermediate_result.fun})
 
     initial_value = float(value_and_gradient(np.zeros_like(x0))[0])
+    print("Starting optimization")
     result = minimize(
         value_and_gradient, np.zeros_like(x0), jac=True, method="L-BFGS-B",
         bounds=[(-MAX_PARAMETER_CHANGE, MAX_PARAMETER_CHANGE)] * x0.size,
@@ -156,6 +157,7 @@ for max_mode, maxiter in zip(MAX_MODES, MAXITER):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)

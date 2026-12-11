@@ -5,7 +5,7 @@ equilibria (different boundaries / ``phiedge`` / profiles).  Each forward
 solve runs on the host behind :func:`jax.pure_callback`
 (:mod:`vmex.core.implicit`) or directly through
 :func:`vmex.core.solver.solve` / :func:`vmex.core.multigrid.solve_multigrid`,
-and — crucially — **releases the Python GIL while XLA executes the compiled
+and (crucially) **releases the Python GIL while XLA executes the compiled
 iteration lanes**.  A plain :class:`concurrent.futures.ThreadPoolExecutor` over
 those independent solves therefore overlaps their XLA execution and gives real
 wall-clock speedup, while every result stays *byte-identical* to solving that
@@ -14,7 +14,7 @@ input alone (the solves share no mutable state).
 Measured strong scaling (10-core host, 8 balanced ``phiedge`` solves): 1.79x
 with 2 workers, 3.29x with 8.  The scaling is deliberately sub-linear: XLA
 already multithreads *within* one solve, so as the worker count approaches
-the core count the per-solve XLA threads contend — the ensemble speedup and
+the core count the per-solve XLA threads contend, the ensemble speedup and
 the intra-solve speedup draw from the same cores.  See :doc:`/explanation/architecture`
 for the full mechanism study (why threading beats ``pmap`` across forced host
 devices and ``vmap`` over the callback here), the honest limits (Amdahl on
@@ -217,18 +217,19 @@ def solve_ensemble(
     workers: int | None = None,
     multigrid: bool = True,
     return_exceptions: bool = False,
+    devices: Sequence[Any] | None = None,
     **solve_kwargs: Any,
 ) -> list[Any]:
     """Solve ``N`` independent :class:`~vmex.core.input.VmecInput` concurrently.
 
     Threads :func:`vmex.core.multigrid.solve_multigrid` (``multigrid=True``,
-    default — runs each input's ``NS_ARRAY`` ladder) or
+    default, runs each input's ``NS_ARRAY`` ladder) or
     :func:`vmex.core.solver.solve` (``multigrid=False``, single grid) over the
     ensemble on CPU, returning the list of
     :class:`~vmex.core.solver.SolveResult` in input order.  Each result is
     byte-identical to solving that input by itself (verified in
     ``tests/test_parallel.py``): the helper only overlaps the solves' XLA
-    execution — it does not touch the numerics, the convergence path, or the
+    execution. It does not touch the numerics, the convergence path, or the
     default single-solve code path.
 
     Extra ``**solve_kwargs`` (e.g. ``verbose``, ``ftol``, ``initial_state``)
@@ -238,7 +239,15 @@ def solve_ensemble(
     ``converged=False`` rather than ending the scan; pass
     ``raise_on_max_iterations=True`` to raise instead.
 
-    Best speedup comes from a *balanced* ensemble — a parameter scan at fixed
+    ``devices`` deals member ``k`` to ``devices[k % len(devices)]`` with one
+    worker per device unless ``workers`` is given, and returns every result
+    on ``devices[0]``, so member states stack.  It replaces ``device``, which
+    keeps every member on one device.  With neither given, the members are
+    dealt over this process's GPUs when it has more than one, the GPU is
+    recommended for the first member, the user chose no JAX placement, and no
+    other task of a Slurm step without ``jax.distributed`` sees the same GPUs.
+
+    Best speedup comes from a *balanced* ensemble, a parameter scan at fixed
     resolution, where the members share a compiled executable and take a
     similar iteration count.  A heterogeneous ensemble is limited by its
     slowest member (Amdahl); see :doc:`/explanation/architecture`.
@@ -250,10 +259,61 @@ def solve_ensemble(
 
     runner = solve_multigrid if multigrid else solve
     solve_kwargs.setdefault("raise_on_max_iterations", False)
+    if devices is None and "device" not in solve_kwargs and inputs:
+        devices = _spread_devices(inputs[0], multigrid)
+    elif devices is not None and "device" in solve_kwargs:
+        raise ValueError("devices replaces device")
+    devices = list(devices or [])
+    workers = workers or len(devices) or None
 
-    def _one(inp: Any) -> Any:
-        return runner(inp, **solve_kwargs)
+    def _one(item: tuple[int, Any]) -> Any:
+        k, inp = item
+        if not devices:
+            return runner(inp, **solve_kwargs)
+        return _moved(runner(inp, device=devices[k % len(devices)], **solve_kwargs), devices[0])
 
     return map_ensemble(
-        _one, inputs, workers=workers, return_exceptions=return_exceptions
+        _one, list(enumerate(inputs)), workers=workers,
+        return_exceptions=return_exceptions,
     )
+
+
+def _spread_devices(inp: Any, multigrid: bool) -> list[Any] | None:
+    """This process's GPUs, when ``solve_ensemble`` should spread over them."""
+    import re
+
+    import jax
+
+    from .device import _user_selected_placement, recommended_device
+    from .errors import notice_once
+    from .solver import resolution_from_input
+
+    try:
+        gpus = jax.local_devices(backend="gpu")
+    except RuntimeError:
+        return None
+    ns = int(inp.ns_array[-1]) if multigrid and len(inp.ns_array) else None
+    if len(gpus) < 2 or _user_selected_placement() or recommended_device(
+            resolution_from_input(inp, ns=ns)) != "gpu":
+        return None
+    tasks = os.environ.get("SLURM_NTASKS_PER_NODE") or os.environ.get("SLURM_NTASKS") or "1"
+    if int(re.match(r"\d*", tasks).group() or 1) > 1 and jax.process_count() == 1:
+        notice_once("ensemble-shared", (
+            f"solve_ensemble keeps every member on one GPU: this Slurm step has {tasks} tasks that "
+            f"see the same {len(gpus)} GPUs without jax.distributed. Pass devices=[...] to spread."))
+        return None
+    return gpus
+
+
+def _moved(result: Any, device: Any) -> Any:
+    """``result`` with its JAX arrays on ``device``; other fields unchanged."""
+    import dataclasses
+
+    import jax
+
+    def put(value: Any) -> Any:
+        return jax.tree.map(
+            lambda leaf: jax.device_put(leaf, device) if isinstance(leaf, jax.Array) else leaf, value)
+
+    return dataclasses.replace(result, **{
+        f.name: put(getattr(result, f.name)) for f in dataclasses.fields(result) if f.init})

@@ -8,8 +8,7 @@ file. The command line does the same with
 
 The deck is the LI383 (NCSX-class, three field periods) boundary at low
 resolution and about 4 % beta. The first run compiles the solver and caches
-the result, so later runs are much shorter. The Boozer step needs the optional
-``booz_xform_jax`` package and is skipped with a message when it is absent.
+the result, so later runs are much shorter.
 """
 
 import os
@@ -55,6 +54,7 @@ print(f"  major radius RBC(0,0) = {inp.rbc[inp.ntor, 0]:.3f} m, "
 ### Solve the equilibrium #####################################################
 
 # verbose=True prints the VMEC2000-format iteration tables.
+print("Running the multigrid equilibrium solve")
 result = vj.solve_multigrid(inp, verbose=True)
 print(f"\nconverged = {result.converged} after {int(result.iterations)} "
       f"iterations; fsqr = {float(result.fsqr):.3e}, "
@@ -75,9 +75,6 @@ for path in vj.plot_wout(wout_path, OUTPUT_DIR).values():
     print(f"Wrote {path}")
 
 if RUN_BOOZER:
-    try:
-        boozmn_path = vj.run_booz_xform(wout_path, outdir=OUTPUT_DIR)
-        for path in vj.plot_boozmn(boozmn_path, OUTPUT_DIR).values():
-            print(f"Wrote {path}")
-    except ImportError as error:
-        print(f"Skipping the Boozer step ({error}); pip install booz_xform_jax")
+    boozmn_path = vj.run_booz_xform(wout_path, outdir=OUTPUT_DIR)
+    for path in vj.plot_boozmn(boozmn_path, OUTPUT_DIR).values():
+        print(f"Wrote {path}")

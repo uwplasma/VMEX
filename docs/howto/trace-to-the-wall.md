@@ -6,8 +6,9 @@ that leaves the LCFS can drift back in, and one that does not lands somewhere
 on the first wall. VMEX and [ESSOS](https://github.com/uwplasma/ESSOS) trace
 guiding centres across that boundary: in VMEC coordinates inside, in
 Cartesian coordinates outside, until the orbit strikes a wall surface, comes
-back in, or reaches the end time. Requires ESSOS 0.20.2 or newer
-(`pip install "vmex[coils]"`).
+back in, or reaches the end time. Requires the `coils` extra
+(`pip install "vmex[coils]"`), and `vmex[freeb]` for the plasma's
+virtual-casing field at finite beta.
 
 ```python
 import vmex as vj
@@ -99,8 +100,8 @@ equilibrium knows:
 `plasma="vacuum"` skips the virtual-casing term, which is zero at zero beta;
 `plasma="auto"` keeps it when the plasma carries current or pressure. The
 plasma field is the virtual-casing integral over the LCFS
-({doc}`/explanation/nestor-vacuum`), accurate to about $10^{-12}$ down to
-0.01 minor radii with graded quadrature ({doc}`use-essos-fields-and-coils`).
+({doc}`/explanation/nestor-vacuum`), evaluated with graded quadrature to the
+requested accuracy close to the LCFS ({doc}`/tutorials/exterior-field`).
 
 ## Interpolated exterior fields
 
@@ -115,8 +116,7 @@ folded in. `n=None` keeps the direct field.
 
 Between the LCFS and the wall the error falls from 8e-3 at `n = 16` to
 3e-6 at `n = 32` and 4e-7 at the default `n = 48` (maximum over 6912 points
-on six offset surfaces). Tabulating at `n = 48` takes seconds. On the
-example's 64 protons, the `n = 48` table and the direct field give the same
+on six offset surfaces). On the example's 64 protons, the `n = 48` table and the direct field give the same
 44 strikes, but single strike points differ by up to 12 cm: orbits that
 graze the LCFS amplify small field differences, so compare statistics (strike
 fraction, strike map), not single orbits.

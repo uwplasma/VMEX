@@ -108,6 +108,7 @@ monitor = opt.OptimizationMonitor()
 
 ### Run the optimization ######################################################
 
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 # Stages that share a boundary resolution share one problem, built at the
 # group's largest max_mode; problem.subproblem() frees one stage's harmonics
@@ -147,6 +148,7 @@ for max_mode, maxiter in zip(MAX_MODES, MAXITER):
         monitor({"x": x0 + step * intermediate_result.x, "fun": intermediate_result.fun})
 
     initial_value = float(value_and_gradient(np.zeros_like(x0))[0])
+    print("Starting optimization")
     result = minimize(
         value_and_gradient, np.zeros_like(x0), jac=True, method="L-BFGS-B",
         bounds=[(-MAX_PARAMETER_CHANGE, MAX_PARAMETER_CHANGE)] * x0.size,
@@ -165,6 +167,7 @@ for max_mode, maxiter in zip(MAX_MODES, MAXITER):
 final_input = replace(
     inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
     final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)

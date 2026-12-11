@@ -373,29 +373,26 @@ def test_grad_through_two_power_current_coefficients():
 
 
 def _sum_atan_fortran(ac, x):
-    """``profile_functions.f`` lines 375-384, transcribed literally.
+    """PARVMEC ``profile_functions.f`` 'sum_atan', transcribed literally.
 
     The reference is the Fortran itself rather than a simplification of it,
-    including the hardcoded ``x >= 1`` branch, so a divergence in either shows
-    up as a mismatch instead of being defined away.
+    including ``ATAN2`` at ``x = 1``, so a divergence in either shows up as a
+    mismatch instead of being defined away.
     """
     a = np.zeros(21)
     ac = np.asarray(ac, dtype=float)
     a[: min(21, ac.size)] = ac[:21]
-    if x >= 1.0:
-        return a[0] + a[1] + a[5] + a[9] + a[13] + a[17]
-    return a[0] + (2.0 / np.pi) * (
-        a[1] * np.arctan(a[2] * x ** a[3] / (1 - x) ** a[4])
-        + a[5] * np.arctan(a[6] * x ** a[7] / (1 - x) ** a[8])
-        + a[9] * np.arctan(a[10] * x ** a[11] / (1 - x) ** a[12])
-        + a[13] * np.arctan(a[14] * x ** a[15] / (1 - x) ** a[16])
-        + a[17] * np.arctan(a[18] * x ** a[19] / (1 - x) ** a[20])
+    xc = min(x, 1.0)
+    return a[0] + (2.0 / np.pi) * sum(
+        a[k] * np.arctan2(a[k + 1] * xc ** a[k + 2], (1 - xc) ** a[k + 3])
+        for k in (1, 5, 9, 13, 17)
     )
 
 
 #: (0) the HSX benchmark deck's own AC, (1) two groups with a negative
 #: amplitude, (2) all five groups with fractional exponents, (3) a short array
-#: that must pad, (4) a zero-exponent group, since ``0**0`` is 1 in Fortran.
+#: that must pad, (4) a zero-exponent group, since ``0**0`` is 1 in Fortran,
+#: (5) a zero exponent of ``1 - x`` (PARVMEC's ``sum_atan_test`` q0 decks).
 _SUM_ATAN_CASES = {
     "hsx_deck": [0.0, 1.0, 1.00423652381532e01, 1.50747420899044e00, 1.0]
     + [0.0] * 16,
@@ -404,6 +401,7 @@ _SUM_ATAN_CASES = {
                     2.0, 1.5, 0.3, 1.0, 0.5, 1.0, -0.2, 8.0, 3.0, 2.0],
     "short_array": [0.5, 2.0, 3.0],
     "zero_exponent": [0.0, 1.0, 2.0, 0.0, 1.0] + [0.0] * 16,
+    "zero_edge_exponent": [0.0, -1.0, -2.0, 2.0, 0.0] + [0.0] * 16,
 }
 
 
@@ -424,11 +422,6 @@ def test_sum_atan_matches_profile_functions_f(case):
     assert np.all(np.isfinite(got))
     scale = max(float(np.max(np.abs(expected))), 1e-300)
     assert float(np.max(np.abs(got - expected))) / scale < 1e-13
-    # The hardcoded edge, exactly as Fortran writes it.
-    a = np.zeros(21)
-    a[: min(21, len(ac))] = np.asarray(ac, dtype=float)[:21]
-    assert float(got[-1]) == pytest.approx(
-        a[0] + a[1] + a[5] + a[9] + a[13] + a[17], rel=1e-14)
 
 
 def test_sum_atan_is_differentiable_at_both_endpoints():
@@ -790,3 +783,35 @@ def test_two_power_gs_survives_unset_peak_slots():
         got,
         np.asarray(profiles.pressure("two_power_gs", one_peak_only, None, None, x)),
         rtol=0.0, atol=0.0)
+
+
+# Half-mesh ``pres / PRES_SCALE`` and ``iotas`` written by VMEC2000 (ns = 11, so
+# s = 0.15, 0.35, 0.65, 0.95 are half-mesh points) for a circular tokamak deck
+# with these knots and coefficients.
+_KNOTS = {"pmass": ([0.0, 0.1, 0.25, 0.45, 0.7, 1.0], [1.0, 0.95, 0.8, 0.5, 0.2, 0.0]),
+          "piota": ([0.0, 0.2, 0.5, 0.8, 1.0], [0.9, 0.8, 0.55, 0.35, 0.25])}
+_VMEC2000_HALF_MESH = [
+    ("pmass", "cubic_spline", None, (0.910082371174852, 0.65428513587539, 0.249729678233739, 0.02127703879243)),
+    ("piota", "cubic_spline", None, (0.83121875, 0.68025, 0.44025, 0.27259375)),
+    ("pmass", "line_segment", None, (0.9, 0.65, 0.26, 0.033333333333333)),
+    ("piota", "line_segment", None, (0.825, 0.675, 0.45, 0.275)),
+    ("pmass", "akima_spline", None, (0.909027777777778, 0.651058467741935, 0.252617290322581)),
+    ("piota", "akima_spline", None, (0.8328125, 0.675, 0.444791666666667)),
+    ("pmass", "gauss_trunc", [1.0, 0.4], (0.868561319919221, 0.464008481089392, 0.069520434572002, 0.001623328181617)),
+    ("pmass", "two_power", [1.0, 1.5, 2.0], (0.887185499613778, 0.628749415183027, 0.226531492721189, 0.005484074486297)),
+]
+
+
+@pytest.mark.parametrize("which, kind, coefficients, expected", _VMEC2000_HALF_MESH)
+def test_profile_kinds_match_vmec2000_output(which, kind, coefficients, expected):
+    """The values VMEC2000 itself computes (``profile_functions.f`` through the
+    LIBSTELL splines), not a transcription of them.  ``spline_akima`` builds
+    its right-end ghost points with the opposite sign of its left-end
+    parabola, so on the last knot interval it differs from Akima's
+    construction used here by up to 2e-2; that interval is left out."""
+    s = np.array([0.15, 0.35, 0.65, 0.95])[: len(expected)]
+    aux_s, aux_f = _KNOTS[which] if coefficients is None else (None, None)
+    fn = profiles.pressure if which == "pmass" else profiles.iota
+    got = fn(kind, np.asarray(coefficients or [0.0]), aux_s and np.asarray(aux_s),
+             aux_f and np.asarray(aux_f), s)
+    np.testing.assert_allclose(got, expected, rtol=0.0, atol=2e-15)

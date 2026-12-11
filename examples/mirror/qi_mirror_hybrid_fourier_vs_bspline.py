@@ -92,10 +92,10 @@ CURRENT_DERIVATIVE = 0.002
 # Directory for summary.json:
 OUTPUT_DIR = Path("results/qi_mirror_hybrid")
 
-# The comparison figure the docs embed is written straight into the
-# documentation tree. VMEX_EXAMPLES_CI=1 is the short smoke pass the test
-# suite runs; it sends the figure to OUTPUT_DIR instead:
-FIGURE_PATH = REPO_ROOT / "docs" / "_static" / "figures" / "qi_mirror_hybrid.webp"
+# The comparison figure the docs embed is written to OUTPUT_DIR; copying it
+# over the committed one in docs/_static/figures reproduces it.
+# VMEX_EXAMPLES_CI=1 is the short smoke pass the test suite runs:
+FIGURE_PATH = OUTPUT_DIR / "qi_mirror_hybrid.webp"
 ci_smoke = os.environ.get("VMEX_EXAMPLES_CI") == "1"
 if ci_smoke:
     QI_INPUT_OVERRIDES = dict(ns_array=[13], ftol_array=[1e-8], niter_array=[2000])
@@ -104,7 +104,6 @@ if ci_smoke:
     FOURIER_MODES = (8, 16)
     BSPLINE_CONTROLS = (16, 32)
     MIRROR_FTOL, MIRROR_MAX_ITER = 1.0e-6, 40
-    FIGURE_PATH = OUTPUT_DIR / "qi_mirror_hybrid.webp"
 
 ###############################################################################
 # End of input parameters.
@@ -264,6 +263,7 @@ setup = build_qi_mirror_hybrid(
     section_radius=SECTION_RADIUS, coefficient_count=COEFFICIENT_COUNT,
     axial_flux_derivative=AXIAL_FLUX_DERIVATIVE,
 )
+print("Running the fixed-boundary equilibrium solve")
 result = solve_fixed_boundary(
     setup.initial_state, setup.boundary, setup.discretization, config,
     axial_flux_derivative=AXIAL_FLUX_DERIVATIVE, current_derivative=CURRENT_DERIVATIVE,

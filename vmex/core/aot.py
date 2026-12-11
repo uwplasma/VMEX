@@ -8,7 +8,9 @@ executable next to the persistent cache (``<cache>/aot``), and later
 processes deserialize it directly, with no trace, lower or key hash.
 
 Entries are keyed on the lane name, VMEX and solver dependency source hashes,
-JAX/JAXlib and target compiler versions, the backend and call structure (pytree definition, leaf shapes,
+JAX/JAXlib and target compiler versions, the backend, the device's compile
+target (CPU name and features, or GPU kind, as JAX's own key) and
+call structure (pytree definition, leaf shapes,
 dtypes, weak types, commitment, static arguments).  The lowering is the one
 the jitted lane would build, so results are bit-identical.  Any miss, load
 error or argument mismatch falls back to the jitted lane; tracers (calls
@@ -31,6 +33,9 @@ import jax
 import jaxlib
 import numpy as np
 from jax.experimental import serialize_executable as _se
+from jax._src.lib import xla_client
+
+from .errors import notice_compile_fallback, notice_once
 
 _LANES: list = []               #: every AotLane, for :func:`release`
 MAX_FILES = 64                  #: executables kept per cache directory
@@ -89,6 +94,23 @@ try:  # JAX 0.12.1 unpickles the singleton as a second object that its gradient
         copyreg.pickle(type(_auto_layout()), lambda _: (_auto_layout, ()))
 except ImportError:
     pass
+
+
+def _target(device: Any) -> str | None:
+    """Fingerprint of the device's compile target, or None when it cannot be read.
+
+    The topology is what JAX's own cache key hashes (its ``fingerprint``,
+    or before JAX 0.10 its serialized form): on the CPU it covers the LLVM
+    target triple, CPU name and feature list, on a GPU the device kind.  A
+    blob compiled for another target therefore never loads.
+    """
+    try:
+        topology = xla_client.get_topology_for_devices([device])
+        if hasattr(topology, "fingerprint"):
+            return str(topology.fingerprint())
+        return hashlib.sha256(topology.serialize()).hexdigest()
+    except Exception:
+        return None
 
 
 def _directory() -> Path | None:
@@ -205,11 +227,12 @@ class AotLane:
         if hit is not None:
             return hit
         source_hash = _source_hash()
-        if source_hash is None:
+        target = _target(device)
+        if source_hash is None or target is None:
             return None
         digest = hashlib.sha256("\n".join(
             (self.name, self.identity, source_hash, jax.__version__, jaxlib.__version__,
-             str(getattr(device.client, "platform_version", "")),
+             str(getattr(device.client, "platform_version", "")), target,
              jax.default_backend(), os.environ.get("XLA_FLAGS", ""),
              text)).encode()).hexdigest()[:32]
         path = directory / f"{self.name}-{digest}.aot"
@@ -221,7 +244,10 @@ class AotLane:
                 payload, in_tree, out_tree, backend=device.client,
                 execution_devices=[device])
             os.utime(path)
-        except Exception:                        # absent, stale or corrupt
+        except FileNotFoundError:                # first use of this lane
+            compiled = None
+        except Exception as error:               # stale, corrupt or unreadable
+            _notice_cache("read", directory, error)
             compiled = None
         if compiled is None:
             compiled = _compile(lambda: self._flat(args, static, digest).lower(
@@ -262,8 +288,8 @@ class AotLane:
             old = sorted(directory.glob("*.aot"), key=lambda p: p.stat().st_mtime)
             for stale in old[:-MAX_FILES]:
                 stale.unlink(missing_ok=True)
-        except Exception:                        # read-only or full disk
-            pass
+        except Exception as error:               # read-only or full disk
+            _notice_cache("write", directory, error)
 
     def __call__(self, *args: Any, **static: Any) -> Any:
         """Run the cached executable, falling back to the jitted lane.
@@ -275,16 +301,26 @@ class AotLane:
         """
         try:
             compiled = self.executable(*args, **static)
-        except Exception:
+        except Exception as error:
+            notice_compile_fallback(error)
             compiled = None
         if compiled is not None:
             try:
                 return compiled(*args)
-            except Exception:
+            except Exception as error:
                 if any(getattr(leaf, "is_deleted", bool)()
                        for leaf in jax.tree_util.tree_leaves(args)):
                     raise
+                notice_compile_fallback(error)
         return self.jit(*args, **static)
+
+
+def _notice_cache(action: str, directory: Path, error: BaseException) -> None:
+    """Say once per process that the compile cache cannot be read or written, and how to move it."""
+    notice_once(f"cache-{action}", (
+        f"VMEX could not {action} its compile cache in {directory} ({type(error).__name__}: {error}); "
+        "solves still run but compile again in each new process. Set VMEX_COMPILATION_CACHE_DIR to a "
+        "writable directory, or VMEX_COMPILATION_CACHE=0 to turn the cache off"))
 
 
 def aot_lane(fn: Callable | None = None, **jit_kwargs: Any):

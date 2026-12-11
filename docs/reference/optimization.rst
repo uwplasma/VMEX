@@ -132,10 +132,10 @@ Choose deliberately:
 * ``compile_value_and_gradient`` makes the first scalar compile explicit;
   it does not turn a cold timing into a warm timing.
 
-The committed QA startup measurements (VMEX 0.7.0, Apple M4, before
-``jacobian_batch_size="auto"`` became the default) make the tradeoff concrete
-for 6,723 rows and 48 boundary degrees of freedom. Cold startup
-dropped from 44.7 s and 2,965 MiB peak RSS for the residual Jacobian to 32.2 s
+The committed QA startup measurements (VMEX 0.7.0, JAX 0.11.1, Apple-silicon
+CPU, a release without ``jacobian_batch_size="auto"``) make the tradeoff
+concrete for 6,723 rows and 48 boundary degrees of freedom. Cold startup
+took 44.7 s and 2,965 MiB peak RSS for the residual Jacobian and 32.2 s
 and 2,574 MiB for the scalar adjoint. Warm value/gradient medians were 16.6 s
 and 17.4 s, respectively, so the scalar path did not improve warm throughput
 in that measurement. The raw records are
@@ -143,8 +143,7 @@ in that measurement. The raw records are
 ``benchmarks/qa_optimization_startup_scalar_m4.json``; neither
 record is a GPU or persistent-cache claim.
 
-The canonical ``QA_optimization.py`` remains the residual/Jacobian tutorial.
-The eight ``{QA,QH,QP,QI}_optimization[_finite_beta]_scalar.py`` companions
+``QA_optimization.py`` is the residual/Jacobian tutorial.  The eight ``{QA,QH,QP,QI}_optimization[_finite_beta]_scalar.py`` companions
 show the scalar route in vacuum and at finite beta without replacing the
 least-squares examples.
 
@@ -191,8 +190,6 @@ full residual Jacobian.
 ``problem.dof_names`` is ordered exactly like ``problem.x0`` and every
 optimizer vector passed to the problem. For example,
 ``dict(zip(problem.dof_names, result.x))`` labels an optimized SciPy result.
-The older ``problem.names`` spelling remains available as the underlying
-immutable tuple.
 
 ``RBC(0,0)`` is fixed by default because changing it mainly changes the major
 radius. Pass ``vary_major_radius=True`` to release that coefficient explicitly;
@@ -386,9 +383,8 @@ distance implementation.
 
 .. warning::
 
-   The joint coil, exterior VJP, and field-line tracing examples need ESSOS
-   0.17 or newer: ``pip install "vmex[coils]"``. Earlier releases lack the
-   ``Coils.from_json``/``Coils.with_dofs`` API these examples use.
+   The joint coil, exterior VJP, and field-line tracing examples need the
+   ``coils`` extra: ``pip install "vmex[coils]"``.
 
 For a fixed-flux joint search, :class:`vmex.core.single_stage.SingleStageProblem`
 combines any existing ``VmecProblem`` objective with coil geometry costs and
@@ -495,9 +491,10 @@ default's banded factor of ``ns`` dense per-surface blocks does not fit host
 memory: GCROT is matrix-free but may not converge on 3-D decks. The default is a
 host lane: under an outer ``jax.jit`` the pullback runs it behind a
 ``jax.pure_callback`` on the saved root, so jit and eager calls take the same
-solver and gradient. ``device="auto"`` uses the CPU
-for this response on accelerator hosts; an explicit ``device="gpu"`` or
-process-wide JAX placement overrides that measured lower-memory default.
+solver and gradient. On a GPU host ``device="auto"`` runs eager calls on the
+GPU when :func:`~vmex.core.device.recommended_device` picks it and on the
+CPU otherwise; under ``jax.jit`` the host solve and adjoint run on the CPU.
+An explicit ``device=`` or process-wide JAX placement overrides it.
 
 Use :class:`vmex.core.monitoring.EquilibriumReporter` for the compact physics
 summary shared by the examples.  Each entry accepts either VMEX's
@@ -650,7 +647,7 @@ the VMEC mesh surfaces, so converge them in ``NS_ARRAY``.
 ``examples/vmex_get_B_gradB.py`` demonstrates the stable interior field API,
 including Cartesian and flux-coordinate queries, three spatial derivatives,
 and parameter VJPs. The exterior VJP and field-line tracing scripts need
-ESSOS 0.17 or newer (``pip install "vmex[coils]"``).
+the ``coils`` extra (``pip install "vmex[coils]"``).
 
 To include coil parameters in an exterior-field VJP, pass the same functional
 ESSOS update used by an optimization:

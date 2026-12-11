@@ -41,7 +41,7 @@ period) with VMEC's symmetry-reduced theta extent. The analysis transform
 :doc:`variational-problem`, built from precomputed trig tables
 (``fixaray.f``) in :mod:`vmex.core.fourier`; the transforms
 (``totzsps/totzspa`` synthesis, ``tomnsps/tomnspa`` analysis) are batched
-``dot_general`` matmuls in :mod:`vmex.core.transforms` — GEMM-friendly
+``dot_general`` matmuls in :mod:`vmex.core.transforms`, GEMM-friendly
 and XLA-fusable while matching VMEC2000 normalization exactly.
 
 Geometry pipeline
@@ -234,7 +234,7 @@ and ``prepare_runtime``), so the default keeps VMEC2000 iteration parity.
 preconditioned force Jacobian on these columns is the identity to 1%, against
 eigenvalues from 0.003 to 2 for the diagonal.
 
-Measured effect (warm wall time per solve is equal within 5% in every row):
+Measured iterations:
 
 .. list-table::
    :header-rows: 1
@@ -263,7 +263,7 @@ iteration count in general (no 3-D deck gained more than 9%, one lost 7%), and
 the floor does not change that: 0.1 to 0 on ``nfp4_QH_finite_beta`` gives 1813
 to 1929 iterations. Switched on, it moves the trajectory, so the tests pinned
 to VMEC2000 iterates after a fixed number of iterations, or to a converged
-state to 5e-12, no longer hold. That is why it is not the default.
+state to 5e-12, would fail. That is why it is not the default.
 
 This term was introduced by VMEC++ (``lambda_precondition_checkerboard_terms``,
 v0.9.0); VMEC2000 and PARVMEC use the diagonal only.
@@ -326,7 +326,10 @@ VMEC2000's ``interp.f`` transfer.
 
 A ladder is a convergence aid, not a requirement. A smooth optimized deck or
 a hot restart can use one entry such as ``NS_ARRAY = 31`` and avoid the
-coarse solves and their executable shapes. Keep a coarse-to-fine ladder for a
+coarse solves and their executable shapes. An optimizer trial seeded with a
+converged state (``warm_start``) starts at the first rung whose ``ns`` the
+seed does not exceed, as a ``restart_from`` file does, so a seed at the
+finest ``ns`` runs only the last rung. Keep a coarse-to-fine ladder for a
 rough boundary, a poor axis guess, or a high-resolution cold start; VMEX also
 prepends an emergency ``ns=3`` stage only when the first Jacobian is invalid
 (below).
@@ -360,8 +363,7 @@ VMEX implements this exact pipeline so that stage-to-stage coefficient
 transfer matches VMEC2000.
 
 Each distinct stage structure compiles once; repeated
-ladders with the same structures reuse those executables. A single
-maximum-resolution masked executable is future work, not current behavior.
+ladders with the same structures reuse those executables.
 ``--prefetch-compile`` controls whether upcoming stage executables are
 compiled ahead of time or on first use (the CLI defaults to ahead of time; the
 library functions default to the lower-memory on-demand path).

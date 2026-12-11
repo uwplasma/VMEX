@@ -143,6 +143,7 @@ def test_precon_type_runs_vmec_krylov_names_on_gmres() -> None:
         _resolve_prec2d(VmecInput(precon_type="GMRES"), None, None, None),
         Prec2DConfig,
     )
+    assert _resolve_prec2d(VmecInput(precon_type="GMRES"), None, None, None, finest=False) is None
     for name in ("CG", "GMRESR", "TFQMR"):
         with pytest.warns(RuntimeWarning, match=f"PRECON_TYPE={name}"):
             config = _resolve_prec2d(VmecInput(precon_type=name), None, None, None)

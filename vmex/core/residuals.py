@@ -2,7 +2,7 @@
 
 VMEC2000 counterparts
 ---------------------
-- ``Sources/General/residue.f90`` — the m=1 polar constraint:
+- ``Sources/General/residue.f90``, the m=1 polar constraint:
   coefficient-space mappings :func:`m1_constrained_to_physical` /
   :func:`m1_physical_to_constrained` (``readin.f`` ``lconm1`` convention,
   ``rbss = (rbs + zbc)/2``), the force-side rotation
@@ -10,11 +10,11 @@ VMEC2000 counterparts
   (:func:`m1_residue_rotation`, ``constrain_m1``), its conditional release
   (:func:`zero_m1_z_force` + :func:`m1_zero_condition`), and the ``scale_m1``
   preconditioner factors (:func:`scale_m1_preconditioner_rhs`).
-- ``Sources/General/getfsq.f`` — the invariant residuals ``fsqr/fsqz``
+- ``Sources/General/getfsq.f``, the invariant residuals ``fsqr/fsqz``
   (``gnorm = r1*fnorm``, ``jsmax = ns-1 + medge``) plus ``fsql`` and the edge
   diagnostic ``fedge``: :func:`force_residuals` (+
   :func:`edge_force_condition` for the free-boundary ``medge = 1`` rule).
-- ``Sources/TimeStep/funct3d.f`` — the post-``tomnsps`` ``gc = gc*scalxc``
+- ``Sources/TimeStep/funct3d.f``, the post-``tomnsps`` ``gc = gc*scalxc``
   odd-m scaling (:func:`scalxc_scale_force`) and the preconditioned residuals
   ``fsqr1/fsqz1 = fnorm1*sum(gc**2)``, ``fsql1 = hs*sum(gcl_preconditioned**2)``
   (:func:`preconditioned_residuals`, with
@@ -28,7 +28,7 @@ The m=1 constraint makes the poloidal angle unique near the axis: VMEC evolves
 for ``lasym``) instead of the physical pairs.  Geometry synthesis therefore
 needs :func:`m1_constrained_to_physical` first (this is the mapping assumed by
 :func:`vmex.core.geometry.real_space_geometry`).  All release conditions
-are pure functions of traced values — the solver supplies the previous
+are pure functions of traced values, the solver supplies the previous
 ``fsqz``/iteration counters and receives traced booleans, so a single compiled
 step serves both execution lanes.
 
@@ -110,7 +110,7 @@ class ForceResiduals:
     - ``fsqr/fsqz`` (``fsqr, fsqz``): ``r1*fnorm * sum(gc**2)`` over the
       evolved surfaces (``jsmax = ns-1 + medge``);
     - ``fsql`` (``fsql``): ``fnormL * sum(gcl**2)`` (all surfaces);
-    - ``fedge`` (``fedge``): ``r1*fnorm`` times the edge-row R/Z sums — only
+    - ``fedge`` (``fedge``): ``r1*fnorm`` times the edge-row R/Z sums, only
       meaningful when the projection kept the edge row (``include_edge``);
     - ``gcr2/gcz2/gcl2``: the raw sums of squares (solver diagnostics).
     """
@@ -255,7 +255,7 @@ def m1_constrained_to_physical(
 ) -> tuple[Array, Array, Array | None, Array | None]:
     """Undo the m=1 internal constraint on signed spectral coefficients.
 
-    VMEC2000: ``residue.f90`` — the evolved (internal) m=1 pairs are
+    VMEC2000: ``residue.f90``, the evolved (internal) m=1 pairs are
     ``rss_int = (rss + zcs)/2`` and ``zcs_int = (rss - zcs)/2`` (``lconm1``,
     cf. ``readin.f`` ``rbss = (rbs + zbc)/2``), so synthesis needs
 
@@ -312,14 +312,14 @@ def _set_m1_row(block: Array | None, row: Array) -> Array | None:
 def m1_residue_rotation(force: SpectralForce, *, lconm1: bool = True) -> SpectralForce:
     """Rotate the m=1 force pairs into the constrained basis (``constrain_m1``).
 
-    VMEC2000: ``residue.f90`` — before ``getfsq`` the m=1 rows of the paired
+    VMEC2000: ``residue.f90``, before ``getfsq`` the m=1 rows of the paired
     blocks are rotated with ``osqrt2 = 1/sqrt(2)``:
 
         ``gcr <- (gcr + gcz)/sqrt(2)``,  ``gcz <- (gcr - gcz)/sqrt(2)``
 
     for the symmetric pair ``(frss, fzcs)`` (3D) and the asymmetric pair
     ``(frsc, fzcc)`` (``lasym``).  The conditional zeroing of the constrained
-    component is separate — see :func:`zero_m1_z_force` /
+    component is separate, see :func:`zero_m1_z_force` /
     :func:`m1_zero_condition`.
     """
     if not bool(lconm1):
@@ -346,8 +346,8 @@ def zero_m1_z_force(force: SpectralForce, enabled: Array) -> SpectralForce:
 
     VMEC2000: ``residue.f90`` (``constrain_m1``: ``IF (fsqz < FThreshold .OR.
     iter2 < 2) gcz = 0``).  ``enabled`` is a traced scalar (bool or 0/1 float,
-    typically :func:`m1_zero_condition`), so no retracing occurs when the
-    condition flips.
+    typically :func:`m1_zero_condition`), or one value per ``n``, so no
+    retracing occurs when the condition flips.
     """
     updates: dict[str, Array] = {}
     for name in ("force_Z_cs", "force_Z_cc"):
@@ -362,13 +362,13 @@ def zero_m1_z_force(force: SpectralForce, enabled: Array) -> SpectralForce:
     return replace(force, **updates) if updates else force
 
 
-def hold_m1_family(state, source, modes: ModeTable, *, lasym: bool):
+def hold_m1_family(state, source, modes: ModeTable, *, lasym: bool, n0: bool = True):
     """``state`` with the m=1 constrained coordinate taken from ``source``.
 
     ``(Rss - Zcs)/2`` (lasym: ``(Rsc - Zcc)/2``, all n), whose force
     :func:`zero_m1_z_force` zeroes: the antisymmetric ``Z_sin`` part of each
-    ``(+n, -n)`` pair (lasym: the symmetric ``Z_cos`` part, and the
-    ``n = 0`` entry, which at finite mpol moves the surfaces too).
+    ``(+n, -n)`` pair (lasym: the symmetric ``Z_cos`` part, and, with ``n0``,
+    the ``n = 0`` entry, which at finite mpol moves the surfaces too).
     """
     m, n = np.asarray(modes.m, dtype=int), np.asarray(modes.n, dtype=int)
     index = {(a, b): k for k, (a, b) in enumerate(zip(m, n))}
@@ -382,15 +382,15 @@ def hold_m1_family(state, source, modes: ModeTable, *, lasym: bool):
     out = {"Z_sin": take(state.Z_sin, source.Z_sin, -1.0)} if pos.size else {}
     if lasym:
         z_cos = take(state.Z_cos, source.Z_cos, 1.0) if pos.size else jnp.asarray(state.Z_cos)
-        out["Z_cos"] = z_cos.at[:, index[(1, 0)]].set(jnp.asarray(source.Z_cos)[:, index[(1, 0)]])
+        out["Z_cos"] = z_cos.at[:, index[(1, 0)]].set(jnp.asarray((source if n0 else state).Z_cos)[:, index[(1, 0)]])
     return replace(state, **out) if out else state
 
 
 def m1_zero_condition(*, fsqz_previous: Array, iterations_since_restart: Array) -> Array:
     """Traced release condition for :func:`zero_m1_z_force` (``residue.f90``).
 
-    ``True`` (zero the constrained Z force) when ``iter2 < 2`` — counted since
-    the last restart — or the previous ``fsqz`` is below
+    ``True`` (zero the constrained Z force) when ``iter2 < 2``, counted since
+    the last restart, or the previous ``fsqz`` is below
     ``M1_FSQZ_RELEASE_THRESHOLD = 1e-6``.  Pure function of traced values; the
     caller keeps the values and decides scheduling.
     """
@@ -436,8 +436,8 @@ def scalxc_scale_force(
 ) -> SpectralForce:
     """Apply the odd-m ``1/sqrt(s)`` scaling to every force block.
 
-    VMEC2000: ``funct3d.f`` — ``gc = gc * scalxc`` right after ``tomnsps``,
-    making the scaling part of the definition of the reported residuals.
+    VMEC2000: ``funct3d.f``, ``gc = gc * scalxc`` right after ``tomnsps``,
+    which includes the scaling in the reported residuals.
     Uses :func:`vmex.core.transforms.odd_m_sqrt_s_scaling` (``profil3d.f``
     ``scalxc``). ``scaling`` may supply the corresponding global-table slice
     for a local radial segment.
@@ -467,7 +467,7 @@ def force_residuals(
     surfaces ``js <= jsmax = ns-1 + medge`` (``include_edge`` is VMEC's
     ``medge = 1``; see :func:`edge_force_condition`); ``fsql = fnormL *
     sum(gcl**2)`` over all surfaces.  ``fedge = r1*fnorm`` times the edge-row
-    R/Z sums (``residue.f90``) — nonzero only when the projection kept the
+    R/Z sums (``residue.f90``). Nonzero only when the projection kept the
     edge row (``tomnsps(include_edge=True)``).
 
     The norms come from
@@ -519,7 +519,7 @@ def scale_m1_preconditioner_rhs(
 ) -> SpectralForce:
     """m=1 force balance factors before the radial solve (``scale_m1``).
 
-    VMEC2000: ``residue.f90`` (``scale_m1_par``) — the constrained m=1 rows of
+    VMEC2000: ``residue.f90`` (``scale_m1_par``), the constrained m=1 rows of
     the R and Z systems are weighted with the odd-parity preconditioner
     diagonals so the pair converges at one rate:
 
@@ -589,23 +589,20 @@ def apply_radial_preconditioner(
     """Solve the R and Z radial tridiagonal systems against all force blocks.
 
     VMEC2000: ``scalfor.f`` applied to ``gcr`` (with the ``arm/ard/brm/brd/
-    crd`` matrices) and ``gcz`` (``azm/azd/bzm/bzd``); each parity family is
-    solved in one batched :func:`vmex.core.preconditioner.scalfor` call.
-    Lambda blocks pass through (see :func:`apply_lambda_preconditioner`).
+    crd`` matrices) and ``gcz`` (``azm/azd/bzm/bzd``); both families and all
+    parity channels are solved in one batched
+    :func:`vmex.core.preconditioner.scalfor` call.  Lambda blocks pass
+    through (see :func:`apply_lambda_preconditioner`).
     """
+    pairs = [p for p in zip(_R_BLOCKS, _Z_BLOCKS) if getattr(force, p[0]) is not None]
     updates: dict[str, Array] = {}
     safe = jnp.asarray(True)
-    for names, matrices in ((_R_BLOCKS, matrices_R), (_Z_BLOCKS, matrices_Z)):
-        present = [name for name in names if getattr(force, name) is not None]
-        if not present:
-            continue
-        stacked = jnp.stack([jnp.asarray(getattr(force, name)) for name in present], axis=-1)
-        solved, block_safe = scalfor(
-            stacked, matrices, jmax=jmax, return_safe=True
-        )
-        safe = safe & block_safe
-        for idx, name in enumerate(present):
-            updates[name] = solved[..., idx]
+    if pairs:
+        stacked = jnp.stack([jnp.stack([jnp.asarray(getattr(force, name)) for name in pair], axis=-1)
+                             for pair in pairs], axis=-1)
+        matrices = TridiagonalMatrices(*(jnp.stack(rz, axis=-1) for rz in zip(matrices_R, matrices_Z)))
+        solved, safe = scalfor(stacked, matrices, jmax=jmax, return_safe=True)
+        updates = {name: solved[..., k, i] for i, pair in enumerate(pairs) for k, name in enumerate(pair)}
     result = replace(force, **updates)
     return (result, safe) if return_safe else result
 
@@ -652,7 +649,7 @@ def preconditioned_residuals(
     :func:`apply_lambda_preconditioner`:
 
         ``fsqr1 = fnorm1 * sum(gcr**2)``,  ``fsqz1 = fnorm1 * sum(gcz**2)``
-        (all surfaces — the edge row is whatever the projection left there),
+        (all surfaces. The edge row is whatever the projection left there),
         ``fsql1 = hs * sum_{js>=2}(gcl**2)``.
 
     ``fnorm1`` is the spectral-state normalization from

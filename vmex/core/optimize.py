@@ -2,30 +2,30 @@
 
 Simsopt-style vocabulary for the QA/QH/QP/QI examples on the pure new core:
 
-- :class:`QuasisymmetryRatioResidual` — the two-term quasisymmetry ratio
+- :class:`QuasisymmetryRatioResidual`, the two-term quasisymmetry ratio
   residual of Landreman & Paul (simsopt convention), evaluated from the
   wout-engine field tables of a converged core state.
-- practical scalar targets — :func:`aspect_ratio`, :func:`mean_iota`,
+- practical scalar targets, :func:`aspect_ratio`, :func:`mean_iota`,
   :func:`edge_iota`, :func:`mirror_ratio`, :func:`volume`,
-  :func:`magnetic_well`, :func:`max_elongation` — each a pure function of
+  :func:`magnetic_well`, :func:`max_elongation`, each a pure function of
   ``(SpectralState, SolverRuntime)``.
-- :func:`quasi_isodynamic_residual` — the Goodman-style QI residual of
+- :func:`quasi_isodynamic_residual`, the Goodman-style QI residual of
   :mod:`vmex.core.qi`, re-exported here.
-- :func:`least_squares` — a thin :func:`scipy.optimize.least_squares` driver
+- :func:`least_squares`, a thin :func:`scipy.optimize.least_squares` driver
   over boundary Fourier dofs (:func:`pack_boundary`/:func:`unpack_boundary`),
   taking weighted ``(callable, target, weight)`` terms.
-- :func:`minimize` — the same residual definition scalarized as
+- :func:`minimize`, the same residual definition scalarized as
   ``0.5 * sum(residual**2)`` and minimized with L-BFGS-B, so one reverse
   implicit adjoint supplies the gradient without a dense residual Jacobian.
 
 Helicity conventions (as in simsopt)
 ------------------------------------
 The QS residual keeps the ``|B|`` spectrum aligned with the single helicity
-``chi = helicity_m * theta - helicity_n * nfp * phi`` — ``helicity_n`` is in
+``chi = helicity_m * theta - helicity_n * nfp * phi``. ``helicity_n`` is in
 units of ``nfp`` (the internal target mode number is ``nn = helicity_n * nfp``):
 
 - QA: ``(helicity_m, helicity_n) = (1, 0)``
-- QH: ``(1, -1)`` (i.e. ``chi = theta + nfp*phi``, the simsopt sign — the
+- QH: ``(1, -1)`` (i.e. ``chi = theta + nfp*phi``, the simsopt sign, the
   usual "``n = -nfp``" written in physical toroidal mode numbers)
 - QP: ``(0, 1)``
 
@@ -36,7 +36,7 @@ Gradient modes
 trial boundary is solved once through
 :func:`~vmex.core.implicit.solve_implicit` (a ``jax.custom_vjp`` around the
 host solver) and the exact residual Jacobian comes from *forward* implicit
-differentiation of the fixed point — one preconditioned GMRES per boundary
+differentiation of the fixed point, one preconditioned GMRES per boundary
 dof instead of one full equilibrium solve per dof (warm cost ~1.5 hot
 equilibrium solves independent of the dof count, vs one hot solve per dof
 for 2-point FD).  In implicit mode every objective term must be a traceable
@@ -78,7 +78,9 @@ from solvax import (
 )
 
 from .device import AUTO
-from .errors import AdjointSolveError, VmecConvergenceError
+from .errors import (
+    INPUT_ERROR_FLAG, WERROR_MESSAGES, AdjointSolveError, VmecConvergenceError, VmecInputError,
+)
 from .input import VmecInput
 from .multigrid import solve_multigrid
 from .solver import (
@@ -90,6 +92,8 @@ from .solver import (
     resolution_from_input,
 )
 from .stability import (
+    ballooning_growth_rate,
+    ballooning_residual,
     d_merc_state,
     glasser_d_r_state,
     glasser_stability_residual,
@@ -110,6 +114,8 @@ from .statephysics import (
     _as_1d,
     _field_chain,
     _full_surface_values,
+    _hard_max,
+    _hard_min,
     _half_grid,
     _interp_half_grid,
     _half_mesh_profiles,
@@ -179,6 +185,8 @@ __all__ = [
     "mercier_shear_state",
     "glasser_d_r_state",
     "glasser_stability_residual",
+    "ballooning_residual",
+    "ballooning_growth_rate",
     "trial_pressure_d_merc_state",
     "trial_pressure_glasser_d_r_state",
     "trial_pressure_mercier_stability_residual",
@@ -475,7 +483,7 @@ def solve_equilibrium(
     ``verbose=True`` prints the VMEC iteration table, including the current
     iteration count and force residuals.  ``raise_on_max_iterations=False``
     by default: during optimization a
-    NITER-exhausted trial state is still a usable (penalized) sample —
+    NITER-exhausted trial state is still a usable (penalized) sample.
     VMEC2000 behaves the same way.  Extra keywords go to
     :func:`vmex.core.multigrid.solve_multigrid`. ``forward_ftol`` and
     ``forward_max_iterations`` replace the input ladder's final tolerance and
@@ -490,6 +498,11 @@ def solve_equilibrium(
     state, the runtime at the final ``ns`` and the solve result; its
     ``wout`` attribute gives the VMEC2000 output tables in SI units.
     """
+    if inp.lfreeb:
+        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+            "solve_equilibrium builds a fixed-boundary optimisation equilibrium but the input "
+            "has LFREEB = T; use vmex.solve_free_boundary_multigrid (or the single-stage "
+            "free-boundary optimisation), or pass dataclasses.replace(inp, lfreeb=False)"))
     if forward_ftol is not None and "ftol_array" in solve_kwargs:
         raise ValueError("forward_ftol and ftol_array cannot both be supplied")
     if forward_max_iterations is not None and "niter_array" in solve_kwargs:
@@ -540,7 +553,7 @@ class QuasisymmetryRatioResidual:
 
     The evaluation consumes the parity-proven wout-engine tables
     (``bmnc/gmnc/bsub*/bsup*``, :mod:`vmex.core.nyquist`) of a
-    :class:`~vmex.core.wout.WoutData` — from
+    :class:`~vmex.core.wout.WoutData`, from
     :func:`~vmex.core.wout.wout_from_state` or any ``wout_*.nc``.
     """
 
@@ -683,7 +696,7 @@ class QuasisymmetryRatioResidual:
         Returns ``(r3d, s_half)`` with ``r3d`` shaped
         ``(ns - 1, ntheta1, nzeta)`` normalized so ``sum_angles r3d[i]**2``
         is the surface-averaged QS ratio ``<f^2>`` of half-mesh surface
-        ``i`` — same quantity as the wout-table :meth:`profile`, agreeing at
+        ``i``, same quantity as the wout-table :meth:`profile`, agreeing at
         discretization level, not bitwise.  Symmetric runs mirror VMEC's
         reduced poloidal grid; ``lasym`` runs use the stored full grid.
         """
@@ -754,9 +767,9 @@ class QuasisymmetryRatioResidual:
 
         The internal-grid analogue of :meth:`residuals` (wout tables): the
         pointwise weighted residual of :meth:`_pointwise_state` scaled by the
-        square roots of the surface coefficients — this is the residual
-        vector ``jac="implicit"`` optimizes, giving the least-squares driver
-        the full pointwise Gauss-Newton geometry.
+        square roots of the surface coefficients. This is the residual
+        vector ``jac="implicit"`` passes to the least-squares driver for the
+        full pointwise Gauss-Newton geometry.
         """
         r3d, s_half = self._pointwise_state(state, rt)
         c = self._surface_coefficients(s_half)
@@ -926,19 +939,20 @@ def mirror_ratio(state: SpectralState, rt: SolverRuntime, *, s_index: int = -1) 
     Note the convention: this is the ``|B|`` *modulation depth* on a surface, the
     standard QI optimization knob, not ``R_m = Bmax / Bmin``.  The two are
     related by ``R_m = (1 + m) / (1 - m)``.  The open-mirror lane reports
-    ``R_m`` proper — ``R_m,axis`` per well and ``R_m,LCFS`` separately — through
+    ``R_m`` proper (``R_m,axis`` per well and ``R_m,LCFS`` separately) through
     :mod:`vmex.mirror.metrics`.
 
     ``|B|`` is evaluated on the solver's internal angular grid from the
     half-mesh field state (``|B|^2 = 2 (bsq - p)``, ``bcovar.f``); ``s_index``
-    selects the half-mesh surface (default: outermost).  Hard max/min — smooth
-    almost everywhere, adequate for finite-difference least squares.
+    selects the half-mesh surface (default: outermost).  Hard max/min, smooth
+    almost everywhere; at an exact tie the derivative is one valid subgradient
+    (:func:`~vmex.core.statephysics._hard_max`).
     """
     _, _, _, fields, _ = _field_chain(state, rt)
     bsq = jnp.asarray(fields.total_pressure) - jnp.asarray(fields.pressure)[:, None, None]
     bmag = jnp.sqrt(jnp.maximum(2.0 * bsq[s_index],
                                 jnp.asarray(jnp.finfo(bsq.dtype).tiny, dtype=bsq.dtype)))
-    bmax, bmin = jnp.max(bmag), jnp.min(bmag)
+    bmax, bmin = _hard_max(bmag), _hard_min(bmag)
     return (bmax - bmin) / (bmax + bmin)
 
 
@@ -975,7 +989,7 @@ def d_merc(eq) -> jnp.ndarray:
 
     Positive interior values indicate Mercier stability.  Evaluated through
     the parity-proven wout engine (:func:`vmex.core.nyquist.mercier_and_jxb`
-    via :func:`~vmex.core.wout.wout_from_state`) — host NumPy, so this
+    via :func:`~vmex.core.wout.wout_from_state`), host NumPy, so this
     objective is finite-difference-only (not jit/AD transparent; the first
     two surfaces and the edge carry the usual near-axis noise, so practical
     targets should penalize e.g. ``min(DMerc[2:-1], 0)``).  Accepts an
@@ -992,7 +1006,7 @@ def l_grad_b(eq, *, s_index: int = -1, ntheta: int = 24, nphi: int = 24) -> Arra
     """Magnetic-gradient scale length ``min L_grad_B`` on one half-mesh surface.
 
     ``L_grad_B = ``|B|`` sqrt(2 / (grad B : grad B))`` (squared Frobenius norm of
-    the Cartesian field-gradient tensor) — the Kappel/Landreman
+    the Cartesian field-gradient tensor), the Kappel/Landreman
     coil-complexity / compactness proxy.  Evaluated from the wout tables of
     the converged state (``bsupumnc/bsupvmnc`` Nyquist spectra, spectral
     angular derivatives of ``rmnc/zmns``, native half/full-mesh radial finite
@@ -1026,7 +1040,7 @@ def l_grad_b(eq, *, s_index: int = -1, ntheta: int = 24, nphi: int = 24) -> Arra
         ns=int(wout.ns), nfp=int(wout.nfp),
         s_index=s_index, ntheta=ntheta, nphi=nphi,
     )
-    return jnp.min(grid)
+    return _hard_min(grid)
 
 
 def l_grad_b_state(
@@ -1049,8 +1063,9 @@ def l_grad_b_state(
     objective term under ``jac="implicit"``.
 
     ``softmin_k`` selects the reduction: ``None`` (default) is the hard
-    ``min`` — exact, differentiable almost everywhere, but its gradient
-    jumps when the minimizing gridpoint switches.  A float ``k`` [1/m]
+    ``min``, exact, differentiable almost everywhere, but its gradient
+    jumps when the minimizing gridpoint switches (at an exact tie it is one
+    valid subgradient, :func:`~vmex.core.statephysics._hard_max`).  A float ``k`` [1/m]
     returns the smooth soft minimum ``-logsumexp(-k * L) / k``, a lower
     bound on the hard minimum within ``log(ntheta * nphi) / k`` (about
     ``6.4 / k`` m at the default 24x24 grid; ``k = 50`` biases a ~1 m scale
@@ -1059,7 +1074,7 @@ def l_grad_b_state(
     tables = _lgradb_state_tables(state, rt)
     grid = _lgradb_grid(s_index=s_index, ntheta=ntheta, nphi=nphi, **tables)
     if softmin_k is None:
-        return jnp.min(grid)
+        return _hard_min(grid)
     k = jnp.asarray(float(softmin_k), dtype=grid.dtype)
     return -jax.scipy.special.logsumexp(-k * grid) / k
 
@@ -1086,8 +1101,8 @@ def _dof_modes(inp: VmecInput, max_mode: int) -> list[tuple[int, int]]:
     """Canonical (m, n) list for the boundary dofs at ``max_mode``.
 
     ``m = 0`` keeps only ``n >= 1`` (negative-``n`` m=0 cosine modes are
-    redundant, the m=0 sine modes are their sign flips, and ``RBC(0, 0)`` —
-    the major radius — is held fixed to remove the trivial scale direction,
+    redundant, the m=0 sine modes are their sign flips, and ``RBC(0, 0)`` (the major radius)
+    stays fixed to remove the trivial scale direction,
     exactly like the simsopt QS examples fix the major radius).
     """
     m_max = min(int(max_mode), int(inp.mpol) - 1)
@@ -1109,7 +1124,7 @@ _BOUNDARY_FAMILIES = ("rbc", "zbs", "rbs", "zbc")
 def _n_boundary_families(inp: VmecInput) -> int:
     """Packed boundary Fourier families: 2 (``rbc``/``zbs``) for a
     stellarator-symmetric boundary, 4 (``rbc``/``zbs``/``rbs``/``zbc``) when
-    ``inp.lasym`` — the non-stellarator-symmetric families of up-down-asymmetric
+    ``inp.lasym``, the non-stellarator-symmetric families of up-down-asymmetric
     tokamaks and reconstruction.
     """
     return 4 if bool(inp.lasym) else 2
@@ -1141,7 +1156,7 @@ def pack_boundary(
     (fixed major radius) and appended when ``vary_major_radius=True``. For a
     stellarator-symmetric boundary the layout is
     ``[rbc..., zbs...]``; for ``lasym`` the non-symmetric families are appended
-    as ``[rbc..., zbs..., rbs..., zbc...]`` (four families — the same
+    as ``[rbc..., zbs..., rbs..., zbc...]`` (four families, the same
     ``m = 0 / RBC(0,0)`` fixing convention applies to every family, so the
     rigid vertical shift ``ZBC(0,0)`` and the identically-zero ``RBS(0,0)`` are
     excluded too).
@@ -1161,8 +1176,7 @@ def boundary_arrays_from_x(
 ) -> tuple[Array, ...]:
     """Traceable boundary coefficient arrays reconstructed from ``x``.
 
-    The default returns ``(rbc, zbs)``; an asymmetric input additionally
-    returns ``(rbs, zbc)``. ``vary_major_radius=True`` appends ``RBC(0,0)``
+    The default returns ``(rbc, zbs)``; an asymmetric input returns ``(rbs, zbc)``. ``vary_major_radius=True`` appends ``RBC(0,0)``
     to the decision vector without introducing the identically-zero
     ``ZBS(0,0)`` direction.
     """
@@ -1269,11 +1283,11 @@ def _current_dof_setup(inp: VmecInput, current_dofs: int | None) -> tuple[int, f
     its profile by the edge integral; freeing every ordinate as well as
     ``CURTOR`` would add an exact scale-null direction.
     ``current_scale`` is the maximum selected coefficient magnitude frozen
-    from the seed input (VMEC normalizes the profile by its edge integral, so
-    magnitude over the selected block — ampere-scale for the
-    Zenodo/self_consistent_bootstrap decks, O(1) for shape-normalized decks —
-    is the right trust-region unit; the
-    spec's ``|curtor|`` is the fallback when the seed AC block is all zero).
+    from the seed input. VMEC normalizes the profile by its edge integral,
+    so the magnitude over the selected block sets the trust-region unit.
+    This is ampere-scale for the Zenodo/self_consistent_bootstrap decks and
+    O(1) for shape-normalized decks. The spec's ``|curtor|`` is the fallback
+    when the seed AC block is all zero.
     """
     if not current_dofs:
         return 0, 1.0
@@ -1372,7 +1386,7 @@ def _ess_scale(
 ) -> np.ndarray:
     """Exponential Spectral Scaling (ESS) trust-region weights per dof.
 
-    ``x_scale[i] = exp(-alpha * max(|m_i|, |n_i|)) / exp(-alpha)`` — higher
+    ``x_scale[i] = exp(-alpha * max(|m_i|, |n_i|)) / exp(-alpha)``, higher
     (m, n) boundary harmonics get proportionally smaller trust-region steps,
     which stabilizes staged ``max_mode`` continuation from crude seeds.
     Passed to scipy as ``x_scale`` (the ``use_ess``/``ess_alpha`` options).
@@ -1955,7 +1969,7 @@ def least_squares(
     objectives are just successive calls, each seeded with the previous
     call's ``result.input``.
 
-    ``current_dofs = k`` additionally frees the current profile: the first
+    ``current_dofs = k`` frees the current profile: the first
     ``k`` ``AC`` coefficients, or the first ``k`` ``AC_AUX_F`` values for a
     spline profile, plus ``CURTOR``.  For an ``n``-knot spline, use
     ``current_dofs=n-1``: the remaining fixed ordinate removes the profile's
@@ -1990,7 +2004,7 @@ def least_squares(
     instead of one full equilibrium solve per dof.  Every term must be
     traceable in ``(state, runtime)`` (vector terms expose
     ``residuals_state``; wout-engine terms like :func:`d_merc` /
-    :func:`l_grad_b` / the Boozer QI residual need ``jac=None`` — use the
+    :func:`l_grad_b` / the Boozer QI residual need ``jac=None``, use the
     traceable :func:`mercier_stability_residual` / :func:`l_grad_b_state`
     instead).  Symmetric and ``lasym`` boundaries are both supported.
     The knobs below are inert for ``jac=None``.
@@ -2008,10 +2022,10 @@ def least_squares(
     (default) uses one matrix-free reverse solve for a scalar residual and
     the ``"block"`` path otherwise.  ``"reverse"`` requests one reverse
     solve per residual row.  ``"block"`` amortizes one block-tridiagonal
-    factorization of the *raw* force Jacobian — whose radial coupling is
+    factorization of the *raw* force Jacobian. Whose radial coupling is
     exactly nearest-neighbor, so ns dense ``(3*mn, 3*mn)`` blocks assembled
     by chunked three-surface VJPs capture it completely at a cost independent
-    of the dof count — then backsolves every dof right-hand side
+    of the dof count, then backsolves every dof right-hand side
     (:func:`solvax.block_thomas_factor` / :func:`solvax.block_thomas_solve`)
     and certifies each column with a warm-started GMRES pass against the
     preconditioned system (same ``adjoint_tol`` and configured iteration
@@ -2040,8 +2054,8 @@ def least_squares(
     exactly the columns the implicit Jacobian already solves, so the
     linearization is stashed at each ``jac(x_ref)`` call for free.
     ``"state"`` is the plain hot restart; ``None`` disables warm starting.
-    All three converge to the same fixed points — only the inner iteration
-    count changes — and a missing or mismatched seed falls back through the
+    All three converge to the same fixed points, only the inner iteration
+    count changes, and a missing or mismatched seed falls back through the
     perturbation -> state -> cold ladder. ``hot_restart=False`` forces
     ``warm_start=None``.
 
@@ -2216,11 +2230,11 @@ def _traceable_term(fun: Callable) -> Callable:
 
     Terms exposing ``residuals_state`` (:class:`QuasisymmetryRatioResidual`
     instances or their bound ``J``/``residuals`` methods) contribute their
-    full traceable pointwise residual vector — same least-squares cost as
+    full traceable pointwise residual vector, same least-squares cost as
     the finite-difference stacked residuals (internal-grid sampling instead
     of the 63x64 wout grid), same Gauss-Newton geometry.
     Two-positional-argument callables (the scalar targets) are used as-is.
-    Anything else (wout-table objectives — host NumPy) is rejected with a
+    Anything else (wout-table objectives. Host NumPy) is rejected with a
     pointer to ``jac=None``.
     """
     owner = getattr(fun, "__self__", fun)
@@ -2242,7 +2256,7 @@ def _traceable_scalar_loss(fun: Callable) -> Callable:
 
     The ``loss=`` lane honors the passed callable literally: a bound scalar
     method such as ``QuasisymmetryRatioResidual.total_state`` is used exactly
-    as given, never swapped for its owner's vector ``residuals_state`` — that
+    as given, never swapped for its owner's vector ``residuals_state``, that
     substitution belongs to the objective-tuple lane of
     :func:`_traceable_term`, where residual rows are the desired shape.
     """
@@ -2307,7 +2321,7 @@ def _problem_callable_token(fun: Callable) -> tuple:
     Bound methods are minted fresh on every attribute access, so their own
     ``id`` never repeats across constructions; token the OWNER instance
     instead (the cached closures hold the owner via the wrapped term, so the
-    id stays valid).  Plain callables are tokened — and kept alive — by
+    id stays valid).  Plain callables are tokened (and kept alive) by
     identity.  Limitation (documented on the public factories): equal-content
     but distinct callables (fresh lambdas per construction) lawfully miss,
     and owners are assumed frozen after construction, matching the repo-wide
@@ -2396,7 +2410,7 @@ def _least_squares_implicit(
 
     ``fun`` maps the dof vector through the traceable boundary update ->
     :func:`~vmex.core.implicit.solve_implicit` (host solver behind
-    ``pure_callback``, warm-started per ``warm_start`` — see
+    ``pure_callback``, warm-started per ``warm_start``, see
     :func:`least_squares`) ->
     :func:`~vmex.core.implicit.runtime_from_params` -> the stacked
     objective rows: one warm host solve per trial ``x``.  ``jac`` computes
@@ -2419,7 +2433,7 @@ def _least_squares_implicit(
     problem's jitted residual/Jacobian callables (``_PROBLEM_JIT_CACHE``,
     bounded at 8).  User term/loss callables are keyed by IDENTITY (bound
     methods by their owner instance): pass the same callable objects to hit
-    the cache — freshly minted lambdas per construction lawfully rebuild —
+    the cache (freshly minted lambdas per construction lawfully rebuild)
     and treat term owners as frozen after construction, matching the
     repo-wide frozen-input convention.
     """
@@ -2683,7 +2697,7 @@ def _least_squares_implicit(
         ``value = base * (1 + d)**2`` with ``d`` the scaled distance from
         the seed and its exact derivative as the gradient, so a scalar line
         search always sees a consistent, smooth, bounded (value, slope)
-        pair at rejected trials — never a stale gradient from a different
+        pair at rejected trials, never a stale gradient from a different
         point.  A non-finite or malformed ``x`` gets the flat 1e12 /
         zero-gradient fallback.
         """
@@ -2917,8 +2931,8 @@ def _least_squares_implicit(
         """Exact residual Jacobian by *forward* implicit differentiation.
 
         One batched preconditioned GMRES per boundary dof (see
-        ``_jac_parts``) — far below one forward solve per dof (finite
-        differences) — while exposing the *full* pointwise Gauss-Newton
+        ``_jac_parts``), far below one forward solve per dof (finite
+        differences), while exposing the *full* pointwise Gauss-Newton
         geometry to scipy.  Columns are mathematically independent, so the
         result is identical across chunk sizes to float64 round-off.
         Also returns the per-dof state responses ``dz_j`` (leading axis
@@ -2965,8 +2979,8 @@ def _least_squares_implicit(
     def jacobian_rows_block(x: jnp.ndarray, state, data, bands=None, columns=None):
         """``jacobian_rows`` via one block-tridiagonal factorization (R25.2).
 
-        Same Jacobian as the default path to ``cfg.adjoint_tol`` (the GMRES
-        corrector runs against the identical preconditioned system) at a
+        Same Jacobian as the default path to ``cfg.jacobian_adjoint_tol``
+        (the GMRES corrector runs against the identical preconditioned system) at a
         cost that does not grow with the boundary-dof count.  Returns the
         certified per-dof responses ``dz_j`` alongside the rows (the R25.4
         perturbation warm-start linearization, same contract as
@@ -3185,13 +3199,21 @@ def _least_squares_implicit(
                 np.asarray(x, dtype=float), x0):
             holder["seed_certified"] = certified_trial(x)
             if not holder["seed_certified"]:
+                refined = imp._LAST_REFINED.get(cfg)
+                anchor = imp._SOLVE_STATS.get(cfg, {}).get("anchor_residual")
+                missed = refined is not None and refined[2] and anchor is not None
                 raise VmecConvergenceError(
                     "the optimizer's starting point has no certified "
-                    "equilibrium; it would be scored as the failed-solve "
-                    "penalty (cost ~5e11, zero gradient) and the stage would "
-                    "stop there",
-                    hint="re-seed the stage from a converged boundary, or "
-                         "raise forward_max_iterations / lower the resolution")
+                    "equilibrium"
+                    + (f": the solve converged, but its fixed-point anchor "
+                       f"ends at |F| = {anchor:.1e}, above refine_tol = "
+                       f"{cfg.refine_tol:.1e}" if missed else "")
+                    + "; it would be scored as the failed-solve penalty (cost "
+                    "~5e11, zero gradient) and the stage would stop there",
+                    hint=("pass refine_tol above that residual (numpy.inf "
+                          "differentiates the solved state unrefined)" if missed
+                          else "re-seed the stage from a converged boundary, or "
+                          "raise forward_max_iterations / lower the resolution"))
         holder["nres"] = residual.size
         return residual
 

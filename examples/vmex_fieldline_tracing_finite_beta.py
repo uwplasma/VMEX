@@ -74,6 +74,7 @@ inp = vj.VmecInput.from_file(DATA / "input.LandremanPaul2021_QA_beta0p5_bootstra
 inp = replace(inp, ns_array=np.array([31 if ci_smoke else 51]),
               ftol_array=np.array([1e-10 if ci_smoke else 1e-14]),
               niter_array=np.array([8000]))
+print(f"Running the equilibrium solve on {jax.default_backend()}")
 equilibrium = opt.solve_equilibrium(inp, verbose=True)
 coils = Coils.from_json(str(DATA / "ESSOS_biot_savart_LandremanPaulQA_beta0p5_bootstrap.json"))
 # A SIMSOPT coil JSON can be used without changing virtual casing or tracing:
@@ -127,6 +128,7 @@ print(f"Near-LCFS plasma-field fraction: median = {100 * float(jnp.median(plasma
 del interface, precision, B_surface, Bmag_surface, Bn_over_B
 jax.clear_caches()  # the equilibrium and on-surface diagnostic are not evaluated again
 escape = None
+print("Tracing the field lines")
 vmex_inside = trace_field_lines(equilibrium.field_in_flux_coordinates(), flux_seeds,
     toroidal_turns=N_TOROIDAL_TURNS, samples=N_SAMPLES, tolerance=TRACE_TOLERANCE,
     progress=TRACE_PROGRESS, label="VMEX total field inside")
@@ -136,9 +138,11 @@ classifier_surface = surfacerzfourier_from_boundary(
 classifier = SurfaceClassifier(
     classifier_surface, h=0.08, padding=MAX_SURFACE_DISTANCE + 0.03)
 escape = LevelsetStoppingCriterion(classifier, maximum_distance=MAX_SURFACE_DISTANCE)
+print("Tracing the field lines")
 coil_trace = trace_field_lines(biot_savart, xyz_seeds, length=TRACE_LENGTH,
     samples=N_SAMPLES, tolerance=TRACE_TOLERANCE, stopping_criteria=escape,
     progress=TRACE_PROGRESS, label="ESSOS coil-only field from the same seed line")
+print("Tracing the field lines")
 vmex_outside = trace_field_lines(exterior, outside_xyz, length=OUTSIDE_TRACE_LENGTH,
     samples=N_SAMPLES, tolerance=OUTSIDE_TOLERANCE, stopping_criteria=escape,
     progress=TRACE_PROGRESS, label="VMEX coil + virtual-casing field outside")

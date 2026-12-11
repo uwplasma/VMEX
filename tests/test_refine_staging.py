@@ -19,19 +19,53 @@ no repeated full solves):
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import logging
 import types
 from pathlib import Path
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from vmex.core import implicit as im
 from vmex.core.errors import VmecError
 from vmex.core.input import VmecInput
 
 DATA = Path(__file__).resolve().parents[1] / "examples" / "data"
+
+
+@contextlib.contextmanager
+def _compiled_names():
+    """Collect the names of the programs XLA compiles inside the block.
+
+    The record covers the block alone. Warm caches from earlier tests in the
+    worker, an evicted dispatch-cache entry, or a ``jax.clear_caches()``
+    outside the block cannot change it.
+    """
+    names: list[str] = []
+
+    class _Recorder(logging.Handler):
+        def emit(self, record):
+            message = record.getMessage()
+            if message.startswith("Compiling "):
+                name = message.split()[1]
+                names.append(name.removeprefix("jit(").removesuffix(")"))
+
+    logger, handler = logging.getLogger("jax"), _Recorder(logging.WARNING)
+    level, propagate = logger.level, logger.propagate
+    logger.addHandler(handler)
+    logger.setLevel(logging.WARNING)
+    logger.propagate = False
+    try:
+        with jax.log_compiles(True):
+            yield names
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+        logger.propagate = propagate
 
 
 def _small_solovev_setup():
@@ -205,18 +239,28 @@ def test_step_without_krylov_progress_ends_refinement(monkeypatch) -> None:
         return z_new, fz, im._tree_norm(fz), linear
 
     monkeypatch.setattr(im, "_refine_step", without_progress)
-    lanes = (im._refine_step_core, im._preconditioned_residual_lane)
+    real_residual, residual_calls = im._preconditioned_residual_lane, []
+
+    def counted_residual(*args, **kwargs):
+        residual_calls.append(1)
+        return real_residual(*args, **kwargs)
+
+    monkeypatch.setattr(im, "_preconditioned_residual_lane", counted_residual)
+    lanes = ("_refine_step_core", "_preconditioned_residual_lane")
     steps = lambda: im._SOLVE_STATS.get(cfg, {}).get("refinement_steps", 0)  # noqa: E731
     start = steps()
     monkeypatch.setattr(im, "_REFINE_MIN_PROGRESS", 0.0)
     refined = im._refined_state(cfg, p0, state, mask)
+    # Both staged programs ran: the step counter counts _refine_step_core calls.
     assert steps() - start == 1
-    compiled = [lane._cache_size() for lane in lanes]
-    assert min(compiled) >= 1  # both staged programs ran
+    assert residual_calls
     monkeypatch.setattr(im, "_REFINE_MIN_PROGRESS", default)
-    again = im._refined_state(cfg, p0, refined, mask)
+    # Counted inside this window only, so warm or cleared caches left by
+    # other tests in the worker cannot change the result.
+    with _compiled_names() as compiled:
+        again = im._refined_state(cfg, p0, refined, mask)
     assert steps() - start == 1 + im._REFINE_MAX_STEPS
-    assert [lane._cache_size() for lane in lanes] == compiled
+    assert [name for name in compiled if name in lanes] == []
     for result in (refined, again):
         for result_leaf, state_leaf in zip(jax.tree.leaves(result), jax.tree.leaves(state)):
             np.testing.assert_array_equal(np.asarray(result_leaf), np.asarray(state_leaf))
@@ -582,6 +626,23 @@ def test_anchor_that_misses_refine_tol_gives_nan_tangents(monkeypatch) -> None:
         assert all(np.all(np.isnan(np.asarray(leaf))) for leaf in jax.tree.leaves(pulled))
     finally:
         im._SOLVE_STATS.pop(cfg, None)
+
+
+def test_refused_start_names_the_anchor_residual(monkeypatch) -> None:
+    """An optimizer start whose anchor misses ``refine_tol`` is refused by name.
+
+    Same zeroed refinement budgets as above: the solve converges, the anchor
+    stays above ``refine_tol``, and the error states both numbers.
+    """
+    from vmex.core import optimize as opt
+    from vmex.core.errors import VmecConvergenceError
+
+    for name in ("_REFINE_BLOCK_MAX_STEPS", "_REFINE_MAX_STEPS", "_REFINE_RESTARTS"):
+        monkeypatch.setattr(im, name, 0)
+    inp, _, _ = _small_solovev_setup()
+    problem = opt.VmecProblem.from_tuples(inp, [(opt.aspect_ratio, 3.0, 1.0)], max_mode=1)
+    with pytest.raises(VmecConvergenceError, match=r"\|F\| = .* above refine_tol"):
+        problem.value_and_grad(problem.x0)
 
 
 def test_certified_anchor_gradient_is_the_plain_adjoint(monkeypatch) -> None:

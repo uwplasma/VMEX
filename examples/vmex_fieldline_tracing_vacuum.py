@@ -48,6 +48,7 @@ inp = replace(inp, phiedge=-0.025,
               ns_array=np.array([25 if os.environ.get("VMEX_EXAMPLES_CI") == "1" else 51]),
               ftol_array=np.array([1e-10 if os.environ.get("VMEX_EXAMPLES_CI") == "1" else 1e-14]),
               niter_array=np.array([8000]))
+print(f"Running the equilibrium solve on {jax.default_backend()}")
 equilibrium = opt.solve_equilibrium(inp, verbose=True)
 coils = Coils.from_json(str(DATA / "ESSOS_biot_savart_LandremanPaulQA.json"))
 # A SIMSOPT coil JSON can be used without changing the field/tracing code:
@@ -96,9 +97,11 @@ print(f"Boundary field alignment = {float(alignment):.6f}; the Poincare comparis
 vmex_inside = trace_field_lines(equilibrium.field_in_flux_coordinates(), flux_seeds,
     toroidal_turns=N_TOROIDAL_TURNS, samples=N_SAMPLES, tolerance=TRACE_TOLERANCE,
     progress=TRACE_PROGRESS, label="VMEX interior field")
+print("Tracing the field lines")
 coil_trace = trace_field_lines(biot_savart, xyz_seeds, length=TRACE_LENGTH,
     samples=N_SAMPLES, tolerance=TRACE_TOLERANCE, stopping_criteria=escape,
     progress=TRACE_PROGRESS, label="ESSOS coil field from the same seed line")
+print("Tracing the field lines")
 vmex_outside = trace_field_lines(exterior, outside_xyz, length=TRACE_LENGTH,
     samples=N_SAMPLES, tolerance=TRACE_TOLERANCE, stopping_criteria=escape,
     progress=TRACE_PROGRESS, label="VMEX exterior API outside the LCFS")

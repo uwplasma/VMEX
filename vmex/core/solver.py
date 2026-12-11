@@ -8,20 +8,20 @@ evaluation (:func:`evaluate_forces`) and the damped Richardson iteration
 
 VMEC2000 counterparts
 ---------------------
-- ``Sources/General/funct3d.f`` — one force evaluation: odd-m internal
+- ``Sources/General/funct3d.f``, one force evaluation: odd-m internal
   synthesis (``totzsps``), constraint baselines ``rcon0/zcon0``, Jacobian
   (early exit on sign change), ``bcovar`` (with the ``ns4 = 25``-iteration
   refresh of the preconditioner / force norms / ``tcon``), constraint force
   (``alias``), MHD forces, ``tomnsps``, ``gc = gc*scalxc`` and ``residue``:
   :func:`evaluate_forces`.
-- ``Sources/TimeStep/evolve.f`` — damping window + momentum update (via
+- ``Sources/TimeStep/evolve.f``, damping window + momentum update (via
   :mod:`vmex.core.step`) and ``TimeStepControl`` (store/restore of the
   best state, residual-growth back-off ``irst = 3``): the iteration body.
-- ``Sources/TimeStep/eqsolve.f`` — the outer force-iteration loop: axis
+- ``Sources/TimeStep/eqsolve.f``, the outer force-iteration loop: axis
   re-guess after a first bad Jacobian (``ijacob == 0``), time-step resets at
   ``ijacob = 25/50``, abort at ``ijacob >= 75`` (``jac75_flag``), convergence
   when ``fsqr, fsqz, fsql <= ftolv`` simultaneously: :func:`solve`.
-- ``Sources/TimeStep/restart.f`` — state restore semantics (zero velocity,
+- ``Sources/TimeStep/restart.f``, state restore semantics (zero velocity,
   ``delt`` rescaling) via :mod:`vmex.core.step`.
 
 Execution lanes (§5.3)
@@ -47,12 +47,12 @@ Array-valued run data
 are pytree data; the hashable configuration
 (:class:`~vmex.core.fourier.Resolution`,
 ``gamma/tcon0/max_iterations/jmax``) is pytree meta;
-the NumPy mode/trig/weight/gather tables — consumed with ``np.*``/fancy
-indexing at trace time — are derived from the meta resolution through the
+the NumPy mode/trig/weight/gather tables (consumed with ``np.*``/fancy
+indexing at trace time) are derived from the meta resolution through the
 cached :func:`_static_tables` and never enter the pytree.  Consequence: two
 different runtimes with equal structure (e.g. different boundary values at
 one resolution, hot restarts, multigrid re-runs) share one XLA executable
-per lane.  :func:`solve` additionally accepts ``initial_state`` (hot
+per lane.  :func:`solve` accepts ``initial_state`` (hot
 restart), and the stage machinery is factored into :func:`_solve_stage`/
 :func:`_finalize` for reuse by :func:`vmex.core.multigrid.solve_multigrid`.
 """
@@ -113,13 +113,15 @@ _harden_compilation_cache()
 import jax.numpy as jnp
 from jax import lax
 
+from .._compat import _linearize_with_gpu_workaround
 from .aot import aot_lane, compile_lane, release as aot_release
 from .device import (
     AUTO,
-    GPU_MAX_SPECTRAL_MODES,
+    FFT_SYNTHESIS_MODES,
     _placement_device,
     _put_numeric_leaves,
     commit_to_single_device,
+    cpu_if_gpu_full,
     device_context,
     placement_neutral,
 )
@@ -127,7 +129,7 @@ from .errors import (
     AXIS_REGUESS_FLAG, BAD_JACOBIAN_FLAG, JAC75_FLAG, MISC_ERROR_FLAG, MORE_ITER_FLAG,
     NONFINITE_FLAG, NORM_TERM_FLAG, SUCCESSFUL_TERM_FLAG,
     VmecConvergenceError, VmecJacobianError, VmecNumericalError,
-    WERROR_MESSAGES,
+    WERROR_MESSAGES, caller_level, notice_compile_fallback,
 )
 from .fields import (
     constraint_scaling, energies_and_force_norms,
@@ -182,7 +184,7 @@ Array = Any
 #: bcovar.f ``ns4``: preconditioner / force-norm / tcon refresh cadence.
 NS4 = 25
 
-#: Number of iterations per jitted CLI-lane scan block (§5.3).
+#: Loop trips per jitted CLI-lane scan block (§5.3); a restart iteration takes two.
 BLOCK_SIZE = 10
 
 #: Trajectory buffer columns:
@@ -342,6 +344,7 @@ class _LoopCarry:
     done: Array; ier: Array
     trajectory: Array
     newton: Any = None  # (built, block-Thomas factors) of the 2D Newton step
+    pending: Any = None  # a restart's re-evaluation is due on the next trip
 
 
 for _cls in (
@@ -358,8 +361,8 @@ for _cls in (
 def _static_tables(resolution: Resolution):
     """Cached trace-time-static tables derived from a :class:`Resolution`.
 
-    Returns ``(modes, trig, weights, gather_m, gather_n, cos_w, sin_w)`` —
-    all host NumPy objects consumed *at trace time* (fancy-index tables,
+    Returns ``(modes, trig, weights, gather_m, gather_n, cos_w, sin_w)``.
+    These are the host NumPy objects consumed *at trace time* (fancy-index tables,
     trig-table matmuls inside :mod:`vmex.core.transforms`, angular
     weights).  The lru_cache guarantees that two runtimes built from the same
     ``Resolution`` share the *identical* table objects, so the runtime pytree
@@ -383,9 +386,9 @@ class SolverRuntime:
     (:func:`_while_lane` / :func:`_block_lane`):
 
     - **data fields** (traced): the :class:`RunSetup` arrays (profiles,
-      radial grids, boundary, initial state — everything that changes with
+      radial grids, boundary, initial state, everything that changes with
       boundary values), the fixed-boundary constraint baselines
-      ``rcon0/zcon0`` (``funct3d.f`` — constant per run because the edge
+      ``rcon0/zcon0`` (``funct3d.f``, constant per run because the edge
       spectral row never evolves, but boundary-value dependent), and the
       ``ftol`` scalar (read inside the trace only in exact comparisons, so
       ladder/scan runs differing only in tolerance share one executable);
@@ -395,8 +398,8 @@ class SolverRuntime:
       buffer; the rest are loop-control constants).  ``max_iterations`` is
       data, so a restart budget below the deck's ``NITER`` reuses the lanes.
 
-    The host loop-driver scalars — initial ``DELT`` and the ``NSTEP`` print
-    cadence — deliberately do NOT live here: they are never read inside a
+    The host loop-driver scalars, initial ``DELT`` and the ``NSTEP`` print
+    cadence. Deliberately do NOT live here: they are never read inside a
     traced lane and as static meta they forced a full lane recompile for a
     changed print cadence or initial time step.  They travel through the
     :func:`_run_loop`/:func:`_initial_carry` call signatures instead
@@ -420,6 +423,7 @@ class SolverRuntime:
     lforbal: bool = False               # tomnsp_mod.f m=1,n=0 force replacement
     lmove_axis: bool = True             # funct3d.f first-force irst=4 path
     hold_m1: bool = False               # never release the m=1 constrained Z (HOLD_M1)
+    release_m1_n0: bool = False         # ... except the lasym n = 0 entry (free boundary; lfreeb implies it)
 
     # -- free-boundary seam (core/freeboundary.py; funct3d.f/forces.f) ------
     # lfreeb=True selects the vacuum-coupled lane: the edge row is evolved
@@ -440,6 +444,7 @@ class SolverRuntime:
     # fsqr+fsqz+fsql < threshold).  Static meta: the branch is only traced when
     # present, so a NONE run never compiles the GMRES/HVP graph.
     prec2d: Any = None
+    newton_platform: str | None = None
     #: trajectory buffer rows (static); 0 means ``max_iterations``.
     trajectory_rows: int = 0
     #: floor of the m = 0 lambda radial preconditioner
@@ -487,8 +492,8 @@ class SolverRuntime:
 
 _register(SolverRuntime, meta=(
     "resolution", "gamma", "tcon0",
-    "jmax", "lforbal", "lmove_axis", "hold_m1",
-    "lfreeb", "prec2d", "trajectory_rows", "lambda_m0_floor",
+    "jmax", "lforbal", "lmove_axis", "hold_m1", "release_m1_n0",
+    "lfreeb", "prec2d", "newton_platform", "trajectory_rows", "lambda_m0_floor",
 ))
 
 
@@ -585,11 +590,33 @@ def resolution_from_input(inp: VmecInput, *, ns: int | None = None) -> Resolutio
     )
 
 
+def warn_first_stage_only(inp: VmecInput, entry: str, ladder: str) -> None:
+    """Say that a single-grid entry point solves only the first ``NS_ARRAY`` stage of a ladder deck."""
+    ns = [int(n) for n in inp.ns_array]
+    if len(ns) > 1:
+        warnings.warn(
+            f"{entry}() solves the first NS_ARRAY stage only (ns = {ns[0]}, FTOL = {float(inp.ftol_array[0]):g}, "
+            f"NITER = {int(inp.niter_array[0])}); the stage(s) ns = {', '.join(map(str, ns[1:]))} are not run. "
+            f"{ladder}() runs the whole ladder; pass resolution= to choose one grid", RuntimeWarning,
+            stacklevel=caller_level())
+
+
 def _initial_state(setup: RunSetup) -> SpectralState:
     return SpectralState(
         R_cos=setup.R_cos, R_sin=setup.R_sin, Z_cos=setup.Z_cos,
         Z_sin=setup.Z_sin, L_cos=setup.lambda_cos, L_sin=setup.lambda_sin,
     )
+
+
+def _runtime_physical(state: SpectralState, rt: SolverRuntime):
+    setup = rt.setup
+    return _physical_coefficients(state, modes=rt.modes, lthreed=setup.lthreed,
+                                  lasym=setup.lasym, lconm1=setup.lconm1)
+
+
+# One program for the host-side result assembly: eager, it compiled a dozen
+# single-op programs in every fresh process.
+_runtime_physical_lane = jax.jit(_runtime_physical)
 
 
 def _physical_coefficients(state: SpectralState, *, modes, lthreed, lasym, lconm1):
@@ -606,10 +633,7 @@ def _geometry(
 ):
     """Constrained state -> physical coefficients + real-space geometry."""
     setup = rt.setup
-    R_cos, R_sin, Z_cos, Z_sin = _physical_coefficients(
-        state, modes=rt.modes, lthreed=setup.lthreed, lasym=setup.lasym,
-        lconm1=setup.lconm1,
-    )
+    R_cos, R_sin, Z_cos, Z_sin = _runtime_physical(state, rt)
     lambda_sin = apply_lambda_axis_closure(state.L_sin, modes=rt.modes, ntor=rt.resolution.ntor)
     geometry = real_space_geometry(
         R_cos=R_cos, R_sin=R_sin, Z_cos=Z_cos, Z_sin=Z_sin,
@@ -652,8 +676,12 @@ def _resolve_prec2d(
     VMEC2000's ``CG``, ``GMRESR`` and ``TFQMR`` solve the same preconditioned
     step and run on that GMRES path with a warning.  The Newton step holds the
     vacuum field fixed, so a free-boundary input warns and keeps the 1-D path;
-    an explicit ``prec2d`` with a free-boundary input raises.
+    an explicit ``prec2d`` with a free-boundary input raises.  A multigrid
+    stage below the ladder's largest ``ns`` keeps the 1-D path (``evolve.f``
+    ``lfinal_mesh``: ``ns == ns_maxval``).
     """
+    if not finest:
+        return None
     if prec2d is None:
         if isinstance(source, VmecInput):
             pt = source.precon_type if precon_type is None else precon_type
@@ -683,7 +711,7 @@ def _resolve_prec2d(
                 stacklevel=2,
             )
             return None
-        prec2d = Prec2DConfig(threshold=float(thr), finest=bool(finest))
+        prec2d = Prec2DConfig(threshold=float(thr))
     elif isinstance(source, VmecInput) and source.lfreeb:
         raise ValueError("Prec2DConfig: the 2-D Newton preconditioner is fixed-boundary only")
     return prec2d
@@ -729,6 +757,7 @@ def prepare_runtime(
     use_fft: bool = False,
     lambda_m0_floor: float | None = None,
     hold_m1: bool | None = None,
+    finest: bool = True,
 ) -> SolverRuntime:
     """Build the static solver context from an input file or a RunSetup.
 
@@ -743,7 +772,7 @@ def prepare_runtime(
     :func:`_loop_driver_config` at the loop-driver call sites, never stored
     here.  The
     fixed-boundary constraint baselines ``rcon0/zcon0 = s * rcon(ns)``
-    (``funct3d.f``) are computed once here from the initial state — the edge
+    (``funct3d.f``) are computed once here from the initial state, the edge
     spectral row never evolves in fixed-boundary mode, so they are constants
     of the run.
 
@@ -794,6 +823,16 @@ def prepare_runtime(
     # still performs its first evolve/funct3d pass before ``iter2 >= niter``
     # terminates the stage, so the effective trajectory capacity is one.
     effective_iterations = max(1, requested_iterations)
+    newton = _resolve_prec2d(source, prec2d, precon_type, prec2d_threshold, finest=finest)
+    newton_platform = None
+    if newton is not None:
+        # Capture placement before placement_neutral clears the JAX context.
+        radial = setup.s_full
+        if isinstance(radial, jax.Array) and not isinstance(radial, jax.core.Tracer) and radial.committed:
+            newton_platform = next(iter(radial.devices())).platform
+        else:
+            device = jax.config.jax_default_device
+            newton_platform = getattr(device, "platform", device) or jax.default_backend()
     rt = SolverRuntime(
         resolution=resolution, setup=setup,
         gamma=float(defaults["gamma"] if gamma is None else gamma),
@@ -806,7 +845,8 @@ def prepare_runtime(
             dtype=setup.s_full.dtype,
         ),
         max_iterations=effective_iterations,
-        trajectory_rows=max(effective_iterations, int(defaults["niter"])),
+        # Power-of-two rows: decks differing only in NITER share executables.
+        trajectory_rows=1 << (max(effective_iterations, int(defaults["niter"]), 1) - 1).bit_length(),
         jmax=int(resolution.ns) - 1,
         lforbal=bool(defaults["lforbal"] if lforbal is None else lforbal),
         lmove_axis=bool(defaults["lmove_axis"]),
@@ -814,7 +854,7 @@ def prepare_runtime(
         hold_m1=bool((HOLD_M1.get() if hold_m1 is None else hold_m1) and setup.lconm1
                      and (resolution.ntor > 0 or resolution.lasym)),
         rcon0=jnp.zeros(()), zcon0=jnp.zeros(()),  # placeholder, replaced below
-        prec2d=_resolve_prec2d(source, prec2d, precon_type, prec2d_threshold),
+        prec2d=newton, newton_platform=newton_platform,
         lambda_m0_floor=lambda_m0_floor,
     )
     rcon0, zcon0 = _constraint_baselines(
@@ -879,9 +919,9 @@ def hot_restart_state(rt: SolverRuntime, state: SpectralState) -> SpectralState:
     only the edge row injects a discontinuous shear between the last two
     surfaces (measured: initial ``fsqr ~ 0.5`` on cth, i.e. *worse* than the
     fresh interior guess).  Instead the boundary delta is spread smoothly
-    into the volume with the ``profil3d.f`` interior-guess radial profile —
+    into the volume with the ``profil3d.f`` interior-guess radial profile.
     ``sqrts**m`` for ``m > 0``, linear in ``s`` for ``m = 0`` (the axis is
-    held fixed) — which lands the edge row exactly on the new boundary
+    held fixed), which lands the edge row exactly on the new boundary
     (``facj(ns) = 1``) and keeps the interior near equilibrium (measured:
     initial ``fsqr ~ 4e-6`` for a 1% ``RBC(0,1)`` perturbation on cth).
     Lambda is carried over unchanged, except for the ``lasym`` polar rotation
@@ -930,13 +970,13 @@ def runtime_with_baselines(
     """Rebind ``rcon0/zcon0`` to a new starting state (``funct3d.f``).
 
     VMEC2000 sets the constraint baselines from the *current* state whenever
-    ``iter2 == iter1`` — i.e. at the start of every grid.  A runtime from
+    ``iter2 == iter1``, i.e. at the start of every grid.  A runtime from
     :func:`prepare_runtime` carries baselines for the ``profil3d.f`` interior
     guess; callers that start from a different state (hot restart via
     ``solve(initial_state=...)``, multigrid stages starting from the
-    ``interp.f`` interpolant) must rebind them, or the constraint force —
-    and hence the converged equilibrium — is subtly wrong (observed as a
-    ~1e-8 relative ``wb`` shift on the nfp4_QH ladder).
+    ``interp.f`` interpolant) must rebind them to preserve the constraint force
+    and the converged equilibrium. Reusing the old baselines shifted ``wb``
+    by about 1e-8 relative on the nfp4_QH ladder.
     """
     rcon0, zcon0 = _constraint_baselines(state, rt, use_fft=use_fft)
     return replace(rt, rcon0=rcon0, zcon0=zcon0)
@@ -969,7 +1009,7 @@ def _constraint_baselines_lane(
     Module-level ``jax.jit`` lane, keyed structurally on ``rt`` exactly like
     :func:`_while_lane`: eager, this geometry + constraint-force pass
     dispatches hundreds of single-op XLA programs per multigrid stage (twice
-    per stage — :func:`prepare_runtime` and the ``iter2 == iter1`` rebind),
+    per stage, :func:`prepare_runtime` and the ``iter2 == iter1`` rebind),
     a measurable share of every cold CLI start.
     """
     (R_cos, R_sin, Z_cos, Z_sin), geometry = _geometry(
@@ -1030,8 +1070,8 @@ def _host_zeros(shape, dtype) -> Array:
     ``jnp.zeros`` dispatches a ``broadcast_in_dim`` program and ``jnp.asarray``
     a staging one, so on a cold process every distinct (shape, dtype) pair
     pays a first-dispatch XLA compilation; ``device_put`` of a host buffer
-    compiles nothing.  The constant is identical either way — zero is exactly
-    representable — and the array is uncommitted, exactly as ``jnp.zeros``
+    compiles nothing.  The constant is identical either way. Zero is exactly
+    representable, and the array is uncommitted, exactly as ``jnp.zeros``
     leaves it, so device placement is unchanged.
     """
     return jax.device_put(np.zeros(shape, dtype=dtype))
@@ -1162,7 +1202,12 @@ def _force_pipeline(
     # -- residue.f90 chain ---------------------------------------------------
     rotated = m1_residue_rotation(spectral, lconm1=setup.lconm1)
     zero_gate = m1_zero_condition(fsqz_previous=fsqz_previous, iterations_since_restart=iteration)
-    released = zero_m1_z_force(rotated, jnp.asarray(True) if rt.hold_m1 else zero_gate)
+    gate = jnp.asarray(True) if rt.hold_m1 else zero_gate
+    if rt.hold_m1 and (rt.lfreeb or rt.release_m1_n0):
+        # A free-boundary run releases the lasym n = 0 entry as VMEC2000 does: held on
+        # the guess, its iteration can stall on an up-down asymmetric tokamak.
+        gate = (jnp.arange(int(rt.resolution.ntor) + 1) > 0) | zero_gate
+    released = zero_m1_z_force(rotated, gate)
     spectral_finite = (
         _all_finite((spectral, rotated, released)) if collect_health else passing
     )
@@ -1265,18 +1310,16 @@ def _newton_step(
     over the non-trivial spectral channels (symmetric: R_cos/Z_sin/L_sin).
     """
     cfg = rt.prec2d
-    if not cfg.finest:  # non-finest multigrid stage: never activate (static)
-        return gc_signed, jnp.zeros((), dtype=bool), stored
-
     active = gate & (fsq_raw < cfg.threshold) & (iteration >= cfg.start_iteration)
     channels = _newton_channels(rt)
     force, x0, lam = _newton_force(rt, state, cache, iteration, fsqz_previous)
 
     def do_newton(stored):
-        f0, jvp = jax.linearize(force, x0)
-        # batched probes assemble faster on CPU; single probes compile faster on GPU
         device = jax.config.jax_default_device
-        cpu = getattr(device, "platform", device or jax.default_backend()) == "cpu"
+        backend = rt.newton_platform or getattr(device, "platform", device) or jax.default_backend()
+        f0, jvp = _linearize_with_gpu_workaround(force, x0, device=backend)
+        # Batched probes assemble faster on CPU. Single probes compile faster on GPU.
+        cpu = backend == "cpu"
         factors = lax.cond(stored[0], lambda: stored[1],
                            lambda: block_hessian_factors(jvp, x0.shape, lam, batch=32 if cpu else 1))
         # the linearized force is its own Jacobian: GMRES reuses the trace
@@ -1312,7 +1355,7 @@ def _newton_force(rt, state, cache, iteration, fsqz_previous):
 
 def _newton_storage(rt: SolverRuntime, state: SpectralState) -> Any:
     """Zero ``(built, factors)`` slot of the loop carry (``None`` without 2D)."""
-    if rt.prec2d is None or not rt.prec2d.finest:
+    if rt.prec2d is None:
         return None
     shape = (state.R_cos.shape[0], state.R_cos.shape[1] * len(_newton_channels(rt)))
     lam = np.zeros(shape[1])
@@ -1345,7 +1388,7 @@ def _evaluate(
     ``((R_cos, R_sin, Z_cos, Z_sin), geometry, jacobian)`` for ``state``
     (funct3d.f computes them ONCE per pass and shares them with the vacuum
     gate).  It must have been produced by the same ``_geometry``/
-    ``half_mesh_jacobian`` calls this function would make — the traced
+    ``half_mesh_jacobian`` calls this function would make, the traced
     free-boundary lane hoists exactly those, so results are bit-identical.
     """
     setup = rt.setup
@@ -1619,47 +1662,19 @@ def evaluate_forces(
     return result.gc, result.residuals, diagnostics
 
 
-def _evaluation_is_finite(result: _EvalResult) -> Array:
-    """Whether every iteration-driving output of one ``funct3d`` pass is finite.
-
-    Full-tree classification sweep (~45 leaves).  The iteration body detects
-    failures with the ten-scalar summary in :func:`_evaluation_nonfinite` and
-    enters this sweep only on its failure branch; the public
-    :func:`evaluate_forces` health path keeps its own strict per-stage audit
-    (``collect_health``).
-    """
-    leaves = jax.tree.leaves((
-        result.gc, result.residuals, result.pre, result.wb, result.wp,
-        result.r00, result.z00, result.cache,
-    ))
-    finite = jnp.asarray(True)
-    for leaf in leaves:
-        finite = finite & jnp.all(jnp.isfinite(jnp.asarray(leaf)))
-    return finite
-
-
 def _evaluation_nonfinite(result: _EvalResult) -> Array:
     """Whether one ``funct3d`` pass produced a non-finite iteration driver.
 
-    Detection uses only the ten summary scalars
-    (``fsqr/fsqz/fsql``, ``fsqr1/fsqz1/fsql1``, ``wb/wp``, ``r00/z00``),
-    a per-iteration guard on ``isfinite`` of ``fsqr/fsqz/fsql``.  They witness almost everything: a NaN/Inf
-    anywhere in ``gc`` propagates into the preconditioned sums
-    ``fsqr1/fsqz1/fsql1`` (``residuals.py``), one in the scaled force into
-    ``fsqr/fsqz/fsql``, and energy/geometry failures land in ``wb/wp`` and
-    ``r00/z00``.
-
-    Deliberate semantics caveat: a non-finite value confined to the
-    preconditioner CACHE can be masked by the checked-tridiagonal identity
-    fallback and is then detected one iteration LATE, when it poisons a
-    force.  This is the cost of a scalar-only guard; the fallback status
-    (``radial_preconditioner_safe``) independently flags rejected
-    preconditioner columns.
-
-    When the scalar summary trips, the full :func:`_evaluation_is_finite`
-    sweep runs inside the failure branch of a ``lax.cond``, keeping the
-    classification exactly as strict as the old per-iteration sweep at zero
-    cost on healthy iterations.
+    Detection uses the ten summary scalars (``fsqr/fsqz/fsql``,
+    ``fsqr1/fsqz1/fsql1``, ``wb/wp``, ``r00/z00``).  They witness almost
+    everything: a NaN/Inf anywhere in ``gc`` propagates into the
+    preconditioned sums ``fsqr1/fsqz1/fsql1`` (``residuals.py``), one in the
+    scaled force into ``fsqr/fsqz/fsql``, and energy/geometry failures land
+    in ``wb/wp`` and ``r00/z00``.  A non-finite value confined to the
+    preconditioner cache can be masked by the checked-tridiagonal identity
+    fallback and is then detected one iteration late, when it poisons a
+    force; the fallback status (``radial_preconditioner_safe``)
+    independently flags rejected preconditioner columns.
     """
     scalars = jnp.stack([
         jnp.asarray(result.residuals.fsqr), jnp.asarray(result.residuals.fsqz),
@@ -1669,12 +1684,7 @@ def _evaluation_nonfinite(result: _EvalResult) -> Array:
         jnp.asarray(result.wb), jnp.asarray(result.wp),
         jnp.asarray(result.r00), jnp.asarray(result.z00),
     ])
-    summary_bad = jnp.logical_not(jnp.all(jnp.isfinite(scalars)))
-    return lax.cond(
-        summary_bad,
-        lambda: jnp.logical_not(_evaluation_is_finite(result)),
-        lambda: jnp.asarray(False),
-    )
+    return jnp.logical_not(jnp.all(jnp.isfinite(scalars)))
 
 
 def reguess_initial_axis(
@@ -1752,7 +1762,7 @@ def _make_body(
 
     ``evaluation_synthesis`` optionally hands the first funct3d pass its
     already-computed ``((R_cos, R_sin, Z_cos, Z_sin), geometry, jacobian)``
-    (the ``_evaluate`` ``synthesis`` seam) — the free-boundary steady lane
+    (the ``_evaluate`` ``synthesis`` seam), the free-boundary steady lane
     synthesizes geometry once per pass, feeds its Jacobian sign to the
     vacuum-source gate, and reuses it here, exactly as ``funct3d.f`` computes
     the Jacobian ONCE before ``bcovar``/IVAC0 and shares it with the force
@@ -1850,6 +1860,7 @@ def _make_body(
                 xcdot_r=xcdot_r,
             )
 
+        defer = jnp.asarray(False)
         if evaluation_synthesis is not None:
             # Hoisted-synthesis seam (free-boundary steady lane): the first
             # pass consumes the precomputed synthesis, the restart
@@ -1871,55 +1882,31 @@ def _make_body(
                  ctx["fsqr_c"] + ctx["fsqz_c"]),
             )
         else:
-            # Single traced funct3d per body: the chain dominates the lane's
-            # HLO, and the old two-site structure (unconditional e1 + restart
-            # e2 inside cond) traced it twice — roughly doubling every lane's
-            # compile time.  A two-trip scan runs one shared eval site: trip
-            # 0 always evaluates carry.state and computes the evolve.f
-            # decisions; trip 1 re-evaluates the restored state only when the
-            # TimeStepControl decided to restart, with exactly the argument
-            # values the old e2 call passed.  Runtime op sequence per trip is
-            # unchanged.
+            # One funct3d pass per trip.  When a pass calls for a restart
+            # (evolve.f re-evaluates at the restored state), the trip only stores
+            # state_r, xcdot_r, delt_r, iter1 = it, ... and sets ``pending``.  The
+            # next trip then evaluates with exactly the re-evaluation's arguments
+            # and takes the stored decisions instead of new ones; the iteration
+            # counter does not advance on the restart trip.
             def eval_lane(args):
                 return _eval_pass(args, rt, use_fft=use_fft)
 
             args0 = (state_e1, carry.cache, it, carry.iter1, carry.fsqz,
                      carry.fsqr + carry.fsqz)
-            e_zero = jax.tree.map(
-                lambda sd: jnp.zeros(sd.shape, sd.dtype),
-                jax.eval_shape(eval_lane, args0),
+            e_zero = jax.tree.map(lambda sd: jnp.zeros(sd.shape, sd.dtype),
+                                  jax.eval_shape(eval_lane, args0))
+            e1 = e2 = lax.cond(running, eval_lane, lambda _: e_zero, args0)
+            fresh = decide(e1)
+            held = dict(
+                restart=True, stepping=True, converged=False, bad_init=False,
+                axis_reguess=False, nonfinite1=False, fsqr_c=carry.fsqr,
+                fsqz_c=carry.fsqz, fsql_c=carry.fsql, fsq_prev=carry.fsq,
+                res0_n=carry.res0, res1_n=carry.res1, delt_r=carry.time_step,
+                ijacob_r=carry.ijacob, iter1_r=carry.iter1, xstore_n=carry.xstore,
+                state_r=carry.state, xcdot_r=carry.xcdot,
             )
-            ctx_zero = jax.tree.map(
-                lambda sd: jnp.zeros(sd.shape, sd.dtype),
-                jax.eval_shape(decide, e_zero),
-            )
-
-            def substep(sub, phase):
-                e_prev, do_eval, args, ctx_prev = sub
-                e = lax.cond(do_eval, eval_lane, lambda _: e_prev, args)
-
-                def on_first(_):
-                    c = decide(e)
-                    args1 = (c["state_r"], e.cache, it, it, c["fsqz_c"],
-                             c["fsqr_c"] + c["fsqz_c"])
-                    return c["restart"], args1, c
-
-                def on_second(_):
-                    return do_eval, args, ctx_prev
-
-                do_eval_n, args_n, ctx_n = lax.cond(
-                    phase == 0, on_first, on_second, None
-                )
-                return (e, do_eval_n, args_n, ctx_n), None
-
-            (e_final, _, _, ctx), _ = lax.scan(
-                substep,
-                (e_zero, running, args0, ctx_zero),
-                jnp.arange(2),
-            )
-            # When no restart happened trip 1 passed e1 through, so the
-            # e1/e2 merges below collapse correctly with both set to e_final.
-            e1 = e2 = e_final
+            ctx = {k: _select(carry.pending, held[k], v) for k, v in fresh.items()}
+            defer = fresh["restart"] & ~carry.pending
 
         (restart, stepping, converged, bad_init, axis_reguess, nonfinite1,
          fsqr_c, fsqz_c, fsql_c, fsq_prev, res0_n, res1_n, delt_r, ijacob_r,
@@ -2025,11 +2012,11 @@ def _make_body(
         ])
         idx = jnp.clip(it - 1, 0, max_iter - 1)
         old_row = lax.dynamic_slice_in_dim(carry.trajectory, idx, 1, axis=0)[0]
-        new_row = jnp.where(running, row, old_row)
+        new_row = jnp.where(running & ~defer, row, old_row)
         trajectory_n = lax.dynamic_update_slice_in_dim(carry.trajectory, new_row[None, :], idx, axis=0)
 
         gate = lambda mask, new, old: jnp.where(mask, new, old)  # noqa: E731
-        return _LoopCarry(
+        out = _LoopCarry(
             state=state_out, xcdot=xcdot_out,
             xstore=_select(stepping, xstore_n, carry.xstore),
             cache=_select(running, cache_f, carry.cache),
@@ -2048,9 +2035,16 @@ def _make_body(
             r00=gate(running, r00_f, carry.r00),
             iteration=iteration_n, iter1=gate(stepping, iter1_n, carry.iter1),
             ijacob=gate(stepping, ijacob_n, carry.ijacob),
-            done=done_n, ier=ier_n, trajectory=trajectory_n,
-            newton=newton_stored,
+            done=done_n, ier=ier_n, trajectory=None,
+            newton=newton_stored, pending=jnp.asarray(False),
         )
+        deferred = replace(
+            carry, state=state_r, xcdot=xcdot_r, xstore=xstore_n, cache=e1.cache,
+            time_step=delt_r, res0=res0_n, res1=res1_n, fsqr=fsqr_c, fsqz=fsqz_c,
+            fsql=fsql_c, iter1=iter1_r, ijacob=ijacob_r, trajectory=None,
+            pending=jnp.asarray(True),
+        )
+        return replace(_select(defer, deferred, out), trajectory=trajectory_n)
 
     return body
 
@@ -2071,12 +2065,12 @@ def _initial_carry(
     Those retained values control the first-pass free-boundary edge gate in
     ``residue.f90``.  ``residuals=None`` is the cold-start
     ``reset_params.f`` value ``(1, 1, 1)``.  ``time_step0`` is the host
-    loop-driver initial ``DELT`` (:func:`_loop_driver_config`) — a carry
+    loop-driver initial ``DELT`` (:func:`_loop_driver_config`), a carry
     VALUE only, so it never keys a lane recompile.
     """
     if rt.hold_m1:
         state = hold_m1_family(state, _initial_state(rt.setup), rt.modes,
-                               lasym=bool(rt.resolution.lasym))
+                               lasym=bool(rt.resolution.lasym), n0=not (rt.lfreeb or rt.release_m1_n0))
     dtype = rt.setup.s_full.dtype
     one = jnp.asarray(1.0, dtype=dtype)
     zeros = (
@@ -2114,7 +2108,7 @@ def _initial_carry(
         ijacob=int_(ijacob),
         done=_host_zeros((), bool), ier=int_(NORM_TERM_FLAG),
         trajectory=_host_zeros((_trajectory_rows(rt), _TRAJ_COLS), dtype),
-        newton=_newton_storage(rt, state),
+        newton=_newton_storage(rt, state), pending=_host_zeros((), bool),
     )
 
 
@@ -2174,13 +2168,24 @@ class SolveResult:
 
 
 def _result_from_carry(carry: _LoopCarry, rt: SolverRuntime) -> SolveResult:
-    """Host-side result assembly (wout-convention outputs)."""
+    """Host-side result assembly (wout-convention outputs).
+
+    Raises :class:`VmecNumericalError` when the final state holds NaN or Inf:
+    the residual sums skip some slots (axis-row ``m >= 1``, gauge ``lambda``
+    entries), so the in-loop test cannot see a non-finite value there.
+    """
     setup = rt.setup
     state = carry.state
-    R_cos, R_sin, Z_cos, Z_sin = _physical_coefficients(
-        carry.state, modes=rt.modes, lthreed=setup.lthreed, lasym=setup.lasym,
-        lconm1=setup.lconm1,
-    )
+    bad = [f.name for f in dataclass_fields(state)
+           if not np.all(np.isfinite(np.asarray(getattr(state, f.name))))]
+    if bad:
+        raise VmecNumericalError(
+            f"NON-FINITE FINAL STATE (NaN OR Inf) IN {', '.join(bad)}",
+            hint="a force slot outside the residual sums (axis row m >= 1, lambda gauge) was not finite",
+            iteration=int(carry.iteration),
+            fsq=(float(carry.fsqr), float(carry.fsqz), float(carry.fsql)),
+        )
+    R_cos, R_sin, Z_cos, Z_sin = _runtime_physical_lane(carry.state, rt)
     scale = 1.0 / physical_to_internal_scale(rt.modes, rt.trig)
     rmnc = np.asarray(R_cos) * scale[None, :]
     zmns = np.asarray(Z_sin) * scale[None, :]
@@ -2276,19 +2281,19 @@ def _emit_lines(rt: SolverRuntime, trajectory: np.ndarray, upto: int,
     return resume
 
 
-@functools.partial(jax.jit, donate_argnums=(0,))
+@aot_lane(donate_argnums=(0,))
 def _while_lane(carry: _LoopCarry, rt: SolverRuntime) -> _LoopCarry:
     """Whole-solve ``lax.while_loop`` lane, keyed structurally on ``rt``.
 
     Module-level ``jax.jit`` with the runtime passed as a pytree argument:
     two DIFFERENT runtimes with equal structure (same meta, same leaf
-    shapes/dtypes) — e.g. two boundaries at one :class:`Resolution`, hot
-    restarts, optimization iterates — share one XLA executable.
+    shapes/dtypes), e.g. two boundaries at one :class:`Resolution`, hot
+    restarts, optimization iterates, share one XLA executable.
 
     ``donate_argnums=(0,)``: the sole caller (:func:`_run_loop`,
     ``mode="jit"``) copies the initial carry to distinct buffers first, so
     the input carry is dead at the call and XLA aliases the loop carry onto
-    it — same rationale as :func:`_block_lane`, numerically identical.
+    it, same rationale as :func:`_block_lane`, numerically identical.
     """
     body = _make_body(rt)
     return lax.while_loop(lambda c: jnp.logical_not(c.done), body, carry)
@@ -2296,11 +2301,11 @@ def _while_lane(carry: _LoopCarry, rt: SolverRuntime) -> _LoopCarry:
 
 @aot_lane(donate_argnums=(0,))
 def _block_lane(carry: _LoopCarry, rt: SolverRuntime) -> _LoopCarry:
-    """One ``BLOCK_SIZE``-iteration ``lax.scan`` block (CLI lane), structural.
+    """One ``BLOCK_SIZE``-trip ``lax.scan`` block (CLI lane), structural.
 
     ``donate_argnums=(0,)``: the CLI lane drives the solve as a Python loop
     ``carry = _block_lane(carry, rt)``, so the input carry is dead after each
-    call — donating it lets XLA alias the carry's output onto the input
+    call, donating it lets XLA alias the carry's output onto the input
     buffers, removing the transient 2x-carry high-water mark.  ``rt``
     (argument 1) is reused across blocks and is *not* donated.  Numerically
     identical to the non-donated lane.
@@ -2309,7 +2314,7 @@ def _block_lane(carry: _LoopCarry, rt: SolverRuntime) -> _LoopCarry:
     return lax.scan(lambda cc, _: (body(cc), None), carry, None, length=BLOCK_SIZE)[0]
 
 
-@functools.partial(jax.jit, donate_argnums=(0,))
+@aot_lane(donate_argnums=(0,))
 def _while_lane_fft(carry: _LoopCarry, rt: SolverRuntime) -> _LoopCarry:
     """Whole-solve lane using separable Fourier synthesis (donated carry)."""
     body = _make_body(rt, use_fft=True)
@@ -2363,7 +2368,7 @@ def _prefetch_block_lane(
     """AOT-compile the CLI block lane for ``rt``'s structure ahead of use.
 
     Called from the multigrid prefetch thread.  Builds the same initial
-    carry :func:`_run_loop` would build (cheap structure assembly — no
+    carry :func:`_run_loop` would build (cheap structure assembly, no
     force evaluation) and compiles the lane via ``jit.lower(...).compile()``.
     Returns ``True`` when an executable for the structure is available
     (freshly built, or already compiled earlier in this process).
@@ -2390,7 +2395,7 @@ def _release_used_lane_executables() -> None:
 
     Companion of the multigrid ``release_stage_cache`` point (called next to
     ``jax.clear_caches()``): consumed standalone executables die with the
-    jit caches, while a just-prefetched — not yet used — executable for the
+    jit caches, while a just-prefetched (not yet used) executable for the
     NEXT rung survives the release.
     """
     aot_release()
@@ -2420,7 +2425,7 @@ def _resolve_use_fft(
     """Select the measured synthesis kernel without environment routing."""
     if use_fft is not None:
         return bool(use_fft)
-    if int(resolution.mnmax) <= GPU_MAX_SPECTRAL_MODES:
+    if int(resolution.mnmax) <= FFT_SYNTHESIS_MODES:
         return False
     target = _placement_device(device, resolution)
     if target is None:
@@ -2455,7 +2460,7 @@ def _run_loop(state0: SpectralState, rt: SolverRuntime, *, mode: str,
     while keeping the ``NS = ...`` banner and column header (runvmec.f
     prints the legend once per run, not once per radial grid).
     ``time_step0``/``nstep`` are the host loop-driver scalars
-    (:func:`_loop_driver_config`) — kept out of ``rt`` so they never key a
+    (:func:`_loop_driver_config`), kept out of ``rt`` so they never key a
     lane recompile.
     """
     carry = _initial_carry(
@@ -2477,7 +2482,8 @@ def _run_loop(state0: SpectralState, rt: SolverRuntime, *, mode: str,
         # unchanged.
         carry, rt = commit_to_single_device((carry, rt))
         carry = _distinct_buffers(carry)
-        return (_while_lane_fft if use_fft else _while_lane)(carry, rt)
+        with placement_neutral((carry, rt)):  # one executable in and out of a device context
+            return (_while_lane_fft if use_fft else _while_lane)(carry, rt)
 
     if mode != "cli":
         raise ValueError(f"unknown mode {mode!r}; expected 'cli' or 'jit'")
@@ -2524,6 +2530,7 @@ def _run_loop(state0: SpectralState, rt: SolverRuntime, *, mode: str,
             except Exception as error:
                 if "RESOURCE_EXHAUSTED" in str(error):
                     raise  # out of memory: the on-demand lane would only fail the same way
+                notice_compile_fallback(error)
                 # Any other lowering failure: the on-demand jitted lane below recompiles.
     # Committed arguments already fix placement, so keep the caller's
     # default-device context out of the lane's jit key: a construction solve
@@ -2536,10 +2543,11 @@ def _run_loop(state0: SpectralState, rt: SolverRuntime, *, mode: str,
         if executable is not None:
             try:
                 carry = step(executable, carry)
-            except Exception:
+            except Exception as error:
                 if any(getattr(leaf, "is_deleted", bool)()
                        for leaf in jax.tree.leaves(carry)):
                     raise
+                notice_compile_fallback(error)
                 # Structural/placement drift (argument validation precedes
                 # execution and donation, so the carry is intact): fall back
                 # to the on-demand jitted lane for the rest of the rung.
@@ -2548,9 +2556,10 @@ def _run_loop(state0: SpectralState, rt: SolverRuntime, *, mode: str,
         else:
             carry = step(lane, carry)
         # One host transfer per block for the three loop scalars.
-        done, iteration, ier = (int(v) for v in jax.device_get(
-            (carry.done, carry.iteration, carry.ier)))
-        if not done and stop is not None and stop(carry):
+        done, iteration, ier, pending = (int(v) for v in jax.device_get(
+            (carry.done, carry.iteration, carry.ier, carry.pending)))
+        # A pending restart pass belongs to this iteration: stop after it.
+        if not done and not pending and stop is not None and stop(carry):
             carry = replace(carry, done=jnp.ones_like(carry.done),
                             ier=jnp.full_like(carry.ier, MORE_ITER_FLAG))
             done, ier = 1, int(MORE_ITER_FLAG)
@@ -2828,6 +2837,7 @@ def _polish_solve_result(
     )
 
 
+@cpu_if_gpu_full
 def solve(
     source: VmecInput | RunSetup,
     resolution: Resolution | None = None,
@@ -2866,7 +2876,7 @@ def solve(
     resolution defaults to the first ``ns_array`` stage (``read_indata.f``
     grid rules).  Convergence requires ``fsqr, fsqz, fsql <= ftol``
     *simultaneously* (``evolve.f``).  ``mode="cli"`` runs a Python loop over
-    jitted 10-iteration blocks with host residual checks and VMEC2000-format
+    jitted 10-trip blocks with host residual checks and VMEC2000-format
     printing (``verbose=True``); ``mode="jit"`` runs one ``lax.while_loop``
     over the same traced body.
 
@@ -2875,7 +2885,7 @@ def solve(
     after VMEC2000's 75-reset condition; set it to zero for the exact
     VMEC2000 fatal-stop policy.  Raises
     :class:`VmecJacobianError` when the initial Jacobian changes sign twice
-    (after one ``guess_axis`` retry — the ``eqsolve.f`` ``ijacob == 0`` path)
+    (after one ``guess_axis`` retry, the ``eqsolve.f`` ``ijacob == 0`` path)
     or at ``ijacob >= 75`` (``jac75_flag``), and :class:`VmecConvergenceError`
     when ``max_iterations`` is exhausted (``more_iter_flag``); both carry the
     final iteration and ``(fsqr, fsqz, fsql)`` diagnostics.  With
@@ -2894,9 +2904,9 @@ def solve(
     ``restart_from`` is the general form: a ``wout_*.nc`` path (VMEX- or
     VMEC2000/PARVMEC-written), a :class:`~vmex.core.wout.WoutData`, a
     previous :class:`SolveResult`, or a :class:`SpectralState`.  The source
-    is normalized with :func:`vmex.core.restart.restart_state` — wout mode
+    is normalized with :func:`vmex.core.restart.restart_state`, wout mode
     tables are remapped onto this deck's ``mpol/ntor`` and the radial grid is
-    resampled to this solve's ``ns`` — and then follows the
+    resampled to this solve's ``ns``, and then follows the
     ``initial_state`` path above.  Requires a :class:`VmecInput` source for
     wout inputs (the deck supplies the mode table and flux normalization);
     mutually exclusive with ``initial_state``.
@@ -2917,9 +2927,9 @@ def solve(
     API sets it False internally so its equilibrium and Jacobian share one
     lower-memory real-contraction executable.
 
-    ``precon_type`` (``"NONE"`` default) with a finite ``prec2d_threshold`` —
+    ``precon_type`` (``"NONE"`` default) with a finite ``prec2d_threshold``
     or an explicit ``prec2d``
-    :class:`~vmex.core.preconditioner_2d.Prec2DConfig` — switches on the
+    :class:`~vmex.core.preconditioner_2d.Prec2DConfig`, switches on the
     optional **2D block preconditioner** (VMEC2000 ``precon2d.f``): once
     ``fsqr + fsqz + fsql < prec2d_threshold`` the iteration replaces the 1D
     radial force direction by a matrix-free Newton step (exact Hessian-vector
@@ -2939,8 +2949,36 @@ def solve(
     and the deck's modes (WOUT export samples the native state on the denser
     :func:`~vmex.core.polish.polished_wout_ns` mesh).  ``polish``
     remains a backward-compatible alias.
+
+    An ``LFREEB = T`` input runs
+    :func:`vmex.core.freeboundary.solve_free_boundary` with its mgrid,
+    announced by a ``RuntimeWarning``, or raises ``VmecInputError`` when the
+    mgrid is missing (:func:`vmex.core.multigrid.free_boundary_route`).
     """
+    if isinstance(source, VmecInput) and source.lfreeb:
+        from .freeboundary import solve_free_boundary
+        from .multigrid import _drop, free_boundary_route
+        mgrid = free_boundary_route(source, "solve", "solve_free_boundary")
+        fixed_only = [k for k, v in dict(mode=mode != "cli", restart_from=restart_from is not None,
+                      lambda_m0_floor=lambda_m0_floor is not None, polish=polish is not None,
+                      polish_force_balance=polish_force_balance is not False,
+                      polish_config=polish_config is not None, hold_m1=hold_m1 is not None).items() if v]
+        if fixed_only:
+            from .errors import INPUT_ERROR_FLAG, WERROR_MESSAGES, VmecInputError
+            raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+                f"solve: LFREEB = T runs solve_free_boundary, which does not take "
+                f"{_drop(fixed_only)}, or pass dataclasses.replace(inp, "
+                "lfreeb=False) to solve this boundary as fixed"))
+        return solve_free_boundary(
+            source, mgrid_path=mgrid, resolution=resolution, ftol=ftol,
+            max_iterations=max_iterations, verbose=verbose, emit=emit,
+            error_on_no_convergence=raise_on_max_iterations, initial_state=initial_state,
+            device=device, time_step=time_step, tcon0=tcon0, gamma=gamma, nstep=nstep,
+            lconm1=lconm1, precon_type=precon_type, prec2d_threshold=prec2d_threshold,
+            prec2d=prec2d, jacobian_retries=jacobian_retries, use_fft=use_fft)
     if resolution is None and isinstance(source, VmecInput):
+        if initial_state is None and restart_from is None:
+            warn_first_stage_only(source, "solve", "solve_multigrid")
         resolution = resolution_from_input(source)
     if resolution is None:
         raise ValueError("solve(RunSetup) requires a Resolution")

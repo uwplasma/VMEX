@@ -3,7 +3,7 @@
 
 VMEX exposes the problem through ``jax_value_and_grad``, so any Optax chain
 drives it: here gradient clipping followed by Adam, stepped in a plain Python
-loop rather than by a line-searching optimizer. That is the trade — a fixed
+loop rather than by a line-searching optimizer. That is the trade, a fixed
 step schedule, no line search, and the monitor records every step.
 """
 
@@ -123,6 +123,7 @@ x = x0 + scales * y
 equilibrium = problem.equilibrium_from_x(x)
 final_input = replace(problem.input_from_x(x), ns_array=np.array([FINAL_NS]),
                       ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(final_input, initial_state=equilibrium.solution,
                                           verbose=not ci_smoke, raise_on_max_iterations=True)
 
