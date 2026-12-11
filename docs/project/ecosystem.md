@@ -13,8 +13,8 @@ the others import it.
 | [NEO_JAX](https://github.com/uwplasma/NEO_JAX) | Effective ripple `epsilon_eff` | `vmex[neoclassical]` |
 | [DKX](https://github.com/uwplasma/DKX) | Drift-kinetic neoclassical transport and bootstrap current | `vmex[neoclassical]` |
 | [GKX](https://github.com/uwplasma/GKX) | Gyrokinetic flux-tube solver, GX-convention Boozer geometry | `vmex[turbulence]` |
-| [virtual_casing_jax](https://github.com/uwplasma/virtual_casing_jax) | Virtual-casing exterior fields and their derivative kernels | `vmex[freeb]` |
-| [ESSOS](https://github.com/uwplasma/ESSOS) | Coils, Biot-Savart, particle tracing | `vmex[coils]` |
+| [virtual_casing_jax](https://github.com/uwplasma/virtual_casing_jax) | Virtual-casing exterior fields and their derivative kernels | core |
+| [ESSOS](https://github.com/uwplasma/ESSOS) | Coils, Biot-Savart, particle tracing | core |
 
 Downstream codes (NEOPAX, NTX, DRBX, balloon_jax, ALFVEX) import VMEX for
 equilibria, WOUT files and Boozer tables. The PyPI name `vmec-jax` and the

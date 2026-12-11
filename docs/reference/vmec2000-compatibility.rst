@@ -760,7 +760,7 @@ test compares that derivative with finite differences.
    * - State-to-surface field data for virtual casing
      - partial
      - Traceable and vmex-native; ``LASYM=T`` raises.  The solver paths need
-       the optional ``virtual-casing-jax`` (``vmex[freeb]``).
+       ``virtual-casing-jax``, installed with VMEX.
    * - Mgrid tabulation
      - partial
      - Differentiable in table values and current scale, not in the coil

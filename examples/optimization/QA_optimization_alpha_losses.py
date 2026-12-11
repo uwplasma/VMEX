@@ -25,7 +25,7 @@ a 10-core laptop in about 3.5 min: 30.3 % +- 1.5 % of 1000 alphas lost within
 5 ms for the seed, 5.5 % +- 0.7 % after the QA stage. The alpha stage lowers
 the loss of its own 1 ms ensemble from 2.5 % to 1.6 %, but reads 5.7 % on the
 independent check, so at this budget quasi-axisymmetry does the work and the
-alpha stage only refines within the noise. Needs ``pip install "vmex[coils]"``.
+alpha stage only refines within the noise.
 """
 
 import os

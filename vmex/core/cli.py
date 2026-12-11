@@ -733,8 +733,7 @@ def _coils_mgrid_field(path: Path, *, nr: int = 96, nphi: int = 32,
     library seam :meth:`~vmex.core.mgrid.MgridField.from_coils`, which spans
     the coil bounding box and tabulates the Biot-Savart field into an
     in-memory :class:`~vmex.core.mgrid.MgridField`, the same field type the
-    mgrid-file lane produces, with no temporary file.  Requires ESSOS
-    (``pip install essos``).
+    mgrid-file lane produces, with no temporary file.
     """
     import numpy as np
 
@@ -1357,7 +1356,7 @@ def _run_coils(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> Non
             min_coil_distance=args.coils_min_distance, min_surface_distance=args.coils_min_surface_distance,
         )
     except ImportError as exc:
-        raise VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc)) from exc
+        raise VmecInputError("MISSING OR OUTDATED DEPENDENCY", hint=str(exc)) from exc
     except ValueError as exc:  # lasym equilibria, nonpositive options
         raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=str(exc)) from exc
     except RuntimeError as exc:  # a non-finite objective
@@ -1881,7 +1880,7 @@ def _cpu_cache_domain_pays(args) -> bool:
         return False
 
 
-#: Optional package each post-solve flag needs, checked before the solve (--coils is checked at setup).
+#: Package each post-solve flag needs, checked before the solve (--coils is checked at setup).
 _FLAG_PACKAGES = {"trace": ("essos", "alpha-particle tracing"),
                   "turbulence": ("gkx", "vmex --turbulence"), "neoclassical": ("dkx", "vmex --neoclassical"),
                   "alfven": ("alfvex", "vmex --alfven")}
@@ -1955,7 +1954,7 @@ def main(argv: list[str] | None = None) -> int:
                 require_optional(package, feature)
         return _dispatch(args, parser, emit=emit)
     except OptionalDependencyError as exc:
-        err = VmecInputError("MISSING OR OUTDATED OPTIONAL DEPENDENCY", hint=str(exc))
+        err = VmecInputError("MISSING OR OUTDATED DEPENDENCY", hint=str(exc))
     except BrokenPipeError:  # the reader closed early (vmex ... | head): stop quietly
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 141

@@ -1,9 +1,10 @@
 # Installation
 
 `pip install vmex` installs everything needed for solving, plotting, the
-Boozer transform and optimization with SciPy. Optional extras add coils,
-virtual casing, effective ripple, turbulence proxies and external optimizers
-(below). Verify with `vmex --doctor` and `vmex --test`.
+Boozer transform and optimization with SciPy. It includes ESSOS for coils and
+tracing and `virtual-casing-jax` for exterior fields. Optional extras add
+effective ripple, turbulence proxies and external optimizers. Verify with
+`vmex --doctor` and `vmex --test`.
 
 ## Requirements
 
@@ -15,8 +16,9 @@ virtual casing, effective ripple, turbulence proxies and external optimizers
   introduced, so on Python 3.10, where SciPy stops at 1.15, those examples do
   not run, except `QA_optimization.py` and `pwO_optimization.py`, which call
   `vmex.optimize.scipy_least_squares` to pass the callback there), `netCDF4`,
-  `h5py`, `matplotlib`, `packaging`, `filelock`, `booz_xform_jax` and `solvax`
-  (the linear solvers and the profile splines).
+  `h5py`, `matplotlib`, `packaging`, `filelock`, `booz_xform_jax`,
+  `solvax` (the linear solvers and the profile splines), `essos` and
+  `virtual-casing-jax`.
 - The minimum version of each package is declared once, in `pyproject.toml`.
   `import vmex` refuses a required package below it, and a feature whose
   optional package is missing or too old raises an `ImportError`; both name
@@ -49,14 +51,15 @@ can reproduce each step yourself.
 
 | extra | adds | used by |
 |---|---|---|
-| `vmex[coils]` | `essos` | coil fields, free boundary from coils, single-stage examples, alpha tracing |
-| `vmex[freeb]` | `virtual-casing-jax` | virtual-casing exterior fields (`VmecExtender`) |
 | `vmex[neoclassical]` | `neo-jax`, `dkx` | effective ripple, `vmex --neoclassical` |
 | `vmex[alfven]` | `alfvex`, `matplotlib` | shear-Alfven continuum gaps and modes (`vmex --alfven`, via ALFVEX) |
 | `vmex[stability]` | `agnimhd` (Python 3.12 or newer) | global ideal-MHD stability (`vmex --stability`) |
 | `vmex[turbulence]` | `gkx` (and the JAX that GKX requires) | gyrokinetic turbulence proxies |
 | `vmex[optimizers]` | `jaxopt`, `optax` | the JAXopt and Optax example drivers |
 | `vmex[all]` | all of the above | every example |
+
+Existing `vmex[coils]` and `vmex[freeb]` install commands remain supported
+as compatibility aliases.
 
 `vmex[alfven]` installs [ALFVEX](https://github.com/uwplasma/ALFVEX) (module and command `alfvex`).
 
@@ -80,7 +83,7 @@ the dependency and input messages as `OptionalDependencyError` (an
 
 | message | cause | fix |
 |---|---|---|
-| `MISSING OR OUTDATED OPTIONAL DEPENDENCY` | the optional package for a flag or function is absent or below its floor (the hint gives the version found) | run the `pip install` command in the hint, or install the extra from the table above |
+| `MISSING OR OUTDATED DEPENDENCY` (or `MISSING OR OUTDATED OPTIONAL DEPENDENCY` for `--stability`) | a package for a flag or function is absent or below its floor (the hint gives the version found) | run the `pip install` command in the hint, or install the extra from the table above |
 | `ERROR READING INPUT FILE OR NAMELIST` | an unknown INDATA or JSON name (the hint suggests the closest one), an unimplemented control or profile type, or a missing input, mgrid or coils file | correct the name or value the hint gives |
 | `CANNOT READ OR WRITE A FILE` | a file that is not netCDF, a file without read or write permission, or a full disk; the hint names the error type | regenerate or pass the intended file, or free space |
 | `NO GPU DEVICE` (or `CUDA`, `ROCM`, `TPU`) | `--device` names an accelerator the installed JAX does not see | install JAX for the accelerator (below), or use `--device auto` |
