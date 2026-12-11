@@ -697,7 +697,7 @@ def test_cli_trace_names_the_upgrade_for_an_outdated_essos(solovev_wout, tmp_pat
         rc = cli.main([str(solovev_wout), "--trace", "--outdir", str(tmp_path), "--quiet"])
     assert rc != 0
     assert 'pip install -U "essos>=999.0"' in buffer.getvalue()
-    assert "MISSING OR OUTDATED OPTIONAL DEPENDENCY" in buffer.getvalue()
+    assert "MISSING OR OUTDATED DEPENDENCY" in buffer.getvalue()
 
 
 def _catalog_birth_field(case, polarity=1):

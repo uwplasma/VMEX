@@ -2,9 +2,8 @@
 
 In this lesson you build the magnetic field outside a finite-beta equilibrium, read it
 at points from a minor radius out to a millimetre from the boundary, check how accurate
-it is, and differentiate it with respect to the point and to the boundary shape. It
-needs the virtual-casing extra, `pip install "vmex[freeb]"`, and runs on a CPU; the
-coil-mode example at the end also needs `vmex[coils]`.
+it is, and differentiate it with respect to the point and to the boundary shape.
+The tutorial runs on a CPU with a standard VMEX install.
 
 ![Accuracy against distance, the plasma field around the QA boundary, the shape derivative against re-solved equilibria, and a mirror](../_static/figures/readme_exterior_field.webp)
 

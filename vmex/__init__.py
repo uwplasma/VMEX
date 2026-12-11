@@ -109,7 +109,7 @@ links to the module that documents it.
 - :func:`~vmex.core.fastion.fast_ion_from_wout`, fast-ion ``Gamma_c`` / ``Gamma_alpha``
   from any compatible wout, without a solve
 - :func:`~vmex.core.tracing.essos_vmec_field`, hand a solved equilibrium to
-  ESSOS as an ``essos.fields.Vmec`` (optional ESSOS dependency);
+  ESSOS as an ``essos.fields.Vmec``;
   :func:`~vmex.core.tracing.essos_tracing_fields` adds the exterior field and
   wall for ``essos.dynamics.Tracing``
 - :func:`~vmex.core.tracing.trace_alphas` →

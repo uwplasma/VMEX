@@ -14,7 +14,7 @@ boundary as a wireframe and the coils as curves, on axes fixed across frames.
   in that iterate's coil field.
 
 Animated WebP plays inline in a GitHub README from a committed file; a video
-would need an uploaded attachment.  Needs ``vmex[coils]`` (ESSOS).
+would need an uploaded attachment.
 
 Usage::
 

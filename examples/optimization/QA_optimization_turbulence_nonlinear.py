@@ -52,7 +52,7 @@ try:
     from gkx.solvers.nonlinear.transport_window import nonlinear_heat_flux_window
     from gkx.terms.config import TermConfig
 except ImportError:
-    raise SystemExit("This example needs GKX 2.10 or later: pip install 'gkx>=2.10.0'")
+    raise SystemExit("Install the GKX integration with pip install 'vmex[turbulence]'")
 import vmex as vj
 from vmex import optimize as opt
 from vmex.core.turbulence import flux_tube_geometry
@@ -205,12 +205,12 @@ def saturate(equilibrium, seeds, label):
             if time.perf_counter() - last_print > 10.0:
                 last_print = time.perf_counter()
                 print(f"  saturating tube s={tube[0]}: step {(chunk + 1) * SAMPLE_STEPS}, "
-                      f"Q = {fluxes[-1]:.4g}", flush=True)
+                      f"Q = {fluxes[-1]:.4g}")
         steps = (chunk + 1) * SAMPLE_STEPS
         print(f"tube s={tube[0]}, alpha={tube[1]}: {steps} steps, "
               f"{time.perf_counter() - start:.1f} s, "
               f"saturated={decision['saturated']}, "
-              f"Q = {decision.get('mean')} +- {decision.get('sem')}", flush=True)
+              f"Q = {decision.get('mean')} +- {decision.get('sem')}")
         if not decision["saturated"] and not ci_smoke:
             raise RuntimeError(
                 f"tube {tube} did not saturate in {MAX_SATURATION_STEPS} steps: "
@@ -279,7 +279,7 @@ for max_mode, maxiter in zip(MAX_MODES, MAXITER):
         """What SciPy calls. The monitor caches it, so its callback never re-solves."""
         start = time.perf_counter()
         value, gradient = problem.value_and_grad(x0 + step * y)
-        print(f"  value and gradient: {time.perf_counter() - start:.1f} s", flush=True)
+        print(f"  value and gradient: {time.perf_counter() - start:.1f} s")
         return monitor.cache_evaluation(x0 + step * y, value, step * gradient)
 
     def record(intermediate_result):

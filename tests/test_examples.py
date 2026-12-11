@@ -56,7 +56,6 @@ ON_MACMINI = pytest.mark.skipif(os.environ.get("RUNNER_NAME") == "macmini",
 
 def test_released_essos_reads_bundled_coil_fixtures() -> None:
     """The compact coil files load through ``Coils.from_json`` of released ESSOS."""
-    pytest.importorskip("essos")
     from essos.coils import Coils
 
     for path in sorted(DATA_DIR.glob("ESSOS_biot_savart_*.json")):
@@ -66,7 +65,7 @@ def test_released_essos_reads_bundled_coil_fixtures() -> None:
 
 
 def test_coil_examples_need_only_the_pinned_essos_release() -> None:
-    """Every coil example runs on the ESSOS the ``coils`` extra installs (uwplasma/ESSOS#58 is released)."""
+    """Coil examples use the released ESSOS installed by VMEX."""
     from importlib.metadata import version
 
     from packaging.version import Version
@@ -77,7 +76,6 @@ def test_coil_examples_need_only_the_pinned_essos_release() -> None:
         text = script.read_text()
         assert "git+https://github.com/uwplasma/ESSOS" not in text, script.name
 
-    essos = pytest.importorskip("essos")
     assert Version(version("essos")) >= Version(floor("essos")), version("essos")
     from essos.coils import Coils
     from essos.dynamics import LevelsetStoppingCriterion, trace_field_lines
@@ -87,7 +85,7 @@ def test_coil_examples_need_only_the_pinned_essos_release() -> None:
     )
     from essos.surfaces import surfacerzfourier_from_boundary
 
-    del (essos, LevelsetStoppingCriterion, trace_field_lines,
+    del (LevelsetStoppingCriterion, trace_field_lines,
          loss_coil_separation, loss_coil_surface_distance,
          surfacerzfourier_from_boundary)
     for name in ("from_json", "with_dofs", "dof_names"):

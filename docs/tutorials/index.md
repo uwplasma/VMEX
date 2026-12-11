@@ -1,8 +1,7 @@
 # Tutorials
 
 Three lessons in order, from install to a finished optimization, and one on
-the field outside the plasma. All run on a CPU; the first three need only
-`pip install vmex`, the exterior-field lesson needs `vmex[freeb]`. The decks
+the field outside the plasma. All run on a CPU with a standard VMEX install. The decks
 are in the repository's `examples/data/`, and CI runs the scripts they
 include from `examples/`.
 
