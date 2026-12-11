@@ -5,8 +5,9 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  # Pull requests run the fast manifest selection, including CLI and solver
-  # input contracts. The full parity matrix runs on main, nightly and dispatch.
+  # Pull requests run the fast manifest selection and the parity lanes that
+  # execute what they change. The full parity matrix runs on main, nightly
+  # and dispatch.
   schedule:
     - cron: "17 7 * * *"
   workflow_dispatch:
@@ -48,7 +49,10 @@ jobs:
     name: Select required CI scope
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: &runner ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') || 'ubuntu-latest' }}
-    timeout-minutes: 3
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
     outputs:
       run_tests: ${{ steps.scope.outputs.run_tests }}
       run_coverage: ${{ steps.scope.outputs.run_coverage }}
@@ -70,7 +74,7 @@ jobs:
         shell: bash
         run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            git diff --name-only -z "origin/${GITHUB_BASE_REF}...HEAD" |
+            git diff --name-only --no-renames -z "origin/${GITHUB_BASE_REF}...HEAD" |
               python tools/ci_scope.py --null >> "$GITHUB_OUTPUT"
           else
             python tools/ci_scope.py --all </dev/null >> "$GITHUB_OUTPUT"
@@ -87,6 +91,23 @@ jobs:
             changed=true
           fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - id: main-coverage
+        # Package changes go to the lanes whose coverage on the latest green
+        # run on main executed the changed functions. Without that coverage
+        # every lane runs.
+        name: Fetch the parity coverage of main
+        if: github.event_name == 'pull_request' && steps.scope.outputs.run_coverage == 'true'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r run sha < <(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=20" \
+            --jq '[.workflow_runs[] | select(.event != "pull_request")][0] | "\(.id) \(.head_sha)"')
+          git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch -q origin "$sha"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -p 'coverage-parity-*' -D "$RUNNER_TEMP/main-coverage"
+          uv pip install coverage
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - id: parity
         # Narrowing reuses the manifest ownership the lanes are built from.
         # Anything it cannot attribute returns every lane, so a miss costs
@@ -95,10 +116,16 @@ jobs:
         shell: bash
         env:
           ALL: '[{"lane":"c2-mirror-eq","selector":"pr-parity-c2","parallel":"-n 4","serial":"pr-mirror-equilibrium","serial_parallel":""},{"lane":"misc-a-core","selector":"pr-examples pr-external pr-full-only pr-gradient-fd pr-parity-a2 pr-parity-b pr-parity-e","parallel":"-n 4"},{"lane":"c6-gradient","selector":"pr-parity-c6 pr-gradient","parallel":"-n 4"},{"lane":"c3-c7","selector":"pr-parity-c3 pr-parity-c7","parallel":"-n 4"},{"lane":"a-free","selector":"pr-parity-a1","parallel":"-n 2"},{"lane":"c4-c5-mirror-spline","selector":"pr-parity-c4 pr-parity-c5 pr-parity-f","parallel":"-n 4","serial":"pr-mirror-spline","serial_parallel":""},{"lane":"c1-d-mirror-field","selector":"pr-parity-c1 pr-parity-d","parallel":"-n 4","serial":"pr-mirror-field","serial_parallel":""}]'
+          MEASURED_AT: ${{ steps.main-coverage.outputs.sha }}
         run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            git diff --name-only -z "origin/${GITHUB_BASE_REF}...HEAD" |
-              python tools/ci_scope.py --null --matrix "$ALL" | grep '^matrix=' >> "$GITHUB_OUTPUT"
+            attribution=()
+            if [[ -n "$MEASURED_AT" ]]; then
+              attribution=(--coverage "$RUNNER_TEMP/main-coverage" --measured-at "$MEASURED_AT"
+                           --base "$(git merge-base "origin/${GITHUB_BASE_REF}" HEAD)")
+            fi
+            git diff --name-only --no-renames -z "origin/${GITHUB_BASE_REF}...HEAD" |
+              python tools/ci_scope.py --null --matrix "$ALL" "${attribution[@]}" | grep '^matrix=' >> "$GITHUB_OUTPUT"
           else
             python tools/ci_scope.py --all --matrix "$ALL" </dev/null | grep '^matrix=' >> "$GITHUB_OUTPUT"
           fi
@@ -224,9 +251,9 @@ jobs:
   parity:
     name: Manifest parity lane (${{ matrix.lane }})
     needs: changes
-    # Not on pull requests: the lanes run on push to main, nightly and dispatch.
+    # Every lane on main, nightly and dispatch; a pull request runs the lanes
+    # the scope job selects.
     if: >-
-      github.event_name != 'pull_request' &&
       needs.changes.outputs.run_tests == 'true' &&
       needs.changes.outputs.parity != '[]'
     runs-on: *runner
@@ -432,10 +459,10 @@ jobs:
       id-token: write
     if: >-
       always() &&
-      github.event_name != 'pull_request' &&
       needs.changes.outputs.run_coverage == 'true' &&
       needs.fast.result == 'success' &&
-      needs.parity.result == 'success' &&
+      (needs.parity.result == 'success' ||
+       (needs.parity.result == 'skipped' && needs.changes.outputs.parity == '[]')) &&
       needs.device.result == 'success' &&
       needs.desc.result == 'success'
     steps:
@@ -456,10 +483,15 @@ jobs:
           merge-multiple: true
       - name: Combine coverage and enforce the mirror floor
         run: |
-          coverage combine coverage.device coverage.desc coverage.fast coverage.parity-*
-          coverage report --include='*/vmex/mirror/*' --fail-under=90
+          coverage combine coverage.*
+          # The mirror floor needs every parity lane, which a pull request may not run.
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            coverage report --include='*/vmex/mirror/*' --fail-under=90
+          fi
           coverage xml
       - name: Publish combined coverage
+        # A pull request may run only some parity lanes, so its combined coverage is partial.
+        if: github.event_name != 'pull_request'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           # OIDC upload 404s ("Repository not found") because the Codecov
@@ -496,7 +528,7 @@ jobs:
       - name: Install with CUDA 12 JAX
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          uv venv --python 3.10 "$RUNNER_TEMP/venv"
+          uv venv --python 3.13 "$RUNNER_TEMP/venv"
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
           echo "VIRTUAL_ENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
           uv pip install --python "$RUNNER_TEMP/venv/bin/python" . pytest 'jax[cuda12]'
@@ -570,8 +602,9 @@ jobs:
 
   pr-gate:
     name: PR gate
-    # A draft pull request skips every job, the gate included. Skipped jobs
-    # (the parity lanes and changed-coverage on a pull request) count as passed.
+    # A draft pull request skips every job, the gate included. A skipped job
+    # counts as passed, except the changed-line coverage of a change to
+    # package code.
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: *runner
     timeout-minutes: 2
@@ -580,5 +613,8 @@ jobs:
       - name: Require every review gate
         env:
           RESULTS: ${{ toJSON(needs) }}
+          COVERAGE: ${{ needs.changes.outputs.run_coverage }}
         run: |
-          echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")'
+          echo "$RESULTS" | jq -e --arg coverage "$COVERAGE" '
+            all(.[]; .result == "success" or .result == "skipped") and
+            ($coverage != "true" or .["changed-coverage"].result == "success")'
