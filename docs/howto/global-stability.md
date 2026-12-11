@@ -225,4 +225,5 @@ angle and the geometric toroidal angle). It is
 traceable and differentiable, so it can be passed to
 `agnimhd.growth_rate(..., equilibrium_map=...)` for gradients of `gamma^2`;
 `force_balance=True` selects the force-balance current, which needs uniform
-angular nodes.
+angular nodes. `density=` takes a function of `s`, such as `n_e(s) / n_e(0)`, and weights
+AGNI's kinetic energy with it; it changes the size of `gamma^2`, not its sign.

@@ -214,6 +214,7 @@ def make_agni_map(
     newton_iterations: int = 30,
     inp: Any | None = None,
     force_balance: bool = False,
+    density: Callable[[np.ndarray], Any] | None = None,
 ) -> Callable[..., Any]:
     """Build ``map(pair) -> agnimhd.EquilibriumData`` on a fixed AGNI node set.
 
@@ -240,6 +241,12 @@ def make_agni_map(
         Replace ``curl B / mu0`` by the current that satisfies force balance on
         each surface (see ``_force_balance_current``); needs uniform ``theta``
         and ``zeta`` nodes.
+    density
+        Optional mass-density weight of AGNI's kinetic energy as a function of
+        the normalized toroidal flux ``s``, for example ``n_e(s) / n_e(0)``.
+        It is evaluated once on the radial nodes and must be finite and
+        positive there. The density scales the growth rate, not its sign, so
+        it does not move the marginal point. ``None`` keeps a uniform density.
 
     Returns
     -------
@@ -262,6 +269,12 @@ def make_agni_map(
     if phi_n.min() < 0.0 or phi_n.max() >= 2.0 * np.pi / nfp:
         raise ValueError("nodes['zeta'] must be the geometric angle on one field period [0, 2*pi/nfp)")
     shape = (rho_n.size, v_n.size, phi_n.size)
+    weight = None
+    if density is not None:
+        radial = np.broadcast_to(np.asarray(density(rho_n ** 2), dtype=float), rho_n.shape)
+        if not np.all(np.isfinite(radial) & (radial > 0.0)):
+            raise ValueError("density must be finite and positive on every radial node")
+        weight = jnp.asarray(np.repeat(radial, v_n.size * phi_n.size))
     R, V, P = np.meshgrid(rho_n, v_n, phi_n, indexing="ij")
     points = jnp.asarray(np.stack([R.ravel(), V.ravel(), P.ravel()], axis=1))
     lift = sf.traced_lift(runtime)
@@ -382,7 +395,7 @@ def make_agni_map(
             n_rho=shape[0], n_theta=shape[1], n_zeta=shape[2],
             a=_minor_radius(hs, radius_quadrature), NFP=nfp,
             psi_r=rho * Psi / jnp.pi, psi_rr=jnp.full_like(rho, 1.0) * Psi / jnp.pi,
-            validate=False, **public,
+            density=weight, validate=False, **public,
         )
         if not extras:
             return eq
