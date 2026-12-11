@@ -373,21 +373,63 @@ def test_bracketed_root_converges_where_plain_newton_diverges():
     assert not float(jnp.max(jnp.abs(f(plain)[0]))) < 1e-6  # the defect the bracket removes
 
 
-@needs_agni
-def test_pest_root_holds_at_twice_the_pressure_of_the_qa_deck(tmp_path):
-    """At twice its pressure (edge iota 0.07) plain Newton left a PEST root residual of 3e23 and a non-finite operator."""
-    inp = dataclasses.replace(VmecInput.from_file(DECK), pres_scale=2.0, ns_array=np.asarray([51]),
+def _plain_newton_root(f, target, bound, iterations):
+    """The PEST root as solved before the bracket: Newton from ``u = target``."""
+    return jax.lax.fori_loop(0, iterations, lambda _, u: u - jnp.divide(*f(u)), target + 0.0 * bound)
+
+
+def _qa_at_pressure(factor):
+    inp = dataclasses.replace(VmecInput.from_file(DECK), pres_scale=factor, ns_array=np.asarray([51]),
                               ftol_array=np.asarray([1e-12]), niter_array=np.asarray([10000]))
-    result = vj.solve_multigrid(inp, verbose=False)
-    runtime = prepare_runtime(inp, resolution_from_input(inp, ns=51))
-    basis = agnimhd.Basis(10, 26, 24, radial="lobatto", automorphism=dict(AUTOMORPHISM, eps=0.02), mpol=5, ntor=4,
-                          restrict=True)
-    eq, extras = agni.make_agni_map(runtime, basis.nodes_and_diffmat(2, 0)[0], inp=inp, force_balance=True)(
-        (result.state, runtime), extras=True)
+    return inp, vj.solve_multigrid(inp, verbose=False).state, prepare_runtime(inp, resolution_from_input(inp, ns=51))
+
+
+_STABILITY_BASIS = dict(radial="lobatto", automorphism=dict(AUTOMORPHISM, eps=0.02), restrict=True)
+
+
+@needs_agni
+@pytest.mark.parametrize("factor", [1.5, 2.0])
+def test_pest_root_holds_at_raised_pressure_of_the_qa_deck(factor, monkeypatch):
+    """Plain Newton left root residuals of 7.5e10 (1.5x, a finite but wrong operator) and 2.8e23 (2x, edge iota 0.07,
+    a non-finite one).  The bracketed root is single-branched (sqrtg of one sign), and its implicit derivative
+    matches central differences."""
+    inp, state, runtime = _qa_at_pressure(factor)
+    basis = agnimhd.Basis(10, 26, 24, mpol=5, ntor=4, **_STABILITY_BASIS)
+    emap = agni.make_agni_map(runtime, basis.nodes_and_diffmat(2, 0)[0], inp=inp, force_balance=True)
+    eq, extras = emap((state, runtime), extras=True)
     assert float(jnp.max(jnp.abs(extras["root_residual"]))) < 1e-12
     assert float(jnp.min(eq.sqrtg)) > 0.0
-    gamma2 = agni._top_mode(eq, basis, 0, False, lambda *a: None)[0]
-    assert np.isfinite(gamma2)
+    assert np.isfinite(agni._top_mode(eq, basis, 0, False, lambda *a: None)[0])
+
+    def objective(pair):
+        e = emap(pair)
+        return jnp.sum(e.sqrtg * e.p) + jnp.sum(e.J_cross_grad_rho * e.B_dot_grad_grad_rho)
+
+    grad_state = jax.grad(objective, allow_int=True)((state, runtime))[0]
+    shifted = lambda t: (dataclasses.replace(state, Z_sin=state.Z_sin * (1.0 + t)), runtime)  # noqa: E731
+    h = 1e-6
+    fd = (float(objective(shifted(h))) - float(objective(shifted(-h)))) / (2.0 * h)
+    assert float(jnp.vdot(grad_state.Z_sin, state.Z_sin)) == pytest.approx(fd, rel=1e-6)
+    # The plain Newton path on the same state: the residual this test guards against.
+    monkeypatch.setattr(agni, "_bracketed_root", _plain_newton_root)
+    old = agni.make_agni_map(runtime, basis.nodes_and_diffmat(2, 0)[0], inp=inp, force_balance=True)
+    assert not float(jnp.max(jnp.abs(old((state, runtime), extras=True)[1]["root_residual"]))) < 1e-9
+
+
+@needs_agni
+def test_bracketed_root_reproduces_plain_newton_where_it_converged(deck, monkeypatch):
+    """At the deck's own pressure plain Newton converged; the bracketed root gives the same map and gradient."""
+    inp, state, runtime, nodes, _ = deck
+    emap = agni.make_agni_map(runtime, nodes, inp=inp)
+    monkeypatch.setattr(agni, "_bracketed_root", _plain_newton_root)
+    old = agni.make_agni_map(runtime, nodes, inp=inp)
+    new_eq, old_eq = emap((state, runtime)), old((state, runtime))
+    for name in ("sqrtg", "J_cross_grad_rho", "B_dot_grad_grad_rho", "g_sup_rr"):
+        np.testing.assert_allclose(np.asarray(getattr(new_eq, name)), np.asarray(getattr(old_eq, name)),
+                                   rtol=1e-11, atol=1e-11 * float(jnp.max(jnp.abs(getattr(old_eq, name)))))
+    g_new, g_old = (jax.grad(lambda pair, m=m: jnp.sum(m(pair).sqrtg), allow_int=True)((state, runtime))[0].R_cos
+                    for m in (emap, old))
+    np.testing.assert_allclose(np.asarray(g_new), np.asarray(g_old), rtol=1e-10, atol=1e-12)
 
 
 @needs_agni
