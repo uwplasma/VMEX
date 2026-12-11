@@ -510,8 +510,7 @@ jobs:
         run: rm -rf "$RUNNER_TEMP/venv"
 
   install:
-    # Exercise both installs on the oldest Python and the two platforms CI
-    # never otherwise touches.
+    # Check the published install layout on each supported Python.
     name: pip install (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.extra }})
     needs: changes
     if: needs.changes.outputs.packaging == 'true'
@@ -522,6 +521,9 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-latest, python: "3.10", extra: ""}
+          - {os: ubuntu-latest, python: "3.11", extra: ""}
+          - {os: ubuntu-latest, python: "3.12", extra: ""}
+          - {os: ubuntu-latest, python: "3.13", extra: ""}
           - {os: ubuntu-latest, python: "3.10", extra: "[all]"}
           - {os: macos-latest, python: "3.13", extra: "[all]"}
           - {os: windows-latest, python: "3.13", extra: "[all]"}
@@ -549,6 +551,18 @@ jobs:
           python -m pip check
           python -c "import vmex; vmex.configure(); import essos.dynamics, virtual_casing_jax; print(vmex.__version__)"
           vmex --help > /dev/null
+      - name: Install the candidate wheel into a fresh environment
+        if: matrix.extra == ''
+        shell: bash
+        run: |
+          python -m pip wheel --no-deps . -w "$RUNNER_TEMP/wheels"
+          python -m venv "$RUNNER_TEMP/wheel-env"
+          cd "$RUNNER_TEMP"
+          wheel_env="$RUNNER_TEMP/wheel-env/bin"
+          "$wheel_env/python" -m pip install wheels/vmex-*.whl
+          "$wheel_env/python" -m pip check
+          "$wheel_env/python" -c "from vmex.core import virtual_casing; from essos.fields import BiotSavart"
+          "$wheel_env/vmex" --help > /dev/null
       - name: Import the Python 3.10 integrations
         if: matrix.python == '3.10' && matrix.extra == '[all]'
         working-directory: ${{ runner.temp }}
