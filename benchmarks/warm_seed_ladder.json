@@ -1,0 +1,171 @@
+{
+ "deck": "examples/data/input.nfp3_QI_fixed_resolution_final",
+ "mpol": 6,
+ "ntor": 6,
+ "ns_array": [
+  31,
+  151
+ ],
+ "ftol_array": [
+  1e-11,
+  1e-13
+ ],
+ "device": "NVIDIA RTX A4000",
+ "machine": "x86_64",
+ "jax": "0.12.1",
+ "vmex": "0.17.0",
+ "seed_seconds": 48.53,
+ "seed_iterations": 5636,
+ "rows": [
+  {
+   "eps": 0.0001,
+   "repeat": 0,
+   "whole_ladder": {
+    "seconds": 11.643,
+    "iterations": 5671,
+    "converged": true,
+    "fsq": 1.2408426856749523e-13,
+    "wb": 0.0007837103998921841
+   },
+   "seeded_rung": {
+    "seconds": 1.615,
+    "iterations": 447,
+    "converged": true,
+    "fsq": 1.2958299187822548e-13,
+    "wb": 0.0007837106698265597
+   },
+   "cold": {
+    "seconds": 14.563,
+    "iterations": 5644,
+    "converged": true,
+    "fsq": 1.2171482299002227e-13,
+    "wb": 0.0007837106766589296
+   }
+  },
+  {
+   "eps": 0.0001,
+   "repeat": 1,
+   "whole_ladder": {
+    "seconds": 10.823,
+    "iterations": 5662,
+    "converged": true,
+    "fsq": 1.2391006287699171e-13,
+    "wb": 0.0007836762675302241
+   },
+   "seeded_rung": {
+    "seconds": 0.763,
+    "iterations": 540,
+    "converged": true,
+    "fsq": 1.22931637293604e-13,
+    "wb": 0.0007836765252677476
+   },
+   "cold": {
+    "seconds": 13.716,
+    "iterations": 5635,
+    "converged": true,
+    "fsq": 1.2200352671011256e-13,
+    "wb": 0.0007836765190971873
+   }
+  },
+  {
+   "eps": 0.001,
+   "repeat": 0,
+   "whole_ladder": {
+    "seconds": 11.336,
+    "iterations": 5780,
+    "converged": true,
+    "fsq": 1.2445168873222058e-13,
+    "wb": 0.0007838652585376014
+   },
+   "seeded_rung": {
+    "seconds": 1.479,
+    "iterations": 1098,
+    "converged": true,
+    "fsq": 1.2681733170138526e-13,
+    "wb": 0.0007838655885881402
+   },
+   "cold": {
+    "seconds": 14.434,
+    "iterations": 5710,
+    "converged": true,
+    "fsq": 1.219037139345383e-13,
+    "wb": 0.0007838657465724261
+   }
+  },
+  {
+   "eps": 0.001,
+   "repeat": 1,
+   "whole_ladder": {
+    "seconds": 11.326,
+    "iterations": 5616,
+    "converged": true,
+    "fsq": 1.2362744557957164e-13,
+    "wb": 0.0007827571316410043
+   },
+   "seeded_rung": {
+    "seconds": 1.64,
+    "iterations": 1234,
+    "converged": true,
+    "fsq": 1.224419870391018e-13,
+    "wb": 0.0007827574656426769
+   },
+   "cold": {
+    "seconds": 13.946,
+    "iterations": 5547,
+    "converged": true,
+    "fsq": 1.2103180484316202e-13,
+    "wb": 0.0007827579291300608
+   }
+  },
+  {
+   "eps": 0.01,
+   "repeat": 0,
+   "whole_ladder": {
+    "seconds": 10.136,
+    "iterations": 5331,
+    "converged": true,
+    "fsq": 1.2759558634606975e-13,
+    "wb": 0.0007778931223990658
+   },
+   "seeded_rung": {
+    "seconds": 3.828,
+    "iterations": 2800,
+    "converged": true,
+    "fsq": 1.292739204074029e-13,
+    "wb": 0.0007778933683729715
+   },
+   "cold": {
+    "seconds": 14.355,
+    "iterations": 5098,
+    "converged": true,
+    "fsq": 1.2444691627335334e-13,
+    "wb": 0.0007778939048767768
+   }
+  },
+  {
+   "eps": 0.01,
+   "repeat": 1,
+   "whole_ladder": {
+    "seconds": 13.407,
+    "iterations": 6771,
+    "converged": true,
+    "fsq": 1.2452054530498696e-13,
+    "wb": 0.0008045925703463235
+   },
+   "seeded_rung": {
+    "seconds": 5.402,
+    "iterations": 4121,
+    "converged": true,
+    "fsq": 1.2115149319786257e-13,
+    "wb": 0.0008045929526737454
+   },
+   "cold": {
+    "seconds": 16.8,
+    "iterations": 6698,
+    "converged": true,
+    "fsq": 1.2277370642842442e-13,
+    "wb": 0.0008045934600246131
+   }
+  }
+ ]
+}

@@ -173,7 +173,8 @@ from .geometry import (
     apply_lambda_axis_closure, apply_lambda_cos_axis_closure, half_mesh_jacobian, real_space_geometry,
 )
 from .input import VmecInput
-from .multigrid import solve_multigrid
+from .multigrid import _stage_ladder, solve_multigrid
+from .restart import skip_ladder_rungs
 from .residuals import (
     hold_m1_family, m1_physical_to_constrained, m1_residue_rotation,
     scalxc_scale_force, zero_m1_z_force,
@@ -1525,17 +1526,27 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
     perturb = _PERTURB_SEED.pop(cfg, None) if cfg.hot_restart else None
     solver_device = AUTO
     if cfg.multigrid:
-        ns_arr = np.asarray(inp2.ns_array)
-        ftol_arr = np.asarray(inp2.ftol_array, dtype=float).copy()
-        ftol_arr[-1] = cfg.ftol
-        # NITER-exhausted final stages still return a usable (penalized)
-        # state — matching the optimize.least_squares trial-solve policy
-        # (VMEC2000 behaves the same way).
-        run = lambda init: solve_multigrid(  # noqa: E731
-            inp2, ns_array=ns_arr, ftol_array=ftol_arr, mode=cfg.mode,
-            lconm1=cfg.lconm1, raise_on_max_iterations=False,
-            initial_state=init, use_fft=False,
-                device=solver_device)
+        ftol_in = np.atleast_1d(np.asarray(inp2.ftol_array, dtype=float)).copy()
+        ftol_in[-1] = cfg.ftol
+        ns_arr, ftol_arr, niter_arr, _ = _stage_ladder(
+            inp2, inp2.ns_array, ftol_in, inp2.niter_array, None, None)
+
+        def run(init):
+            # A warm seed already has the radial resolution the coarse rungs
+            # exist to build, so start at the first rung it does not exceed,
+            # as a restart file does (skip_ladder_rungs).  Rerunning the
+            # ladder from a seed resampled down to the coarsest grid costs a
+            # full cold solve per trial.
+            first = 0 if init is None else skip_ladder_rungs(
+                ns_arr, int(init.R_cos.shape[0]))
+            # NITER-exhausted final stages still return a usable (penalized)
+            # state, matching the optimize.least_squares trial-solve policy
+            # (VMEC2000 behaves the same way).
+            return solve_multigrid(
+                inp2, ns_array=ns_arr[first:], ftol_array=ftol_arr[first:],
+                niter_array=niter_arr[first:], mode=cfg.mode,
+                lconm1=cfg.lconm1, raise_on_max_iterations=False,
+                initial_state=init, use_fft=False, device=solver_device)
     else:
         run = lambda init: solve(  # noqa: E731
             inp2, cfg.resolution, ftol=cfg.ftol,
