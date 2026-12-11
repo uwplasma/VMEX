@@ -83,10 +83,14 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+import jax
 import jax.numpy as jnp
-
 from solvax import (
+    TridiagonalFactors,
+    tridiagonal_factor,
     tridiagonal_solve_checked as _sx_tridiagonal_solve_checked,
+    tridiagonal_solve_factored,
+    tridiagonal_solve_factored_checked,
 )
 
 __all__ = [
@@ -99,6 +103,8 @@ __all__ = [
     "LAMBDA_M0_FLOOR",
     "scalfor_matrices",
     "scalfor",
+    "scalfor_factor",
+    "ScalforFactors",
 ]
 
 Array = Any
@@ -659,6 +665,51 @@ def scalfor_matrices(
     return TridiagonalMatrices(ax=ax, bx=bx, dx=dx)
 
 
+class ScalforFactors(NamedTuple):
+    """Thomas factors of the :func:`scalfor` systems (:func:`scalfor_factor`).
+
+    ``fallback`` marks the coefficient columns that failed the pivot check, or
+    the backward-residual check against a unit right-hand side, when the
+    factors were built; :func:`scalfor` returns their right-hand side.
+    """
+
+    factors: TridiagonalFactors
+    fallback: Array
+
+
+_PIVOT_RTOL = _RESIDUAL_RTOL = 1.0e-8
+
+
+def _scalfor_bands(matrices: TridiagonalMatrices, jmax: int):
+    """Bands of the batched ``scalfor`` solve on rows ``0..jmax-1``."""
+    ax, bx, dx = (jnp.asarray(x) for x in matrices)
+    m = slice(None) if jmax > 1 else slice(0, 1)
+    lower, diag, upper = bx[:jmax, m], dx[:jmax, m], ax[:jmax, m]
+    if jmax > 1:
+        # Row 1's sub-diagonal moves to the ignored slot of row 0, so a
+        # non-finite entry there stays as unused as in a solve from row 1.
+        lower = lower.at[0, 1:].set(lower[1, 1:]).at[1, 1:].set(0.0)
+        upper = upper.at[0, 1:].set(0.0)
+        diag = diag.at[0, 1:].set(diag[1, 1:])
+    return lower, diag, upper, m
+
+
+def scalfor_factor(matrices: TridiagonalMatrices, *, jmax: int) -> ScalforFactors:
+    """Factor the :func:`scalfor` systems once per preconditioner rebuild.
+
+    The pivot check of the checked solve, and its backward-residual check on a
+    unit right-hand side, run here; failing columns are recorded in
+    ``fallback``.  ``jmax`` must be positive.
+    """
+    lower, diag, upper, _ = _scalfor_bands(matrices, int(jmax))
+    factors = tridiagonal_factor(lower, diag, upper)
+    check = tridiagonal_solve_factored_checked(
+        factors, jnp.ones_like(factors.diagonal), pivot_rtol=_PIVOT_RTOL,
+        residual_rtol=_RESIDUAL_RTOL, fallback="none",
+    ).diagnostics
+    return ScalforFactors(factors, ~(check.well_conditioned & check.residual_acceptable))
+
+
 def scalfor(
     force: Array,
     matrices: TridiagonalMatrices,
@@ -666,6 +717,7 @@ def scalfor(
     jmax: int,
     tridiagonal_method: str = "auto",
     return_safe: bool = False,
+    factors: ScalforFactors | None = None,
 ) -> Array | tuple[Array, Array]:
     """Apply the assembled preconditioner to a spectral force (``scalfor.f``).
 
@@ -704,8 +756,13 @@ def scalfor(
         receives the identity fallback (its RHS is preserved) and makes this
         status false, preventing a singular preconditioner from injecting a
         NaN/Inf update while retaining a diagnosable failure signal.
+    factors:
+        Optional :func:`scalfor_factor` of the same ``matrices``.  On the CPU
+        the solve then reuses these factors and their rebuild-time checks
+        instead of eliminating and checking every call; other platforms keep
+        the checked solve, which on a GPU runs as one fused Thomas kernel.
     """
-    ax, bx, dx = (jnp.asarray(x) for x in matrices)
+    dx = jnp.asarray(matrices.dx)
     f = jnp.asarray(force)
     stacked = f.ndim > dx.ndim
     if not stacked:
@@ -717,20 +774,28 @@ def scalfor(
     out = f
     safe = jnp.asarray(True)
     if jmax > 0:
-        m = slice(None) if jmax > 1 else slice(0, 1)
-        lower, diag, upper, rhs = bx[:jmax, m], dx[:jmax, m], ax[:jmax, m], f[:jmax, m]
+        lower, diag, upper, m = _scalfor_bands(matrices, jmax)
+        rhs = f[:jmax, m]
         if jmax > 1:
-            # Row 1's sub-diagonal moves to the ignored slot of row 0, so a
-            # non-finite entry there stays as unused as in a solve from row 1.
-            lower = lower.at[0, 1:].set(lower[1, 1:]).at[1, 1:].set(0.0)
-            upper, rhs = (x.at[0, 1:].set(0.0) for x in (upper, rhs))
-            diag = diag.at[0, 1:].set(diag[1, 1:])
-        result = _sx_tridiagonal_solve_checked(
-            lower, diag, upper, rhs, method=tridiagonal_method,
-            pivot_rtol=1.0e-8, residual_rtol=1.0e-8, fallback="identity",
-        )
-        safe = jnp.all(~result.diagnostics.fallback_used)
-        out = out.at[:jmax, m].set(result.solution)
+            rhs = rhs.at[0, 1:].set(0.0)
+
+        def checked(rhs):
+            result = _sx_tridiagonal_solve_checked(
+                lower, diag, upper, rhs, method=tridiagonal_method,
+                pivot_rtol=_PIVOT_RTOL, residual_rtol=_RESIDUAL_RTOL, fallback="identity",
+            )
+            return result.solution, jnp.all(~result.diagnostics.fallback_used)
+
+        def factored(rhs):
+            fallback = factors.fallback.reshape(factors.fallback.shape + (1,) * (rhs.ndim - dx.ndim))
+            solution = tridiagonal_solve_factored(factors.factors, rhs)
+            return jnp.where(fallback, rhs, solution), jnp.all(~factors.fallback)
+
+        if factors is None:
+            solution, safe = checked(rhs)
+        else:
+            solution, safe = jax.lax.platform_dependent(rhs, cpu=factored, default=checked)
+        out = out.at[:jmax, m].set(solution)
         if jmax > 1:
             out = out.at[0, 1:].set(0.0)
 

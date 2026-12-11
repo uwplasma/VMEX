@@ -157,7 +157,7 @@ from .residuals import (
     ForceResiduals, PreconditionedResiduals, apply_lambda_preconditioner,
     apply_radial_preconditioner, edge_force_condition, force_residuals,
     m1_constrained_to_physical, m1_physical_to_constrained,
-    m1_residue_rotation, m1_zero_condition, preconditioned_residuals,
+    m1_residue_rotation, m1_zero_condition, preconditioned_residuals, radial_preconditioner_factors,
     scale_m1_preconditioner_rhs, scalxc_scale_force,
     zero_m1_z_force, hold_m1_family,
 )
@@ -244,6 +244,7 @@ class PreconditionerCache:
     matrices_Z: TridiagonalMatrices
     faclam: Array
     lambda_m0: TridiagonalMatrices
+    radial_factors: Any = None
 
 
 @dataclass(frozen=True)
@@ -1095,6 +1096,8 @@ def _zero_cache(rt: SolverRuntime) -> PreconditionerCache:
         force_balance_R=z((ns,)), force_balance_Z=z((ns,)),
         matrices_R=mats, matrices_Z=mats, faclam=z((ns, mpol, nr)),
         lambda_m0=TridiagonalMatrices(ax=z((ns, nr)), bx=z((ns, nr)), dx=z((ns, nr))),
+        # Zero bands fail the pivot check: every column starts on the fallback.
+        radial_factors=radial_preconditioner_factors(mats, mats, jmax=rt.jmax) if rt.jmax > 0 else None,
     )
 
 
@@ -1227,6 +1230,7 @@ def _force_pipeline(
         matrices_Z=cache.matrices_Z,
         jmax=rt.jmax,
         return_safe=True,
+        factors=cache.radial_factors,
     )
     radial_solve_finite = _all_finite(solved) if collect_health else passing
     preconditioned = apply_lambda_preconditioner(
@@ -1508,6 +1512,8 @@ def _evaluate(
             force_balance_R=force_balance_R,
             force_balance_Z=force_balance_Z, matrices_R=matrices_R,
             matrices_Z=matrices_Z, faclam=faclam_new, lambda_m0=lambda_m0_new,
+            radial_factors=None if cache_b.radial_factors is None else radial_preconditioner_factors(
+                matrices_R, matrices_Z, jmax=int(rt.jmax)),
         )
         # scalfor_matrices returns the n-independent ax/bx with a length-1
         # trailing axis; the old compute-then-where build broadcast them into

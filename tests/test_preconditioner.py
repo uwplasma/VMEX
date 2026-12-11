@@ -276,6 +276,29 @@ def test_scalfor_checked_solve_falls_back_without_nonfinite_update() -> None:
     np.testing.assert_array_equal(np.asarray(solved[0, 1]), 0.0)
 
 
+@pytest.mark.parametrize("jmax", [1, 6, 15])
+def test_scalfor_factored_solve_matches_checked_solve(jmax) -> None:
+    """Factors built once give the checked solve's result and status, including
+    the identity fallback of a singular column next to regular ones."""
+    ns, mpol, nrange = 16, 3, 4
+    rng = np.random.default_rng(jmax)
+    shape = (ns, mpol, nrange, 2)
+    matrices = newp.TridiagonalMatrices(
+        ax=jnp.asarray(rng.uniform(-0.5, -0.1, shape)),
+        bx=jnp.asarray(rng.uniform(-0.5, -0.1, shape)),
+        dx=jnp.asarray(rng.uniform(1.5, 2.5, shape)),
+    )
+    force = jnp.asarray(rng.standard_normal(shape + (2,)))
+    singular = matrices._replace(dx=matrices.dx.at[:, 0, 1, 0].set(0.0).at[:, 2, 3, 1].set(0.0))
+    for mats in (matrices, singular):
+        factors = newp.scalfor_factor(mats, jmax=jmax)
+        expected, expected_safe = newp.scalfor(force, mats, jmax=jmax, return_safe=True)
+        solved, safe = jax.jit(partial(newp.scalfor, jmax=jmax, return_safe=True))(
+            force, mats, factors=factors)
+        np.testing.assert_array_equal(np.asarray(solved), np.asarray(expected))
+        assert bool(safe) == bool(expected_safe) == (mats is matrices)
+
+
 # ---------------------------------------------------------------------------
 # jit compatibility
 # ---------------------------------------------------------------------------

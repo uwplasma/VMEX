@@ -190,7 +190,12 @@ shared SOLVAX linear-solver package. Production application uses ``solvax.tridia
 the unregularized Thomas pivots must pass VMEC2000's
 ``abs(pivot) > 1e-8*abs(diagonal)`` condition and a backward-residual check.
 Rejected columns receive an identity preconditioner action and a typed
-diagnostic instead of an amplified finite or NaN/Inf update. :math:`\lambda`
+diagnostic instead of an amplified finite or NaN/Inf update. On the CPU the
+iteration factors the systems once per preconditioner rebuild
+(:func:`~vmex.core.preconditioner.scalfor_factor`) and runs both checks
+there, the residual check against a unit right-hand side; each iteration
+then applies the stored factors and the stored fallback columns. Other
+platforms keep the checked solve every iteration. :math:`\lambda`
 uses the diagonal ``faclam`` factors from
 ``lamcal.f90`` (:func:`~vmex.core.preconditioner.lamcal`):
 

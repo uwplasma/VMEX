@@ -49,7 +49,9 @@ import numpy as np
 import jax.numpy as jnp
 
 from .fourier import ModeTable
-from .preconditioner import RadialPreconditionerCoefficients, TridiagonalMatrices, scalfor
+from .preconditioner import (
+    RadialPreconditionerCoefficients, ScalforFactors, TridiagonalMatrices, scalfor, scalfor_factor,
+)
 from .transforms import (
     SpectralForce, odd_m_sqrt_s_scaling,
     register_pytree_dataclass as _register,
@@ -564,6 +566,7 @@ def apply_radial_preconditioner(
     matrices_Z: TridiagonalMatrices,
     jmax: int,
     return_safe: Literal[False] = False,
+    factors: ScalforFactors | None = None,
 ) -> SpectralForce: ...
 
 
@@ -575,6 +578,7 @@ def apply_radial_preconditioner(
     matrices_Z: TridiagonalMatrices,
     jmax: int,
     return_safe: Literal[True],
+    factors: ScalforFactors | None = None,
 ) -> tuple[SpectralForce, Array]: ...
 
 
@@ -585,6 +589,7 @@ def apply_radial_preconditioner(
     matrices_Z: TridiagonalMatrices,
     jmax: int,
     return_safe: bool = False,
+    factors: ScalforFactors | None = None,
 ) -> SpectralForce | tuple[SpectralForce, Array]:
     """Solve the R and Z radial tridiagonal systems against all force blocks.
 
@@ -592,7 +597,9 @@ def apply_radial_preconditioner(
     crd`` matrices) and ``gcz`` (``azm/azd/bzm/bzd``); both families and all
     parity channels are solved in one batched
     :func:`vmex.core.preconditioner.scalfor` call.  Lambda blocks pass
-    through (see :func:`apply_lambda_preconditioner`).
+    through (see :func:`apply_lambda_preconditioner`).  ``factors`` from
+    :func:`radial_preconditioner_factors` of the same matrices skip the
+    per-call elimination (see :func:`vmex.core.preconditioner.scalfor`).
     """
     pairs = [p for p in zip(_R_BLOCKS, _Z_BLOCKS) if getattr(force, p[0]) is not None]
     updates: dict[str, Array] = {}
@@ -600,11 +607,22 @@ def apply_radial_preconditioner(
     if pairs:
         stacked = jnp.stack([jnp.stack([jnp.asarray(getattr(force, name)) for name in pair], axis=-1)
                              for pair in pairs], axis=-1)
-        matrices = TridiagonalMatrices(*(jnp.stack(rz, axis=-1) for rz in zip(matrices_R, matrices_Z)))
-        solved, safe = scalfor(stacked, matrices, jmax=jmax, return_safe=True)
+        solved, safe = scalfor(stacked, _stack_rz(matrices_R, matrices_Z), jmax=jmax,
+                               return_safe=True, factors=factors)
         updates = {name: solved[..., k, i] for i, pair in enumerate(pairs) for k, name in enumerate(pair)}
     result = replace(force, **updates)
     return (result, safe) if return_safe else result
+
+
+def _stack_rz(matrices_R: TridiagonalMatrices, matrices_Z: TridiagonalMatrices) -> TridiagonalMatrices:
+    return TridiagonalMatrices(*(jnp.stack(rz, axis=-1) for rz in zip(matrices_R, matrices_Z)))
+
+
+def radial_preconditioner_factors(
+    matrices_R: TridiagonalMatrices, matrices_Z: TridiagonalMatrices, *, jmax: int,
+) -> ScalforFactors:
+    """Factors of the R and Z systems for :func:`apply_radial_preconditioner`."""
+    return scalfor_factor(_stack_rz(matrices_R, matrices_Z), jmax=jmax)
 
 
 def apply_lambda_preconditioner(
