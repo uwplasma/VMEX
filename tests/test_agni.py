@@ -440,23 +440,57 @@ def test_raised_pressure_of_the_qa_deck_is_mapped_or_refused(factor, monkeypatch
             agni._checked(emap, (state, runtime))
     monkeypatch.setattr(agni, "_bracketed_root", _plain_newton_root)
     old = agni.make_agni_map(runtime, basis.nodes_and_diffmat(2, 0)[0], inp=inp, force_balance=True)
-    assert not float(jnp.max(jnp.abs(old((state, runtime), extras=True)[1]["root_residual"]))) < 1e-9
+    old_residual = float(jnp.max(jnp.abs(old((state, runtime), extras=True)[1]["root_residual"])))
+    assert np.isfinite(old_residual) and old_residual > 1e-9
 
 
 @needs_agni
-def test_a_folded_chart_is_refused(deck):
+def test_a_folded_chart_is_refused_in_value_and_derivatives(deck, monkeypatch):
     """Negative control: lambda scaled until 1 + lambda_u < 0 somewhere.  The bracketed root still converges,
-    so the map would be finite and wrong; it must come back NaN and be refused."""
+    so the map would be finite and wrong.  Its fields, ``a`` and ``psi_r``, and their JVP and gradient under
+    jit, must all be NaN, and the CLI must refuse it."""
     inp, state, runtime, nodes, _ = deck
     folded = dataclasses.replace(state, L_sin=30.0 * state.L_sin, L_cos=30.0 * state.L_cos)
     emap = agni.make_agni_map(runtime, nodes, inp=inp)
     eq, extras = emap((folded, runtime), extras=True)
-    assert float(extras["chart_margin"]) < 0.0
-    assert not bool(extras["valid"])
-    assert np.all(np.isnan(np.asarray(eq.sqrtg))) and np.isnan(float(eq.a))
-    with pytest.raises(FloatingPointError, match="folds"):
+    assert float(extras["chart_margin"]) < 0.0 and not bool(extras["valid"])
+    for name in ("sqrtg", "g_sup_rr", "J_cross_grad_rho", "psi_r", "psi_rr"):
+        assert np.all(np.isnan(np.asarray(getattr(eq, name)))), name
+    assert np.isnan(float(eq.a))
+    total = lambda s: jnp.sum(emap((s, runtime)).sqrtg) + emap((s, runtime)).a  # noqa: E731
+    grad = jax.jit(jax.grad(total, allow_int=True))(folded)
+    assert np.all(np.isnan(np.asarray(grad.Z_sin)))
+    tangent = jax.tree.map(jnp.zeros_like, folded)
+    tangent = dataclasses.replace(tangent, Z_sin=folded.Z_sin)
+    assert np.isnan(float(jax.jit(lambda s, t: jax.jvp(total, (s,), (t,))[1])(folded, tangent)))
+    with pytest.raises(FloatingPointError, match="unable to certify"):
         agni._checked(emap, (folded, runtime))
-    assert bool(emap((state, runtime), extras=True)[1]["valid"])  # the deck itself is mapped
+    # A valid map: the guard is exactly 1, so value and gradient equal the unguarded ones.
+    valid_eq, valid_extras = emap((state, runtime), extras=True)
+    assert bool(valid_extras["valid"])
+    grad_valid = jax.jit(jax.grad(total, allow_int=True))(state)
+    monkeypatch.setattr(agni, "CHART_FLOOR", -np.inf)
+    monkeypatch.setattr(agni, "ROOT_TOLERANCE", np.inf)
+    unguarded = agni.make_agni_map(runtime, nodes, inp=inp)
+    total_unguarded = lambda s: jnp.sum(unguarded((s, runtime)).sqrtg) + unguarded((s, runtime)).a  # noqa: E731
+    np.testing.assert_array_equal(np.asarray(valid_eq.sqrtg), np.asarray(unguarded((state, runtime)).sqrtg))
+    np.testing.assert_array_equal(np.asarray(grad_valid.Z_sin),
+                                  np.asarray(jax.jit(jax.grad(total_unguarded, allow_int=True))(state).Z_sin))
+
+
+@pytest.mark.parametrize("seed", range(16))
+def test_chart_margin_bounds_mixed_off_grid_modes(seed):
+    """Random lambda with mixed (m, n) harmonics, folded and not: the bound never exceeds min D on a fine grid."""
+    rng = np.random.default_rng(seed)
+    m = np.array([0, 1, 1, 2, 2, 3, 4], dtype=float)
+    n = np.array([0, 0, 3, -2, 5, 1, -3], dtype=float)
+    c, s = (rng.normal(scale=0.08, size=(1, m.size)) / np.maximum(m, 1) for _ in range(2))
+    margin = float(agni._chart_margin(jnp.asarray(c), jnp.asarray(s), m, n)[0])
+    u, z = np.meshgrid(np.linspace(0, 2 * np.pi, 1024, endpoint=False), np.linspace(0, 2 * np.pi, 1024, endpoint=False),
+                       indexing="ij")
+    theta = m * u[..., None] - n * z[..., None]
+    D = 1.0 + np.sum(m * (-c[0] * np.sin(theta) + s[0] * np.cos(theta)), axis=-1)
+    assert margin <= D.min() + 1e-12
 
 
 @needs_agni

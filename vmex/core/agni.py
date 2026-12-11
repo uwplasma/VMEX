@@ -432,14 +432,15 @@ def make_agni_map(
         root = jnp.max(jnp.abs(jax.lax.stop_gradient(fields_["_root"])))
         chart = jax.lax.stop_gradient(fields_["_chart"])
         valid = (root <= ROOT_TOLERANCE) & (chart > CHART_FLOOR)
-        # Fail closed: without a converged root on an unfolded chart every field is NaN, so a growth rate
-        # computed from it (also inside a traced optimization) is NaN rather than finite and wrong.
-        poison = jnp.where(valid, 0.0, jnp.nan)
-        public = {k: v + poison for k, v in fields_.items() if not k.startswith("_")}
+        # Fail closed: without a converged root on a certified chart every field is multiplied by NaN, so the
+        # value and every derivative of a growth rate computed from it (also inside a traced optimization)
+        # are NaN rather than finite and wrong.  When valid the factor is exactly 1.
+        guard = jnp.where(valid, 1.0, jnp.nan)
+        public = {k: v * guard for k, v in fields_.items() if not k.startswith("_")}
         eq = EquilibriumData(
             n_rho=shape[0], n_theta=shape[1], n_zeta=shape[2],
-            a=_minor_radius(hs, radius_quadrature) + poison, NFP=nfp,
-            psi_r=rho * Psi / jnp.pi, psi_rr=jnp.full_like(rho, 1.0) * Psi / jnp.pi,
+            a=_minor_radius(hs, radius_quadrature) * guard, NFP=nfp,
+            psi_r=rho * Psi / jnp.pi * guard, psi_rr=jnp.full_like(rho, 1.0) * Psi / jnp.pi * guard,
             validate=False, **public,
         )
         if not extras:
@@ -524,8 +525,8 @@ def _checked(agni_map: Callable[..., Any], pair: tuple[Any, Any]):
         raise FloatingPointError(f"the straight-field-line angle did not converge to {ROOT_TOLERANCE:g} on "
                                  f"AGNI's nodes (PEST-root residual {root:.1e})")
     if not chart > CHART_FLOOR:
-        raise FloatingPointError(f"1 + d(lambda)/du falls to {chart:.2e} (below {CHART_FLOOR:g}) on some surface: "
-                                 "the straight-field-line chart folds or nearly folds there")
+        raise FloatingPointError(f"unable to certify the straight-field-line chart: the certified lower bound of "
+                                 f"1 + d(lambda)/du is {chart:.2e}, below {CHART_FLOOR:g}")
     return eq, extras
 
 
