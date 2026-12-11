@@ -832,9 +832,9 @@ class MgridField:
         require_optional("essos", "coil fields")
         try:
             from essos.fields import BiotSavart
-        except ImportError as exc:  # pragma: no cover - optional dependency
+        except ImportError as exc:  # pragma: no cover - broken installation
             raise ImportError(
-                "MgridField.from_coils requires ESSOS (`pip install essos`)"
+                "MgridField.from_coils could not import ESSOS"
             ) from exc
 
         field = coils if hasattr(coils, "B") else BiotSavart(coils)

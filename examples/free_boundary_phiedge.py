@@ -66,7 +66,7 @@ if ci_smoke:
 
 ### Set up the coils and the deck #############################################
 
-from essos.coils import Coils  # noqa: E402 (optional heavy import)
+from essos.coils import Coils  # noqa: E402 (deferred import)
 
 coil_field = vj.MgridField.from_coils(Coils.from_json(str(COILS_FILE)), **GRID)
 

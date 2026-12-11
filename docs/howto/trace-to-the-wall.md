@@ -6,9 +6,8 @@ that leaves the LCFS can drift back in, and one that does not lands somewhere
 on the first wall. VMEX and [ESSOS](https://github.com/uwplasma/ESSOS) trace
 guiding centres across that boundary: in VMEC coordinates inside, in
 Cartesian coordinates outside, until the orbit strikes a wall surface, comes
-back in, or reaches the end time. Requires the `coils` extra
-(`pip install "vmex[coils]"`), and `vmex[freeb]` for the plasma's
-virtual-casing field at finite beta.
+back in, or reaches the end time. At finite beta the exterior field includes
+the plasma's virtual-casing contribution.
 
 ```python
 import vmex as vj

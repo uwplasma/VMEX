@@ -4,7 +4,7 @@
 The equilibrium is the bundled Landreman-Paul QA deck
 (``examples/data/input.LandremanPaul2021_QA_lowres``) on a coarse radial ladder (9 and 17 surfaces: only its
 boundary matters to the coils), solved with ``vmex`` and given the default coils: 4 per half period, order 5,
-400 iterations. Needs ``pip install "vmex[coils]"``.
+400 iterations.
 
 Usage::
 

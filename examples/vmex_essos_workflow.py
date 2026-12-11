@@ -61,7 +61,7 @@ if CI:  # smoke budget: one coarse radial grid per solve, no figure
 
 import jax  # noqa: E402  (after vmex, which configures the JAX environment)
 import jax.numpy as jnp  # noqa: E402
-from essos.coils import Coils  # noqa: E402  (optional heavy import)
+from essos.coils import Coils  # noqa: E402  (deferred import)
 from essos.dynamics import Tracing  # noqa: E402
 
 from vmex.core.plotting import surface_rz  # noqa: E402

@@ -84,8 +84,8 @@ def test_release_metadata_agrees() -> None:
     assert PROJECT["requires-python"] == ">=3.10"
     assert PROJECT["urls"]["Repository"] == "https://github.com/uwplasma/VMEX"
     names = {Requirement(dep).name for dep in PROJECT["dependencies"]}
-    assert {"matplotlib", "booz_xform_jax", "numpy", "packaging"} <= names
-    assert not {"plots", "plot", "qi", "booz"} & set(EXTRAS)
+    assert {"matplotlib", "booz_xform_jax", "numpy", "packaging", "essos", "virtual-casing-jax"} <= names
+    assert not {"plots", "plot", "qi", "booz", "coils", "freeb"} & set(EXTRAS)
 
 
 def _reference_floors(*extras: str, python: str) -> dict[str, str]:
@@ -142,17 +142,17 @@ def test_floors_are_written_once() -> None:
               if (name := canonicalize_name(match[1] or match[3])) in highest
               and Version(match[2] or match[4]) <= highest[name]]
     assert not stated, f"floors restated outside pyproject.toml (name the extra instead): {stated}"
-    for extra in ("all", "alfven", "coils", "freeb", "neoclassical", "turbulence", "optimizers"):
-        assert f'pip install "vmex[{extra}]"' in texts["README.md"], extra
+    for extra in ("all", "alfven", "neoclassical", "turbulence", "optimizers"):
+        assert f"`vmex[{extra}]`" in texts["docs/installation.md"], extra
     nightly = WORKFLOWS["nightly.yml"]
     lane = nightly[nightly.index("if: matrix.install == 'floors'"):]
     lane = lane[:lane.index("- name:")]
-    assert "tools/dependency_floors.py coils turbulence freeb neoclassical" in lane
+    assert "tools/dependency_floors.py turbulence neoclassical" in lane
     assert not {canonicalize_name(name) for name in re.findall(r"([\w.-]+)==", lane)} & set(highest)
-    printed = subprocess.run([sys.executable, str(ROOT / "tools" / "dependency_floors.py"), "coils"],
+    printed = subprocess.run([sys.executable, str(ROOT / "tools" / "dependency_floors.py")],
                              capture_output=True, text=True, check=True).stdout.split()
     py = "%d.%d" % sys.version_info[:2]
-    assert printed == [f"{name}=={floor}" for name, floor in _reference_floors("coils", python=py).items()]
+    assert printed == [f"{name}=={floor}" for name, floor in _reference_floors(python=py).items()]
 
 
 @pytest.mark.parametrize("marker", ["python_version >= '3.11' or python_version < '3.10'", "'3.11' <= python_version",
@@ -210,7 +210,7 @@ def test_require_optional_names_the_fix(monkeypatch, name, found, source, messag
     ("vmex.core.virtual_casing:plasma_field_on_boundary", "virtual-casing-jax"),
 ])
 def test_optional_api_entry_points_name_the_install_command(monkeypatch, call, package) -> None:
-    """Each public entry into an optional package checks it first, so a missing one names the fix."""
+    """Feature entry points name the fix if a package is missing."""
     import importlib
 
     from vmex import _compat

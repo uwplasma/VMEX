@@ -1,23 +1,18 @@
 # Installation
 
 `pip install vmex` installs everything needed for solving, plotting, the
-Boozer transform and optimization with SciPy. Optional extras add coils,
-virtual casing, effective ripple, turbulence proxies and external optimizers
-(below). Verify with `vmex --doctor` and `vmex --test`.
+Boozer transform and optimization with SciPy. It includes ESSOS for coils and
+tracing and `virtual-casing-jax` for exterior fields. Optional extras add
+effective ripple, turbulence proxies and external optimizers. The core solver loads optional integrations on demand. NESTOR free-boundary solves from MGRID tables use the base install. Verify with
+`vmex --doctor` and `vmex --test`.
 
 ## Requirements
 
-- Python 3.10+, and 3.12+ recommended: jax and jaxlib 0.11 require Python 3.12,
-  so a 3.11 environment resolves JAX 0.10.2 at the newest, and Python 3.10
-  resolves JAX 0.6.2 and SciPy 1.15.3. CI tests 3.10, 3.11, 3.12 and 3.13.
-- Installed automatically: `numpy`, `jax` + `jaxlib`, `scipy` (the
-  optimization examples pass `least_squares(callback=...)`, which SciPy 1.16
-  introduced, so on Python 3.10, where SciPy stops at 1.15, those examples do
-  not run, except `QA_optimization.py` and `pwO_optimization.py`, which call
-  `vmex.optimize.scipy_least_squares` to pass the callback there), `netCDF4`,
-  `h5py`, `matplotlib`, `packaging`, `filelock`, `booz_xform_jax` and `solvax`
-  (the linear solvers and the profile splines).
-- The minimum version of each package is declared once, in `pyproject.toml`.
+VMEX supports Python 3.10 through 3.13, and pip selects compatible dependencies.
+
+The base install includes CPU JAX, SciPy, netCDF4, h5py, SOLVAX linear solvers and booz_xform_jax transforms.
+
+The minimum version of each package is declared once, in `pyproject.toml`.
   `import vmex` refuses a required package below it, and a feature whose
   optional package is missing or too old raises an `ImportError`; both name
   the `pip install` command that fixes it.
@@ -49,14 +44,16 @@ can reproduce each step yourself.
 
 | extra | adds | used by |
 |---|---|---|
-| `vmex[coils]` | `essos` | coil fields, free boundary from coils, single-stage examples, alpha tracing |
-| `vmex[freeb]` | `virtual-casing-jax` | virtual-casing exterior fields (`VmecExtender`) |
-| `vmex[neoclassical]` | `neo-jax`, `dkx` | effective ripple, `vmex --neoclassical` |
+| `vmex[neoclassical]` | `neo-jax`, `dkx` | differentiable effective ripple, transport screening and `vmex --neoclassical` |
 | `vmex[alfven]` | `alfvex`, `matplotlib` | shear-Alfven continuum gaps and modes (`vmex --alfven`, via ALFVEX) |
 | `vmex[stability]` | `agnimhd` (Python 3.12 or newer) | global ideal-MHD stability (`vmex --stability`) |
 | `vmex[turbulence]` | `gkx` (and the JAX that GKX requires) | gyrokinetic turbulence proxies |
 | `vmex[optimizers]` | `jaxopt`, `optax` | the JAXopt and Optax example drivers |
-| `vmex[all]` | all of the above | every example |
+| `vmex[all]` | all extras supported on the current Python | combined workflows |
+
+### Upgrading to 0.18.0
+
+Run `python -m pip install --upgrade vmex` for coils and exterior fields. Pip warns that VMEX does not provide the retired `coils` and `freeb` extras when an old install command requests them.
 
 `vmex[alfven]` installs [ALFVEX](https://github.com/uwplasma/ALFVEX) (module and command `alfvex`).
 
@@ -80,7 +77,7 @@ the dependency and input messages as `OptionalDependencyError` (an
 
 | message | cause | fix |
 |---|---|---|
-| `MISSING OR OUTDATED OPTIONAL DEPENDENCY` | the optional package for a flag or function is absent or below its floor (the hint gives the version found) | run the `pip install` command in the hint, or install the extra from the table above |
+| `MISSING OR OUTDATED DEPENDENCY` (or `MISSING OR OUTDATED OPTIONAL DEPENDENCY` for `--stability`) | a package for a flag or function is absent or below its floor (the hint gives the version found) | run the `pip install` command in the hint, or install the extra from the table above |
 | `ERROR READING INPUT FILE OR NAMELIST` | an unknown INDATA or JSON name (the hint suggests the closest one), an unimplemented control or profile type, or a missing input, mgrid or coils file | correct the name or value the hint gives |
 | `CANNOT READ OR WRITE A FILE` | a file that is not netCDF, a file without read or write permission, or a full disk; the hint names the error type | regenerate or pass the intended file, or free space |
 | `NO GPU DEVICE` (or `CUDA`, `ROCM`, `TPU`) | `--device` names an accelerator the installed JAX does not see | install JAX for the accelerator (below), or use `--device auto` |
@@ -95,15 +92,17 @@ conda install --channel conda-forge vmex
 ```
 
 or, with [Pixi](https://pixi.prefix.dev/), `pixi add vmex`. The
-[feedstock](https://github.com/conda-forge/vmex-feedstock) may lag PyPI.
+[feedstock](https://github.com/conda-forge/vmex-feedstock) may lag PyPI. Install optional extras with pip.
 
 ## From source
 
 ```console
 git clone https://github.com/uwplasma/VMEX
 cd VMEX
-pip install -e .          # editable install, recommended for development
+pip install .
 ```
+
+For an editable development install with optional integrations and test tools, use `pip install -e ".[all,dev]"`. Add `--filter=blob:none` to `git clone` to fetch older file contents on demand while retaining commit history.
 
 ## Float64 and other JAX settings
 

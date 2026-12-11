@@ -1,7 +1,7 @@
 """Joint boundary/coil objectives and independent held-boundary checks.
 
-The caller supplies a ``VmecProblem`` and an optimizer. ESSOS and virtual
-casing are optional dependencies, required only by these coil workflows.
+The caller supplies a ``VmecProblem`` and an optimizer. These coil workflows
+use ESSOS and, at finite beta, virtual casing.
 """
 
 from dataclasses import dataclass, replace

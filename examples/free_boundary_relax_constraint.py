@@ -39,7 +39,7 @@ if os.environ.get("VMEX_EXAMPLES_CI") == "1":
 
 import jax  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
-from essos.coils import Coils  # noqa: E402 (optional heavy import)
+from essos.coils import Coils  # noqa: E402 (deferred import)
 from essos.fields import BiotSavart  # noqa: E402
 
 coils = Coils.from_json(str(COILS_FILE))

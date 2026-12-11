@@ -2,8 +2,7 @@
 
 VMEX and [ESSOS](https://github.com/uwplasma/ESSOS) meet at two Python seams,
 each in one direction: the equilibrium crosses as a wout, the coil field as a
-tabulated grid. Neither package requires the other; install ESSOS with
-`pip install "vmex[coils]"`.
+tabulated grid. A standard VMEX install includes ESSOS.
 
 | Direction | Call | Crosses as |
 | --- | --- | --- |
@@ -93,7 +92,7 @@ Tabulated coil and mgrid fields (`MgridField.from_coils`, `from_cartesian_field`
 `from_input`) take `order=1` (trilinear, the VMEC2000-parity default) or `order=3` (tricubic,
 C1); see {doc}`free-boundary`.
 
-For an exterior field (`vmex[freeb]`), `vj.VmecExtender.from_file("wout_my_case.nc",
+For an exterior field, `vj.VmecExtender.from_file("wout_my_case.nc",
 external_field=coils.B)` combines the plasma's virtual-casing contribution with
 the supplied coil field. The plasma part is a quadrature over a source grid on
 the plasma surface, sized from the boundary's aspect ratio, field periods and
@@ -110,7 +109,6 @@ field; a finite trace does not by itself establish magnetic topology. See
 ![Poincare sections of the extended field around finite-beta free-boundary QA equilibria, one with an iota = 1/2 island chain](../_static/figures/readme_extender_islands.webp)
 
 VMEX and ESSOS build the README figure from inputs in `examples/data`.
-Install the `vmex[coils,freeb]` extras to regenerate the arrays.
 `python docs/_static/figures/sources/make_extender_islands_figure.py --record`
 solves `input.LandremanPaul2021_QA_lowres` as a free boundary held by
 `ESSOS_biot_savart_LandremanPaulQA.json` at fixed coil currents, with

@@ -53,9 +53,11 @@ dependencies = [
   # JAX's persistent compilation cache uses file locks across processes.
   "filelock",
   # Boozer spectra and differentiable geometry, including asymmetric fields.
-  "booz_xform_jax>=0.5.2",
+  "booz_xform_jax>=0.7.0",
   # Checked tridiagonal solves support broadcast bands and preserve pivot diagnostics.
-  "solvax>=0.40.0",
+  "solvax>=0.42.0",
+  "essos>=0.25.0",
+  "virtual-casing-jax>=0.0.21",
 ]
 
 [project.scripts]
@@ -80,21 +82,14 @@ optimizers = [
 # `vmex --neoclassical` through DKX.
 neoclassical = [
   "neo-jax>=1.3.1",
-  "dkx>=2.14.0",
-]
-# Virtual-casing fields and adjoints with traced geometry isolated from host caches.
-freeb = [
-    "virtual-casing-jax>=0.0.18",
+  "dkx>=3.0.0",
 ]
 # Gyrokinetic turbulence-proxy objectives (``vmex.core.turbulence``) and
 # ``vmex --turbulence`` via GKX (https://github.com/uwplasma/GKX), whose
 # nonlinear heat-flux window compiles once per shape with bounded adjoint
 # memory and whose dense eigen-objectives differentiate in forward mode.
 turbulence = [
-  "gkx>=2.6.0",
-  # gkx's own jax floor.
-  "jax>=0.10.1",
-  "jaxlib>=0.10.1",
+  "gkx>=2.11.0",
 ]
 # Shear-Alfven continuum and global modes (``vmex --alfven``) via ALFVEX (PyPI
 # ``alfvex``).
@@ -107,18 +102,10 @@ alfven = [
 stability = [
   "agnimhd>=0.3.1; python_version >= '3.12'",
 ]
-# Coil geometry and VMEC/Boozer tracing. `vmex --trace` uses per-pair Coulomb
-# logarithms (ESSOS #128), InterpolatedField.around, surface walls and in-memory
-# Vmec (ESSOS #159), and Boozer |B| from an angle table with stopped particles
-# dropped across devices (ESSOS #165). ESSOS needs Python 3.11 and diffrax 0.7.2.
-# `vmex --coils` needs `from_booz_xform(dpsi_ds=...)` and `optimize_coils_for_wout`.
-coils = [
-  "essos>=0.24.0",
-]
 # Everything the examples and the documented workflows need, so a reader does
 # not have to assemble the list themselves.
 all = [
-  "vmex[alfven,coils,freeb,neoclassical,optimizers,stability,turbulence]",
+  "vmex[alfven,neoclassical,optimizers,stability,turbulence]",
 ]
 docs = [
   "sphinx",
@@ -164,11 +151,8 @@ markers = [
 # Coverage files from different runners (Linux and macOS paths) combine only
 # when the recorded paths are relative to the repository root.
 relative_files = true
-# virtual_casing.py requires the optional ``freeb`` extra. Its FD-validated gradient
-# tests are importorskip-gated and skip in the dependency-minimal core CI,
-# so the module is excluded from the core >=95% coverage gate. It is
-# exercised by the optional-integrations CI lane. turbulence.py is
-# likewise gated on the optional ``turbulence`` extra (gkx), as is gk_run.py
+# Virtual-casing gradient coverage is exercised in the integrations lane.
+# turbulence.py and gk_run.py use the optional turbulence extra
 # (the ``vmex --turbulence`` driver); alfven_run.py (``vmex --alfven``) likewise
 # needs the ``alfven`` extra, and agni.py (``vmex --stability``) the
 # ``stability`` extra, whose command tests run in the nightly AGNI step.

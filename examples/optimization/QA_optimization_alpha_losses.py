@@ -25,7 +25,7 @@ a 10-core laptop in about 3.5 min: 30.3 % +- 1.5 % of 1000 alphas lost within
 5 ms for the seed, 5.5 % +- 0.7 % after the QA stage. The alpha stage lowers
 the loss of its own 1 ms ensemble from 2.5 % to 1.6 %, but reads 5.7 % on the
 independent check, so at this budget quasi-axisymmetry does the work and the
-alpha stage only refines within the noise. Needs ``pip install "vmex[coils]"``.
+alpha stage only refines within the noise.
 """
 
 import os
@@ -173,7 +173,7 @@ def objective(x):
     history.append(dict(cost=cost, **terms))
     print(f"[{len(history):3d}] cost {cost:.4e}  lost {100 * terms['loss']:5.1f} %  "
           f"weighted {terms['weighted_loss']:.4f}  aspect {terms['aspect']:.3f}  "
-          f"min|iota| {terms['min_iota']:.3f}  ({time.perf_counter() - start:.1f} s)", flush=True)
+          f"min|iota| {terms['min_iota']:.3f}  ({time.perf_counter() - start:.1f} s)")
     return cost
 
 

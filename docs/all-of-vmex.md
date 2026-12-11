@@ -98,8 +98,7 @@ each converged solve on that root (`refine_tol=1e-10`) and takes the
 reverse-mode derivative there with respect to plasma profiles and direct coil
 shape/current dofs. The default transpose is `boundary_schur`;
 `coupled_gcrot` is a cross-check. The example
-`examples/take_free_boundary_gradients.py` needs ESSOS
-(`pip install "vmex[coils]"`). The support contract
+`examples/take_free_boundary_gradients.py` uses ESSOS. The support contract
 ({doc}`reference/capabilities`) grades this path `limited`: there is no
 forward JVP, and cold compile time, GPU memory and failed-trial recovery are
 not ready for routine use. {doc}`explanation/adjoint-gradients` has the method.
