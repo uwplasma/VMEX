@@ -173,7 +173,7 @@ from .geometry import (
     apply_lambda_axis_closure, apply_lambda_cos_axis_closure, half_mesh_jacobian, real_space_geometry,
 )
 from .input import VmecInput
-from .multigrid import _stage_ladder, solve_multigrid
+from .multigrid import solve_multigrid
 from .restart import skip_ladder_rungs
 from .residuals import (
     hold_m1_family, m1_physical_to_constrained, m1_residue_rotation,
@@ -1526,10 +1526,11 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
     perturb = _PERTURB_SEED.pop(cfg, None) if cfg.hot_restart else None
     solver_device = AUTO
     if cfg.multigrid:
-        ftol_in = np.atleast_1d(np.asarray(inp2.ftol_array, dtype=float)).copy()
-        ftol_in[-1] = cfg.ftol
-        ns_arr, ftol_arr, niter_arr, _ = _stage_ladder(
-            inp2, inp2.ns_array, ftol_in, inp2.niter_array, None, None)
+        # VmecInput gives NS_ARRAY, FTOL_ARRAY and NITER_ARRAY one length.
+        ns_arr = np.asarray(inp2.ns_array)
+        ftol_arr = np.asarray(inp2.ftol_array, dtype=float).copy()
+        ftol_arr[-1] = cfg.ftol
+        niter_arr = np.asarray(inp2.niter_array)
 
         def run(init):
             # A warm seed already has the radial resolution the coarse rungs
