@@ -367,6 +367,7 @@ def test_bracketed_root_converges_where_plain_newton_diverges():
     target = jnp.linspace(-np.pi, np.pi, 257)
     f = lambda u: (u + a * jnp.sin(u - c) - target, 1.0 + a * jnp.cos(u - c))  # noqa: E731
     u = agni._bracketed_root(f, target, jnp.full_like(target, a), 30)
+    u = u - jnp.divide(*f(u))  # the live step make_agni_map takes after the bracketed iteration
     assert float(jnp.max(jnp.abs(f(u)[0]))) < 1e-13
     plain = jax.lax.fori_loop(0, 30, lambda _, u: u - jnp.divide(*f(u)), target)
     assert not float(jnp.max(jnp.abs(f(plain)[0]))) < 1e-6  # the defect the bracket removes
