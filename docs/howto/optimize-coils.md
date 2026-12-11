@@ -3,7 +3,7 @@
 `vmex --coils` optimizes modular coils for the boundary of an equilibrium. Given a
 `wout_*.nc` it writes the coils, the normal field they leave on the boundary and
 the checks a coil designer needs, with defaults that scale with the size of the
-plasma. It needs the `coils` extra (`pip install "vmex[coils]"`). The coil
+plasma. The coil
 geometry, the Biot-Savart field and the penalty functions are ESSOS's; VMEX adds
 the command, the scaled defaults, the report and the figures.
 
