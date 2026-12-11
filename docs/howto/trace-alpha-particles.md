@@ -1,8 +1,7 @@
 # Trace alpha particles
 
 `vmex --trace` follows fusion-born 3.52 MeV alphas through an equilibrium and
-reports the fraction lost through the last closed flux surface. It needs the
-`coils` extra (`pip install "vmex[coils]"`).
+reports the fraction lost through the last closed flux surface.
 
 ## Run it
 

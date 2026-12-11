@@ -7,14 +7,14 @@ the others import it.
 
 | Repository | Owns | VMEX uses it for |
 | --- | --- | --- |
-| VMEX | Equilibrium (fixed and free boundary), WOUT schema and writer, mgrid I/O, AD state-to-Boozer tables, field-line geometry (PEST), ballooning, bounce integrals, Gamma_c, maximum-J, QI residuals, bootstrap geometry | — |
+| VMEX | Equilibrium (fixed and free boundary), WOUT schema and writer, mgrid I/O, AD state-to-Boozer tables, field-line geometry (PEST), ballooning, bounce integrals, Gamma_c, maximum-J, QI residuals, bootstrap geometry | None |
 | [SOLVAX](https://github.com/uwplasma/SOLVAX) | Generic numerics: tridiagonal and block-tridiagonal solves, Krylov (GMRES, GCROT, PCG), Newton-Krylov, Gauss-Newton/LM, continuation, chunked Jacobians | the radial preconditioner, implicit adjoints, polishing |
 | [booz_xform_jax](https://github.com/uwplasma/booz_xform_jax) | Boozer transform, `boozmn` reader and writer, light WOUT reader for codes without VMEX | Boozer spectra (core dependency) |
 | [NEO_JAX](https://github.com/uwplasma/NEO_JAX) | Effective ripple `epsilon_eff` | `vmex[neoclassical]` |
 | [DKX](https://github.com/uwplasma/DKX) | Drift-kinetic neoclassical transport and bootstrap current | `vmex[neoclassical]` |
 | [GKX](https://github.com/uwplasma/GKX) | Gyrokinetic flux-tube solver, GX-convention Boozer geometry | `vmex[turbulence]` |
-| [virtual_casing_jax](https://github.com/uwplasma/virtual_casing_jax) | Virtual-casing exterior fields and their derivative kernels | `vmex[freeb]` |
-| [ESSOS](https://github.com/uwplasma/ESSOS) | Coils, Biot-Savart, particle tracing | `vmex[coils]` |
+| [virtual_casing_jax](https://github.com/uwplasma/virtual_casing_jax) | Virtual-casing exterior fields and their derivative kernels | core |
+| [ESSOS](https://github.com/uwplasma/ESSOS) | Coils, Biot-Savart, particle tracing | core |
 
 Downstream codes (NEOPAX, NTX, DRBX, balloon_jax, ALFVEX) import VMEX for
 equilibria, WOUT files and Boozer tables. The PyPI name `vmec-jax` and the
@@ -27,14 +27,12 @@ import name `vmec_jax` are retired; use `vmex`.
   equivalent (VMEX: the constrained KKT polishing step and the bounded
   Newton-Krylov of the mirror solver).
 - Read WOUT with `vmex.read_wout` and `boozmn` with booz_xform_jax.
-- Each dependency floor in `pyproject.toml` is the first release with what
-  VMEX calls; the comment next to it says why.
+- The dependency floors in `pyproject.toml` identify the releases tested together.
 
 ## JAX floor
 
 The core JAX floor in `pyproject.toml` is the oldest JAX a CI lane tests on
-Python 3.11+, and a lower one on Python 3.10; `vmex[turbulence]` (GKX) needs a
-newer JAX. No floor caps JAX from above, so a fresh environment resolves the
+Python 3.11+, with a lower floor on Python 3.10. GKX supports both floors. No floor caps JAX from above, so a fresh environment resolves the
 newest JAX for its Python (0.12 on 3.12+, 0.10 on 3.11, 0.6 on 3.10). The DESC
 CI lane installs `desc-opt>=0.17`; `desc-opt` 0.17.4 allows `jax<=0.12.0.1`. See {doc}`../installation`.
 

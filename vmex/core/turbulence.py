@@ -2,7 +2,7 @@
 
 Wires the gyrokinetic turbulence proxies of `GKX
 <https://github.com/uwplasma/GKX>`_ (uwplasma; JAX-native Hermite-Laguerre
-flux-tube solver; PyPI ``gkx`` >= 2.6.0) to converged ``(SpectralState, SolverRuntime)`` pairs, in
+flux-tube solver; PyPI ``gkx``) to converged ``(SpectralState, SolverRuntime)`` pairs, in
 two layers:
 
 1. **Geometry adapter**, :func:`gk_fieldline_geometry` samples one field

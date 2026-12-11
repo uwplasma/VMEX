@@ -74,7 +74,7 @@ if ci_smoke:
 
 ### Set up the coils ##########################################################
 
-from essos.coils import Coils  # noqa: E402 (optional heavy import)
+from essos.coils import Coils  # noqa: E402 (deferred import)
 
 coils = Coils.from_json(str(COILS_FILE))
 currents = np.asarray(coils.currents)  # symmetry-expanded physical currents [A]

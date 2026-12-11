@@ -951,7 +951,7 @@ def declared() -> tuple[str, dict[str, list[str]]]:
         with open(path, encoding="utf-8") as file:
             tables = dict(re.findall(r"^\[([\w.-]+)\]\n(.*?)(?=^\[|\Z)", file.read(), re.M | re.S))
         arrays = {table: dict((key, re.findall(r'^\s*"([^"]+)"', body, re.M)) for key, body in
-                              re.findall(r"^([\w-]+) = \[\n(.*?)^\]", tables.get(table, ""), re.M | re.S))
+                              re.findall(r"^([\w-]+) = \[(?:\n(.*?)^)?\]", tables.get(table, ""), re.M | re.S))
                   for table in ("project", "project.optional-dependencies")}
         if re.search(r'^name = "vmex"$', tables.get("project", ""), re.M):
             version = re.search(r'^version = "(.+)"$', tables["project"], re.M)[1]
@@ -1023,7 +1023,7 @@ def install_hint(name: str, feature: str) -> str:
 
 
 class OptionalDependencyError(ImportError):
-    """An optional package is missing or below its floor; the message names the install command."""
+    """A feature dependency is missing or below its floor. The message names the install command."""
 
 
 def _module_version(name: str) -> str | None:
