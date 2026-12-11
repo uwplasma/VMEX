@@ -432,10 +432,10 @@ jobs:
       id-token: write
     if: >-
       always() &&
-      github.event_name != 'pull_request' &&
       needs.changes.outputs.run_coverage == 'true' &&
       needs.fast.result == 'success' &&
-      needs.parity.result == 'success' &&
+      (needs.parity.result == 'success' ||
+       (github.event_name == 'pull_request' && needs.parity.result == 'skipped')) &&
       needs.device.result == 'success' &&
       needs.desc.result == 'success'
     steps:
@@ -456,10 +456,15 @@ jobs:
           merge-multiple: true
       - name: Combine coverage and enforce the mirror floor
         run: |
-          coverage combine coverage.device coverage.desc coverage.fast coverage.parity-*
-          coverage report --include='*/vmex/mirror/*' --fail-under=90
+          coverage combine coverage.*
+          # The mirror lines are covered by the parity lanes, which pull requests skip.
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            coverage report --include='*/vmex/mirror/*' --fail-under=90
+          fi
           coverage xml
       - name: Publish combined coverage
+        # Pull requests skip the parity lanes, so their combined coverage is partial.
+        if: github.event_name != 'pull_request'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           # OIDC upload 404s ("Repository not found") because the Codecov
@@ -571,7 +576,7 @@ jobs:
   pr-gate:
     name: PR gate
     # A draft pull request skips every job, the gate included. Skipped jobs
-    # (the parity lanes and changed-coverage on a pull request) count as passed.
+    # (the parity lanes on a pull request) count as passed.
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: *runner
     timeout-minutes: 2
