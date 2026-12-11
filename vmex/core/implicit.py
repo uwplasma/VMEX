@@ -370,6 +370,10 @@ class ImplicitConfig:
     #: gradient evaluated outside such a context creates its constants on
     #: JAX's default device and mixes devices with the committed state.
     device: Any = None
+    #: The CPU when the caller asked for ``device="cpu"``: the forward solve
+    #: then stays there too.  ``None`` leaves it to the solver's per-stage
+    #: ``"auto"`` policy.
+    forward_device: Any = None
 
     def _structure(self) -> tuple:
         """Content token without the adjoint tolerances (cached)."""
@@ -510,6 +514,13 @@ def _structural_token(cfg: ImplicitConfig) -> Any:
     return (fields, _internal_blocks_from_input(inp)[1], rotation, tuple(
         (f.name, _content_token(getattr(cfg, f.name)))
         for f in dataclasses.fields(cfg) if f.name not in ("inp", *_TOLERANCES)))
+
+
+def _requested_cpu(device: Any):
+    """The CPU device when ``device`` names the CPU explicitly, else ``None``."""
+    if isinstance(device, str):
+        return jax.local_devices(backend="cpu")[0] if device.strip().lower() == "cpu" else None
+    return device if getattr(device, "platform", None) == "cpu" else None
 
 
 def _canonical_config(cfg: ImplicitConfig) -> ImplicitConfig:
@@ -1534,6 +1545,9 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
         # device="auto" stands down, so a GPU box ran every trial solve on the
         # CPU.  A seeded solve takes the GPU auto picks outside a callback:
         # the seed's own GPU, else the last trial's, else the config's, else the first.
+        # An explicit device="cpu" keeps every rung on the CPU.
+        if getattr(cfg, "forward_device", None) is not None:
+            return cfg.forward_device
         if (init is None or _GPU_FULL_SEEN or jax.default_backend() != "gpu"
                 or recommended_device(cfg.resolution) != "gpu"):
             return AUTO
@@ -1574,15 +1588,15 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
 
     def placed(init):
         device = solver_device(init)
+        if getattr(device, "platform", "cpu") != "gpu":
+            return run(init, device)
         try:
             trial = run(init, device)
         except Exception as error:  # a GPU filled by another process
-            if isinstance(device, str) or not any(word in str(error) for word in _GPU_FULL):
+            if not any(word in str(error) for word in _GPU_FULL):
                 raise
             _GPU_FULL_SEEN.append(True)
             return run(init, AUTO)
-        if isinstance(device, str):
-            return trial
         _TRIAL_GPU[cfg] = device
         # The refinement and adjoint expect the state where auto leaves it.
         home = _placement_device(AUTO, cfg.resolution)
@@ -4252,7 +4266,8 @@ def run(
         cfg_device = None
     # replace() mints a fresh instance; re-canonicalize so identity-keyed
     # caches (residual lane, _LAST_SOLVE, template runtime) keep hitting.
-    cfg = _canonical_config(dataclasses.replace(cfg, device=cfg_device))
+    cfg = _canonical_config(dataclasses.replace(
+        cfg, device=cfg_device, forward_device=_requested_cpu(device)))
     placement = jax.default_device(dev) if dev is not None else contextlib.nullcontext()
     with placement:
         if params is None:
