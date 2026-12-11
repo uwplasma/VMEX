@@ -2697,9 +2697,10 @@ def _pin_concrete(cfg: ImplicitConfig, tree):
 
 #: Acceptance slack on the adjoint residual: a GCROT stall within
 #: ``slack * adjoint_tol * ||b||`` still yields a gradient-accurate lambda
-#: (``adjoint_tol`` defaults to 1e-11, two orders tighter than the ~1e-9
-#: gradient parity the tests pin), while anything beyond it is rejected —
-#: never returned as a plausible gradient.
+#: (``make_config`` defaults ``adjoint_tol`` to 1e-11, two orders tighter
+#: than the ~1e-9 gradient parity the tests pin; the optimization entry
+#: points default to 1e-6), while anything beyond it is rejected, never
+#: returned as a plausible gradient.
 _ADJOINT_RESIDUAL_SLACK = 10.0
 
 
