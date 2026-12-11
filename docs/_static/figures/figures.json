@@ -1,6 +1,6 @@
 {
   "schema": "vmex.figure-provenance/1",
-  "note": "Provenance for every figure under docs/_static/figures. One row per committed image. `sha256`, `bytes` and `used_in` are recomputed by `python tools/update_figure_manifest.py`; everything else is authored. `tests/test_repo_consistency.py` fails when a figure changes without its row, when a row names a generator or input that does not exist, or when a figure is added or removed without updating this file. Two fields are deliberately honest. `reproducible` says what it takes to rebuild the figure: `command` means the listed command rebuilds it from the repository alone, `manual` means a script produces the pixels but a rename, crop or format conversion is done by hand, and `external-data` means it also needs data that is not in the tree. `bytes_verified` says whether the committed bytes were actually re-derived and compared, which is a stronger claim: a `command` figure with `bytes_verified` false can be rebuilt, but its committed pixels predate the current renderer.",
+  "note": "Provenance for every figure under docs/_static/figures. One row per committed image. `sha256`, `bytes` and `used_in` are recomputed by `python tools/update_figure_manifest.py`; everything else is authored. `tests/test_repo_consistency.py` fails when a figure changes without its row, when a row names a generator or input that does not exist, or when a figure is added or removed without updating this file. Two fields are deliberately honest. `reproducible` says what it takes to rebuild the figure: `command` means the listed command rebuilds it from the repository alone, `manual` means a script produces the pixels but a rename, crop or format conversion is done by hand, and `external-data` means it also needs data that is not in the tree. `bytes_verified` says whether the committed bytes were actually re-derived and compared, which is a stronger claim: a `command` figure with `bytes_verified` records whether the listed command has a verified byte-for-byte comparison against the committed pixels.",
   "figures": [
     {
       "path": "docs/_static/figures/free_boundary_phiedge.webp",
@@ -219,64 +219,61 @@
       "sha256": "d104ca9113cf9df7e48734b615ad1644707c3e62073756ea10654d436a8a16c8",
       "bytes": 34860,
       "generator": "docs/_static/figures/sources/make_extender_islands_figure.py",
-      "command": "python docs/_static/figures/sources/make_extender_islands_figure.py",
+      "command": "python docs/_static/figures/sources/make_extender_islands_figure.py --record",
       "inputs": [
-        "benchmarks/extender_islands_sections.npz",
         "examples/data/input.LandremanPaul2021_QA_lowres",
         "examples/data/ESSOS_biot_savart_LandremanPaulQA.json"
       ],
-      "record": "benchmarks/extender_islands_sections.npz",
+      "record": null,
       "generated": "2026-09-29",
       "hardware": "Linux x86_64 workstation and Apple M3 Max, CPU (record); Apple M3 Max, CPU (drawing)",
       "reproducible": "command",
-      "bytes_verified": true,
+      "bytes_verified": false,
       "used_in": [
         "README.md",
         "docs/howto/use-essos-fields-and-coils.md"
       ],
-      "note": "Drawn from benchmarks/extender_islands_sections.npz, which the same script writes with --record using only VMEX, ESSOS and inputs in examples/data: the Landreman-Paul QA deck solved as a free boundary at fixed ESSOS coil currents (p = PRES_SCALE (1 - s), PRES_SCALE = 1/1.45e-3 Pa, without net current and with CURTOR = 4 kA, j proportional to 1 - s, which puts iota = 1/2 just outside the LCFS), the exterior field formed as the coil field plus the VmecExtender virtual-casing field tabulated on a 1 cm tricubic grid, and field lines launched 4 mm to 4.5 cm outside the LCFS at phi = 0 traced for 1500 m; the right panel unrolls the 4 kA section against poloidal position on and distance from the LCFS. The vacuum, 1% and 2% cases of the record were computed on a Linux x86_64 CPU, the 4 kA case on an Apple M3 Max CPU; rerunning the command without --record reproduces these bytes (checked twice with cmp)."
+      "note": "Drawn from benchmarks/extender_islands_sections.npz, which the same script writes with --record using only VMEX, ESSOS and inputs in examples/data: the Landreman-Paul QA deck solved as a free boundary at fixed ESSOS coil currents (p = PRES_SCALE (1 - s), PRES_SCALE = 1/1.45e-3 Pa, without net current and with CURTOR = 4 kA, j proportional to 1 - s, which puts iota = 1/2 just outside the LCFS), the exterior field formed as the coil field plus the VmecExtender virtual-casing field tabulated on a 1 cm tricubic grid, and field lines launched 4 mm to 4.5 cm outside the LCFS at phi = 0 traced for 1500 m; the right panel unrolls the 4 kA section against poloidal position on and distance from the LCFS. The vacuum, 1% and 2% cases of the record were computed on a Linux x86_64 CPU, the 4 kA case on an Apple M3 Max CPU. Redrawing from the original arrays reproduced the committed bytes in the original render environment. The listed command builds the local cache. The original arrays remain in https://github.com/uwplasma/VMEX/blob/bafc9bf2fa1d6a1f5ed524979f25295402648308/benchmarks/extender_islands_sections.npz."
     },
     {
       "path": "docs/_static/figures/readme_exterior_field.webp",
       "sha256": "58550b475821eb0a8d81bcaa7abe2611da3126d1c3c15191eb50e63686d9df14",
       "bytes": 37342,
       "generator": "docs/_static/figures/sources/make_exterior_field_figure.py",
-      "command": "python docs/_static/figures/sources/make_exterior_field_figure.py",
+      "command": "python docs/_static/figures/sources/make_exterior_field_figure.py --record",
       "inputs": [
-        "benchmarks/exterior_field_figure.npz",
         "examples/data/input.nfp2_QA_finite_beta"
       ],
-      "record": "benchmarks/exterior_field_figure.npz",
+      "record": null,
       "generated": "2026-11-11",
       "hardware": "Linux x86_64 Intel Xeon W-2295 CPU (record); Apple M3 Max, CPU (drawing)",
       "reproducible": "command",
-      "bytes_verified": true,
+      "bytes_verified": false,
       "used_in": [
         "README.md",
         "docs/tutorials/exterior-field.md"
       ],
-      "note": "Drawn from benchmarks/exterior_field_figure.npz, which the script writes with --record (parts accuracy, map, gradient, mirror) from the NFP=2 finite-beta QA deck in examples/data. (a) Error of VmecExtender against an axis-filament field on the solved QA boundary, 32/64/96 source samples per period, 17 distances from 1e-4 to 1 minor radius, worst of three points. (b) Plasma field outside the LCFS at phi = 0. (c) B_vjp against central differences of re-solved equilibria, steps 1e-3 and 1e-4. (d) Plasma field outside the fixed-boundary mirror of examples/mirror/mirror_exterior_field.py (ns=11, elements=10), with RK4 field lines. Record from a Linux x86_64 CPU with virtual-casing-jax a2590b1, reproducible to round-off; the command without --record reproduces these bytes (checked twice with cmp)."
+      "note": "Drawn from benchmarks/exterior_field_figure.npz, which the script writes with --record (parts accuracy, map, gradient, mirror) from the NFP=2 finite-beta QA deck in examples/data. (a) Error of VmecExtender against an axis-filament field on the solved QA boundary, 32/64/96 source samples per period, 17 distances from 1e-4 to 1 minor radius, worst of three points. (b) Plasma field outside the LCFS at phi = 0. (c) B_vjp against central differences of re-solved equilibria, steps 1e-3 and 1e-4. (d) Plasma field outside the fixed-boundary mirror of examples/mirror/mirror_exterior_field.py (ns=11, elements=10), with RK4 field lines. Record from a Linux x86_64 CPU with virtual-casing-jax a2590b1, reproducible to round-off. Redrawing from the original arrays reproduced the committed bytes in the original render environment. The listed command builds the local cache. The original arrays remain in https://github.com/uwplasma/VMEX/blob/bafc9bf2fa1d6a1f5ed524979f25295402648308/benchmarks/exterior_field_figure.npz."
     },
     {
       "path": "docs/_static/figures/extender_vacuum_islands.webp",
       "sha256": "4d634852afdc38ca3ff5a41a8c3f59bf0dd55faf44a1c3707bce41fb46f83009",
       "bytes": 13768,
       "generator": "docs/_static/figures/sources/make_extender_islands_figure.py",
-      "command": "python docs/_static/figures/sources/make_extender_islands_figure.py",
+      "command": "python docs/_static/figures/sources/make_extender_islands_figure.py --record",
       "inputs": [
-        "benchmarks/extender_islands_sections.npz",
         "examples/data/input.LandremanPaul2021_QA_lowres",
         "examples/data/ESSOS_biot_savart_LandremanPaulQA.json"
       ],
-      "record": "benchmarks/extender_islands_sections.npz",
+      "record": null,
       "generated": "2026-09-29",
       "hardware": "Linux x86_64 workstation and Apple M3 Max, CPU (record); Apple M3 Max, CPU (drawing)",
       "reproducible": "command",
-      "bytes_verified": true,
+      "bytes_verified": false,
       "used_in": [
         "docs/howto/use-essos-fields-and-coils.md"
       ],
-      "note": "Drawn from benchmarks/extender_islands_sections.npz, which the same script writes with --record using only VMEX, ESSOS and inputs in examples/data: the Landreman-Paul QA deck solved as a free boundary at fixed ESSOS coil currents (p = PRES_SCALE (1 - s), PRES_SCALE = 0 here), where the extended field is the coil field, and field lines launched 4 mm to 4.5 cm outside the LCFS at phi = 0 traced for 1500 m. The record was computed on a Linux x86_64 CPU; rerunning the command without --record reproduces these bytes."
+      "note": "Drawn from benchmarks/extender_islands_sections.npz, which the same script writes with --record using only VMEX, ESSOS and inputs in examples/data: the Landreman-Paul QA deck solved as a free boundary at fixed ESSOS coil currents (p = PRES_SCALE (1 - s), PRES_SCALE = 0 here), where the extended field is the coil field, and field lines launched 4 mm to 4.5 cm outside the LCFS at phi = 0 traced for 1500 m. The record was computed on a Linux x86_64 CPU. Redrawing from the original arrays reproduced the committed bytes in the original render environment. The listed command builds the local cache. The original arrays remain in https://github.com/uwplasma/VMEX/blob/bafc9bf2fa1d6a1f5ed524979f25295402648308/benchmarks/extender_islands_sections.npz."
     },
     {
       "path": "docs/_static/figures/readme_mirror_pleiades.webp",
@@ -904,6 +901,84 @@
         "README.md"
       ],
       "note": "pwO_optimization.py (ASPECT_TARGET 6, ELONGATION_LIMIT 9, no IOTA_CEILING) with BOOTSTRAP_TERM None and band: |B| in Boozer coordinates and on the boundary, DKX <j.B> on five surfaces (I_bs -135 and -5 kA), and alpha losses (1000 particles, 5 ms, s = 0.3). WebP quality 70."
+    },
+    {
+      "path": "docs/_static/figures/readme_stability_tokamak.webp",
+      "sha256": "dc9b37103fbbbb3dd87e56cd978d3892e30a7d4f5da7ecb1bf5e507952f091c4",
+      "bytes": 43640,
+      "generator": "vmex/core/agni.py",
+      "command": "vmex examples/data/input.DSHAPE_iota_axis_098 --stability",
+      "inputs": [
+        "examples/data/input.DSHAPE_iota_axis_098"
+      ],
+      "record": null,
+      "generated": "2026-12-01",
+      "hardware": "x86_64 Linux workstation, CPU",
+      "reproducible": "manual",
+      "bytes_verified": false,
+      "used_in": [
+        "README.md"
+      ],
+      "note": "The *_finite_n.png of vmex --stability (n = 1, 2, 3, default resolution, agnimhd at the CI commit), resized to 900 px and converted to WebP (quality 72) with Pillow."
+    },
+    {
+      "path": "docs/_static/figures/readme_stability_stellarator.webp",
+      "sha256": "b54f3d8ee3f1c04366153a356980935c96d5b95ae21a5dbda875195c55a98505",
+      "bytes": 40124,
+      "generator": "vmex/core/agni.py",
+      "command": "vmex examples/data/input.nfp4_QI_finite_beta --stability",
+      "inputs": [
+        "examples/data/input.nfp4_QI_finite_beta"
+      ],
+      "record": null,
+      "generated": "2026-12-01",
+      "hardware": "x86_64 Linux workstation, CPU",
+      "reproducible": "manual",
+      "bytes_verified": false,
+      "used_in": [
+        "README.md"
+      ],
+      "note": "The *_finite_n.png of vmex --stability (the three distinct families, default resolution, agnimhd at the CI commit), resized to 900 px and converted to WebP (quality 72) with Pillow."
+    },
+    {
+      "path": "docs/_static/figures/readme_stability_ballooning_tokamak.webp",
+      "sha256": "879288b9740b0e54bace10aff339fe8e27728c43a13a3038c079e8820b32c021",
+      "bytes": 42438,
+      "generator": "docs/_static/figures/sources/make_stability_ballooning_figures.py",
+      "command": "python docs/_static/figures/sources/make_stability_ballooning_figures.py",
+      "inputs": [
+        "examples/data/input.DSHAPE_iota_axis_098"
+      ],
+      "record": null,
+      "generated": "2026-12-08",
+      "hardware": "Apple M4 (arm64), macOS, CPU",
+      "reproducible": "command",
+      "bytes_verified": true,
+      "used_in": [
+        "README.md",
+        "docs/howto/global-stability.md"
+      ],
+      "note": "The *_ballooning.png of vmex --stability --stability-ballooning scan at the deck's own resolution: lambda per surface, the eigenfunction of the most unstable line on a linear and a log scale, and lambda against the ballooning angle (zeta0 drops out in a tokamak). Resized to 900 px, WebP at quality 72, like the AGNI figures; rerunning the command reproduces these bytes."
+    },
+    {
+      "path": "docs/_static/figures/readme_stability_ballooning_stellarator.webp",
+      "sha256": "94b828084daf4a371a03b879044e2e454ae7e9bc1da24a6468efa7ec2329515b",
+      "bytes": 40610,
+      "generator": "docs/_static/figures/sources/make_stability_ballooning_figures.py",
+      "command": "python docs/_static/figures/sources/make_stability_ballooning_figures.py",
+      "inputs": [
+        "examples/data/input.nfp4_QI_finite_beta"
+      ],
+      "record": null,
+      "generated": "2026-12-08",
+      "hardware": "Apple M4 (arm64), macOS, CPU",
+      "reproducible": "command",
+      "bytes_verified": true,
+      "used_in": [
+        "README.md",
+        "docs/howto/global-stability.md"
+      ],
+      "note": "The *_ballooning.png of vmex --stability --stability-ballooning scan at the deck's own resolution: lambda per surface, the eigenfunction of the most unstable line on a linear and a log scale, and lambda against field line and zeta0 on that surface. Resized to 900 px, WebP at quality 72, like the AGNI figures; rerunning the command reproduces these bytes."
     },
     {
       "path": "docs/_static/figures/readme_parallel_scaling.webp",

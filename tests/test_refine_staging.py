@@ -19,7 +19,9 @@ no repeated full solves):
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import logging
 import types
 from pathlib import Path
 
@@ -33,6 +35,37 @@ from vmex.core.errors import VmecError
 from vmex.core.input import VmecInput
 
 DATA = Path(__file__).resolve().parents[1] / "examples" / "data"
+
+
+@contextlib.contextmanager
+def _compiled_names():
+    """Collect the names of the programs XLA compiles inside the block.
+
+    The record covers the block alone. Warm caches from earlier tests in the
+    worker, an evicted dispatch-cache entry, or a ``jax.clear_caches()``
+    outside the block cannot change it.
+    """
+    names: list[str] = []
+
+    class _Recorder(logging.Handler):
+        def emit(self, record):
+            message = record.getMessage()
+            if message.startswith("Compiling "):
+                name = message.split()[1]
+                names.append(name.removeprefix("jit(").removesuffix(")"))
+
+    logger, handler = logging.getLogger("jax"), _Recorder(logging.WARNING)
+    level, propagate = logger.level, logger.propagate
+    logger.addHandler(handler)
+    logger.setLevel(logging.WARNING)
+    logger.propagate = False
+    try:
+        with jax.log_compiles(True):
+            yield names
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+        logger.propagate = propagate
 
 
 def _small_solovev_setup():
@@ -206,18 +239,28 @@ def test_step_without_krylov_progress_ends_refinement(monkeypatch) -> None:
         return z_new, fz, im._tree_norm(fz), linear
 
     monkeypatch.setattr(im, "_refine_step", without_progress)
-    lanes = (im._refine_step_core, im._preconditioned_residual_lane)
+    real_residual, residual_calls = im._preconditioned_residual_lane, []
+
+    def counted_residual(*args, **kwargs):
+        residual_calls.append(1)
+        return real_residual(*args, **kwargs)
+
+    monkeypatch.setattr(im, "_preconditioned_residual_lane", counted_residual)
+    lanes = ("_refine_step_core", "_preconditioned_residual_lane")
     steps = lambda: im._SOLVE_STATS.get(cfg, {}).get("refinement_steps", 0)  # noqa: E731
     start = steps()
     monkeypatch.setattr(im, "_REFINE_MIN_PROGRESS", 0.0)
     refined = im._refined_state(cfg, p0, state, mask)
+    # Both staged programs ran: the step counter counts _refine_step_core calls.
     assert steps() - start == 1
-    compiled = [lane._cache_size() for lane in lanes]
-    assert min(compiled) >= 1  # both staged programs ran
+    assert residual_calls
     monkeypatch.setattr(im, "_REFINE_MIN_PROGRESS", default)
-    again = im._refined_state(cfg, p0, refined, mask)
+    # Counted inside this window only, so warm or cleared caches left by
+    # other tests in the worker cannot change the result.
+    with _compiled_names() as compiled:
+        again = im._refined_state(cfg, p0, refined, mask)
     assert steps() - start == 1 + im._REFINE_MAX_STEPS
-    assert [lane._cache_size() for lane in lanes] == compiled
+    assert [name for name in compiled if name in lanes] == []
     for result in (refined, again):
         for result_leaf, state_leaf in zip(jax.tree.leaves(result), jax.tree.leaves(state)):
             np.testing.assert_array_equal(np.asarray(result_leaf), np.asarray(state_leaf))

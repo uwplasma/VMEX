@@ -121,6 +121,7 @@ if ci_smoke:
 
 inp = replace(vj.VmecInput.from_file(INPUT_FILE), ns_array=np.array([STAGE_NS]),
               ftol_array=np.array([STAGE_FTOL]), niter_array=np.array([STAGE_NITER]))
+print("Running the equilibrium solve")
 equilibrium = opt.solve_equilibrium(inp)
 ASPECT_TARGET = float(opt.aspect_ratio(equilibrium.solution, equilibrium.solver_context))
 
@@ -204,6 +205,7 @@ for stage, (max_mode, max_nfev, maxj_target, maxj_weight, qi_weight,
 # The optimizer's grid is not the certificate: re-solve on a finer radial grid.
 final_input = replace(inp, ns_array=np.array([FINAL_NS]),
     ftol_array=np.array([FINAL_FTOL]), niter_array=np.array([FINAL_NITER]))
+print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(final_input, initial_state=equilibrium.solution,
     verbose=not ci_smoke, raise_on_max_iterations=True)
 

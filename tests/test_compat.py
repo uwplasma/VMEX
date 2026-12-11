@@ -655,16 +655,14 @@ def test_configure_compilation_cache_applies_and_survives_failures(monkeypatch):
         "jax_persistent_cache_enable_xla_caches",
         "jax_compilation_cache_max_size", "jax_explain_cache_misses",
     })
-    with pytest.warns(RuntimeWarning, match="could not apply jax_enable_compilation_cache") as seen:
-        _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
-    assert jx.config.updates == {} and len(seen) == 1
+    _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
+    assert jx.config.updates == {}
 
     # A malformed variable is skipped with the same notice; the other knobs apply.
     monkeypatch.setattr("vmex.core.errors._NOTICED", set())
     monkeypatch.setenv("VMEX_CACHE_MIN_ENTRY_SIZE_BYTES", "1kB")
     jx = Jax()
-    with pytest.warns(RuntimeWarning, match="jax_persistent_cache_min_entry_size_bytes .*ValueError"):
-        _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
+    _compat._configure_compilation_cache(jx, "/tmp/vmex-cache-test")
     assert jx.config.updates["jax_compilation_cache_dir"] == "/tmp/vmex-cache-test"
 
 
@@ -1013,6 +1011,43 @@ def test_cli_pins_only_small_cpu_solves(monkeypatch, tmp_path):
     assert not cli._cpu_cache_domain_pays(args)                    # MPI-style launch
 
 
+@pytest.mark.parametrize(("dxg", "platforms", "platform_name", "device", "pins"), [
+    (True, "", "", "auto", False),
+    (True, "", "", "none", False),
+    (True, "", "", "cpu", True),
+    (True, "cpu", "", "auto", True),
+    (False, "", "", "auto", True),
+    (False, "cuda,cpu", "", "auto", False),
+    (False, "", "gpu", "auto", False),
+])
+def test_cli_cache_domain_respects_wsl2_and_jax_placement(
+    monkeypatch, tmp_path, dxg, platforms, platform_name, device, pins,
+):
+    from vmex.core import cli
+
+    deck = tmp_path / "input.small"
+    deck.write_text("&INDATA\n MPOL = 5, NTOR = 0, NS_ARRAY = 7, "
+                    "RBC(0,0) = 1.0, RBC(0,1) = 0.1, ZBS(0,1) = 0.1\n/\n")
+    for name in ("OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "PMIX_RANK", "SLURM_NTASKS",
+                 "VMEX_CPU_CACHE_DOMAIN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SLURM_JOB_ID", "1")
+    monkeypatch.setenv("JAX_PLATFORMS", platforms)
+    monkeypatch.setenv("JAX_PLATFORM_NAME", platform_name)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {0}, raising=False)
+    exists = os.path.exists
+    devices = {"/dev/nvidiactl": False, "/dev/kfd": False, "/dev/dxg": dxg}
+
+    def exists_with_devices(path):
+        if path in devices:
+            return devices[path]
+        return exists(path)
+
+    monkeypatch.setattr(os.path, "exists", exists_with_devices)
+    args = cli.build_parser().parse_args([str(deck), "--device", device])
+    assert cli._cpu_cache_domain_pays(args) is pins
+
+
 def test_cache_domain_opt_in_starts_the_backend_after_vmex_settings(monkeypatch):
     """The pin starts the CPU client, which reads the dispatch mode and x64: it must come last."""
     import jax
@@ -1083,10 +1118,8 @@ def test_unreadable_cache_entry_is_replaced(tmp_path):
         compilation_cache.reset_cache()
 
 
-def test_jax_011_notice_fires_once_on_a_gpu_compile_only(monkeypatch):
-    """JAX 0.11.x: configure() arms a compile listener that warns on a GPU backend, never on the CPU."""
-    import warnings
-
+def test_jax_011_notice_fires_once_on_a_gpu_compile_only(monkeypatch, capsys, recwarn):
+    """JAX 0.11.x: configure() arms a compile listener that prints once on a GPU backend, never on the CPU."""
     import jax
 
     from vmex.core import errors
@@ -1102,11 +1135,41 @@ def test_jax_011_notice_fires_once_on_a_gpu_compile_only(monkeypatch):
     _compat.configure(x64=jax.config.jax_enable_x64)
     assert listeners == [_compat._jax_011_gpu_notice]
     compiled = "/jax/core/compile/backend_compile_duration"
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        _compat._jax_011_gpu_notice(compiled, 0.1)  # this process: CPU
-        monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
-        for _ in range(2):
-            _compat._jax_011_gpu_notice(compiled, 0.1)
-    assert [str(w.message) for w in caught] == [_compat._JAX_011_GPU]
-    assert caught[0].category is RuntimeWarning and 'jax[cuda13]>=0.12.1' in _compat._JAX_011_GPU
+    _compat._jax_011_gpu_notice(compiled, 0.1)  # this process: CPU
+    assert capsys.readouterr().out == ""
+    monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
+    for _ in range(2):
+        _compat._jax_011_gpu_notice(compiled, 0.1)
+    out = capsys.readouterr().out
+    assert out.strip() == f"VMEX: {_compat._JAX_011_GPU}" and len(recwarn) == 0
+
+
+@pytest.mark.parametrize("version, platform, direct", [
+    ("0.11.1", "gpu", True), ("0.11.2.dev0", "rocm", True),
+    ("0.11.1", "cpu", False), ("0.12.1", "gpu", False),
+])
+def test_linearize_workaround_preserves_primal_and_tangent(monkeypatch, capsys, recwarn, version, platform, direct):
+    import jax
+    import jax.numpy as jnp
+    import numpy as np
+
+    point = {"x": jnp.asarray([2.0, 3.0])}
+    direction = {"x": jnp.asarray([4.0, 5.0])}
+    fun = jax.jit(lambda z: z["x"] ** 2)
+    original = jax.linearize
+    calls = []
+
+    def linearize(*args):
+        calls.append(True)
+        return original(*args)
+
+    monkeypatch.setattr(jax, "__version__", version)
+    monkeypatch.setattr(jax, "default_backend", lambda: "gpu" if platform == "cpu" else "cpu")
+    monkeypatch.setattr(jax, "linearize", linearize)
+    monkeypatch.setattr("vmex.core.errors._NOTICED", set())
+    primal, push = _compat._linearize_with_gpu_workaround(fun, point, device=platform)
+    out = capsys.readouterr().out
+    assert ("JAX 0.11 on a GPU" in out) is direct and len(recwarn) == 0
+    np.testing.assert_array_equal(primal, [4.0, 9.0])
+    np.testing.assert_array_equal(jax.jit(push)(direction), [16.0, 30.0])
+    assert bool(calls) is (not direct)

@@ -1,11 +1,10 @@
 """JAX environment defaults + persistent compilation-cache policy.
 
-The old JAX/NumPy backend shim is gone (the core is JAX-only); what remains —
-and is actually used — is:
+The old JAX/NumPy backend shim is gone (the core is JAX-only); the JAX backend uses the following helpers:
 
 - :func:`_configure_jax_environment` (run at import, i.e. before
   ``vmex/__init__`` does ``import jax``): environment defaults that must
-  be set before JAX/XLA initializes — float64 (``JAX_ENABLE_X64``, VMEC
+  be set before JAX/XLA initializes, float64 (``JAX_ENABLE_X64``, VMEC
   parity), synchronous CPU dispatch, quiet XLA/PjRt C++ logging, GPU
   demand allocation, the machine-scoped persistent compilation-cache
   directory, and the XLA:CPU compiler flags/guards;
@@ -242,7 +241,7 @@ def _jaxlib_backend_identity() -> list[str]:
     """Fingerprint parts tied to the jaxlib build that will actually run.
 
     Distribution metadata can survive an in-place up/downgrade stale or
-    broken — and that is exactly when reusing the old cache is most
+    broken, and that is exactly when reusing the old cache is most
     dangerous: XLA:CPU AOT entries record the target features the compiling
     backend chose (e.g. ``+prefer-no-gather``), and a different jaxlib's AOT
     loader rejects them or segfaults.  Record the version constant of the
@@ -630,14 +629,36 @@ def _after_compile(event: str, *_: Any, **__: Any) -> None:
         _relieve_map_pressure(sys.modules["jax"])
 
 
-_JAX_011_GPU = ("JAX 0.11 on a GPU returns wrong jax.linearize values for jitted programs and, on GPUs "
-                "older than Hopper, stops the free-boundary gradient with a Pallas kernel error; "
-                'pip install -U "jax[cuda13]>=0.12.1" (or jax[cuda12]) fixes both')
+_JAX_011_GPU = (
+    "JAX 0.11 on a GPU can return incorrect values from jax.linearize. "
+    "VMEX uses direct JVPs for the affected force updates. Free-boundary "
+    "gradients can also fail with a Pallas kernel error on CUDA GPUs older "
+    "than Hopper. Upgrade to JAX 0.12.1 or newer for your GPU backend."
+)
+
+
+def _jax_011_gpu(jax_module, device=None) -> bool:
+    """Whether the selected device uses the affected JAX release series."""
+    return (jax_module.__version__.startswith("0.11.")
+            and (getattr(device, "platform", device) or jax_module.default_backend())
+            in ("gpu", "cuda", "rocm"))
+
+
+def _linearize_with_gpu_workaround(fun, point, *, device=None):
+    """Evaluate the force and apply its JVP directly on affected GPU builds."""
+    import jax
+
+    if _jax_011_gpu(jax, device if device is not None else jax.config.jax_default_device):
+        from .core.errors import notice_once
+
+        notice_once("jax-0.11-gpu", _JAX_011_GPU)
+        return fun(point), lambda tangent: jax.jvp(fun, (point,), (tangent,))[1]
+    return jax.linearize(fun, point)
 
 
 def _jax_011_gpu_notice(event: str, *_: Any, **__: Any) -> None:
-    """JAX monitoring listener (JAX 0.11 only): :data:`_JAX_011_GPU`, once, at the first GPU compile."""
-    if event == "/jax/core/compile/backend_compile_duration" and sys.modules["jax"].default_backend() == "gpu":
+    """Warn once at the first compile on a JAX 0.11 GPU backend."""
+    if event == "/jax/core/compile/backend_compile_duration" and _jax_011_gpu(sys.modules["jax"]):
         from .core.errors import notice_once
 
         notice_once("jax-0.11-gpu", _JAX_011_GPU)
@@ -646,8 +667,8 @@ def _jax_011_gpu_notice(event: str, *_: Any, **__: Any) -> None:
 def _configure_jax_environment() -> None:
     """Set JAX/XLA environment defaults, then import + configure JAX.
 
-    Runs once at ``vmex._compat`` import time — before
-    ``vmex/__init__`` (or anything else in the package) imports JAX — so
+    Runs once at ``vmex._compat`` import time, before
+    ``vmex/__init__`` (or anything else in the package) imports JAX, so
     the env-var defaults reliably reach XLA backend initialization.  Every
     default uses ``setdefault``: an explicit user environment always wins.
     """
@@ -816,11 +837,6 @@ def _pin_cache_domain(explicit: bool = False) -> int | None:
         os.sched_setaffinity(0, full)
         if _OWN_NPROC is not None:      # the pool is sized; children see VMEX's usual default
             os.environ["NPROC"] = _OWN_NPROC
-    warnings.warn(
-        f"VMEX computes on the {len(cores)} cores of one L3 cache domain (CPUs "
-        f"{cores[0]}..{cores[-1]}): hand-offs between cache domains cost more than the "
-        "extra cores gain for this size; VMEX_CPU_CACHE_DOMAIN=0 or NPROC overrides",
-        RuntimeWarning, stacklevel=3)
     return len(cores)
 
 

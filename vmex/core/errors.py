@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import sys
 import threading
-import warnings
 from dataclasses import dataclass
 
 # VMEC2000 ier_flag values (Sources/General/vmec_params.f).
@@ -221,8 +220,8 @@ class AdjointSolveError(VmecNumericalError):
     Raised by the reverse pass of :func:`vmex.core.implicit.solve_implicit`
     (and the multi-RHS pullback) when the GCROT(m, k) adjoint solve exhausts
     its budget with a residual above the acceptance threshold.  An
-    unconverged adjoint is a *silently wrong* gradient — plausible magnitude,
-    wrong value — so it is never returned: host-eager reverse passes raise
+    unconverged adjoint is a *silently wrong* gradient, plausible magnitude,
+    wrong value, so it is never returned: host-eager reverse passes raise
     this typed error; traced reverse passes (a ``jax.jit`` around the whole
     gradient) NaN-poison the adjoint instead, which the optimize drivers'
     finite-gradient guards catch.
@@ -317,19 +316,12 @@ def caller_level() -> int:
 
 
 def notice_once(key: str, message: str) -> None:
-    """Say ``message`` once per process about a fallback VMEX has already taken.
-
-    It is a RuntimeWarning pointing at the caller.  The fallback must finish whatever the
-    warning filters say, so a warning promoted to an error is printed to stderr instead.
-    """
+    """Print an informational message once per process about a runtime fallback."""
     with _NOTICE_LOCK:
         if key in _NOTICED:
             return
         _NOTICED.add(key)
-    try:
-        warnings.warn(message, RuntimeWarning, stacklevel=caller_level())
-    except Warning:
-        sys.stderr.write(f"RuntimeWarning: {message}\n")
+    print(f"VMEX: {message}")
 
 
 def notice_compile_fallback(error: BaseException) -> None:

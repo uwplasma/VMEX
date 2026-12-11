@@ -139,8 +139,8 @@ class MagneticField:
     :meth:`set_points`.
 
     The optional parameter arguments make the field differentiable with
-    respect to degrees of freedom that are not spatial coordinates — coil
-    currents, coil shapes, or equilibrium parameters — which is what the
+    respect to degrees of freedom that are not spatial coordinates, coil
+    currents, coil shapes, or equilibrium parameters, which is what the
     ``*_vjp`` methods pull back.  There are two mutually exclusive ways to
     supply that dependence, and either one requires ``parameters``: the
     direct path (``parameterized_B_fn``) and the factored path
@@ -188,7 +188,7 @@ class MagneticField:
         One name per entry of ``parameters``, in the same order, for
         labelling gradient output.  ``None`` or ``()`` leaves the names
         unset.  A mismatched length raises :exc:`ValueError`, but only when
-        ``parameters`` was also given — there is nothing to compare
+        ``parameters`` was also given. There is nothing to compare
         against otherwise.
     """
 
@@ -931,9 +931,9 @@ def _inside_boundary(spectra: dict[str, Array], points: Array) -> Array:
     An iteration that did not converge stops wherever it happens to stop, so
     the ``s`` it reports says nothing about where the query point is: on the
     decks measured, a large fraction of points several minor radii out still
-    finish at ``s <= 1``.  Deciding whether a stalled point is interior — and
+    finish at ``s <= 1``.  Deciding whether a stalled point is interior, and
     so whether its NaN is a defect or the documented answer for an exterior
-    point — has to be done on the point itself.  The boundary is sampled at
+    point, has to be done on the point itself.  The boundary is sampled at
     ``_GUESS_NTHETA`` poloidal nodes at the query's toroidal angle and shrunk
     by :data:`_INSIDE_MARGIN` towards the magnetic axis, so the polygon's
     finite resolution can only ever suppress a complaint, never invent one.
@@ -984,8 +984,8 @@ class VmecInteriorField(MagneticField):
 
     ``s`` is the normalised toroidal flux ``psi / psi_edge`` on ``[0, 1]``,
     and ``theta`` (poloidal) and ``phi`` (geometric toroidal) are in radians.
-    A point is rejected — its flux coordinates and every field component set
-    to NaN — when the converged ``s`` leaves ``[0, 1]`` by more than ``1e-8``
+    A point is rejected, its flux coordinates and every field component set
+    to NaN, when the converged ``s`` leaves ``[0, 1]`` by more than ``1e-8``
     or the inverted ``(R, Z)`` still misses the query point by more than ``1e-7`` m, so a
     non-converged inversion cannot be mistaken for a field value.
 
@@ -1399,7 +1399,7 @@ class VmecExtender(MagneticField):
     :meth:`B` is the plain sum of whichever contributions are present, in
     tesla at Cartesian points in metres.  Prefer the classmethods
     (:meth:`from_wout`, :meth:`from_file`, :meth:`from_state`,
-    :meth:`from_equilibrium`, :meth:`from_surface_data`) — this constructor
+    :meth:`from_equilibrium`, :meth:`from_surface_data`), this constructor
     is the low-level form that takes already-built pieces.
 
     **Two quadratures.**  The direct path is a periodic trapezoid rule on the
@@ -1426,7 +1426,7 @@ class VmecExtender(MagneticField):
         spatial derivatives.
     plasma_field:
         Optional virtual-casing exterior field carrying the field of the
-        currents inside the last closed flux surface — a
+        currents inside the last closed flux surface, a
         ``virtual_casing_jax.VirtualCasingExteriorField``, normally built by
         :meth:`from_surface_data`.  ``None`` selects the pure vacuum path,
         correct only for a current-free equilibrium.
@@ -1527,7 +1527,7 @@ class VmecExtender(MagneticField):
     def with_graded_quadrature(self, nodes: tuple[int, int] | None = None) -> "VmecExtender":
         """A copy that evaluates the plasma field by the graded rule everywhere.
 
-        For traced use close to the surface — field-line tracing, objectives
+        For traced use close to the surface, field-line tracing, objectives
         on a nearby coil-clearance surface.  Fewer ``nodes`` trade accuracy
         for speed.
         """

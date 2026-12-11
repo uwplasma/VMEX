@@ -11,21 +11,22 @@ Usage
 
 .. code-block:: text
 
-   vmex input.X                — solve (INDATA or structured JSON), write wout_X.nc
-   vmex desc_eq.h5             — convert a DESC equilibrium to input.desc_eq, solve it
-   vmex --plot wout_*.nc       — diagnostic plots from a WOUT file
-   vmex --plot mout_*.nc       — straight-axis mirror diagnostics
-   vmex --booz wout_*.nc       — run booz_xform_jax, write boozmn_*.nc
-   vmex --plot boozmn_*.nc     — Boozer contour/spectrum plots
-   vmex --trace wout_*.nc      — trace alpha particles (ESSOS), plot losses
-   vmex --neoclassical wout_*.nc — DKX neoclassical transport
-   vmex --turbulence input.X   — solve, then GKX linear and nonlinear turbulence
-   vmex --alfven wout_*.nc     — ALFVEX Alfven continuum gaps and a gap mode
-   vmex --coils wout_*.nc      — optimize coils for the equilibrium (ESSOS)
-   vmex --scale PATH [B R]     — dimensionally scale an input or WOUT
-   vmex --to-input wout_*.nc   — reconstruct input.* from a WOUT
-   vmex --doctor               — installation and JAX backend diagnostics
-   vmex --test                 — run and plot the bundled quick-start case
+   vmex input.X                - solve (INDATA or structured JSON), write wout_X.nc
+   vmex desc_eq.h5             - convert a DESC equilibrium to input.desc_eq, solve it
+   vmex --plot wout_*.nc       - diagnostic plots from a WOUT file
+   vmex --plot mout_*.nc       - straight-axis mirror diagnostics
+   vmex --booz wout_*.nc       - run booz_xform_jax, write boozmn_*.nc
+   vmex --plot boozmn_*.nc     - Boozer contour/spectrum plots
+   vmex --trace wout_*.nc      - trace alpha particles (ESSOS), plot losses
+   vmex --neoclassical wout_*.nc - DKX neoclassical transport
+   vmex --turbulence input.X   - solve, then GKX linear and nonlinear turbulence
+   vmex --alfven wout_*.nc     - ALFVEX Alfven continuum gaps and a gap mode
+   vmex --stability wout_*.nc  - AGNI finite-n ideal-MHD stability per mode family
+   vmex --coils wout_*.nc      - optimize coils for the equilibrium (ESSOS)
+   vmex --scale PATH [B R]     - dimensionally scale an input or WOUT
+   vmex --to-input wout_*.nc   - reconstruct input.* from a WOUT
+   vmex --doctor               - installation and JAX backend diagnostics
+   vmex --test                 - run and plot the bundled quick-start case
 
 The positional argument is a VMEC input file (``input.*`` namelist or a
 structured-JSON ``.json`` deck), a DESC equilibrium (text deck, ``.h5``/``.hdf5``
@@ -136,6 +137,29 @@ Options
      - An ``alfvex run`` case file (unknown keys are rejected; ``[plasma]
        density_profile`` gives polynomial coefficients in ``s``), the central
        ion number density (default ``1e19`` m^-3) and the ion mass (default 2 amu).
+   * - ``--stability``
+     - Global ideal-MHD stability with AGNI on a ``wout_*.nc`` input (re-converged
+       at its own ``ns`` first) or after solving an input file: the most unstable
+       mode of each distinct toroidal mode family with a conducting wall at the
+       boundary, after the infinite-n ballooning check below. Prints
+       ``gamma^2``, the eigen-residual and the radial peak per family and
+       writes ``*_finite_n.png`` (``xi^rho`` at three planes, one row per
+       family). Requires ``pip install "vmex[stability]"`` and Python 3.12 or
+       newer. See :doc:`/howto/global-stability`.
+   * - ``--stability-families Q ...`` / ``--stability-resolution NRHO MPOL NTOR``
+     - Families ``q`` of ``n = q + NFP k`` (toroidal mode numbers ``n`` when
+       ``NTOR = 0``; default every family, or ``n = 1 2 3``), and the radial
+       shells and bandwidth of the displacement (default ``10 5 4``, or
+       ``32 12 0`` when ``NTOR = 0``).
+   * - ``--stability-ballooning {profile,scan,off}``
+     - The infinite-n ballooning check run before AGNI. ``profile`` (default)
+       prints ``lambda = (gamma a_N/v_A)^2`` on 18 surfaces and writes
+       ``*_ballooning.png`` and ``*_ballooning.npz``: ``lambda`` per surface and
+       the eigenfunction of the most unstable line. ``scan`` adds ``lambda``
+       against field line and ``zeta0`` on that surface; ``off`` skips the
+       check.
+   * - ``--stability-no-reconverge``
+     - Use a ``wout_*.nc`` as written instead of re-converging it first.
    * - ``--trace-no-scale``
      - Trace the equilibrium as given.
    * - ``--trace-no-resolution-check``

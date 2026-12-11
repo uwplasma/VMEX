@@ -5,7 +5,7 @@ equilibria (different boundaries / ``phiedge`` / profiles).  Each forward
 solve runs on the host behind :func:`jax.pure_callback`
 (:mod:`vmex.core.implicit`) or directly through
 :func:`vmex.core.solver.solve` / :func:`vmex.core.multigrid.solve_multigrid`,
-and — crucially — **releases the Python GIL while XLA executes the compiled
+and (crucially) **releases the Python GIL while XLA executes the compiled
 iteration lanes**.  A plain :class:`concurrent.futures.ThreadPoolExecutor` over
 those independent solves therefore overlaps their XLA execution and gives real
 wall-clock speedup, while every result stays *byte-identical* to solving that
@@ -14,7 +14,7 @@ input alone (the solves share no mutable state).
 Measured strong scaling (10-core host, 8 balanced ``phiedge`` solves): 1.79x
 with 2 workers, 3.29x with 8.  The scaling is deliberately sub-linear: XLA
 already multithreads *within* one solve, so as the worker count approaches
-the core count the per-solve XLA threads contend — the ensemble speedup and
+the core count the per-solve XLA threads contend, the ensemble speedup and
 the intra-solve speedup draw from the same cores.  See :doc:`/explanation/architecture`
 for the full mechanism study (why threading beats ``pmap`` across forced host
 devices and ``vmap`` over the callback here), the honest limits (Amdahl on
@@ -223,13 +223,13 @@ def solve_ensemble(
     """Solve ``N`` independent :class:`~vmex.core.input.VmecInput` concurrently.
 
     Threads :func:`vmex.core.multigrid.solve_multigrid` (``multigrid=True``,
-    default — runs each input's ``NS_ARRAY`` ladder) or
+    default, runs each input's ``NS_ARRAY`` ladder) or
     :func:`vmex.core.solver.solve` (``multigrid=False``, single grid) over the
     ensemble on CPU, returning the list of
     :class:`~vmex.core.solver.SolveResult` in input order.  Each result is
     byte-identical to solving that input by itself (verified in
     ``tests/test_parallel.py``): the helper only overlaps the solves' XLA
-    execution — it does not touch the numerics, the convergence path, or the
+    execution. It does not touch the numerics, the convergence path, or the
     default single-solve code path.
 
     Extra ``**solve_kwargs`` (e.g. ``verbose``, ``ftol``, ``initial_state``)
@@ -247,7 +247,7 @@ def solve_ensemble(
     recommended for the first member, the user chose no JAX placement, and no
     other task of a Slurm step without ``jax.distributed`` sees the same GPUs.
 
-    Best speedup comes from a *balanced* ensemble — a parameter scan at fixed
+    Best speedup comes from a *balanced* ensemble, a parameter scan at fixed
     resolution, where the members share a compiled executable and take a
     similar iteration count.  A heterogeneous ensemble is limited by its
     slowest member (Amdahl); see :doc:`/explanation/architecture`.
@@ -302,10 +302,6 @@ def _spread_devices(inp: Any, multigrid: bool) -> list[Any] | None:
             f"solve_ensemble keeps every member on one GPU: this Slurm step has {tasks} tasks that "
             f"see the same {len(gpus)} GPUs without jax.distributed. Pass devices=[...] to spread."))
         return None
-    notice_once("ensemble-spread", (
-        f"solve_ensemble deals the members over this process's {len(gpus)} GPUs, every stage of a "
-        "member on its GPU, and returns the results on the first. Pass devices=[...] to choose them "
-        "or device=... for one device."))
     return gpus
 
 

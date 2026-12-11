@@ -153,18 +153,19 @@ def _device_lines() -> list[str]:
     from .core.input import VmecInput
     from .core.solver import resolution_from_input
 
+    from ._compat import _JAX_011_GPU, _jax_011_gpu
+
     lines = [f"JAX x64: {jax.config.jax_enable_x64}; jax.distributed "
              f"{'running' if jax.process_count() > 1 else 'not running'}, process "
              f"{jax.process_index()} of {jax.process_count()}", "Local devices:"]
-    for dev in _local_devices():
+    devices = _local_devices()
+    for dev in devices:
         limit = (dev.memory_stats() or {}).get("bytes_limit") if dev.platform != "cpu" else (
             os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
         cc = getattr(dev, "compute_capability", None)
         lines.append(f"  - {dev} {dev.device_kind}{f' (cc {cc})' if cc else ''}: {_gib(limit)} {'host RAM' if dev.platform == 'cpu' else 'JAX pool'}, "
                      f"{_gib(available_memory(dev))} free")
-    if jax.__version__.startswith("0.11.") and any(d.platform == "gpu" for d in jax.local_devices()):
-        from ._compat import _JAX_011_GPU
-
+    if any(_jax_011_gpu(jax, device) for device in devices):
         lines.append(f"WARNING: {_JAX_011_GPU}")
     user = policy._user_selected_placement()
     for label, mpol, ns in (("small", 4, 9), ("large", 12, 101)):

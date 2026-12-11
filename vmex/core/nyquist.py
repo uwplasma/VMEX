@@ -2,21 +2,21 @@
 
 VMEC2000 counterparts
 ---------------------
-- ``Sources/Input_Output/wrout.f`` — the Nyquist-resolution half-mesh Fourier
+- ``Sources/Input_Output/wrout.f``, the Nyquist-resolution half-mesh Fourier
   tables ``gmnc/bmnc/bsubumnc/bsubvmnc/bsupumnc/bsupvmnc/bsubsmns`` (plus the
   lasym sine partners), including the jxbforce low-pass filtering of
   ``bsubu/bsubv`` VMEC applies before writing them:
   :func:`wout_field_tables`.
-- ``Sources/Input_Output/bss.f`` — the covariant radial field ``B_s`` on the
+- ``Sources/Input_Output/bss.f``, the covariant radial field ``B_s`` on the
   half mesh from the metric cross terms ``g_su/g_sv``:
   :func:`bsubs_half_mesh` / :func:`bsubs_full_mesh_for_wrout`.
-- ``Sources/Input_Output/jxbforce.f`` — the low-pass filter transforms, the
+- ``Sources/Input_Output/jxbforce.f``, the low-pass filter transforms, the
   ``bsubsu/bsubsv`` angle derivatives and the 1D current diagnostics
   ``jdotb/bdotb/bdotgradv``.
-- ``Sources/Input_Output/mercier.f`` (+ ``vmercier.f``) — the Mercier
+- ``Sources/Input_Output/mercier.f`` (+ ``vmercier.f``), the Mercier
   stability profiles ``DMerc/DShear/DWell/DCurr/DGeod``:
   :func:`mercier_and_jxb`.
-- ``Sources/General/bcovar.f`` (IEQUI=1 block) — the surface-average
+- ``Sources/General/bcovar.f`` (IEQUI=1 block), the surface-average
   correction of ``bsubv`` used for the lasym output lane:
   :func:`apply_bsubv_equif_correction`.
 
@@ -74,7 +74,7 @@ MU0 = 4.0e-7 * np.pi
 def nyquist_limits(trig: TrigTables) -> tuple[int, int]:
     """Grid Nyquist cutoffs ``(mnyq, nnyq)`` (``fixaray.f``).
 
-    ``mnyq = ntheta2 - 1 = ntheta1/2`` and ``nnyq = nzeta/2`` — geometric grid
+    ``mnyq = ntheta2 - 1 = ntheta1/2`` and ``nnyq = nzeta/2``, geometric grid
     limits, independent of the retained solver modes.
     """
     ntheta2 = int(trig.ntheta2)
@@ -312,9 +312,9 @@ def filter_bsubuv_lasym(
 ) -> tuple[np.ndarray, np.ndarray]:
     """jxbforce.f low-pass filter of ``bsubu/bsubv`` for ``lasym = True``.
 
-    Mirrors the Fortran surface loop — ``fsym_fft`` parity split to the
+    Mirrors the Fortran surface loop, ``fsym_fft`` parity split to the
     reduced grid, the band-limited transform/inverse for both parities, and
-    the ``fext_fft`` extension back to the full theta grid — contracted with
+    the ``fext_fft`` extension back to the full theta grid, contracted with
     ``np.einsum`` over all surfaces at once, as in
     :func:`filter_bsubuv_symmetric`.  Long-double accumulation is kept (the
     sums are cancellation-limited near the edge).  Returns full-grid
@@ -328,7 +328,7 @@ def filter_bsubuv_lasym(
     band, the self-conjugate half-weights below engage, and a second pass is
     then not a no-op.  The lasym analysis tables carry the
     full-interval ``1/(nzeta*ntheta1)`` and the per-mode ``dnorm1`` below
-    doubles it, giving the ``1/(nzeta*(ntheta2-1))`` weight the reduced-grid
+    doubles it to give the ``1/(nzeta*(ntheta2-1))`` weight the reduced-grid
     parity sum needs.
     """
     acc = np.longdouble
@@ -480,7 +480,7 @@ def bsubv_lambda_full_mesh(
 
     ``bsubv`` rebuilt on the full mesh from the lambda derivatives (``lvv =
     gvv/sqrt(g)``) and blended with the plain forward average using the v8.49
-    damping ``bdamp = 2*0.05*(1 - s)`` — the source of the lasym IEQUI
+    damping ``bdamp = 2*0.05*(1 - s)``, the source of the lasym IEQUI
     correction (see :func:`apply_bsubv_equif_correction`).  Mirrors
     :func:`vmex.core.forces.lambda_force_kernels` before its ``-lamscale``
     output scaling.

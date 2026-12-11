@@ -163,6 +163,7 @@ for case in CASES:
             )
             if case == "straight_field_line":
                 axial_flux_derivative = initialized.axial_flux_derivative
+        print("Running the fixed-boundary equilibrium solve")
         spline_result = solve_fixed_boundary(
             coefficient_state,
             final_boundary,
@@ -212,6 +213,7 @@ for case in CASES:
             varied_boundary = SplineMirrorBoundary(
                 final_boundary.radius_coefficients + sign * FINITE_DIFFERENCE_STEP * direction
             )
+            print("Running the fixed-boundary equilibrium solve")
             varied = solve_fixed_boundary(
                 discretization.transfer_boundary(
                     spline_result.coefficient_state,

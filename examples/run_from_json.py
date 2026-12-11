@@ -2,7 +2,7 @@
 """Convert an &INDATA deck to structured JSON, read it back, and solve both.
 
 VMEX reads the classic Fortran ``&INDATA`` namelist and its structured JSON
-schema, and writes the JSON form, so it is a drop-in for either ecosystem:
+schema. VMEX can also write the JSON form.
 ``vmex input.json`` and ``vmex input.circular_tokamak`` both work.
 
 The steps: read an INDATA deck, write JSON with ``inp.to_json``, read that back
@@ -63,7 +63,9 @@ print(f"read {json_path.name} back: nfp={inp_json.nfp} mpol={inp_json.mpol} "
 
 ### Solve both representations ################################################
 
+print("Running the equilibrium solve")
 wout_indata = solve(inp_indata)
+print("Running the equilibrium solve")
 wout_json = solve(inp_json)
 d_aspect = abs(float(wout_indata.aspect) - float(wout_json.aspect))
 print(f"aspect: INDATA={float(wout_indata.aspect):.6f}  "

@@ -70,8 +70,12 @@ QA surface is replaced by that of a current filament on the magnetic axis, a sou
 minor radius from the surface. With 32 samples per period (this lesson's default) the field is
 then good to `4e-4` next to the boundary and the estimate says so; at 64 samples it is good to
 `1.3e-7` from 1e-4 of a minor radius to one, and at 96 to `1.2e-10` except near 0.2–0.3 minor
-radii, where the record (`benchmarks/exterior_field_figure.npz`) shows up to `5e-9`. The direct
+radii, where the recorded error reaches `5e-9`. The direct
 rule alone is off by orders of magnitude within 10% of the minor radius.
+Run `python docs/_static/figures/sources/make_exterior_field_figure.py --record`
+to rebuild the figure and save `exterior_field_figure.npz` in `benchmarks/`.
+To redraw from the original measurements, download the archived cache there
+and run the script without `--record`. [Archived exterior field measurements](https://github.com/uwplasma/VMEX/blob/bafc9bf2fa1d6a1f5ed524979f25295402648308/benchmarks/exterior_field_figure.npz)
 
 ```python
 field = equilibrium.exterior_field(nphi=96, ntheta=96, accuracy_check="raise")  # stop at a miss

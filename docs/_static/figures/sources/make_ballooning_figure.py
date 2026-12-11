@@ -47,6 +47,8 @@ if not eq.result.converged:
 
 
 def lam(**kw):
+    # Five turns, the domain of the frozen COBRAVMEC values above.
+    kw = {"npoints": 321, "nturns": 5.0, **kw}
     return np.asarray(stab.ballooning_lambda(eq.state, eq.runtime, **kw))
 
 

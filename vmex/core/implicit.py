@@ -14,15 +14,15 @@ exactly: at the root the gradient needs only the multiplier of the raw force
 residual, whose Jacobian is block tridiagonal in radius, so one transposed
 block-Thomas solve refined once against an independent pullback, staged as one
 reusable per-config executable (``_adjoint_block_core``), returns
-``g_p - mu^T dF_raw/dp`` with one more VJP — O(1) memory in the forward
+``g_p - mu^T dF_raw/dp`` with one more VJP, O(1) memory in the forward
 iteration count.  Recycling GCROT(m, k) on the preconditioned transpose
 (``_adjoint_gcrot_core``) is the host fallback when that certificate fails.
 The adjoint solve executes host-eagerly on the caller's
 thread and is bound to the config's carried device on its own (see the
-"Adjoint execution site" section note); its convergence is enforced — a
+"Adjoint execution site" section note); its convergence is enforced, a
 missed certificate raises the typed
 :class:`~vmex.core.errors.AdjointSolveError` instead of silently returning a
-plausible-but-wrong gradient — and setting ``VMEX_ADJOINT_DEBUG=1`` prints
+plausible-but-wrong gradient, and setting ``VMEX_ADJOINT_DEBUG=1`` prints
 per-stage device/norm lines for hardware placement triage.
 
 Residual formulation (documented choice)
@@ -31,8 +31,8 @@ Residual formulation (documented choice)
 fresh :func:`~vmex.core.solver.evaluate_forces` pass (``cache=None``):
 the ``bcovar.f`` preconditioner/force norms/``tcon`` are *recomputed from the
 current* ``(x, p)`` rather than frozen at the converged cache.  This makes
-``F`` a fixed, smooth function of ``(x, p)`` — required by the implicit
-function theorem — while remaining exactly as well-conditioned as VMEC's own
+``F`` a fixed, smooth function of ``(x, p)``, required by the implicit
+function theorem, while remaining exactly as well-conditioned as VMEC's own
 preconditioned iteration.  Correctness: ``gc = M(x, p) f(x, p)`` with ``f``
 the raw (``scalxc``-scaled) spectral force and ``M`` the invertible linear
 1D-preconditioner map (``scale_m1`` + ``scalfor`` tridiagonal solves +
@@ -58,7 +58,7 @@ The theorem applies at a root of ``F``, and the host solver does not stop at
 one: ``ftol`` gates the sum of SQUARES of the force, so a solve it reports
 converged still returns with ``|F| ~ sqrt(ftol)`` (2.7e-07 at ``ftol = 1e-12``
 on ``basic_non_stellsym_simsopt``).  Where ``dF/dz`` carries a small singular
-value — the lasym m=1 families, 1.5e-04 — that residual is a 1.8e-03
+value (the lasym m=1 families, 1.5e-04) that residual is a 1.8e-03
 displacement of the state, far enough that a solver-sensitive metric read
 there is not the one whose derivative the adjoint computes.  The host
 callback therefore Newton-refines the state onto the root
@@ -97,7 +97,7 @@ Strict and optimization-safe callback lanes
 ---------------------------------------------
 ``jax.pure_callback`` converts any host exception into an opaque
 ``JaxRuntimeError`` that embeds the whole host traceback and *loses* the
-typed exception (``__cause__`` is ``None``) — breaking the
+typed exception (``__cause__`` is ``None``), breaking the
 :mod:`vmex.core.errors` zero-crash taxonomy.  The strict diagnostic lane uses
 the relay:
 ``_host_solve_and_mask`` catches any :class:`~vmex.core.errors.VmecError`,
@@ -121,9 +121,9 @@ Parameter map
 ``runtime_from_params`` rebuilds every p-dependent
 :class:`~vmex.core.setup.RunSetup` field traceably: the ``readin.f``
 boundary processing (with the theta-flip decision frozen from the reference
-input — it is discrete), the ``profil1d.f`` flux/pressure/current profiles,
+input. It is discrete), the ``profil1d.f`` flux/pressure/current profiles,
 and the ``funct3d.f`` constraint baselines ``rcon0/zcon0`` (which depend on
-the boundary only — the edge row of any admissible state).  Its output is
+the boundary only. The edge row of any admissible state).  Its output is
 verified against :func:`~vmex.core.setup.run_setup` in
 ``tests/test_implicit_grad.py``.
 """
@@ -162,6 +162,7 @@ from solvax import (
     gmres as _solvax_gmres,
 )
 
+from .._compat import _linearize_with_gpu_workaround
 from .device import (
     AUTO, _put_numeric_leaves, commit_to_single_device, resolve_implicit_device,
 )
@@ -173,6 +174,7 @@ from .geometry import (
 )
 from .input import VmecInput
 from .multigrid import solve_multigrid
+from .restart import skip_ladder_rungs
 from .residuals import (
     hold_m1_family, m1_physical_to_constrained, m1_residue_rotation,
     scalxc_scale_force, zero_m1_z_force,
@@ -234,7 +236,7 @@ class ImplicitParams:
 
     ``rbc/rbs/zbc/zbs`` are the *dense INDATA* boundary arrays, shape
     ``(2*ntor + 1, mpol)`` indexed ``[n + ntor, m]`` (physical, un-processed
-    — exactly :class:`~vmex.core.input.VmecInput` layout, so e.g.
+    - exactly :class:`~vmex.core.input.VmecInput` layout, so e.g.
     ``RBC(0, 1)`` is ``rbc[ntor, 1]``).  ``am/ai/ac`` are the dense profile
     coefficient arrays; ``ac_aux_f`` contains optimizable current-spline knot
     values while the knot positions remain static in the input;
@@ -421,8 +423,8 @@ def make_config(
     default ``1e2`` matches :func:`vmex.core.optimize.make_problem`.
 
     ``device`` is the already-RESOLVED placement device (pass the result of
-    :func:`vmex.core.device.resolve_implicit_device`, not a policy string) —
-    see :class:`ImplicitConfig.device`.
+    :func:`vmex.core.device.resolve_implicit_device`, not a policy string).
+    See :class:`ImplicitConfig.device`.
     """
     if multigrid and ns is None:
         ns = int(np.max(np.asarray(inp.ns_array)))
@@ -513,8 +515,8 @@ def _structural_token(cfg: ImplicitConfig) -> Any:
 
 def _canonical_config(cfg: ImplicitConfig) -> ImplicitConfig:
     """One shared instance per config *structure* (``ImplicitConfig`` is
-    ``eq=False``, so every identity-keyed cache — the residual lane's static
-    argument, ``_LAST_SOLVE``, the template-runtime cache — would otherwise
+    ``eq=False``, so every identity-keyed cache, the residual lane's static
+    argument, ``_LAST_SOLVE``, the template-runtime cache, would otherwise
     miss across the fresh configs :func:`make_config`/:func:`run` mint on
     every objective evaluation: the F4 baseline recompiled the residual lane
     fourteen times per warm repeat on identical content).  The key is
@@ -551,7 +553,7 @@ def _device_pin(cfg: ImplicitConfig, tree):
     """Explicitly place every array leaf of ``tree`` on ``cfg.device``.
 
     A ``jax.default_device`` context only steers CONCRETE values created
-    while it is entered — it does not bind into a traced computation, so
+    while it is entered. It does not bind into a traced computation, so
     under ``jax.value_and_grad`` the staged forward/backward ops still
     follow JAX's default device (verified on hardware: correct forward on a
     non-default GPU, traced gradient collapsing to zero).  ``jax.device_put``
@@ -581,7 +583,7 @@ def _params_committed_device(params: ImplicitParams):
     Used by :func:`run` to make ``device="auto"`` PRESERVE the placement of a
     supplied parameter pytree, as documented.  Tracers (under ``jax.grad``)
     carry no placement, and an uncommitted or mixed pytree has no unambiguous
-    home — both return ``None``, falling back to the auto policy; pass
+    home, both return ``None``, falling back to the auto policy; pass
     ``device=`` explicitly in those cases.
     """
     devices = set()
@@ -621,7 +623,7 @@ def _concrete_build():
 def _template_runtime(cfg: ImplicitConfig) -> SolverRuntime:
     """Reference (host-built) runtime at the config's base input.
 
-    Cached per config (identity hash — :class:`ImplicitConfig` is ``eq=False``):
+    Cached per config (identity hash, :class:`ImplicitConfig` is ``eq=False``):
     the template is p-independent, and caching both avoids rebuilding it on
     every trial solve of an optimization and keeps
     :func:`runtime_from_params` traceable (the host-side ``run_setup`` logic
@@ -630,7 +632,7 @@ def _template_runtime(cfg: ImplicitConfig) -> SolverRuntime:
     Built inside the config's device context: the first concrete call may
     come from the ``pure_callback`` host thread (see
     ``_host_solve_and_mask``), where the caller's thread-local
-    ``jax.default_device`` does not apply — without the explicit context the
+    ``jax.default_device`` does not apply, without the explicit context the
     cached template's p-independent arrays (radial grids, ``scalxc``, axis
     rows) would commit to JAX's default device and poison every runtime
     later assembled from this template on another device.
@@ -688,9 +690,9 @@ def _boundary_pack_tables(cfg: ImplicitConfig):
     """Static index/coefficient tables for the vectorized boundary packing.
 
     Everything :func:`_boundary_from_params` needs that is a *structural*
-    function of the resolution and the (discrete) free-boundary mode filters —
-    the ``readin.f`` ``|n|``-accumulation matrices, the ``m > 0`` gate and the
-    signed-helical repacking coefficients — precomputed once (host-side numpy)
+    function of the resolution and the (discrete) free-boundary mode filters,
+    including the ``readin.f`` ``|n|``-accumulation matrices, the ``m > 0`` gate and the
+    signed-helical repacking coefficients, precomputed once (host-side numpy)
     so the traceable map is O(1) in graph structure instead of an unrolled
     ``mpol * (2 ntor + 1)`` double loop (whose parameter-VJP XLA compile blows
     up super-linearly at high mode number).  Same arithmetic, bit-identical
@@ -770,8 +772,8 @@ def _boundary_from_params(params: ImplicitParams, cfg: ImplicitConfig):
     """Traceable ``readin.f`` boundary processing (symmetric and lasym inputs).
 
     Reproduces :func:`vmex.core.setup.boundary_from_input` with the discrete
-    decisions — the theta-flip (``lflip``) and the lasym ``delta`` rotate/skip
-    branch — frozen from the reference input (they are discrete functions of
+    decisions, the theta-flip (``lflip``) and the lasym ``delta`` rotate/skip
+    branch. Frozen from the reference input (they are discrete functions of
     ``p``, constant in any neighborhood where the gradient exists).  Returns
     the internal-normalized, m=1-constrained signed helical arrays
     ``(R_cos, R_sin, Z_cos, Z_sin)`` plus the physical ``r00``; for
@@ -866,7 +868,7 @@ def runtime_from_params(params: ImplicitParams, cfg: ImplicitConfig) -> SolverRu
     the processed boundary, the ``profil1d.f`` flux/mass/current profiles
     (through :func:`vmex.core.setup.flux_profiles`, which is traced in
     ``phiedge/pres_scale/curtor/am/ai/ac`` and in ``r00``), the ``profil3d.f``
-    interior guess (whose *edge row* is the boundary — the initial interior
+    interior guess (whose *edge row* is the boundary, the initial interior
     is an initializer only) and the constraint baselines ``rcon0/zcon0``
     (functions of the edge row alone).  All p-independent fields (grids,
     ``scalxc``, axis arrays, static metadata) come from the reference
@@ -1014,7 +1016,7 @@ def _dof_projector(cfg: ImplicitConfig, dof_mask: SpectralState) -> Callable:
     Elementwise ``dof_mask`` plus, for ``lconm1`` runs, the m=1 pair
     symmetrization: in the signed packing the released constrained Z force
     obeys ``gc(m=1, +n) = gc(m=1, -n)`` exactly (``force_Z_cs`` zeroed at
-    convergence, so both entries gather ``sc/2``) — the *antisymmetric*
+    convergence, so both entries gather ``sc/2``), the *antisymmetric*
     combination is a frozen direction, not representable by an entry mask.
     ``P`` therefore averages the ``Z_sin`` pair columns (3D) resp.
     antisymmetrizes ``Z_cos`` (``lasym``, where ``force_Z_cc`` is zeroed and
@@ -1223,10 +1225,10 @@ def residual_fn(cfg: ImplicitConfig, frozen: SpectralState,
 
     ``formulation="preconditioned"`` (default, used by the adjoint): the
     self-consistently preconditioned ``gc`` of a fresh
-    :func:`evaluate_forces` pass — see the module docstring for why its
+    :func:`evaluate_forces` pass, see the module docstring for why its
     implicit gradients coincide with the raw formulation.
     ``formulation="raw"``: the un-preconditioned (``scalxc``-scaled, m=1
-    rotated/zeroed) spectral force — same root, same gradients, but the
+    rotated/zeroed) spectral force, same root, same gradients, but the
     adjoint GMRES then runs without preconditioning (diagnostic only).
     """
     if formulation == "preconditioned":
@@ -1281,7 +1283,7 @@ def _dof_mask(x_star: SpectralState, rt: SolverRuntime,
 
     Host-side, once per forward solve.  A dof is an entry where (a) the
     residual can respond (row support: ``gc`` nonzero at a generically
-    perturbed state — structural zeros stay exactly ``0.0`` in floating
+    perturbed state, structural zeros stay exactly ``0.0`` in floating
     point) and (b) the residual depends on the entry (column support: one
     VJP of ``gc`` with a random cotangent).  ``evaluator`` defaults to the
     fixed-boundary force map.  The free-boundary implicit path supplies its
@@ -1526,17 +1528,28 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
     perturb = _PERTURB_SEED.pop(cfg, None) if cfg.hot_restart else None
     solver_device = AUTO
     if cfg.multigrid:
+        # VmecInput gives NS_ARRAY, FTOL_ARRAY and NITER_ARRAY one length.
         ns_arr = np.asarray(inp2.ns_array)
         ftol_arr = np.asarray(inp2.ftol_array, dtype=float).copy()
         ftol_arr[-1] = cfg.ftol
-        # NITER-exhausted final stages still return a usable (penalized)
-        # state — matching the optimize.least_squares trial-solve policy
-        # (VMEC2000 behaves the same way).
-        run = lambda init: solve_multigrid(  # noqa: E731
-            inp2, ns_array=ns_arr, ftol_array=ftol_arr, mode=cfg.mode,
-            lconm1=cfg.lconm1, raise_on_max_iterations=False,
-            initial_state=init, use_fft=False,
-                device=solver_device)
+        niter_arr = np.asarray(inp2.niter_array)
+
+        def run(init):
+            # A warm seed already has the radial resolution the coarse rungs
+            # exist to build, so start at the first rung it does not exceed,
+            # as a restart file does (skip_ladder_rungs).  Rerunning the
+            # ladder from a seed resampled down to the coarsest grid costs a
+            # full cold solve per trial.
+            first = 0 if init is None else skip_ladder_rungs(
+                ns_arr, int(init.R_cos.shape[0]))
+            # NITER-exhausted final stages still return a usable (penalized)
+            # state, matching the optimize.least_squares trial-solve policy
+            # (VMEC2000 behaves the same way).
+            return solve_multigrid(
+                inp2, ns_array=ns_arr[first:], ftol_array=ftol_arr[first:],
+                niter_array=niter_arr[first:], mode=cfg.mode,
+                lconm1=cfg.lconm1, raise_on_max_iterations=False,
+                initial_state=init, use_fft=False, device=solver_device)
     else:
         run = lambda init: solve(  # noqa: E731
             inp2, cfg.resolution, ftol=cfg.ftol,
@@ -1816,7 +1829,7 @@ def _refine_step_core(z: SpectralState, fz: SpectralState,
     residual at the stepped iterate inside the same executable.
     """
     F = residual_fn(cfg, frozen, dof_mask)
-    _, jvp = jax.linearize(lambda t: F(t, params), z)
+    _, jvp = _linearize_with_gpu_workaround(lambda t: F(t, params), z, device=cfg.device)
     b_flat, unravel = ravel_pytree(fz)
     n = int(b_flat.shape[0])
     m = min(int(cfg.adjoint_gcrot_m), n)
@@ -2052,16 +2065,16 @@ def _refined_state(cfg: ImplicitConfig, params: ImplicitParams,
     only AT that root, and the host solver does not stop there: ``ftol``
     gates the sum of squares of the force, leaving ``|F| ~ sqrt(ftol)``, and
     where ``dF/dz`` has a small singular value that residual is a large
-    displacement (see :attr:`ImplicitConfig.refine_tol`).  Refining here — in
-    the one place every lane reads the state from — keeps the value and the
+    displacement (see :attr:`ImplicitConfig.refine_tol`).  Refining here, in
+    the one place every lane reads the state from, keeps the value and the
     gradient anchored at the same point, which is what makes the gradient
     match the frozen-path FD: the FD's own Newton endpoints are roots too, so
     it measures ``dm/dx`` there as well.
 
     ``P`` confines the correction to the evolved dofs, so the refined state
     solves exactly the equations the host solver iterates, only closer.  Any
-    refinement that fails to improve the residual — a stalled Krylov step, a
-    non-finite iterate — leaves ``state`` untouched: the anchor is an
+    refinement that fails to improve the residual, a stalled Krylov step, a
+    non-finite iterate, leaves ``state`` untouched: the anchor is an
     accuracy gain, not a precondition for returning a state; a state left
     above ``refine_tol`` gets NaN tangents and status 3 (:func:`_anchor_certified`).
     A first pass whose block phase ends above ``_REFINE_FAR_STALL * refine_tol``
@@ -2083,7 +2096,7 @@ def _refined_state(cfg: ImplicitConfig, params: ImplicitParams,
     def block_from(z, residual):
         # Newton through one raw block factorization at the start iterate.
         # Past ``tol`` a step continues only while it still gains a decade,
-        # so the anchor lands at the residual floor, not just under ``tol``.
+        # so the anchor lands at the residual floor.
         if _REFINE_BLOCK_MAX_STEPS <= 0:
             return z, residual
         factors = _refine_block_factors(cfg, params, state, dof_mask, z)
@@ -2373,7 +2386,7 @@ def _callback_sharding(cfg: ImplicitConfig):
     """Explicit single-device placement of the ``pure_callback`` outputs.
 
     Without a ``sharding`` the callback results follow the enclosing
-    computation's device assignment, NOT ``cfg.device`` — on a
+    computation's device assignment, NOT ``cfg.device``, on a
     multi-accelerator box a solve traced without an outer context therefore
     materializes the converged state/mask on JAX's default device (two-GPU
     review at the ``_device_pin`` boundary staging: forward leaves correct on
@@ -2468,7 +2481,7 @@ def _host_callable(fn: Callable, cfg: Any) -> Callable:
     ``jax.pure_callback`` keys its staged computation partly on the callback
     callable's identity (``functools.partial`` compares by identity), so a
     per-call partial minted a fresh cache key and recompiled the (small)
-    callback program on every ``run``/``solve_implicit`` — one measured
+    callback program on every ``run``/``solve_implicit``, one measured
     ``jit(pure_callback)`` recompile per warm objective evaluation.  Memoized
     per canonical config identity, bounded like ``_CONFIG_CANON`` so entries
     expire together (eviction costs a recompile, never correctness).
@@ -2487,7 +2500,7 @@ def _callback_solve(params: ImplicitParams, cfg: ImplicitConfig):
     ``JaxRuntimeError`` context) so eager callers see the short typed
     exception.  Under ``jax.jit`` this try/except is trace-time only and the
     (short, sentinel-carrying) runtime error surfaces at the jit boundary
-    instead — see the module docstring.
+    instead, see the module docstring.
     """
     try:
         out = _host_call(cfg, _host_callable(_host_solve_and_mask, cfg),
@@ -2528,7 +2541,7 @@ def solve_implicit(params: ImplicitParams, cfg: ImplicitConfig,
     """Differentiable equilibrium solve: ``params -> converged SpectralState``.
 
     Forward: the fast opaque host solver (``jax.pure_callback``; multigrid /
-    adaptive control invisible to AD — only the fixed point defines the
+    adaptive control invisible to AD, only the fixed point defines the
     derivative).  Backward: preconditioned matrix-free adjoint (module
     docstring).  Compose with :func:`runtime_from_params` and the helpers
     (:func:`mhd_energy`, :func:`aspect_ratio`, ...) to build objectives, or
@@ -2636,7 +2649,7 @@ def _debug_stage(stage: str, tree: Any) -> None:
     """One ``[vmex adjoint] <stage>: devices=... committed=... norm=...`` line.
 
     Concrete leaves report their device set, commitment and joint 2-norm
-    (forcing a sync — acceptable under an explicit debug gate); traced leaves
+    (forcing a sync, acceptable under an explicit debug gate); traced leaves
     (gradient under an outer ``jax.jit``/``jax.vmap``) report ``traced``, the
     execution-site information itself.  No-op unless the environment gate is
     set.
@@ -2669,7 +2682,7 @@ def _pin_concrete(cfg: ImplicitConfig, tree):
     Inside a trace (the vmapped multi-RHS rows, a jitted gradient) placement
     is governed by the transformation and the boundary pins the callers
     already apply; a ``device_put`` on a batch tracer is unnecessary there.
-    Concrete leaves — the host-eager reverse pass — are committed to
+    Concrete leaves (the host-eager reverse pass) are committed to
     ``cfg.device``. Duck-typed configs without a ``device`` attribute mean
     "no device carried".
     """
@@ -2686,9 +2699,10 @@ def _pin_concrete(cfg: ImplicitConfig, tree):
 
 #: Acceptance slack on the adjoint residual: a GCROT stall within
 #: ``slack * adjoint_tol * ||b||`` still yields a gradient-accurate lambda
-#: (``adjoint_tol`` defaults to 1e-11, two orders tighter than the ~1e-9
-#: gradient parity the tests pin), while anything beyond it is rejected —
-#: never returned as a plausible gradient.
+#: (``make_config`` defaults ``adjoint_tol`` to 1e-11, two orders tighter
+#: than the ~1e-9 gradient parity the tests pin; the optimization entry
+#: points default to 1e-6), while anything beyond it is rejected, never
+#: returned as a plausible gradient.
 _ADJOINT_RESIDUAL_SLACK = 10.0
 
 
@@ -2746,7 +2760,7 @@ def _checked_adjoint_x(sol, b_flat, cfg: ImplicitConfig):
     Host-eager reverse passes (the default execution site, see the section
     note) raise the typed :class:`~vmex.core.errors.AdjointSolveError` with
     iteration/residual info.  Under a trace the concrete check is impossible
-    — there the returned ``x`` is NaN-poisoned on failure instead, so the
+    - there the returned ``x`` is NaN-poisoned on failure instead, so the
     gradient can never silently pass a finiteness check (the vmapped
     multi-RHS caller re-checks its rows concretely and raises the same typed
     error).
@@ -2775,7 +2789,7 @@ def _adjoint_solve(A, b, cfg: ImplicitConfig, *, x0=None, max_restarts=None,
     ``rtol = adjoint_tol``, ``atol = 0``, Arnoldi cycle size
     ``adjoint_restart``, up to ``adjoint_maxiter`` restarts.
 
-    ``x0`` (pytree like ``b``) warm-starts GMRES — solvax checks the initial
+    ``x0`` (pytree like ``b``) warm-starts GMRES, solvax checks the initial
     residual before the first Arnoldi cycle, so a warm start already at
     tolerance costs exactly one matvec (the corrector pass over the
     block-tridiagonal direct solve).  ``max_restarts`` overrides
@@ -2783,7 +2797,7 @@ def _adjoint_solve(A, b, cfg: ImplicitConfig, *, x0=None, max_restarts=None,
     (pytree to pytree) right-preconditions the iteration.
 
     Runs bound to ``cfg.device`` (RHS/x0 pinned, solver call inside the
-    config's device context) — see the adjoint execution-site note above.
+    config's device context), see the adjoint execution-site note above.
     Best-effort by contract (Newton/corrector callers inspect ``sol``
     themselves); convergence is *enforced* only on the reverse-pass default
     :func:`_adjoint_solve_gcrot`.
@@ -2817,18 +2831,18 @@ def _adjoint_solve_gcrot(A, b, cfg: ImplicitConfig, *, precond=None,
     fixed-point refinement and the frozen-path FD; the scalar reverse rule
     stages the same solve through :func:`_adjoint_gcrot_core` so warm
     gradient repeats reuse one executable).  Same operator wrapping and
-    *exactly the same tolerance* as :func:`_adjoint_solve` — GCROT keeps
+    *exactly the same tolerance* as :func:`_adjoint_solve`. GCROT keeps
     ``k`` recycled deflation directions across its FGMRES cycles, retaining
     the small eigendirections a truncated GMRES restart discards, and
-    reaches the identical converged ``lambda`` in fewer matvecs / more
-    robustly at high poloidal mode number (where plain restarted GMRES
+    reaches the identical converged ``lambda`` in fewer matvecs and converges
+    at high poloidal mode number (where plain restarted GMRES
     stalls short of ``adjoint_tol`` inside its budget). ``precond`` optionally
     supplies a pytree right preconditioner; ``recycle=None``. ``m``/``k`` are
     capped at the problem size ``n`` so a small system degenerates to an exact
     single-cycle solve.
 
     Device binding: this call is the adjoint's actual execution site and
-    runs HOST-EAGERLY on the caller's thread (section note above) — RHS
+    runs HOST-EAGERLY on the caller's thread (section note above), RHS
     pinned to ``cfg.device``, solver call inside the config's device
     context.
 
@@ -3427,7 +3441,7 @@ def implicit_state_tangent_multi_rhs(
     every right-hand side; a warm-started solve then certifies the ordinary
     preconditioned residual against ``10 * cfg.adjoint_tol * ||rhs||``.  The
     two chunk sizes independently bound probe assembly and response solves;
-    each is a positive int (default 1 — minimum memory, unchanged behavior)
+    each is a positive int (default 1, minimum memory, unchanged behavior)
     or opt-in ``"auto"``, which sizes the chunk from measured available
     memory on the config's placement device divided by the per-column
     workspace computed exactly from the operand avals (see
@@ -3580,8 +3594,8 @@ def _adjoint_gcrot_core(params: ImplicitParams, z_star: SpectralState,
     traced caller can never silently pass a finiteness check), while the
     host-eager caller re-applies the typed-error policy on the CONCRETE
     ``stats`` via :func:`_enforce_adjoint_stats`.  Placement follows the
-    committed arguments — the ``_device_pin`` at the ``_solve_implicit_bwd``
-    boundary — matching the eager lane's explicit RHS pin (execution-site
+    committed arguments, the ``_device_pin`` at the ``_solve_implicit_bwd``
+    boundary, matching the eager lane's explicit RHS pin (execution-site
     note above).
     """
     F = residual_fn(cfg, frozen, dof_mask)
@@ -3610,7 +3624,7 @@ def _adjoint_gcrot_core(params: ImplicitParams, z_star: SpectralState,
 def _enforce_adjoint_stats(cfg: ImplicitConfig, stats: _AdjointStats) -> None:
     """Typed-error half of the :func:`_adjoint_gcrot_core` convergence policy.
 
-    Host-eager (concrete stats — the default execution site) an unaccepted
+    Host-eager (concrete stats, the default execution site) an unaccepted
     solve raises :class:`~vmex.core.errors.AdjointSolveError` with the
     iteration/residual evidence, exactly as :func:`_checked_adjoint_x` does
     on the eager lane.  Under a trace the concrete check is impossible; the
@@ -3777,7 +3791,7 @@ def implicit_state_pullback_multi_rhs(
     Jacobian once and solves every row exactly with the transposed factors,
     refined once and certified like the scalar rule.  Runs inside the config's
     device context (see ``_solve_implicit_bwd``); the two chunk sizes bound
-    probe assembly and right-hand-side solves independently — each a
+    probe assembly and right-hand-side solves independently, each a
     positive int (default 1, unchanged behavior) or opt-in ``"auto"``,
     sized from measured available memory and the exact per-column operand
     bytes (see :func:`measured_chunk_size`).
@@ -4083,7 +4097,7 @@ def plasma_volume(state: SpectralState, rt: SolverRuntime) -> Array:
 
     Quadrature note: this differential-volume sum is pinned by
     :class:`ImplicitSolution.volume` and the FD-cached gradient tables of
-    ``tests/test_implicit_grad.py`` — keep it as is.  The canonical
+    ``tests/test_implicit_grad.py``. Keep it as is.  The canonical
     wout-parity boundary quadrature of the same scalar is
     :func:`vmex.core.statephysics.volume` (re-exported as
     ``optimize.volume``); the two agree to quadrature resolution.
@@ -4112,7 +4126,7 @@ def aspect_ratio(state: SpectralState, rt: SolverRuntime,
 
     Quadrature note: this shoelace-on-a-fresh-grid variant is pinned by
     :class:`ImplicitSolution.aspect` and the FD-cached solovev gradient
-    table of ``tests/test_implicit_grad.py`` — keep it as is.  The canonical
+    table of ``tests/test_implicit_grad.py``. Keep it as is.  The canonical
     wout-parity ``aspectratio.f`` boundary quadrature (internal-grid
     ``wint`` weights, equal to the wout ``aspect`` scalar) is
     :func:`vmex.core.statephysics.aspect_ratio` (re-exported as
@@ -4167,8 +4181,8 @@ def iota_edge(state: SpectralState, rt: SolverRuntime) -> Array:
     """Boundary rotational transform ``iotaf[-1]`` (differentiable).
 
     Naming note: the same physical scalar as
-    :func:`vmex.core.statephysics.edge_iota` (``optimize.edge_iota``) —
-    identical for ``ncurr = 1``; at ``ncurr = 0`` this evaluates the
+    :func:`vmex.core.statephysics.edge_iota` (``optimize.edge_iota``).
+    Both agree for ``ncurr = 1``. At ``ncurr = 0``, this evaluates the
     prescribed full-mesh ``iotaf`` endpoint while the wout-parity version
     extrapolates the half-mesh ``iotas``.  ``edge_iota`` is provided as an
     alias here so either spelling works in either module.
@@ -4193,7 +4207,7 @@ class ImplicitSolution:
     objective callers can evaluate further ``(state, runtime)`` scalar
     targets without rebuilding it per evaluation.  It is deliberately **not**
     part of the pytree (registered as a dropped field): the solution's
-    established pytree structure — six state leaves plus seven scalars — is
+    established pytree structure (six state leaves plus seven scalars) is
     unchanged, and a solution that round-trips through
     ``flatten``/``unflatten`` (e.g. across a ``jax.jit`` boundary) comes back
     with ``runtime = None``.  Inside a ``jax.grad``/``jax.value_and_grad``
@@ -4237,7 +4251,7 @@ def run(
     """Differentiable fixed-boundary equilibrium: input -> outputs pytree.
 
     ``params`` defaults to :func:`params_from_input`; pass a perturbed /
-    traced :class:`ImplicitParams` to differentiate — and pass the SAME
+    traced :class:`ImplicitParams` to differentiate, and pass the SAME
     ``device`` to both calls (under ``jax.grad`` the parameters are tracers,
     which carry no placement to infer)::
 
@@ -4249,7 +4263,7 @@ def run(
 
     ``wmhd`` follows the printed ``WMHD`` normalization; ``gamma = 1`` inputs
     get ``wmhd = nan`` (as in VMEC).  All outputs are differentiable in
-    ``params`` (state via the implicit adjoint; scalars additionally through
+    ``params`` (state via the implicit adjoint; scalars through
     their explicit parameter dependence).
 
     ``device`` accepts ``"cpu"``, ``"gpu"`` or a ``jax.Device``; omitted
@@ -4260,7 +4274,7 @@ def run(
     ``params`` is supplied with CONCRETE arrays all committed to one
     device, that placement is preserved and used for the whole operation;
     otherwise (no params, tracers under ``jax.grad``, or mixed placement)
-    the default CPU preference of this launch-bound path applies — pass
+    the default CPU preference of this launch-bound path applies, pass
     ``device=`` explicitly when differentiating on an accelerator.  An
     explicit hardware device moves a supplied parameter pytree
     consistently.
@@ -4268,8 +4282,7 @@ def run(
     The returned solution also carries the internally built
     :class:`~vmex.core.solver.SolverRuntime` as ``sol.runtime`` (a
     non-pytree convenience attribute, see :class:`ImplicitSolution`), so
-    objective code can evaluate additional ``(state, runtime)`` targets —
-    e.g. ``optimize.mean_iota(sol.state, sol.runtime)`` — without repeating
+    objective code can evaluate additional ``(state, runtime)`` targets such as ``optimize.mean_iota(sol.state, sol.runtime)``, without repeating
     ``runtime_from_params(params, make_config(...))`` per evaluation.
     """
     inp = VmecInput.from_file(source) if isinstance(source, str) else source
@@ -4388,12 +4401,12 @@ def frozen_path_directional_fd(
     restarted GMRES: from a warm start already at the root the step's RHS
     lies along the smallest eigendirection, where a truncated GMRES cycle
     stagnates.  Measured on ``basic_non_stellsym_simsopt``, that stall froze
-    the ``-h`` branch at ``|F| = 2.2e-08`` — 4e-04 from the root along a
-    singular direction of ``dF/dz`` — and moved this FD by 35%.
+    the ``-h`` branch at ``|F| = 2.2e-08``, 4e-04 from the root along a
+    singular direction of ``dF/dz``, and moved this FD by 35%.
 
     Returns ``(fd, info)`` where ``info['newton_res']`` are the two frozen-solve
     residual norms; confirm they are small (an unconverged frozen solve
-    invalidates the comparison — that stall is exactly what they catch).
+    invalidates the comparison. That stall is exactly what they catch).
     """
     x_star, dof_mask = solve_implicit_with_aux(params, cfg)
     frozen = jax.lax.stop_gradient(x_star)

@@ -297,7 +297,7 @@ def test_cited_record_paths_exist() -> None:
      "Missing: benchmarks/missing.json\n", "benchmarks/missing.json"),
     ("check_cited_paths", "p.rst", "Generate::\n\n   write --out benchmarks/generated.json\n\n"
      "Missing: benchmarks/missing.json\n", "benchmarks/missing.json"),
-    ("check_root_limits", "README.md", "text\n" * 701, "line cap"),
+    ("check_root_limits", "README.md", "text\n" * (gate.ROOT_LINE_CAPS["README.md"] + 1), "line cap"),
     ("check_prose", "p.rst", ".. code-block:: python\n\n   robust = True\n\n``robust``\nRobust prose.\n",
      "banned phrase"),
 ])
@@ -311,6 +311,28 @@ def test_docs_gate_reports_exactly_one_problem(tmp_path, monkeypatch, check, nam
     errors: list[str] = []
     getattr(gate, check)(page, errors)
     assert len(errors) == 1 and needle in errors[0], errors
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("The solver — which compiles first — is ready.", "em dash in prose"),
+        ("Furthermore, the solver is ready.", "banned phrase"),
+        ("The solver does more than trace, enabling\n    the caller to pass arrays.", "trailing gerund phrase"),
+    ],
+)
+def test_docs_gate_checks_example_docstrings_only(tmp_path, monkeypatch, text, message):
+    monkeypatch.setattr(gate, "ROOT", tmp_path)
+    p = tmp_path / "example.py"
+    p.write_text(
+        '"""Use the solver.\n\n' + text + '\n\n'
+        'Example::\n\n    print("The landscape — ready.")\n"""\n'
+        'print("Additionally — ready.")\n'
+    )
+    errors = []
+    gate.check_prose(p, errors)
+    assert len(errors) == 1 and message in errors[0], errors
+
 
 
 _AUTOMODULE = re.compile(r"^\s*\.\.\s+automodule::\s+([A-Za-z_][\w.]*)\s*$", re.MULTILINE)
@@ -540,7 +562,7 @@ def test_device_parity_driver_contracts(tmp_path) -> None:
 
 
 def test_tracked_text_has_no_machine_paths_or_ai_mentions():
-    """Tracked text must not contain machine paths or AI-assistant mentions."""
+    """Tracked text must not contain machine paths or assistant-tool mentions."""
     import re
     import subprocess
     from pathlib import Path

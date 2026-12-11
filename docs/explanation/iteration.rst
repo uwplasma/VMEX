@@ -41,7 +41,7 @@ period) with VMEC's symmetry-reduced theta extent. The analysis transform
 :doc:`variational-problem`, built from precomputed trig tables
 (``fixaray.f``) in :mod:`vmex.core.fourier`; the transforms
 (``totzsps/totzspa`` synthesis, ``tomnsps/tomnspa`` analysis) are batched
-``dot_general`` matmuls in :mod:`vmex.core.transforms` — GEMM-friendly
+``dot_general`` matmuls in :mod:`vmex.core.transforms`, GEMM-friendly
 and XLA-fusable while matching VMEC2000 normalization exactly.
 
 Geometry pipeline
@@ -326,7 +326,10 @@ VMEC2000's ``interp.f`` transfer.
 
 A ladder is a convergence aid, not a requirement. A smooth optimized deck or
 a hot restart can use one entry such as ``NS_ARRAY = 31`` and avoid the
-coarse solves and their executable shapes. Keep a coarse-to-fine ladder for a
+coarse solves and their executable shapes. An optimizer trial seeded with a
+converged state (``warm_start``) starts at the first rung whose ``ns`` the
+seed does not exceed, as a ``restart_from`` file does, so a seed at the
+finest ``ns`` runs only the last rung. Keep a coarse-to-fine ladder for a
 rough boundary, a poor axis guess, or a high-resolution cold start; VMEX also
 prepends an emergency ``ns=3`` stage only when the first Jacobian is invalid
 (below).

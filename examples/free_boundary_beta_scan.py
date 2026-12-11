@@ -65,6 +65,7 @@ betas = []
 state = None
 for ps in PRES_SCALES:
     inp = replace(base, pres_scale=ps)
+    print("Running the free-boundary equilibrium solve")
     res = vj.solve_free_boundary(
         inp, mgrid_path=MGRID_FILE, initial_state=state,
         error_on_no_convergence=False)

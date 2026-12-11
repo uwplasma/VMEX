@@ -1,14 +1,14 @@
 """Differentiable ideal-MHD stability objectives.
 
 Infinite-n ideal-ballooning growth rate as a pure, traceable function of a
-converged ``(SpectralState, SolverRuntime)`` pair — the JAX analogue of the
+converged ``(SpectralState, SolverRuntime)`` pair, the JAX analogue of the
 COBRA solve (Sanchez, Hirshman, Whitson & Ware, J. Comput. Phys. 161, 576
 (2000); VMEC-coordinate variant Sanchez, Hirshman & Wong, Comput. Phys.
 Commun. 135, 82 (2001)) in the differentiable formulation of Gaur et al.,
 Plasma Phys. Control. Fusion 67, 125015 (2025) (arXiv:2410.04576).  That
-paper's ``f`` is the one implemented here; the ``f`` printed in Gaur et al.,
-J. Plasma Phys. 89, 905890518 (2023) Eq. (14) is dimensionally inconsistent
-(``λ`` would not scale as ``γ²``) and does not match the authors' own code:
+paper's Eq. (28) is the form implemented here; the ``f`` of Gaur et al.,
+J. Plasma Phys. 89, 905890518 (2023) Eq. (3.4) omits the Jacobian
+``1/(B·∇θ)`` of their Eq. (3.1), which changes the weight along the line:
 
     d/dη ( g dX/dη ) + c X = λ f X ,   X(±η_b) = 0 ,   g, f > 0,
 
@@ -22,12 +22,14 @@ The coefficient arrays follow the (COBRA-validated) VMEC-coordinate geometry
 conventions of simsopt's ``vmec_fieldlines`` (Landreman) and of the adjoint
 ballooning solver of Gaur et al.:
 
-- ``g = |b·∇η| |∇α|² a_N³ B_N / B²`` (field-line bending),
-- ``c = -2 μ0 (dp/dρ) (b×κ·∇α)``-type pressure/curvature drive, assembled
-  from ``B×∇|B|·∇α`` plus the ``μ0 dp/dψ`` force-balance correction,
-- ``f = |∇α|² a_N B_N³ / (B² |B·∇η| B)`` (inertia),
+- ``g = |b·∇η| s |∇α|² a_N³ B_N / B`` (field-line bending),
+- ``c ∝ -μ0 (dp/dρ) (b×κ·∇α) / (B² |b·∇η|)``, the pressure-curvature drive,
+  assembled from ``B×∇|B|·∇α`` plus the ``μ0 dp/dψ`` force-balance
+  correction,
+- ``f = s |∇α|² a_N B_N³ / (B³ |b·∇η|)`` (inertia),
 
-with ``α = θ* - ι (φ - ζ0)`` the field-line label, ``∇α`` carrying the
+with ``b = B/|B|`` the unit vector, ``s = ρ²`` the normalized flux, and
+``α = θ* - ι (φ - ζ0)`` the field-line label, ``∇α`` carrying the
 secular magnetic-shear term ``-ι'(s) (φ - ζ0) ∇s`` (ballooning parameter
 ``ζ0``).  All geometry is evaluated spectrally from the converged state's
 physical Fourier coefficients: values and angular derivatives are exact
@@ -48,7 +50,7 @@ Scope notes
 - The current, Mercier and Glasser profiles support symmetric and ``lasym``
   states (the lasym Mercier lane is validated per-term against live VMEC2000
   output; the lasym ``D_R`` is anchored by that DMerc parity plus the exact
-  GGJ identity — no external lasym ``D_R`` oracle exists).  Ballooning
+  GGJ identity, no external lasym ``D_R`` oracle exists).  Ballooning
   supports ``lasym`` through the sine-parity ``R``/``Z``/``λ`` spectra; note
   that an asymmetric state has no ``α -> -α`` parity, so the field-line
   defaults span the full ``[0, 2π)`` and ``ζ0`` must be scanned over both
@@ -94,6 +96,7 @@ __all__ = [
     "ballooning_lambda",
     "ballooning_residual",
     "ballooning_growth_rate",
+    "ballooning_eigenfunction",
 ]
 
 Array = Any
@@ -455,7 +458,7 @@ def glasser_d_r_state(
     comparison; the ``lasym`` lane is validated through the
     VMEC2000-anchored ``DMerc`` parity plus the exact in-repo identity
     ``D_R = -DMerc + (H - S²/2)²/S²`` (no external lasym ``D_R`` oracle
-    exists — the DCON comparison is symmetric-only).
+    exists. The DCON comparison is symmetric-only).
     """
     if shear_epsilon < 0.0:
         raise ValueError(
@@ -669,7 +672,7 @@ def _ballooning_context(state: SpectralState, rt: SolverRuntime) -> dict:
     ``B_ref = 2|ψ_edge|/L_ref²``, and ``R_major`` (the wout ``Rmajor_p``,
     same quadrature; the ``R0`` of the :mod:`vmex.core.turbulence` contract).
 
-    Asymmetric (``lasym``) states additionally carry the sine-parity partners
+    Asymmetric (``lasym``) states carry the sine-parity partners
     ``rmns``/``zmnc``/``lmnc``; they are ``None`` for symmetric states, which
     keeps the extra spectral sums out of the symmetric trace entirely.
     """
@@ -829,7 +832,7 @@ def _surface_closures(m: Array, xn: Array, tabs: dict, iota: Array,
 
     ``q = (t, θ, φ)`` with ``t = s - s_j``; the radial parabola tables of
     :func:`_surface_tables` make every quantity differentiable in ``t``.
-    Returns ``(pos_fn, lam_fn, b_vector, modb_fn, bsupphi_fn)`` — the
+    Returns ``(pos_fn, lam_fn, b_vector, modb_fn, bsupphi_fn)``, the
     cylindrical position, ``λ``, ``B = ψ'[(ι - λ_φ) e_θ + (1 + λ_θ) e_φ]/√g``,
     ``|B|`` and ``B^φ``.  Gamma_c is the consumer of the last one; it needs
     ``dB^φ/ds`` at fixed PEST angle, which the ballooning and turbulence
@@ -938,11 +941,11 @@ def _scaled(d, e):
     return jnp.where(scale > 0, scale, 1.0)
 
 
-def _top_eigenvalue(d, e, index=-1):
-    """Eigenvalue ``index`` (from the top) of the symmetric tridiagonal ``(d, e)``."""
+def _top_eigenvalue(d, e):
+    """Largest eigenvalue of the symmetric tridiagonal ``(d, e)`` (bisection)."""
     n = d.shape[0]
     return jax.scipy.linalg.eigh_tridiagonal(
-        d, e, eigvals_only=True, select="i", select_range=(n + index, n + index))[0]
+        d, e, eigvals_only=True, select="i", select_range=(n - 1, n - 1))[0]
 
 
 @jax.custom_jvp
@@ -952,15 +955,31 @@ def _selected_tridiagonal_value(d, e):
     return scale * _top_eigenvalue(d / scale, e / scale)
 
 
+_CLUSTER_BLOCK = 4  # Ritz vectors kept for the top cluster
+
+
 @_selected_tridiagonal_value.defjvp
 def _selected_tridiagonal_jvp(primals, tangents):
-    """Hellmann--Feynman ``d lambda = u^T dA u`` with ``u`` from inverse iteration.
+    """Hellmann--Feynman ``d lambda = u^T dA u``, averaged over a near-degenerate top cluster.
 
-    The derivative is NaN when the top eigenvalue is not numerically isolated
-    (gap below ``256 eps``, a non-positive shifted LDL pivot) or when the
-    eigenvector misses its Rayleigh-residual/gap bound of ``sqrt(eps)/8``
-    after 32 iterations.  These are floating-point checks, not interval
-    enclosures.
+    Block inverse iteration at the shift ``root + 64 eps`` followed by a
+    Rayleigh--Ritz step gives the Ritz pairs of the top ``_CLUSTER_BLOCK``
+    eigenvalues of the matrix scaled to unit max entry.  A Ritz vector with
+    residual ``r`` is fixed to an angle near ``r / gap``, so the top cluster
+    holds every Ritz value whose gap to the largest is below
+    ``2 r_top / sqrt(eps)`` (and at least ``64 eps``); the derivative is
+    the mean of ``u^T dA u`` over its vectors.  With converged residuals of
+    a few ``eps`` that width is about ``1e-8`` of the largest entry.  A root
+    farther than that from the others gets the usual Hellmann--Feynman
+    derivative with an error below ``sqrt(eps) |dA|``.  For a cluster it is the average of the derivatives
+    of its members, an element of the Clarke subdifferential of the largest
+    eigenvalue, which is the convention ``jnp.max`` follows for tied lines.
+    Ballooning operators produce such clusters on stable lines, where the
+    top eigenfunctions sit in separate wells of a long domain and are split
+    only by tunnelling.  The derivative is NaN only when the shifted matrix
+    is not positive definite, the cluster's Ritz residuals stay above
+    ``1024 eps`` after 32 iterations, or the cluster fills the block (four or
+    more roots tied with the largest).
     """
     d, e = _first_order_coefficients(primals)
     dd, de = tangents
@@ -972,42 +991,47 @@ def _selected_tridiagonal_jvp(primals, tangents):
     # Bisection brackets the root to a few eps; 64 eps above it the shifted
     # matrix is positive definite iff every LDL pivot is positive.
     shift = root + 64 * epsilon
-    signs = jnp.concatenate([jnp.ones(1, d.dtype), jnp.cumprod(jnp.where(e < 0, -1., 1.))])
-    positive = jnp.abs(e)
 
     def pivot(previous, pair):
         current = pair[0] - pair[1] ** 2 / previous
         return current, current
-    _, pivots = jax.lax.scan(pivot, shift - d[0], (shift - d[1:], positive))
-    gap = root - _top_eigenvalue(d, e, -2)
-    resolved = (shift - d[0] > 0) & jnp.all(pivots > 0) & (gap > 256 * epsilon)
-    angle_tolerance = jnp.sqrt(epsilon) / 8
+    _, pivots = jax.lax.scan(pivot, shift - d[0], (shift - d[1:], jnp.abs(e)))
+    definite = (shift - d[0] > 0) & jnp.all(pivots > 0)
+    width = jnp.sqrt(epsilon)
+    block = min(_CLUSTER_BLOCK, n)
 
-    def rayleigh_residual(u):
-        # Subtract the root first (no cancellation against a large diagonal)
-        # and remove the Rayleigh shift, so root error is not read as
-        # eigenvector error.
-        r = (d - root) * u + jnp.pad(positive * u[1:], (0, 1)) + jnp.pad(positive * u[:-1], (1, 0))
-        return r - u * jnp.dot(u, r)
+    def apply(x):
+        return (d[:, None] * x + jnp.pad(e[:, None] * x[1:], ((0, 1), (0, 0)))
+                + jnp.pad(e[:, None] * x[:-1], ((1, 0), (0, 0))))
 
-    def angle(u):
-        return jnp.linalg.norm(rayleigh_residual(u)) / jnp.maximum(gap, epsilon)
+    def ritz(q):
+        aq = apply(q)
+        theta, v = jnp.linalg.eigh(q.T @ aq)
+        u = q @ v
+        residual = jnp.linalg.norm(aq @ v - u * theta, axis=0)
+        # The top Ritz vector is fixed to an angle near r_top/gap, so roots
+        # closer than 2 r_top/sqrt(eps) are not told apart from it.
+        member = theta[-1] - theta <= jnp.maximum(64 * epsilon, 2 * residual[-1] / width)
+        return u, member, jnp.max(jnp.where(member, residual, 0.0))
 
     def step(carry):
-        iteration, u = carry
-        # (sub, diag, super) of shift - |A|; the sign pattern is restored below.
-        u = tridiagonal_solve(jnp.pad(-positive, (1, 0)), shift - d, jnp.pad(-positive, (0, 1)),
-                              u[:, None])[:, 0]
-        return iteration + 1, u / jnp.linalg.norm(u)
-    _, unsigned = jax.lax.while_loop(
-        lambda c: resolved & (c[0] < 32) & (angle(c[1]) > angle_tolerance), step,
-        (0, jnp.ones_like(d) / jnp.sqrt(n)))
-    u = signs * unsigned
-    residual = (d - root) * u + jnp.pad(e * u[1:], (0, 1)) + jnp.pad(e * u[:-1], (1, 0))
-    good = (resolved & (angle(unsigned) <= angle_tolerance)
-            & (jnp.linalg.norm(residual) < 1024 * epsilon))
-    weights_d = jnp.where(good, u * u, jnp.nan)
-    weights_e = jnp.where(good, 2 * u[:-1] * u[1:], jnp.nan)
+        iteration, q = carry
+        x = tridiagonal_solve(jnp.pad(-e, (1, 0)), shift - d, jnp.pad(-e, (0, 1)), q)
+        return iteration + 1, jnp.linalg.qr(x)[0]
+
+    # Fixed start vectors: the cluster mean is trace(U^T dA U)/k, which does
+    # not depend on the basis the iteration converges to.
+    start = jnp.asarray(np.random.default_rng(0).standard_normal((n, block)), dtype=d.dtype)
+    _, q = jax.lax.while_loop(
+        lambda c: definite & (c[0] < 32) & ((c[0] < 2) | (ritz(c[1])[2] > 64 * epsilon)), step,
+        (0, jnp.linalg.qr(start)[0]))
+    u, member, residual = ritz(q)
+    # A cluster that fills the block may extend past it; its average would
+    # then depend on the starting vectors.
+    good = definite & (residual <= 1024 * epsilon) & ((jnp.sum(member) < block) | (block == n))
+    share = jnp.where(member, 1.0, 0.0) / jnp.sum(member)
+    weights_d = jnp.where(good, (u * u) @ share, jnp.nan)
+    weights_e = jnp.where(good, (2 * u[:-1] * u[1:]) @ share, jnp.nan)
     return value, jnp.sum(weights_d * dd) + jnp.sum(weights_e * de)
 
 
@@ -1041,10 +1065,9 @@ def _richardson_eigenvalue(g: Array, c: Array, f: Array, h: Array) -> Array:
     return (4.0 * fine - coarse) / 3.0
 
 
-def _surface_lambda(ctx: dict, s: float, alphas: Array, zeta0s: Array,
-                    npoints: int, nturns: float, radial_order: int,
-                    richardson: bool) -> Array:
-    """Ballooning eigenvalues on the surface at normalized flux ``s`` -> ``(nalpha, nzeta0)``."""
+def _surface_coefficients(ctx: dict, s: float, alphas: Array, zeta0s: Array,
+                          npoints: int, nturns: float, radial_order: int):
+    """``(g, c, f, h, eta)`` of every (α, ζ0) line on the surface at ``s``; ``g/c/f`` are ``(nlines, npoints)``."""
     ns = int(ctx["ns"])
     nodes = np.linspace(0.0, 1.0, ns)
     half = nodes[1:] - 0.5 / (ns - 1)
@@ -1084,6 +1107,14 @@ def _surface_lambda(ctx: dict, s: float, alphas: Array, zeta0s: Array,
     g = gradpar * gds2 / bmag
     c = -dp_drho * cvdrift / (gradpar * bmag)
     f = gds2 / (bmag ** 3 * gradpar)
+    return g, c, f, h, x
+
+
+def _surface_lambda(ctx: dict, s: float, alphas: Array, zeta0s: Array,
+                    npoints: int, nturns: float, radial_order: int,
+                    richardson: bool) -> Array:
+    """Ballooning eigenvalues on the surface at normalized flux ``s`` -> ``(nalpha, nzeta0)``."""
+    g, c, f, h, _ = _surface_coefficients(ctx, s, alphas, zeta0s, npoints, nturns, radial_order)
     solve = _richardson_eigenvalue if richardson else _max_eigenvalue_tridiag
     return solve(g, c, f, h).reshape(alphas.shape[0], zeta0s.shape[0])
 
@@ -1125,8 +1156,8 @@ def ballooning_lambda(
     s_indices: Sequence[int] | None = None,
     alphas: Sequence[float] | None = None,
     zeta0s: Sequence[float] = (0.0,),
-    npoints: int = 321,
-    nturns: float = 5.0,
+    npoints: int = 1281,
+    nturns: float = 20.0,
     richardson: bool = True,
     radial_order: int = 4,
 ) -> jnp.ndarray:
@@ -1155,18 +1186,24 @@ def ballooning_lambda(
         ``[0, 2π)``.
     zeta0s:
         Ballooning parameters (the toroidal angle where the secular radial
-        wavenumber vanishes).  Default ``(0,)``.  ``λ`` is least stable at a
-        configuration-dependent ``ζ0`` (Gaur et al. 2023, footnote 2), so a
-        single value under-reports ``max λ`` on three-dimensional states; scan
-        it, and over both signs when the state is asymmetric.
+        wavenumber vanishes).  Default ``(0,)``.  On a three-dimensional state
+        ``λ`` depends on ``ζ0`` (by a factor of two on the finite-beta QA at
+        ``s = 0.85``), so a single value can under-report ``max λ``; scan it
+        as Gaur et al. 2025 (Sec. 4) do, and over both signs when the state
+        is asymmetric.
     npoints, nturns:
         Field-line grid: ``npoints`` (odd) points over ``θ* ∈ α ± nturns·π``.
         The coefficients oscillate with the toroidal harmonics,
         ``nfp·ntor/ι`` times per poloidal turn, so the grid must resolve
-        them: keep at least ~64 points per turn (the default).  An unstable
-        mode is localized and converged in domain by about three turns;
-        stable lines tend to ``λ -> 0⁻`` as the domain grows, which is why a
-        threshold should not sit below zero by less than that drift.
+        them: keep at least 64 points per turn (the default).  The domain
+        matters more than the grid: low-shear modes spread over many turns.
+        On the DSHAPE and NFP 4 QI decks of ``vmex --stability``, the
+        default 20 turns reads the largest ``λ`` within 1.2e-3 of a 60-turn,
+        128-points-per-turn value and every unstable surface within 2 %;
+        5 turns reads DSHAPE's largest ``λ`` 30 % low.  ``nturns=40,
+        npoints=5121`` is within 2e-4 on every unstable surface.  Stable
+        lines tend to ``λ -> 0⁻`` as the domain grows, so a threshold below
+        zero must stay clear of that drift.
     richardson:
         Extrapolate the eigenvalue to ``h -> 0`` from the grid and its
         every-other-point subgrid (:func:`_richardson_eigenvalue`).
@@ -1204,6 +1241,7 @@ def ballooning_residual(
     rt: SolverRuntime,
     *,
     threshold: float = 0.0,
+    worst_weight: float = 0.0,
     **lines,
 ) -> Array:
     """One least-squares row per field line: ``max(λ - threshold, 0)``.
@@ -1215,8 +1253,22 @@ def ballooning_residual(
     are the keywords of :func:`ballooning_lambda`.  A negative ``threshold``
     asks for a margin, but stable lines approach ``λ = 0⁻`` as ``nturns``
     grows, so keep it well below that drift or at zero.
+
+    With ``worst_weight = w > 0`` one more row, ``w`` times the largest of
+    the rows above (one maximum over all surfaces and lines), is appended,
+    so the least-squares objective is
+    ``Σ ReLU(λ - λ0)² + w² (max ReLU(λ - λ0))²``.  It is the least-squares
+    counterpart of the worst-line term of DESC's ``BallooningStability``
+    (``w1``, default 10) and of Gaur et al. (2025), who take the maximum per
+    surface, add the ReLU terms before squaring, and name the weights the
+    other way round (their ``w0`` multiplies the maximum).  The row keeps the optimizer on
+    the most unstable line when many small excesses dominate the sum.  The
+    default ``0.0`` appends nothing.
     """
-    return jnp.maximum(ballooning_lambda(state, rt, **lines) - threshold, 0.0).ravel()
+    rows = jnp.maximum(ballooning_lambda(state, rt, **lines) - threshold, 0.0).ravel()
+    if worst_weight > 0.0:
+        rows = jnp.concatenate([rows, worst_weight * jnp.max(rows, keepdims=True)])
+    return rows
 
 
 def ballooning_growth_rate(
@@ -1246,3 +1298,45 @@ def ballooning_growth_rate(
     if t <= 0.0:
         raise ValueError("temperature must be positive")
     return t * jax.scipy.special.logsumexp(lam / t)
+
+
+def ballooning_eigenfunction(
+    state: SpectralState,
+    rt: SolverRuntime,
+    *,
+    surface: float,
+    alpha: float = 0.0,
+    zeta0: float = 0.0,
+    npoints: int = 1281,
+    nturns: float = 20.0,
+    radial_order: int = 4,
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """Most-unstable ballooning eigenfunction of one field line, for plots.
+
+    Returns ``(eta, X, lam)``: the PEST angle along the line measured from
+    ``α`` (``η = θ* - α``), the eigenfunction ``X(η)`` of
+    :func:`ballooning_lambda`'s eigenproblem with ``X(±η_b) = 0``, normalized
+    to ``max |X| = 1`` and positive at its peak, and the eigenvalue ``λ`` on
+    this grid (no Richardson step).  Not traceable: NumPy evaluation only.
+    """
+    from scipy.linalg import eigh_tridiagonal
+
+    ctx = _ballooning_context(state, rt)
+    (s,) = _resolve_surfaces([surface], None, int(ctx["ns"]))
+    if int(npoints) < 7 or int(npoints) % 2 == 0:
+        raise ValueError("npoints must be odd and >= 7")
+    dtype = ctx["s"].dtype
+    g, c, f, h, eta = (np.asarray(a) for a in _surface_coefficients(
+        ctx, s, jnp.asarray([alpha], dtype=dtype), jnp.asarray([zeta0], dtype=dtype),
+        int(npoints), float(nturns), int(radial_order)))
+    g, c, f = g[0], c[0], f[0]
+    g_half = 0.5 * (g[1:] + g[:-1]) / (h * h)
+    f_in = f[1:-1]
+    diag = (c[1:-1] - g_half[1:] - g_half[:-1]) / f_in
+    off = g_half[1:-1] / np.sqrt(f_in[:-1] * f_in[1:])
+    n = diag.shape[0]
+    values, vectors = eigh_tridiagonal(diag, off, select="i", select_range=(n - 1, n - 1))
+    X = np.zeros_like(eta)
+    X[1:-1] = vectors[:, 0] / np.sqrt(f_in)
+    X /= X[np.argmax(np.abs(X))]
+    return eta, X, float(values[0])

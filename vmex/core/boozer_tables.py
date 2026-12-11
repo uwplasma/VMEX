@@ -11,14 +11,14 @@ vmex and downstream kinetic codes:
     -> kinetic solvers (e.g. sfincs_jax bootstrap-current objectives),
 
 so ``jax.grad`` flows through the whole physics chain.  Origin: ported from
-the flagship optimization example ``examples/optimize_QA_bootstrap.py`` of
+the optimization example ``examples/optimize_QA_bootstrap.py`` of
 sfincs_jax, where it was validated against the host wout engine and a
 classic host booz_xform run.
 
 Everything here evaluates the core field chain (``geometry``/``fields``,
 pure JAX), restores the full poloidal circle when symmetry permits a reduced
 grid, and projects onto the wout ``cos(m*theta - n*zeta)`` / ``sin(...)``
-tables — no host callbacks, so the function can be jitted and differentiated.
+tables. No host callbacks, so the function can be jitted and differentiated.
 
 Public API
 ----------
@@ -55,7 +55,7 @@ def boozer_input_tables(state: SpectralState, rt: SolverRuntime, j: int) -> dict
       from the ``bss.f`` metric cross terms, native to the half mesh.  For
       stellarator-symmetric equilibria ``B_s`` is odd under the reflection
       ``(theta, zeta) -> (-theta, -zeta)``, so its symmetric table is the
-      *sine* family — parity opposite to ``bmnc``/``bsubumnc``.  The wout
+      *sine* family, parity opposite to ``bmnc``/``bsubumnc``.  The wout
       file stores the full-mesh average of consecutive half-mesh rows
       (``wrout.f``); this table stays on half-mesh row ``j``;
     - ``rmnc``, ``zmns``: R/Z tables from the full-mesh rows ``j-1``/``j``
@@ -69,7 +69,7 @@ def boozer_input_tables(state: SpectralState, rt: SolverRuntime, j: int) -> dict
       ``nfp`` factor, wout convention).
 
     Validation (tests/test_boozer_tables.py, and the sfincs_jax
-    flagship-example tests where this function originated): ``bmnc``, the
+    optimization example tests where this function originated): ``bmnc``, the
     parity-interpolated ``rmnc/zmns``, and the ``gmnc/bsupumnc/bsupvmnc/
     bsubsmns`` families match the host wout engine to ~1e-15..1e-10 relative
     (identical quadrature); ``bsubumnc/bsubvmnc`` and ``lmns`` agree at the

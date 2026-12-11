@@ -58,8 +58,8 @@ defaults to the coil set's own period count; the CLI equivalent is
 `vmex input.case --coils coils.json` ({doc}`free-boundary`). Pass `rmin`/`rmax`/`zmin`/`zmax`
 to bracket the plasma more tightly than the coils do, and `ir`/`jz`/`kp` to
 set the grid (96, 96, 32 by default). The result is the same in-memory
-{class}`~vmex.core.mgrid.MgridField` the mgrid-file lane produces — no
-temporary file — and it is reused across every radial stage and hot restart.
+{class}`~vmex.core.mgrid.MgridField` the mgrid-file lane produces, no
+temporary file, and it is reused across every radial stage and hot restart.
 `NZETA` must divide `kp`, which is VMEC2000's `mgrid_mod` pairing rule.
 
 Judge the grid where NESTOR uses it, on the plasma boundary:
@@ -72,8 +72,8 @@ Tabulation is host-side and keeps no derivative with respect to coil shape.
 For coil-shape gradients use
 {meth}`~vmex.core.mgrid.MgridField.from_parameterized_cartesian_field`, which
 stays inside JAX, or the virtual-casing residual
-({doc}`free-boundary`). The reverse of this seam — recovering coils from a
-field grid — is a coil-design inverse problem and belongs in ESSOS, not
+({doc}`free-boundary`). The reverse of this seam (recovering coils from a
+field grid) is a coil-design inverse problem and belongs in ESSOS, not
 here.
 
 ## Fields inside and outside the plasma
@@ -109,7 +109,8 @@ field; a finite trace does not by itself establish magnetic topology. See
 
 ![Poincare sections of the extended field around finite-beta free-boundary QA equilibria, one with an iota = 1/2 island chain](../_static/figures/readme_extender_islands.webp)
 
-The README figure is built by VMEX alone from inputs in `examples/data`.
+VMEX and ESSOS build the README figure from inputs in `examples/data`.
+Install the `vmex[coils,freeb]` extras to regenerate the arrays.
 `python docs/_static/figures/sources/make_extender_islands_figure.py --record`
 solves `input.LandremanPaul2021_QA_lowres` as a free boundary held by
 `ESSOS_biot_savart_LandremanPaulQA.json` at fixed coil currents, with
@@ -126,8 +127,10 @@ where the quadrature error estimate exceeds 1e-5 carry a neighbour-averaged
 continuation of the exterior field.
 Field lines launched on the phi = 0 outboard midplane 4 mm to 4.5 cm outside
 the LCFS are traced for 1500 m, about 220 toroidal transits.
-`benchmarks/extender_islands_sections.npz` holds the sections and the VMEX
-flux surfaces; the script without `--record` draws both figures from it.
+The script saves the sections and VMEX flux surfaces as
+`extender_islands_sections.npz` in `benchmarks/`. To redraw both figures from
+the original measurements, download the archived cache there and run the
+script without `--record`. [Archived island sections](https://github.com/uwplasma/VMEX/blob/bafc9bf2fa1d6a1f5ed524979f25295402648308/benchmarks/extender_islands_sections.npz)
 
 ![Poincare section of the coil field around the vacuum free-boundary QA](../_static/figures/extender_vacuum_islands.webp)
 

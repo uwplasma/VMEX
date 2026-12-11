@@ -2,19 +2,19 @@
 
 VMEC2000 counterparts
 ---------------------
-- ``Sources/General/forces.f``  — the cylindrical R/Z force kernels
+- ``Sources/General/forces.f``, the cylindrical R/Z force kernels
   ``armn/brmn/crmn`` and ``azmn/bzmn/czmn`` (even/odd-m planes) built from the
   half-mesh field/geometry quantities of ``bcovar.f``:
   :func:`mhd_force_kernels`.
-- ``Sources/General/bcovar.f`` (lambda-force block) — the full-mesh covariant
+- ``Sources/General/bcovar.f`` (lambda-force block), the full-mesh covariant
   lambda force kernels ``blmn/clmn`` from ``bsubu/bsubv``:
   :func:`lambda_force_kernels`.
-- ``Sources/General/alias.f`` + ``funct3d.f`` (constraint block) — the
+- ``Sources/General/alias.f`` + ``funct3d.f`` (constraint block), the
   spectral-condensation constraint force ``gcon`` from
   ``ztemp = (rcon - rcon0)*ru0 + (zcon - zcon0)*zu0``:
   :func:`constraint_force` / :func:`alias_constraint_force`, with the
   ``faccon(m)`` weights of ``fixaray.f`` (:func:`faccon`).
-- ``Sources/General/symforce.f`` — per-kernel symmetric/antisymmetric split
+- ``Sources/General/symforce.f``, per-kernel symmetric/antisymmetric split
   for ``lasym`` runs (delegating to
   :func:`vmex.core.transforms.symforce_split`): :func:`symmetrize_forces`.
 
@@ -183,7 +183,7 @@ class RealSpaceForces:
 
     ``gcon`` is the spectral-condensation constraint force field (alias.f);
     ``rcon0/zcon0`` are the constraint baselines actually used (``funct3d.f``
-    — the free-boundary ``x0.9`` per-iteration ramp is the solver's job).
+    - the free-boundary ``x0.9`` per-iteration ramp is the solver's job).
     All arrays have shape ``(ns, ntheta3, nzeta)``.
     """
 
@@ -276,7 +276,7 @@ def lambda_force_kernels(
     VMEC-internal ``phip`` profile (the same one passed to
     :func:`vmex.core.fields.magnetic_fields`).
 
-    Returns ``(blmn_even, blmn_odd, clmn_even, clmn_odd)`` — the
+    Returns ``(blmn_even, blmn_odd, clmn_even, clmn_odd)``, the
     ``force_lambda_du_even/odd`` and ``force_lambda_dv_even/odd`` kernels.
     """
     s = jnp.asarray(s)
@@ -591,7 +591,7 @@ def _internal_odd_channel(
 ) -> Array:
     """Internal odd channel from split physical odd-m fields (totzsps rules).
 
-    VMEC2000: ``vmec_params.f`` ``jmin1`` — the internal odd field is the
+    VMEC2000: ``vmec_params.f`` ``jmin1``. The internal odd field is the
     physical one divided by ``sqrt(s)``, with the axis row extrapolated from
     the first interior surface for ``m = 1`` (``jmin1(1) = 1``) and zeroed for
     ``m >= 3`` (``jmin1(m>=2) = 2``).
@@ -732,7 +732,7 @@ def mhd_forces(
 
     The R/Z/lambda coefficients are the physical-signed VMEC-internal ones
     used for :func:`vmex.core.geometry.real_space_geometry` (the m=1
-    constraint of ``residue.f90`` already undone — see
+    constraint of ``residue.f90`` already undone, see
     :func:`vmex.core.residuals.m1_constrained_to_physical`).  Passing
     ``tcon = 0`` disables the constraint force without retracing.
     """
@@ -849,7 +849,7 @@ def spectral_mhd_forces(
 ) -> SpectralForce:
     """Project the real-space force kernels onto the Fourier basis.
 
-    VMEC2000: ``funct3d.f`` — ``tomnsps`` for stellarator-symmetric runs;
+    VMEC2000: ``funct3d.f``. ``tomnsps`` for stellarator-symmetric runs;
     for ``lasym=True`` the kernels are first decomposed with
     :func:`symmetrize_forces` (``symforce.f``) and the antisymmetric parts go
     through ``tomnspa``.  Returns a single

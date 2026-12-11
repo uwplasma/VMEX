@@ -20,7 +20,7 @@ ensemble and returns the results in input order. `workers=None` uses
 
 For anything that is not a plain solve, use the general primitive
 {func}`vmex.core.parallel.map_ensemble`, which threads any independent
-per-item function — e.g. a `jax.value_and_grad` of
+per-item function, e.g. a `jax.value_and_grad` of
 {func}`vmex.core.implicit.run` for an ensemble of differentiable objectives.
 
 The full pattern (one solve and a `phiedge` scan on a chosen number of
@@ -35,9 +35,9 @@ GIL-releasing XLA windows. `tests/test_parallel.py` asserts exactly zero
 state difference (and identical iteration counts) against the serial solve
 on a solovev / circular-tokamak / li383 ensemble and on a `phiedge` scan.
 
-How much wall-clock you get back depends on your host — core count, how
+How much wall-clock you get back depends on your host, core count, how
 many of them XLA is already using inside a single solve, and what else is
-running — so this page quotes no speedup table. Measure your own with
+running, so this page quotes no speedup table. Measure your own with
 `examples/parallel/threaded_cpu_solve.py`, changing `ENSEMBLE_WORKERS`. Expect
 efficiency to fall as workers rise: a single solve already uses XLA's
 internal threading, so workers and intra-solve threads compete for the same

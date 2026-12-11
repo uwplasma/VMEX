@@ -54,6 +54,7 @@ print(f"  major radius RBC(0,0) = {inp.rbc[inp.ntor, 0]:.3f} m, "
 ### Solve the equilibrium #####################################################
 
 # verbose=True prints the VMEC2000-format iteration tables.
+print("Running the multigrid equilibrium solve")
 result = vj.solve_multigrid(inp, verbose=True)
 print(f"\nconverged = {result.converged} after {int(result.iterations)} "
       f"iterations; fsqr = {float(result.fsqr):.3e}, "

@@ -30,7 +30,7 @@ COILS_FILE = DATA_DIR / "ESSOS_biot_savart_LandremanPaulQA.json"
 INPUT_FILE = DATA_DIR / "input.LandremanPaul2021_QA_lowres"
 
 # What the LCFS must match.  METRIC is one of
-#   "volume"      plasma volume [m^3]; an integral, robust to the solve history
+#   "volume"      plasma volume [m^3]; an integral independent of solve history
 #   "r_outboard"  LCFS R at theta = phi = 0 [m]; follows the soft m=1 shift, so
 #                 near the edge of the reachable window (about 1.277-1.308 m on
 #                 these coils) it can depend on warm vs cold starts
@@ -111,6 +111,7 @@ print(f"PHIEDGE = {solved.phiedge:.6f} Wb after {len(iterates)} solves, {elapsed
 # which bounds how closely the cold check can reproduce the target.
 cold_input = replace(solved, ns_array=[NS // 3, 2 * NS // 3, NS],
                      ftol_array=[100 * FTOL, 10 * FTOL, FTOL], niter_array=[NITER] * 3)
+print("Running the free-boundary multigrid solve")
 cold = evaluate(cold_input, vj.solve_free_boundary_multigrid(cold_input, external_field=coil_field))
 print(f"cold re-solve: {METRIC} = {cold:.6f} (relative error {abs(cold / TARGET - 1):.1e})")
 wout = vj.wout_from_result(solved, result)

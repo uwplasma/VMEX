@@ -55,7 +55,7 @@ dependencies = [
   # Boozer spectra and differentiable geometry, including asymmetric fields.
   "booz_xform_jax>=0.5.2",
   # Checked tridiagonal solves support broadcast bands and preserve pivot diagnostics.
-  "solvax>=0.39.0",
+  "solvax>=0.40.0",
 ]
 
 [project.scripts]
@@ -102,6 +102,11 @@ alfven = [
   "alfvex>=2.0.0",
   "matplotlib",
 ]
+# Global ideal-MHD stability (``vmex --stability``) via AGNI (PyPI name
+# ``agnimhd``), which needs Python 3.12; on 3.10 and 3.11 the extra is empty.
+stability = [
+  "agnimhd>=0.3.1; python_version >= '3.12'",
+]
 # Coil geometry and VMEC/Boozer tracing. `vmex --trace` uses per-pair Coulomb
 # logarithms (ESSOS #128), InterpolatedField.around, surface walls and in-memory
 # Vmec (ESSOS #159), and Boozer |B| from an angle table with stopped particles
@@ -113,7 +118,7 @@ coils = [
 # Everything the examples and the documented workflows need, so a reader does
 # not have to assemble the list themselves.
 all = [
-  "vmex[alfven,coils,freeb,neoclassical,optimizers,turbulence]",
+  "vmex[alfven,coils,freeb,neoclassical,optimizers,stability,turbulence]",
 ]
 docs = [
   "sphinx",
@@ -165,11 +170,12 @@ relative_files = true
 # exercised by the optional-integrations CI lane. turbulence.py is
 # likewise gated on the optional ``turbulence`` extra (gkx), as is gk_run.py
 # (the ``vmex --turbulence`` driver); alfven_run.py (``vmex --alfven``) likewise
-# needs the ``alfven`` extra.
-omit = ["*/virtual_casing.py", "*/turbulence.py", "*/gk_run.py", "*/alfven_run.py"]
+# needs the ``alfven`` extra, and agni.py (``vmex --stability``) the
+# ``stability`` extra, whose command tests run in the nightly AGNI step.
+omit = ["*/virtual_casing.py", "*/turbulence.py", "*/gk_run.py", "*/alfven_run.py", "*/agni.py"]
 
 [tool.coverage.report]
-omit = ["*/virtual_casing.py", "*/turbulence.py", "*/gk_run.py", "*/alfven_run.py"]
+omit = ["*/virtual_casing.py", "*/turbulence.py", "*/gk_run.py", "*/alfven_run.py", "*/agni.py"]
 
 [tool.ruff]
 line-length = 120

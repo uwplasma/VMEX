@@ -64,6 +64,7 @@ if ci_smoke:
 
 ### Solve the equilibrium and transform to Boozer coordinates #################
 
+print(f"Running the equilibrium solve on {jax.default_backend()}")
 equilibrium = opt.solve_equilibrium(replace(vj.VmecInput.from_file(INPUT_FILE), niter_array=NITER_ARRAY))
 booz = boozer_spectrum_state(equilibrium.solution, equilibrium.solver_context,
                              surfaces=SURFACES, mboz=MBOOZ, nboz=NBOOZ)

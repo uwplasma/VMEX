@@ -21,71 +21,71 @@ the default.
 - `machine_learning/` introduces design as a learning problem on six boundary
   coefficients of a vacuum QA seed (target: mean iota 0.45, aspect ratio 5);
   outputs go to `results/machine_learning/`.
-  - `database_optimization.py` samples a small equilibrium database, fits a
-    quadratic surrogate with a held-out split, and verifies its proposals with
+  - `database_optimization.py`, sample a small equilibrium database, fit a
+    quadratic surrogate with a held-out split, and verify its proposals with
     true solves.
-  - `differentiable_optimization.py` runs `jax.value_and_grad` through the
+  - `differentiable_optimization.py`, `jax.value_and_grad` through the
     equilibrium solve into L-BFGS-B, checked against finite differences. The
     QA residual is reported beside the loss; this target typically worsens it.
 - Top-level scripts demonstrate common workflows (start with
   `fixed_boundary_run.py`):
-  - `fixed_boundary_run.py` reads `&INDATA`, converges the equilibrium, and writes and plots the wout.
-  - `plot_and_boozer.py` produces every built-in `plot_wout` figure plus the Boozer
+  - `fixed_boundary_run.py`, read `&INDATA`, converge, write/plot the wout.
+  - `plot_and_boozer.py`, every built-in `plot_wout` figure plus the Boozer
     transform (`run_booz_xform` + `plot_boozmn`) on one converged equilibrium.
-  - `plot_optimized_families.py` plots README composites for optimized QA/QH/QP
+  - `plot_optimized_families.py`, README composites for optimized QA/QH/QP
     outputs and the bundled NFP=1--4 QI inputs: four toroidal cuts, 3-D LCFS,
     and LCFS `|B|` in Boozer coordinates.
-  - `profiles_power_and_spline.py` computes the same equilibrium from power-series and
+  - `profiles_power_and_spline.py`, the same equilibrium from power-series and
     cubic-spline pressure/iota profiles (they agree); the docstring shows how
     to prescribe the current instead.
-  - `run_from_json.py` reads and converts structured JSON (`to_json` /
+  - `run_from_json.py`, read/convert structured JSON (`to_json` /
     `from_file`); the JSON and `&INDATA` forms describe one equilibrium.
-  - `hot_restart_scan.py` seeds each scan point from the previous converged
+  - `hot_restart_scan.py`, seed each scan point from the previous converged
     state; on this PHIEDGE scan a warm point converges in one iteration
     (about 300 cold) and nothing recompiles.
-  - `finite_beta_scan.py` ramps the pressure (hot-restarted) and reads beta,
+  - `finite_beta_scan.py`, ramp the pressure (hot-restarted) and read beta,
     the Shafranov shift (magnetic-axis motion), and Mercier `DMerc` stability.
-  - `force_balance_polishing.py` enables the optional, VMEC-safe polishing
-    directive on the bundled shaped tokamak, inspects its independent
-    certificate, and saves and plots the WOUT before and after the correction.
-  - `parallel/` contains one script per way of using a machine: `threaded_cpu_solve.py`
+  - `force_balance_polishing.py`, enable the optional, VMEC-safe polishing
+    directive on the bundled shaped tokamak, inspect its independent
+    certificate, and save/plot the WOUT before and after the correction.
+  - `parallel/`, one script per way of using a machine: `threaded_cpu_solve.py`
     (XLA threads and ensemble workers on a CPU), `multi_gpu_scan.py` (a scan
     spread over the GPUs of one node), `slurm_task_farm.py` (one process per
     GPU across nodes, compile cache on scratch) and `gpu_jacobian_optimization.py`
     (exact Jacobian on the GPU against finite differences on CPU threads).
-  - `take_fixed_boundary_gradients.py` computes exact fixed-boundary gradients of
+  - `take_fixed_boundary_gradients.py`, exact fixed-boundary gradients of
     wout scalars (aspect, magnetic energy, ...) by implicit differentiation,
     checked against central finite differences; no step size to tune. The
     fixed-boundary companion to `take_free_boundary_gradients.py`.
-  - `free_boundary_mgrid.py` computes a free-boundary equilibrium from coil currents and
+  - `free_boundary_mgrid.py`, free-boundary equilibrium from coil currents and
     an mgrid vacuum field (NESTOR); the LCFS is solved for, not prescribed.
-  - `free_boundary_beta_scan.py` ramps the pressure of the free-boundary case
+  - `free_boundary_beta_scan.py`, ramp the pressure of the free-boundary case
     (coil currents fixed); the LCFS is re-solved by NESTOR at each beta.
-  - `free_boundary_essos_coils.py` runs a free-boundary beta scan directly from
+  - `free_boundary_essos_coils.py`, free-boundary beta scan directly from
     ESSOS coils (tabulated into an in-memory `MgridField`); `PRES_SCALE` is calibrated per point so the
     *actual* wout `betatotal` hits 0/1/2/3 %.
-  - `free_boundary_relax_constraint.py` relaxes a free-boundary equilibrium in
+  - `free_boundary_relax_constraint.py`, relax a free-boundary equilibrium in
     the ESSOS coils with a weak spectral constraint; prints `|B|` against
     Biot-Savart before and after.
-  - `free_boundary_position_control.py` models a DIII-D-like free-boundary tokamak
+  - `free_boundary_position_control.py`, a DIII-D-like free-boundary tokamak
     with a mis-set vertical field, solved with and without
     `vj.PositionControl`: the uncontrolled axis drifts (and fails to converge
     for a field deficit) while the controlled one is held and reports the
     missing `B_Z`.
-  - `free_boundary_tokamak_pf_response.py` models a shaped finite-beta tokamak held by
+  - `free_boundary_tokamak_pf_response.py`, a shaped finite-beta tokamak held by
     eight circular ESSOS PF loops plus a toroidal field: implicit derivatives of volume, aspect
     and rotational transform with respect to a loop current, height and radius, checked against
     reconverged central differences.
-  - `free_boundary_phiedge.py` finds the PHIEDGE whose free-boundary LCFS
+  - `free_boundary_phiedge.py`, find the PHIEDGE whose free-boundary LCFS
     has a target volume, or passes through a target outboard radius
     (`vj.solve_phiedge`).
-  - `vmex_essos_workflow.py` uses both Python interfaces in one round trip: a solved
+  - `vmex_essos_workflow.py`, both Python seams in one round trip: a solved
     equilibrium becomes an `essos.fields.Vmec` (`vj.essos_vmec_field`) that
     ESSOS traces field lines through, and an ESSOS coil set becomes the
     external field of a free-boundary solve (`vj.MgridField.from_coils`).
     The seams are written up in
     `docs/howto/use-essos-fields-and-coils.md`.
-  - `take_free_boundary_gradients.py` *(preview)* compares the coupled
+  - `take_free_boundary_gradients.py` *(preview)*, compare the coupled
     NESTOR--VMEX adjoint with independent coil-field re-solves.
   - `vmex_get_B_gradB.py` queries the stable finite-beta interior API.
     `vmex_get_B_outside_plasma.py` *(preview)* adds coils, virtual casing, and
@@ -93,24 +93,24 @@ the default.
     compilation of the derivative graphs, which a coarser equilibrium does not
     shorten.
   - `vmex_fieldline_tracing_vacuum.py` and
-    `vmex_fieldline_tracing_finite_beta.py` *(preview)* compare VMEX,
+    `vmex_fieldline_tracing_finite_beta.py` *(preview)*, compare VMEX,
     coil-only, and self-consistent exterior traces in 3-D and Poincare plots.
     Seeds form one line from the regularized magnetic axis through the
     selected exterior offset; VMEX uses toroidal angle while Cartesian traces use arclength and
     stop after leaving the LCFS neighborhood.
     The finite-beta coil fixture is reproduced by ESSOS
     `examples/coil_optimization/optimize_coils_finite_beta_vmex.py`.
-  - `vmex_essos_tracing_to_wall.py` traces guiding centres from a VMEX
+  - `vmex_essos_tracing_to_wall.py`, guiding centres from a VMEX
     equilibrium through the LCFS to a wall 3 cm outside it, with
     `vj.essos_tracing_fields` (ESSOS coils, tabulated exterior field); the
     direct exterior field checks the table.
-  - `vmex_mrx_comparison.py` relaxes the 2.5 % beta QA equilibrium with
+  - `vmex_mrx_comparison.py`, relax the 2.5 % beta QA equilibrium with
     [MRX](https://github.com/ToBlick/mrx) (install the source revision in
     `vmex_mrx_comparison.py`), which does not
     assume nested surfaces, and compares Poincare sections, iota, the toroidal
     current, and the pressure with VMEX at ns = 65. Without MRX it exits after
     printing the install command.
-  - `vmex_fixed_free_boundary_comparison.py` *(preview)* compares a parent
+  - `vmex_fixed_free_boundary_comparison.py` *(preview)*, compare a parent
     free boundary with an `s=0.5` fixed-boundary solve and its exterior field.
 - `optimization/`: compact QA/QH/QP/QI scripts using `(function, target,
   weight)` terms with SciPy least-squares, BFGS, or L-BFGS-B. The canonical
@@ -252,9 +252,9 @@ the default.
   and warm timings, the Jacobian against finite differences and a common-grid
   score. The variants and weights are in `QI_objective_comparison.toml`.
 - `optimization/omnigenity_epsilon_gammac_maxj.py` refines the finite-beta QA
-  with a seed-normalized scalar objective comprising the quasisymmetry ratio (effective
+  with one seed-normalized scalar objective, quasisymmetry ratio (effective
   ripple proxy), the differentiable `GammaC` proxy, and the
-  outer-volume maximum-J residual. It reports `Gamma_c` and
+  outer-volume maximum-J residual, then reports `Gamma_c` and
   `epsilon_eff^(3/2)` before and after.
 - `epsilon_effective.py` computes the effective ripple `epsilon_eff^(3/2)` (bounce
   integrals, differentiable) from a solved equilibrium without writing a

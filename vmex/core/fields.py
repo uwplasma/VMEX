@@ -5,23 +5,23 @@ VMEC2000 counterparts
 All functions in this module port pieces of ``Sources/General/bcovar.f`` (and
 the helpers it calls):
 
-- :func:`metric_elements`        — half-mesh ``guu/guv/gvv`` (bcovar.f metric block).
-- :func:`lambda_scale`           — ``lamscale`` (profil1d.f).
-- :func:`magnetic_fields`        — contravariant ``B^u/B^v`` (bcovar.f +
+- :func:`metric_elements`, half-mesh ``guu/guv/gvv`` (bcovar.f metric block).
+- :func:`lambda_scale`, ``lamscale`` (profil1d.f).
+- :func:`magnetic_fields`, contravariant ``B^u/B^v`` (bcovar.f +
   add_fluxes.f), covariant ``B_u/B_v``, differential volume ``vp``, the mass ->
   pressure closure ``pres = mass / vp**gamma`` and the total pressure ``bsq``.
-- :func:`energies_and_force_norms` — energies ``wb/wp``, plasma ``volume`` and
+- :func:`energies_and_force_norms`, energies ``wb/wp``, plasma ``volume`` and
   the residual normalizations ``fnorm/fnormL`` + ``r1`` (bcovar.f, getfsq).
-- :func:`preconditioned_force_norm` — ``fnorm1`` (bcovar.f).
-- :func:`surface_currents`       — ``buco/bvco`` (fbal.f) and the derived
+- :func:`preconditioned_force_norm`, ``fnorm1`` (bcovar.f).
+- :func:`surface_currents`, ``buco/bvco`` (fbal.f) and the derived
   scalars ``ctor``, ``rbtor``, ``rbtor0`` (bcovar.f).
-- :func:`constraint_scaling`     — the spectral-condensation strength
+- :func:`constraint_scaling`, the spectral-condensation strength
   ``tcon(js)`` (bcovar.f + the diagonal elements of precondn.f).
 
 All functions are pure and jit-friendly (no host round-trips, no value-based
 Python branching).  The VMEC2000 recompute cadence (``ns4 = 25`` iterations for
-the preconditioner/norms/tcon refresh) is deliberately *not* implemented here —
-caching is the solver's job.
+the preconditioner/norms/tcon refresh) is deliberately *not* implemented here.
+The solver manages caching.
 
 The numerics are ported verbatim from the parity-proven legacy kernels
 ``vmex.kernels.bcovar``, ``vmex.kernels.residue``,
@@ -112,7 +112,7 @@ class MagneticFields:
       signgs * <sqrt(g)>`` per half-mesh surface, shape ``(ns,)``.
     - ``lamscale``: the lambda normalization (profil1d.f).
     - ``chips`` (``chips``): the effective half-mesh ``d(chi)/ds`` actually
-      used in ``B^u`` — equal to the input except in the ``ncurr = 1``
+      used in ``B^u``, equal to the input except in the ``ncurr = 1``
       current-constrained mode (add_fluxes.f), shape ``(ns,)``.
     """
 
@@ -139,10 +139,10 @@ class EnergiesAndForceNorms:
     - ``vp``: per-surface differential volume (same as
       :class:`MagneticFields`).
     - ``energy_density`` (``r2``): ``max(wb, wp)/volume``.
-    - ``fnorm`` (``fnorm``): ``1 / (sum(guu*r12^2*wint) * r2^2)`` — normalizes
+    - ``fnorm`` (``fnorm``): ``1 / (sum(guu*r12^2*wint) * r2^2)``, normalizes
       the physical R/Z force residuals ``fsqr/fsqz`` (getfsq).
     - ``fnormL`` (``fnormL``): ``1 / (sum((B_u^2 + B_v^2)*wint) * lamscale^2)``
-      — normalizes the lambda residual ``fsql``.
+      - normalizes the lambda residual ``fsql``.
     - ``r1``: the ``1/(2*r0scale)^2 = 1/4`` prefactor applied with ``fnorm``
       in ``getfsq``.
     """
@@ -161,9 +161,9 @@ class EnergiesAndForceNorms:
 class CurrentDiagnostics:
     """Flux-surface current averages and derived scalars (VMEC2000 names).
 
-    - ``buco`` (``buco``): ``<B_u>`` per half-mesh surface — the enclosed
+    - ``buco`` (``buco``): ``<B_u>`` per half-mesh surface, the enclosed
       toroidal current profile (fbal.f), shape ``(ns,)``.
-    - ``bvco`` (``bvco``): ``<B_v>`` — the poloidal current profile.
+    - ``bvco`` (``bvco``): ``<B_v>``, the poloidal current profile.
     - ``ctor`` (``ctor``): net toroidal plasma current (mu0*I),
       ``signgs * 2 pi * (1.5*buco(ns) - 0.5*buco(ns-1))`` (bcovar.f).
     - ``rbtor`` (``rbtor``): ``R*Btor`` at the edge,
@@ -212,7 +212,7 @@ def _prepend_axis_zero(body: Array, like: Array) -> Array:
 def metric_elements(geometry: RealSpaceGeometry, *, s: Array) -> MetricElements:
     """Half-mesh metric elements ``guu, guv, gvv``.
 
-    VMEC2000: ``bcovar.f`` — with ``X = X_even + sqrt(s)*X_odd`` the squared /
+    VMEC2000: ``bcovar.f``, with ``X = X_even + sqrt(s)*X_odd`` the squared /
     cross products decompose into even parts (``a0^2 + b0^2 + s*(a1^2 +
     b1^2)``) and odd parts (``2*(a0*a1 + b0*b1)``) which are then averaged to
     the half mesh with the ``sqrt(s_half)`` weight on the odd piece:
@@ -446,14 +446,14 @@ def energies_and_force_norms(
 ) -> EnergiesAndForceNorms:
     """Energies ``wb/wp`` and residual normalizations ``fnorm/fnormL``.
 
-    VMEC2000: ``bcovar.f`` —
+    VMEC2000: ``bcovar.f``.
 
     - ``wb = |hs * sum_{js=2..ns} <signgs*sqrt(g) * |B|^2/2>|``
     - ``wp = hs * sum_{js=2..ns} vp*pres``
     - ``volume = hs * sum(vp(2:ns))``, ``r2 = max(wb, wp)/volume``
     - ``fnorm  = 1 / (sum(guu * r12^2 * wint) * r2^2)``  (R/Z force norm)
     - ``fnormL = 1 / (sum((B_u^2 + B_v^2) * wint) * lamscale^2)``  (lambda)
-    - ``r1 = 1/(2*r0scale)^2`` — the constant companion factor in ``getfsq``
+    - ``r1 = 1/(2*r0scale)^2``, the constant companion factor in ``getfsq``
       (``fsqr = r1 * fnorm * |F_R|^2`` etc.).
 
     For exact legacy parity the surface pressure entering ``wp`` is recovered
@@ -531,7 +531,7 @@ def preconditioned_force_norm(
 ) -> Array:
     """Preconditioned R/Z force normalization ``fnorm1``.
 
-    VMEC2000: ``bcovar.f`` — ``fnorm1 = 1/sum(xc**2)`` over the internal R/Z
+    VMEC2000: ``bcovar.f``, ``fnorm1 = 1/sum(xc**2)`` over the internal R/Z
     spectral state.  In the signed-(m, n) packing this is
 
         ``fnorm1 = 1 / sum_{js>=2} w_k * (Rcos_k^2 + Zsin_k^2 [+ Rsin_k^2 +
@@ -544,8 +544,8 @@ def preconditioned_force_norm(
     (``bcovar_par`` accumulates over ``l = 2..ns``).  Ported from the
     parity-proven ``ModeTransform.rz_norm`` in the legacy solver.
 
-    Pass the *internal* (evolved) coefficients — the m=1 constrained
-    representation — exactly as VMEC does with ``xc``.
+    Pass the *internal* (evolved) coefficients, the m=1 constrained
+    representation. Exactly as VMEC does with ``xc``.
     """
     R_cos = jnp.asarray(R_cos)
     Z_sin = jnp.asarray(Z_sin)
@@ -592,7 +592,7 @@ def surface_currents(
     axis-masked angular weights) and ``bcovar.f`` for the edge/axis
     extrapolations:
 
-    - ``ctor  = signgs * 2 pi * (1.5*buco(ns) - 0.5*buco(ns-1))`` — the net
+    - ``ctor  = signgs * 2 pi * (1.5*buco(ns) - 0.5*buco(ns-1))``, the net
       toroidal plasma current in mu0*Ampere units;
     - ``rbtor = 1.5*bvco(ns) - 0.5*bvco(ns-1)`` (edge ``R*Btor``, VMEC
       ``fpsi(ns)`` extrapolation);
@@ -792,7 +792,7 @@ def constraint_scaling(
     The axis slot holds the clamped ``tcon0`` (VMEC initializes ``tcon(:) =
     tcon0`` before overwriting the interior; the value is never used by the
     constraint operator).  The ``ns4 = 25``-iteration refresh cadence of
-    VMEC2000 lives in the solver, not here — this is the pure recompute.
+    VMEC2000 lives in the solver, not here. This is the pure recompute.
     ``ns_total`` preserves the global resolution ramp when evaluating a local
     radial segment.
     """

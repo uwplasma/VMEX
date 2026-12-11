@@ -297,8 +297,8 @@ class OptimizationMonitor:
         Optional problem the optimizer is running on.  It is used only to
         read metadata: the named residual slices that split ``cost`` into
         per-term costs, the cumulative equilibrium-solve and failed-trial
-        counters, and — as a last resort, when a callback carries neither
-        ``cost`` nor ``fun`` — one :meth:`~vmex.core.problem.FunctionProblem.fun`
+        counters, and, as a last resort, when a callback carries neither
+        ``cost`` nor ``fun``, one :meth:`~vmex.core.problem.FunctionProblem.fun`
         call at the accepted iterate.  With ``None`` those record fields
         stay ``None`` or empty and the monitor still records everything the
         callback provides.
@@ -693,7 +693,7 @@ class OptimizationMonitor:
         ``object_factory`` receives physical variables ``x0 + scales*u``.
         ``surface_color`` may be ``None``, ``"absB"``, ``"B.n/B"``, or a
         callable ``(u, objects) -> values``. For the two named field colors,
-        provide ``plasma_problem``; ``B.n/B`` additionally needs
+        provide ``plasma_problem``; ``B.n/B`` needs
         ``external_field(objects)``. These plotting helpers never enter the
         objective or gradient graph.
         """

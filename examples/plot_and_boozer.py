@@ -55,6 +55,7 @@ case = INPUT_FILE.name.removeprefix("input.")
 
 ### Solve the equilibrium #####################################################
 
+print("Running the multigrid equilibrium solve")
 result = vj.solve_multigrid(inp, verbose=not ci_smoke)
 wout = vj.wout_from_result(inp, result)
 

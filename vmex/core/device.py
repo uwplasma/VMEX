@@ -75,22 +75,13 @@ def recommended_device(resolution: Any) -> str:
 
 
 def _recommendation(resolution: Any) -> tuple[str, str]:
-    """``(kind, reason)`` of :func:`recommended_device`; the reason is said to the user."""
+    """``(kind, reason)`` of :func:`recommended_device`."""
     work, ns = iteration_work(resolution), int(resolution.ns)
     floor = GPU_MIN_ITERATION_WORK if ns >= GPU_MIN_SURFACES else GPU_SHORT_GRID_WORK
     if work < floor:
         return "cpu", (f"its work ns*mnmax*nznt = {work} is below {floor}, where the GPU's "
                        "measured CPU solves were faster")
     return "gpu", f"its work ns*mnmax*nznt = {work} is at least {floor}"
-
-
-def _announce(kind: str, why: str, what: str = "this solve stage") -> None:
-    """Say once per process and choice where ``device="auto"`` put ``what``, why, and how to override."""
-    from .errors import notice_once
-
-    notice_once(f"auto-{what}-{kind}", (
-        f"device='auto' runs {what} on the {kind.upper()}: {why}. Pass device='cpu' or "
-        "device='gpu' (vmex --device) to choose; said once per process."))
 
 
 #: GPU allocation failures: XLA's out-of-memory status and cuFFT's plan allocation.
@@ -154,7 +145,7 @@ def resolve_device(device: Any = AUTO, resolution: Any = None):
     ``None`` means "leave placement alone" (no ``jax.default_device`` wrap):
 
     - explicit ``device`` (``"cpu"``/``"gpu"``/``"cuda"``/``"rocm"``/``"tpu"``
-      or a ``jax.Device``) is always honored — missing hardware raises;
+      or a ``jax.Device``) is always honored, missing hardware raises;
     - ``device=None`` does not intervene in JAX placement;
     - ``device="auto"`` applies :func:`recommended_device` **unless** the user
       selected an active :func:`jax.default_device` context or pinned
@@ -173,8 +164,7 @@ def resolve_device(device: Any = AUTO, resolution: Any = None):
             raise ValueError("resolution is required when device='auto'")
         if jax.default_backend() == "cpu":
             return None  # no accelerator: nothing to choose
-        kind, why = _recommendation(resolution)
-        _announce(kind, why)
+        kind, _ = _recommendation(resolution)
         return None if kind == "gpu" else jax.local_devices(backend="cpu")[0]
     if kind in ("gpu", "cuda", "rocm", "cpu", "tpu"):
         try:
@@ -198,8 +188,8 @@ def resolve_implicit_device(device: Any = AUTO, resolution: Any = None, *,
     """Device for the implicit-gradient Jacobian / adjoint GMRES (or ``None``).
 
     Unlike the forward solve, the ``jac="implicit"`` path builds a per-dof
-    *vmapped* forward-implicit-differentiation graph — dozens of preconditioned
-    GMRES solves (each with control flow), one per boundary Fourier dof — whose
+    *vmapped* forward-implicit-differentiation graph, dozens of preconditioned
+    GMRES solves (each with control flow), one per boundary Fourier dof, whose
     XLA compile grows with the dof count and whose evaluation is kernel-launch
     bound.  Measured (``benchmarks`` notes), it is *slower* on the GPU than on
     the CPU at every optimization size tested: a ``max_mode=2`` QH stage
@@ -232,9 +222,7 @@ def resolve_implicit_device(device: Any = AUTO, resolution: Any = None, *,
     if jax.default_backend() == "cpu":
         return None
     if block_jacobian and jax.default_backend() == "gpu":
-        _announce("gpu", "the block Jacobian is one factorization and batched solves", "the exact Jacobian")
         return jax.local_devices(backend="gpu")[0]
-    _announce("cpu", "per-parameter GMRES solves measured slower on a GPU", "implicit derivatives")
     return jax.local_devices(backend="cpu")[0]
 
 
@@ -243,14 +231,12 @@ def free_boundary_devices(device: Any, resolution: Any):
 
     ``"auto"`` on a GPU host keeps the configuration on the CPU, where a
     ``jax.jit`` trace runs the host solve, and runs eager solves and gradients
-    on the GPU when :func:`recommended_device` picks it; it says which.
+    on the GPU when :func:`recommended_device` picks it.
     """
     if not (isinstance(device, str) and device.strip().lower() == AUTO
             and jax.default_backend() == "gpu" and not _user_selected_placement()):
         return resolve_implicit_device(device, resolution), None
-    kind, why = _recommendation(resolution)
-    _announce(kind, why + ("; under jax.jit, on the CPU" if kind == "gpu" else ""),
-              "free-boundary solves and gradients")
+    kind, _ = _recommendation(resolution)
     return jax.local_devices(backend="cpu")[0], (jax.local_devices(backend="gpu")[0] if kind == "gpu" else None)
 
 
@@ -269,7 +255,6 @@ def resolve_mirror_device(device: Any = AUTO):
         return resolve_device(device)
     if _user_selected_placement() or jax.default_backend() == "cpu":
         return None
-    _announce("cpu", "it alternates host SciPy steps with JAX callbacks", "the mirror solve")
     return jax.local_devices(backend="cpu")[0]
 
 
@@ -287,7 +272,7 @@ def device_context(device: Any = AUTO, resolution: Any = None):
 
 def device_scope(device: Any):
     """Hold ``jax.default_device(device)`` around building AND executing a
-    JAX transformation — the belt-and-braces supported path for running a
+    JAX transformation, the belt-and-braces supported path for running a
     whole program (forward solves, ``jax.grad``/``jax.value_and_grad``/
     ``jax.jacrev`` over :func:`vmex.core.implicit.run`, optimization
     drivers) on an explicit non-default device::
@@ -303,7 +288,7 @@ def device_scope(device: Any):
 
     Accepts ``"cpu"``/``"gpu"``/``"cuda"``/``"rocm"``/``"tpu"`` or a
     ``jax.Device``; ``None`` returns a null context (leave placement to
-    JAX).  ``"auto"`` is rejected — the scope exists precisely to express an
+    JAX).  ``"auto"`` is rejected, the scope exists precisely to express an
     explicit placement choice.
     """
     if device is None:

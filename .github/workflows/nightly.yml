@@ -173,11 +173,11 @@ jobs:
         # to skip in every lane -- which is how #354's aliased effective ripple
         # shipped.  This is the one job that exercises the released extras.
         run: |
-          python -m pip install ".[alfven,coils,turbulence,freeb,neoclassical,optimizers]" \
-            simsopt pytest pytest-xdist
+          python -m pip install ".[alfven,coils,turbulence,freeb,neoclassical,optimizers,stability]" \
+            simsopt pytest pytest-xdist "agnimhd @ git+https://github.com/rahulgaur104/AGNI@8ce24d787b8737db3e17631670ec5d3144522d38"
       - name: Verify imports
         run: |
-          python -c "import essos, gkx, virtual_casing_jax, neo_jax, jaxopt, optax; import alfvex"
+          python -c "import essos, gkx, virtual_casing_jax, neo_jax, jaxopt, optax, agnimhd; import alfvex"
           python -c "import simsopt"
       - name: Fetch reference assets
         run: python tools/fetch_assets.py --bundle reference-nc
@@ -186,6 +186,13 @@ jobs:
           FILES="$(python tools/test_manifest.py select optional)"
           pytest -q -n 2 -m "not full and not weekly" $FILES --durations=10 \
             --vmex-report=test-report-optional.json
+      # Global stability: the vacuum and continuum verdicts, AGNI's DSHAPE
+      # benchmark and the finite-beta QI families (a few minutes).
+      - name: Run AGNI stability benchmarks
+        env:
+          RUN_FULL: "1"
+        run: |
+          pytest -q tests/test_agni.py -m full --durations=5 --vmex-report=test-report-agni.json
       - name: Run direct-coil smoke
         env:
           RUN_FULL: "1"

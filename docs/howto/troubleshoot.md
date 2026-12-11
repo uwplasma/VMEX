@@ -1,7 +1,7 @@
 # Diagnose a failing run
 
-Work outward from the exit code: VMEX never crashes with a raw traceback —
-every failure maps to a typed {class}`vmex.core.errors.VmecError`, printed
+Work outward from the exit code: VMEX never crashes with a raw traceback.
+Every failure maps to a typed {class}`vmex.core.errors.VmecError`, printed
 as the VMEC2000 `werror` message plus a one-line hint, with the matching
 `ier_flag` as the exit code.
 
@@ -30,7 +30,7 @@ The summary line `NUMBER OF JACOBIAN RESETS = N` counts how often the solver
 caught a sign-changing Jacobian (a self-intersecting surface guess), restored
 its checkpoint, and backed off `DELT` ({doc}`/explanation/iteration`). A few
 resets are routine on hard decks. VMEC2000 aborts at 75; VMEX then retries
-from the best finite checkpoint with halved initial `DELT` — bounded by
+from the best finite checkpoint with halved initial `DELT`, bounded by
 `--jacobian-retries N` (default 2, Python `jacobian_retries=`). Set it to 0
 for VMEC2000's exact fatal-stop behavior. If retries also exhaust:
 
