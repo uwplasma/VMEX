@@ -216,26 +216,19 @@ def _bracketed_root(f: Callable[[Array], tuple[Array, Array]], target: Array, bo
 
 def _pest_root(g: Callable[[Array, Array], tuple[Array, Array]], table: Array, target: Array,
                bound: Callable[[Array], Array], iterations: int) -> Array:
-    """Root ``u(table)`` of ``g(table, u) = 0`` with the implicit-function derivatives of every order.
+    """Root ``u(table)`` of ``g(table, u) = 0`` with the implicit first and second derivatives.
 
     ``g(table, u)`` returns ``(g, dg/du)`` and ``bound(table)`` the bracket half-width around ``target``.
-    The value is the bracketed iteration followed by one Newton step.  Its tangent is ``-g_table dtable / D``
-    with ``D = dg/du`` at the returned root, written in differentiable terms of ``table`` and ``u``, so
-    differentiating the tangent again gives the implicit second derivatives, and so on.
+    The bracketed iteration runs on detached coefficients; two Newton steps on the live ones follow.  With
+    ``N(u) = u - g / g_u``, ``N_u = 0`` at a root, so ``N(N(u0))`` differentiates to the implicit
+    ``u_t = -g_t / g_u`` and ``u_tt``, with no term from a remaining residual of ``u0`` at first order.
+    Third and higher derivatives are not the implicit ones.
     """
-    @jax.custom_jvp
-    def solve(table):
-        u = _bracketed_root(lambda u: g(table, u), target, bound(table), iterations)
-        return u - jnp.divide(*g(table, u))
-
-    @solve.defjvp
-    def _tangent(primals, tangents):
-        (table,), (d_table,) = primals, tangents
-        u = solve(table)
-        g_t = jax.jvp(lambda t: g(t, u)[0], (table,), (d_table,))[1]
-        return u, -g_t / g(table, u)[1]
-
-    return solve(table)
+    frozen = jax.lax.stop_gradient(table)
+    u = jax.lax.stop_gradient(_bracketed_root(lambda u: g(frozen, u), target, bound(frozen), iterations))
+    for _ in range(2):
+        u = u - jnp.divide(*g(table, u))
+    return u
 
 
 #: Smallest certified 1 + lambda_u accepted on a surface: below it the chart folds or the PEST Jacobian

@@ -383,10 +383,10 @@ def test_bracketed_root_keeps_an_exact_root(iterations):
 
 
 def test_pest_root_derivatives_are_implicit_near_a_fold():
-    """``u + p sin(u - c) = t`` at ``p = 0.95``, where ``D = 1 + p cos(u - c)`` falls to 0.05.  After 4 bracketed
-    steps the pre-step root is off by 3e-4 and the returned root by 1e-7; the first and second derivatives
-    in ``p`` match the implicit ones, ``u_p = -sin/D`` and ``u_pp = -(2 cos u_p - p sin u_p^2)/D``.
-    Differentiating the old live Newton step from the approximate pre-step root was off by 2e-3 here."""
+    """``u + p sin(u - c) = t`` at ``p = 0.95``, where ``D = 1 + p cos(u - c)`` falls to 0.05.  After 3 bracketed
+    steps the detached root is off by 2.4e-2 and the returned one by 1e-7; the first derivative in ``p`` is
+    within 1e-4 of the implicit ``u_p = -sin/D``, where one live Newton step from the same point is off by
+    0.11.  From a converged root the second derivative is ``u_pp = -(2 cos u_p - p sin u_p^2)/D``."""
     c, t, p = 0.3, jnp.linspace(-np.pi, np.pi, 129), 0.95
     g = lambda q, u: (u + q * jnp.sin(u - c) - t, 1.0 + q * jnp.cos(u - c))  # noqa: E731
     root = lambda q, n: agni._pest_root(g, q, t, lambda q: jnp.ones_like(t), n)  # noqa: E731
@@ -395,14 +395,14 @@ def test_pest_root_derivatives_are_implicit_near_a_fold():
     u_p = -jnp.sin(exact - c) / D
     u_pp = -(2.0 * jnp.cos(exact - c) * u_p - p * jnp.sin(exact - c) * u_p**2) / D
     assert float(jnp.min(D)) < 0.06
-    u, du = jax.jvp(lambda q: root(q, 4), (p,), (1.0,))
+    u, du = jax.jvp(lambda q: root(q, 3), (p,), (1.0,))
     assert 1e-9 < float(jnp.max(jnp.abs(u - exact))) < 1e-6
-    assert float(jnp.max(jnp.abs(du - u_p))) < 1e-5
+    assert float(jnp.max(jnp.abs(du - u_p))) < 1e-4
     second = jax.jacfwd(jax.jacrev(lambda q: root(q, 80)))(p)
     np.testing.assert_allclose(np.asarray(second), np.asarray(u_pp), rtol=1e-9, atol=1e-9)
-    u0 = agni._bracketed_root(lambda u: g(p, u), t, jnp.ones_like(t), 4)
+    u0 = agni._bracketed_root(lambda u: g(p, u), t, jnp.ones_like(t), 3)
     old = jax.jvp(lambda q: u0 - jnp.divide(*g(q, u0)), (p,), (1.0,))[1]
-    assert float(jnp.max(jnp.abs(old - u_p))) > 1e-3
+    assert float(jnp.max(jnp.abs(old - u_p))) > 1e-2
 
 
 def _plain_newton_root(f, target, bound, iterations):
@@ -530,7 +530,7 @@ def test_map_under_vmap_guards_each_state_and_has_implicit_second_derivatives(de
     folded = dataclasses.replace(state, L_sin=30.0 * state.L_sin, L_cos=30.0 * state.L_cos)
     batch = jax.tree.map(lambda a, b: jnp.stack([a, b]), state, folded)
     sqrtg = jax.jit(jax.vmap(lambda s: emap((s, runtime)).sqrtg))(batch)
-    np.testing.assert_array_equal(np.asarray(sqrtg[0]), np.asarray(emap((state, runtime)).sqrtg))
+    np.testing.assert_allclose(np.asarray(sqrtg[0]), np.asarray(emap((state, runtime)).sqrtg), rtol=1e-13)
     assert np.all(np.isnan(np.asarray(sqrtg[1])))
 
     def objective(z_sin):
