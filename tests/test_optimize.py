@@ -482,7 +482,7 @@ def test_band_target_matches_a_hand_written_one_sided_term(jac):
 def test_scalar_targets_vs_golden(solovev_eq):
     """Scalars vs golden VMEC2000 wout values: the golden run is an
     independently converged state (ftol 1e-14), so tolerances carry solver
-    drift; the iota of this ncurr=0 deck is prescribed (AI = 1), hence exact."""
+    drift; the iota of this ncurr=0 deck is prescribed (``ai = 1``), hence exact."""
     eq = solovev_eq
     gold = _golden_wout("solovev")
     np.testing.assert_allclose(float(opt.aspect_ratio(eq.state, eq.runtime)),
