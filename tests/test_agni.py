@@ -382,6 +382,27 @@ def test_bracketed_root_keeps_an_exact_root(iterations):
     np.testing.assert_array_equal(np.asarray(u), np.zeros(3))
 
 
+def test_pest_root_derivative_is_implicit_near_a_fold():
+    """``u + p sin(u - c) = t`` at ``p = 0.95``, where ``D = 1 + p cos(u - c)`` falls to 0.05.  After 4 bracketed
+    steps the pre-step root is off by 3e-4 and the returned root by 1e-7.  The JVP in ``p`` matches the
+    implicit derivative at the converged root to the returned root's accuracy; differentiating the old
+    live Newton step from the approximate pre-step root was off by 2e-3 here."""
+    c, t, p = 0.3, jnp.linspace(-np.pi, np.pi, 129), 0.95
+    f = lambda q: (lambda u: (u + q * jnp.sin(u - c) - t, 1.0 + q * jnp.cos(u - c)))  # noqa: E731
+    root = lambda q, n: agni._pest_root(f(q), f(jax.lax.stop_gradient(q)), t, jnp.ones_like(t), n)  # noqa: E731
+    exact = root(p, 80)
+    D = 1.0 + p * jnp.cos(exact - c)
+    implicit = -jnp.sin(exact - c) / D
+    assert float(jnp.min(D)) < 0.06
+    u, du = jax.jvp(lambda q: root(q, 4), (p,), (1.0,))
+    assert 1e-9 < float(jnp.max(jnp.abs(u - exact))) < 1e-6
+    assert float(jnp.max(jnp.abs(du - implicit))) < 1e-6
+    u0 = agni._bracketed_root(f(p), t, jnp.ones_like(t), 4)
+    old = jax.jvp(lambda q: u0 - jnp.divide(*f(q)(u0)), (p,), (1.0,))[1]
+    assert float(jnp.max(jnp.abs(old - implicit))) > 1e-3
+    np.testing.assert_allclose(float(jax.grad(lambda q: jnp.sum(root(q, 4)))(p)), float(jnp.sum(du)), rtol=1e-12)
+
+
 def _plain_newton_root(f, target, bound, iterations):
     """The PEST root as solved before the bracket: Newton from ``u = target``."""
     return jax.lax.fori_loop(0, iterations, lambda _, u: u - jnp.divide(*f(u)), target + 0.0 * bound)
@@ -456,6 +477,9 @@ def test_a_folded_chart_is_refused_in_value_and_derivatives(deck, monkeypatch):
     assert float(extras["chart_margin"]) < 0.0 and not bool(extras["valid"])
     for name in ("sqrtg", "g_sup_rr", "J_cross_grad_rho", "psi_r", "psi_rr"):
         assert np.all(np.isnan(np.asarray(getattr(eq, name)))), name
+    for name in ("B", "J", "e", "B_dot_grad_phi", "X"):
+        assert np.all(np.isnan(np.asarray(extras[name]))), name
+    assert np.all(np.isfinite(np.asarray(extras["root_residual"])))  # diagnostics stay readable
     assert np.isnan(float(eq.a))
     total = lambda s: jnp.sum(emap((s, runtime)).sqrtg) + emap((s, runtime)).a  # noqa: E731
     grad = jax.jit(jax.grad(total, allow_int=True))(folded)

@@ -214,6 +214,22 @@ def _bracketed_root(f: Callable[[Array], tuple[Array, Array]], target: Array, bo
     return jax.lax.fori_loop(0, iterations, step, (target + 0.0 * bound, lo, hi))[0]
 
 
+def _pest_root(live: Callable[[Array], tuple[Array, Array]], frozen: Callable[[Array], tuple[Array, Array]],
+               target: Array, bound: Array, iterations: int) -> Array:
+    """Root of ``g = 0`` whose value is detached and whose first derivative is the implicit-function one.
+
+    ``live`` and ``frozen`` return ``(g, dg/du)`` with differentiable and with stop-gradient coefficients.
+    The bracketed iteration and one Newton step on ``frozen`` give ``u*``; the returned
+    ``u* - (g(u*) - sg(g(u*))) / sg(D(u*))`` equals ``u*`` and has the derivative ``-dg / D`` at ``u*``,
+    with no term proportional to the remaining residual ``g(u*)``.  Derivatives beyond the first are those
+    of ``-g / sg(D)``, not the implicit second derivatives.
+    """
+    u = jax.lax.stop_gradient(_bracketed_root(frozen, target, bound, iterations))
+    u = jax.lax.stop_gradient(u - jnp.divide(*frozen(u)))
+    g, slope = live(u)
+    return u - (g - jax.lax.stop_gradient(g)) / jax.lax.stop_gradient(slope)
+
+
 #: Smallest certified 1 + lambda_u accepted on a surface: below it the chart folds or the PEST Jacobian
 #: divides by a near-zero denominator.
 CHART_FLOOR = 1e-2
@@ -331,13 +347,11 @@ def make_agni_map(
             lam, lam_u = _jets(hs, table, u, z2, [(0, 0, 0), (0, 1, 0)])
             return u + lam[0] - sigma * v2, 1.0 + lam_u[0]
 
-        # PEST root u + lambda(rho, u, nfp*phi) = sigma*v.  Bracketed Newton on frozen coefficients, then one
-        # live step from the stop-gradient iterate: its derivative is the implicit-function one.
+        # PEST root u + lambda(rho, u, nfp*phi) = sigma*v, with the implicit-function derivative.
         frozen = jax.lax.stop_gradient(lam_table)
         bound = jnp.sum(jnp.abs(frozen[:, 0, 0]), axis=(0, 2))[:, None]  # |lambda| <= sum of |lambda_mn| per surface
-        u = jax.lax.stop_gradient(_bracketed_root(
-            lambda u: residual(frozen, u), sigma * v2, bound, int(newton_iterations)))
-        u = u - jnp.divide(*residual(lam_table, u))
+        u = _pest_root(lambda u: residual(lam_table, u), lambda u: residual(frozen, u), sigma * v2, bound,
+                       int(newton_iterations))
         chart = jnp.min(_chart_margin(A[0, 2, 0], A[1, 2, 0], hs.m, hs.n))
         X, E, H, lam, lam1, lam2 = _frame(hs, A, u, z2)
         sg, Einv = _columns(E)
@@ -446,8 +460,8 @@ def make_agni_map(
         if not extras:
             return eq
         return eq, {"root_residual": fields_["_root"], "chart_margin": chart, "valid": valid,
-                    "B": fields_["_B"], "J": fields_["_J"], "e": fields_["_e"],
-                    "B_dot_grad_phi": fields_["_Bphi"], "X": fields_["_X"], "points": points}
+                    "B": fields_["_B"] * guard, "J": fields_["_J"] * guard, "e": fields_["_e"] * guard,
+                    "B_dot_grad_phi": fields_["_Bphi"] * guard, "X": fields_["_X"] * guard, "points": points}
 
     return agni_map
 
