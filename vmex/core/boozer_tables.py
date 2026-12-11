@@ -32,11 +32,17 @@ from __future__ import annotations
 import jax.numpy as jnp
 import numpy as np
 
+from .fourier import mode_table
 from .fields import magnetic_fields, metric_elements, surface_currents
 from .geometry import half_mesh_jacobian
 from .solver import SolverRuntime, SpectralState, _geometry
 
 __all__ = ["boozer_input_tables", "high_order_boozer_input_tables"]
+
+
+def _grid_modes(resolution):
+    modes = mode_table(resolution.ntheta1 // 2 + 1, resolution.nzeta // 2)
+    return modes.m, modes.n * resolution.nfp
 
 
 def boozer_input_tables(state: SpectralState, rt: SolverRuntime, j: int) -> dict:
@@ -138,15 +144,7 @@ def boozer_input_tables(state: SpectralState, rt: SolverRuntime, j: int) -> dict
     # mnyq = ntheta1/2, nnyq = nzeta/2), so the closing row and column belong
     # to the projection; on a coarse deck they carry a few percent of
     # bmnc/bmns.
-    m_max, n_max = ntheta1 // 2, nzeta // 2
-    ml, nl = [], []
-    for m in range(0, m_max + 1):
-        for n in range(-n_max, n_max + 1):
-            if m == 0 and n < 0:
-                continue
-            ml.append(m)
-            nl.append(n * nfp)
-    xm, xn = np.asarray(ml), np.asarray(nl)
+    xm, xn = _grid_modes(rt.resolution)
     ang = theta[:, None, None] * xm[None, None, :] - zeta[None, :, None] * xn[None, None, :]
     cos_t, sin_t = jnp.asarray(np.cos(ang)), jnp.asarray(np.sin(ang))
     # The factor of two is the real-basis DFT norm for modes strictly inside
