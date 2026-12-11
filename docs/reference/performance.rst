@@ -5,12 +5,12 @@ This page collects the measured wall time, iteration counts and memory of the
 solver and of the force-balance polish.  Every number on it quotes a committed
 record under ``benchmarks/``, or a measurement whose record was retired to
 keep the repository small and stays in git history at the named commit.
-Hosts differ between records, so the quantity that carries across machines is
-a ratio between codes on one host, not an absolute time.  The cross-code
-speed comparison is the fresh-deck run below (VMEX 0.8.1, Apple M4): on six
-decks VMEX had never been run on, it took 0.50–1.34x the VMEC2000 wall time
-with a warm persistent compilation cache and 0.60–3.13x with the cache
-cleared.
+Hosts differ between records, so compare times within one record.  In the
+fresh-deck run below (VMEX 0.8.1, Apple M4), on six decks VMEX had never been
+run on, VMEC2000 on the same host takes 5.1 to 162.3 s.  VMEX takes 5.8 to
+81.7 s with a warm persistent compilation cache (0.50 to 1.34 times the
+VMEC2000 time) and 10.6 to 97.2 s with the cache cleared (0.60 to 3.13
+times).
 
 Fresh decks against ``xvmec2000`` (VMEX 0.8.1, 2026-09-02)
 ------------------------------------------------------------
@@ -40,8 +40,9 @@ iteration counts (the ITER model differs by one iteration at its 1e-18
 floor) and the same Jacobian-reset counts on the five decks that record
 them.  The largest recorded differences are ``2.5e-10`` relative in
 ``iotaf`` (HSX), ``2.2e-13`` relative in beta, and ``2.8e-17``
-absolute in the boundary harmonics (W7-X).  Warm, VMEX took 0.50x (HSX) to
-1.34x (ITER model) the Fortran wall time.  The cold gap is XLA compilation:
+absolute in the boundary harmonics (W7-X).  Warm, VMEX takes 0.50 (HSX) to
+1.34 (ITER model) times the VMEC2000 wall time.  The difference between cold
+and warm runs is XLA compilation:
 on the ITER model the compile census counts 12.65 s across 650 programs, six
 of them ``_block_lane`` compiles (one per ``NS_ARRAY`` level), against a
 12.0 s cold-minus-warm difference.  That cost is paid once per CPU type and
@@ -78,85 +79,69 @@ runtime package versions were not recorded.  Read it as a VMEX 0.3.0 result.
 
 .. list-table::
    :header-rows: 1
-   :widths: 34 14 14 14 14
+   :widths: 40 20 20 20
 
    * - case
      - VMEC2000
      - vmex cold
      - vmex warm
-     - external C++
    * - li383_low_res
      - 0.86
      - 3.36
-     - **0.434**
-     - 0.341
+     - 0.434
    * - solovev
      - 1.07
      - 3.23
-     - **0.319**
-     - 0.845
+     - 0.319
    * - circular_tokamak
      - 1.35
      - 4.12
-     - **0.522**
-     - 1.26
+     - 0.522
    * - nfp4_QH_warm_start
      - 1.42
      - 3.51
-     - **0.641**
-     - 0.782
+     - 0.641
    * - nfp4_QH_warm_start (multigrid)
      - 1.48
      - 11.9
-     - **0.787**
-     - 1.05
+     - 0.787
    * - DSHAPE
      - 1.83
      - 6.27
-     - **0.812**
-     - 1.87
+     - 0.812
    * - cth_like_fixed_bdy
      - 6.04
      - 6.65
-     - **3.5**
-     - failed
+     - 3.5
    * - cth_like_fixed_bdy (multigrid)
      - 7.08
      - 17.3
-     - **4.57**
-     - failed
+     - 4.57
    * - cth_like_free_bdy
      - 20.2
      - 28.9
-     - **13**
-     - 6.36
+     - 13
    * - LandremanPaul2021_QA_lowres
      - 34.7
      - 28.6
-     - **22.2**
-     - 12.2
+     - 22.2
    * - LandremanPaul2021_QA_lowres (multigrid)
      - 55.8
      - 45.2
-     - **35.9**
-     - 16.5
+     - 35.9
    * - LandremanPaul2021_QH_reactorScale_lowres
      - 61.7
      - 45.7
-     - **38.4**
-     - failed
+     - 38.4
    * - NuhrenbergZille_1988_QHS
      - 106
      - 98.6
-     - **74.6**
-     - 45.7
+     - 74.6
    * - cth_like_free_bdy_lasym_small
      - 154
      - 133*
-     - **105**
-     - failed
+     - 105
 
-Bold marks vmex warm beating VMEC2000 (14 of 14 rows).
 ``*`` marks an equal-iteration-budget run whose CLI exit was nonzero
 (the deliberately NITER-bounded LASYM stress row: both codes exhaust
 the same budget, so the wall times compare equal work); ``failed``
@@ -164,10 +149,7 @@ marks an aborted run and ``n/a`` an unsupported configuration.
 
 .. end generated-baseline-table
 
-The external column is a C++ VMEC reimplementation, run through its Python
-API in a fresh process on the same host; its ``failed`` rows
-aborted during the first iterations.  The record also carries each run's
-iteration count and peak RSS.
+The record also carries each run's iteration count and peak RSS.
 
 Free-boundary multigrid parity (commit ``b0cc789e``, 2026-07-24)
 ------------------------------------------------------------------

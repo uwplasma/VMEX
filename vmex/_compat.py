@@ -629,12 +629,23 @@ def _after_compile(event: str, *_: Any, **__: Any) -> None:
         _relieve_map_pressure(sys.modules["jax"])
 
 
-_JAX_011_GPU = (
-    "JAX 0.11 on a GPU can return incorrect values from jax.linearize. "
-    "VMEX uses direct JVPs for the affected force updates. Free-boundary "
-    "gradients can also fail with a Pallas kernel error on CUDA GPUs older "
-    "than Hopper. Upgrade to JAX 0.12.1 or newer for your GPU backend."
-)
+@functools.lru_cache(maxsize=1)
+def _jax_011_gpu_message() -> str:
+    """The JAX 0.11 GPU notice, with the upgrade command for the installed GPU plugin."""
+    names = {re.sub(r"[-_.]+", "-", name).lower() for name in
+             (dist.metadata["Name"] for dist in importlib_metadata.distributions()) if name}
+    if any(name.startswith("jax-rocm") for name in names):
+        extra = "rocm7-local"
+    else:
+        extra = "cuda13" if "jax-cuda13-plugin" in names else "cuda12"
+    return (
+        "JAX 0.11 GPU builds can return wrong values and derivatives from jax.linearize "
+        "(measured: NESTOR's free-boundary edge response 1.2% off in value and 8.7% in its "
+        "Jacobian). This affects gradients through free-boundary and implicit solves; "
+        "forward solves, jax.jvp and jax.jacfwd agreed with the CPU. JAX 0.11.1 also stops "
+        "free-boundary gradients with a Pallas kernel error on NVIDIA GPUs older than Hopper. "
+        f'JAX 0.12.1 or later fixes both: pip install -U "jax[{extra}]>=0.12.1"'
+    )
 
 
 def _jax_011_gpu(jax_module, device=None) -> bool:
@@ -651,7 +662,7 @@ def _linearize_with_gpu_workaround(fun, point, *, device=None):
     if _jax_011_gpu(jax, device if device is not None else jax.config.jax_default_device):
         from .core.errors import notice_once
 
-        notice_once("jax-0.11-gpu", _JAX_011_GPU)
+        notice_once("jax-0.11-gpu", _jax_011_gpu_message())
         return fun(point), lambda tangent: jax.jvp(fun, (point,), (tangent,))[1]
     return jax.linearize(fun, point)
 
@@ -661,7 +672,7 @@ def _jax_011_gpu_notice(event: str, *_: Any, **__: Any) -> None:
     if event == "/jax/core/compile/backend_compile_duration" and _jax_011_gpu(sys.modules["jax"]):
         from .core.errors import notice_once
 
-        notice_once("jax-0.11-gpu", _JAX_011_GPU)
+        notice_once("jax-0.11-gpu", _jax_011_gpu_message())
 
 
 def _configure_jax_environment() -> None:

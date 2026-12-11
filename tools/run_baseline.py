@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Baseline benchmark harness: VMEC2000 vs vmex vs C++ VMEC.
+"""Baseline benchmark harness: wall time, iterations and peak memory per deck on one host.
 
 Runs a fixed suite of input decks (from ``examples/data``) through each
 available solver and records wall time, peak RSS, iteration counts, and

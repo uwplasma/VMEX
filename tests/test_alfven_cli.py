@@ -35,7 +35,7 @@ def test_alfven_flag_runs_after_a_solve_and_reports_missing_alfvex(tmp_path, mon
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: (_ for _ in ()).throw(
         _compat.importlib_metadata.PackageNotFoundError(name)))
     assert main([str(calls[0][0]), "--alfven", "--quiet"]) == 5
-    assert 'OPTIONAL DEPENDENCY\n\n HINT : vmex --alfven needs alfvex>=' in capsys.readouterr().out
+    assert 'MISSING OR OUTDATED DEPENDENCY\n\n HINT : vmex --alfven needs alfvex>=' in capsys.readouterr().out
     monkeypatch.setattr(_compat.importlib_metadata, "version", lambda name: "1.2.1")  # before the module was named alfvex
     with pytest.raises(ImportError, match=re.escape(f"alfvex>={_compat.floor('alfvex')} (found 1.2.1)")):
         _compat.require_optional("alfvex", "vmex --alfven")

@@ -944,6 +944,43 @@ def test_implicit_grad_on_explicit_gpu_does_not_deadlock():
 
 
 @_requires_gpu
+def test_seeded_trial_solve_compiles_on_the_gpu_under_jit(monkeypatch):
+    """A seeded trial builds its GPU lane in a callback a GPU computation waits on, without hanging.
+
+    The configuration is on the CPU, as auto puts it on a GPU box, so the cold
+    seed solve compiles no GPU lane; the gradients match the all-CPU solves.
+    """
+    inp = VmecInput.from_file(DATA_DIR / "input.solovev")
+    homes, solve = [], im.solve
+
+    def recorded(*args, initial_state=None, device=None, **kwargs):
+        homes.append((initial_state is not None, getattr(device, "platform", device)))
+        return solve(*args, initial_state=initial_state, device=device, **kwargs)
+
+    def gradients(kind):
+        monkeypatch.setattr(im, "recommended_device", lambda resolution: kind)
+        im._LAST_SOLVE.clear()
+        im._HOT_CACHE.clear()
+        cfg = im.make_config(inp, ftol=1e-10, hot_restart=True, device=jax.devices("cpu")[0])
+        objective = jax.jit(jax.grad(lambda p: jnp.sum(im.solve_implicit(p, cfg).R_cos[-1] ** 2)))
+        p0 = im.params_from_input(inp)
+        p1 = dataclasses.replace(p0, pres_scale=p0.pres_scale * 1.01)
+        assert next(iter(p0.rbc.devices())).platform == "gpu"
+        return [objective(p) for p in (p0, p1)]
+
+    monkeypatch.setattr(im, "solve", recorded)
+    faulthandler.dump_traceback_later(1800, exit=True)
+    try:
+        on_gpu = gradients("gpu")
+        assert (True, "gpu") in homes and (False, "auto") in homes
+        on_cpu = gradients("cpu")
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+    for a, b in zip(jax.tree.leaves(on_gpu), jax.tree.leaves(on_cpu), strict=True):
+        np.testing.assert_allclose(a, b, rtol=1e-6, atol=1e-10)
+
+
+@_requires_gpu
 def test_implicit_optimizer_nondefault_gpu_parity():
     """Optimizer constants must be created directly on the selected GPU."""
     devices = jax.devices("gpu")

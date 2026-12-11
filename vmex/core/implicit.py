@@ -164,7 +164,8 @@ from solvax import (
 
 from .._compat import _linearize_with_gpu_workaround
 from .device import (
-    AUTO, _put_numeric_leaves, commit_to_single_device, resolve_implicit_device,
+    _GPU_FULL, _GPU_FULL_SEEN, AUTO, _placement_device, _put_numeric_leaves,
+    commit_to_single_device, recommended_device, resolve_implicit_device,
 )
 from .errors import AdjointSolveError, VmecError
 from .fields import magnetic_fields, metric_elements
@@ -1390,6 +1391,9 @@ _SEEDED_SOLVE: weakref.WeakKeyDictionary[ImplicitConfig, bytes] = \
 # (pops) it.  A missing/failed seed falls back silently to the plain
 # ``_HOT_CACHE`` hot restart — only the initial guess changes, never the
 # fixed point.
+# cfg -> the GPU its last seeded trial solve ran on (its state returns to the CPU).
+_TRIAL_GPU: weakref.WeakKeyDictionary[ImplicitConfig, Any] = weakref.WeakKeyDictionary()
+
 _PERTURB_SEED: weakref.WeakKeyDictionary[ImplicitConfig, SpectralState] = \
     weakref.WeakKeyDictionary()
 
@@ -1526,7 +1530,20 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
     inp2 = input_with_params(cfg.inp, params)
     hot = _HOT_CACHE.get(cfg) if cfg.hot_restart else None
     perturb = _PERTURB_SEED.pop(cfg, None) if cfg.hot_restart else None
-    solver_device = AUTO
+
+    def solver_device(init):
+        # The pure_callback running this solve pins JAX to the CPU, where
+        # device="auto" stands down, so a GPU box ran every trial solve on the
+        # CPU.  A seeded solve takes the GPU auto picks outside a callback:
+        # the seed's own GPU, else the last trial's, else the config's, else the first.
+        if (init is None or _GPU_FULL_SEEN or jax.default_backend() != "gpu"
+                or recommended_device(cfg.resolution) != "gpu"):
+            return AUTO
+        homes = [d for leaf in jax.tree.leaves(init) if isinstance(leaf, jax.Array)
+                 for d in leaf.devices()] + [_TRIAL_GPU.get(cfg), getattr(cfg, "device", None)]
+        return next((d for d in homes if getattr(d, "platform", "cpu") == "gpu"),
+                    jax.local_devices(backend="gpu")[0])
+
     if cfg.multigrid:
         # VmecInput gives NS_ARRAY, FTOL_ARRAY and NITER_ARRAY one length.
         ns_arr = np.asarray(inp2.ns_array)
@@ -1534,7 +1551,7 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
         ftol_arr[-1] = cfg.ftol
         niter_arr = np.asarray(inp2.niter_array)
 
-        def run(init):
+        def run(init, device):
             # A warm seed already has the radial resolution the coarse rungs
             # exist to build, so start at the first rung it does not exceed,
             # as a restart file does (skip_ladder_rungs).  Rerunning the
@@ -1549,13 +1566,30 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
                 inp2, ns_array=ns_arr[first:], ftol_array=ftol_arr[first:],
                 niter_array=niter_arr[first:], mode=cfg.mode,
                 lconm1=cfg.lconm1, raise_on_max_iterations=False,
-                initial_state=init, use_fft=False, device=solver_device)
+                initial_state=init, use_fft=False, device=device)
     else:
-        run = lambda init: solve(  # noqa: E731
+        run = lambda init, device: solve(  # noqa: E731
             inp2, cfg.resolution, ftol=cfg.ftol,
             max_iterations=cfg.max_iterations, mode=cfg.mode,
             lconm1=cfg.lconm1, initial_state=init, use_fft=False,
-                device=solver_device)
+            device=device)
+
+    def placed(init):
+        device = solver_device(init)
+        try:
+            trial = run(init, device)
+        except Exception as error:  # a GPU filled by another process
+            if isinstance(device, str) or not any(word in str(error) for word in _GPU_FULL):
+                raise
+            _GPU_FULL_SEEN.append(True)
+            return run(init, AUTO)
+        if isinstance(device, str):
+            return trial
+        _TRIAL_GPU[cfg] = device
+        # The refinement and adjoint expect the state where auto leaves it.
+        home = _placement_device(AUTO, cfg.resolution)
+        return dataclasses.replace(trial, state=_put_numeric_leaves(trial.state, home))
+
     # Seed ladder: perturbation prediction -> plain hot restart -> cold.
     # A bad warm seed must not fail the trial (only the initial guess is at
     # stake — every rung converges to the same fixed point), whether it
@@ -1572,7 +1606,7 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
             token = STOP_HOOK.set(
                 None if reference is None else _rung_probe(reference))
             try:
-                trial = run(init)
+                trial = placed(init)
             except VmecError:
                 if k == len(attempts) - 1 and result is None:
                     _LAST_REFINEMENT_CORRECTION.pop(cfg, None)

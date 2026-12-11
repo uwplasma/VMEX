@@ -397,8 +397,8 @@
     },
     {
       "path": "docs/_static/figures/readme_runtime_compare.webp",
-      "sha256": "baf19af6f692152a16e6bdab16748b05bd1514bfbdfe1825104617391b67013c",
-      "bytes": 43906,
+      "sha256": "0cffc93434c8b62c925f940c3df37d43ec2e64d0c7e589c46fda20dfda5856e6",
+      "bytes": 36890,
       "generator": "docs/_static/figures/sources/make_readme_figures.py",
       "command": "python docs/_static/figures/sources/make_readme_figures.py --only runtime",
       "inputs": [
@@ -406,7 +406,7 @@
         "benchmarks/gpu_baseline.json"
       ],
       "record": "benchmarks/baseline.json",
-      "generated": "2026-09-03",
+      "generated": "2026-12-11",
       "hardware": null,
       "reproducible": "command",
       "bytes_verified": true,
