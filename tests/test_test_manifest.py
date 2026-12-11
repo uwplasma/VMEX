@@ -339,7 +339,7 @@ def test_workflow_selects_manifest_lanes() -> None:
     nightly = workflows["nightly.yml"]
     for campaign in ("opt-qi", "opt-qa", "opt-qh", "opt-qp"):
         assert f"tools/test_manifest.py select full-{campaign})" in nightly
-    assert "tools/test_manifest.py select optional" in nightly
+    assert "tools/test_manifest.py select nightly-optional" in nightly
     assert "--cov=vmex" not in nightly
     assert "timeout-minutes: 45" in nightly
     for stale in ("A1_FILES=", "C2_FILES=", "core-a-c)"):
