@@ -383,8 +383,8 @@ distance implementation.
 
 .. warning::
 
-   The joint coil, exterior VJP, and field-line tracing examples need the
-   ``coils`` extra: ``pip install "vmex[coils]"``.
+   The joint coil, exterior VJP, and field-line tracing examples use packages
+   included in a standard VMEX install.
 
 For a fixed-flux joint search, :class:`vmex.core.single_stage.SingleStageProblem`
 combines any existing ``VmecProblem`` objective with coil geometry costs and
@@ -646,8 +646,7 @@ the VMEC mesh surfaces, so converge them in ``NS_ARRAY``.
 
 ``examples/vmex_get_B_gradB.py`` demonstrates the stable interior field API,
 including Cartesian and flux-coordinate queries, three spatial derivatives,
-and parameter VJPs. The exterior VJP and field-line tracing scripts need
-the ``coils`` extra (``pip install "vmex[coils]"``).
+and parameter VJPs.
 
 To include coil parameters in an exterior-field VJP, pass the same functional
 ESSOS update used by an optimization:
@@ -741,7 +740,7 @@ the free-boundary equilibrium: the second is the transport the coils produce.
 Run the vacuum example first (same ``NFP``; its plasma stage uses the same ``MAX_MODES`` ladder). Set ``COILS_INPUT`` to an ESSOS stage-2 coil file; ``COIL_FIT_MAXITER=0``
 keeps an accepted fit. ``TARGET_BETA=0`` selects vacuum. The field checks
 still apply to supplied coils. The script requires
-``vmex[coils,freeb,neoclassical]``. At finite pressure,
+``vmex[neoclassical]``. At finite pressure,
 coil flux need not equal total
 ``PHIEDGE``: common current is fitted to the external boundary vector
 ``B_VMEC - B_plasma`` and pressure balance is verified separately.

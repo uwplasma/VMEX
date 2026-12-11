@@ -33,77 +33,23 @@ mirror and high-order polishing features have narrower validation scopes.
 
 ```console
 pip install vmex
-vmex --doctor
-vmex --test
 ```
 
-`pip install vmex` is enough to solve, plot, restart, compute Boozer spectra and optimize with SciPy.
-Its required dependencies include JAX (CPU), SciPy, netCDF4 and h5py, and two uwplasma packages that
-the solver itself calls: [`solvax`](https://pypi.org/project/solvax/) for the linear solvers (the
-radial preconditioner, polishing least squares, GMRES) and
-[`booz_xform_jax`](https://pypi.org/project/booz_xform_jax/) for the Boozer transform. `vmex --doctor`
-prints the interpreter, package versions and JAX devices; `vmex --test` solves a bundled QH deck
-end to end and writes its figures to `./vmex_test/`.
-
-Python 3.10, 3.11, 3.12 and 3.13 are tested. JAX 0.11 needs Python 3.12 or newer, JAX 0.7 and
-later need 3.11, and SciPy 1.16 needs 3.11, so an older interpreter resolves an older JAX and
-SciPy; 3.12 or newer is recommended. The `coils`, `neoclassical`, `turbulence` and `all` extras need Python 3.11 or newer.
-
-### Optional packages for the full capabilities
-
-Each extra installs one more package from PyPI and turns on the features that need it. Install all
-of them with
+To install from source:
 
 ```console
-pip install "vmex[all]"
-```
-
-or pick what you need:
-
-| Install | Adds | Enables |
-|---|---|---|
-| `pip install "vmex[coils]"` | `essos` | ESSOS coil fields, `vmex --coils PATH` free boundary, `vmex --coils` coil design, single-stage plasma and coil optimization, field-line and alpha-particle tracing |
-| `pip install "vmex[freeb]"` | `virtual-casing-jax` | the virtual-casing exterior field of the plasma (`VmecExtender`) |
-| `pip install "vmex[neoclassical]"` | `neo-jax`, `dkx` | the differentiable effective ripple `vmex.epsilon_effective_3_2_from_state` (NEO_JAX bounce integrals), the NEO_JAX transport screen (`vmex.core.neoclassical.screen_transport`) and `vmex --neoclassical` |
-| `pip install "vmex[turbulence]"` | `gkx` (and the JAX that GKX requires) | gyrokinetic turbulence-proxy objectives (`vmex.core.turbulence`) and `vmex --turbulence` |
-| `pip install "vmex[alfven]"` | `alfvex`, `matplotlib` | shear-Alfven continuum gaps and a gap eigenmode with `vmex --alfven` |
-| `pip install "vmex[optimizers]"` | `jaxopt`, `optax` | the JAXopt and Optax optimization drivers |
-| `pip install "vmex[all]"` | all of the above | every example and documented workflow |
-
-The minimum version of every package is declared once, in [`pyproject.toml`](https://github.com/uwplasma/VMEX/blob/main/pyproject.toml). A feature
-whose package is missing or too old raises an `ImportError` with the `pip install` command that fixes it.
-
-### Existing environments
-
-- Installing over older packages upgrades each one below its floor, including the floors those
-  packages declare (such as solvax's `equinox>=0.13.3`); a nightly CI lane installs `vmex[all]` over
-  a stale environment.
-- A package that caps JAX shares the environment when its range overlaps VMEX's: DESC 0.17.4
-  accepts JAX up to 0.12.0.1, inside the JAX range of `vmex[turbulence]` and `vmex[all]`.
-- NESTOR free boundary from an MGRID table needs no extra.
-- The core solver never imports the optional packages.
-
-### GPU and conda-forge
-
-- VMEX does not force a GPU build of JAX: the right wheel depends on the platform and the CUDA or
-  ROCm version. Install VMEX, then JAX for your accelerator, for example `pip install -U "jax[cuda13]"`.
-  See the [JAX installation guide](https://docs.jax.dev/en/latest/installation.html) and the
-  [VMEX GPU guide](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html).
-- `conda install --channel conda-forge vmex` installs the core package. The feedstock may lag PyPI,
-  and the extras come from pip.
-
-### From source
-
-```console
-git clone --filter=blob:none https://github.com/uwplasma/VMEX
+git clone https://github.com/uwplasma/VMEX.git
 cd VMEX
-pip install -e ".[all,dev]"
+pip install .
 ```
 
-`--filter=blob:none` fetches old file versions on demand: the clone downloads about 10 MB instead of
-50 MB, and the full history stays available.
+Both installs include the equilibrium solver, plotting, Boozer transforms, coil fields and optimization, particle tracing, and virtual-casing exterior fields.
 
-### JAX settings
+- VMEX installs CPU JAX. For a GPU, install the accelerator build afterward, for example `pip install -U "jax[cuda13]"`. [GPU guide](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html)
+- `vmex --test` checks the installation by solving a bundled deck end to end. `vmex --doctor` reports the active packages and devices.
+- `pip install "vmex[all]"` adds the optional neoclassical, turbulence, Alfvén, optimizer and stability integrations available on your interpreter. [Installation guide](https://vmex.readthedocs.io/en/latest/installation.html)
+
+## JAX settings
 
 - `import vmex` does not change `jax.config`. `vmex.configure()` applies VMEX's settings: float64,
   a persistent compilation cache, synchronous CPU dispatch and quiet JAX logging.
@@ -398,7 +344,7 @@ Off by default, so VMEC2000 iteration parity is kept:
 
 ## Tracing from the axis to the wall
 
-Orbits do not end at the LCFS. With ESSOS (`vmex[coils]`), guiding centres move in VMEC coordinates
+Orbits do not end at the LCFS. With ESSOS, guiding centres move in VMEC coordinates
 inside, cross the LCFS at a root-found time, and continue in the field outside (coils or mgrid plus the
 plasma's virtual-casing field, tabulated once) until they strike a wall, come back in, or reach the end
 time. Below, 3 keV protons in the vacuum Landreman-Paul QA equilibrium, with a wall 3 cm outside the LCFS
@@ -417,7 +363,7 @@ The equations, the exterior-field options, the interpolation error and the outpu
 
 ## Alpha-particle losses
 
-`--trace` (needs `vmex[coils]`) scales the same way in memory and traces 500 fusion alphas for
+`--trace` scales the same way in memory and traces 500 fusion alphas for
 10 ms in Boozer coordinates (about 50 s on 10 cores of an AMD EPYC 7763 or on one A100, one run each). It writes the loss fraction and a figure set:
 loss against time, loss maps on the boundary, and pitch and loss-time distributions. Production runs set
 `--trace-particles N` and `--trace-tmax T`; cost grows as `N x T`. `--trace-birth volume` samples the D-T
@@ -709,14 +655,14 @@ python examples/take_fixed_boundary_gradients.py
 | QA, QH, QP or QI boundary design | [examples/optimization](examples/optimization/), including bootstrap, ballooning, Mercier and maximum-`J` variants | core |
 | JAXopt and Optax drivers | `QI_optimization_jaxopt.py`, `QI_optimization_optax.py` | `vmex[optimizers]` |
 | Asymmetric boundary design | [stellarator_asymmetry](examples/optimization/stellarator_asymmetry/) vacuum and finite-beta scripts | core |
-| Single-stage plasma and coils | `single_stage_optimization_QA_QH_QI.py` (set `FAMILY`), `single_stage_free_boundary_optimization.py` | `vmex[coils]` |
-| Fields inside and outside the plasma | `vmex_get_B_gradB.py`, `vmex_get_B_outside_plasma.py` | core; outside needs `vmex[coils,freeb]` |
-| ESSOS coils and a free-boundary beta scan | `python examples/free_boundary_essos_coils.py` | `vmex[coils]` |
+| Single-stage plasma and coils | `single_stage_optimization_QA_QH_QI.py` (set `FAMILY`), `single_stage_free_boundary_optimization.py` | core |
+| Fields inside and outside the plasma | `vmex_get_B_gradB.py`, `vmex_get_B_outside_plasma.py` | core |
+| ESSOS coils and a free-boundary beta scan | `python examples/free_boundary_essos_coils.py` | core |
 | Free boundary from an MGRID table | `python examples/free_boundary_mgrid.py` | core; first `python tools/fetch_assets.py --bundle reference-nc` |
-| Field lines outside a finite-beta plasma | `python examples/vmex_fieldline_tracing_finite_beta.py` | `vmex[coils,freeb]` |
+| Field lines outside a finite-beta plasma | `python examples/vmex_fieldline_tracing_finite_beta.py` | core |
 | Effective ripple | `python examples/epsilon_effective.py` | `vmex[neoclassical]` |
 | Independent-case ensembles | `python examples/parallel/threaded_cpu_solve.py` | core |
-| Open mirrors | `mirror/mirror_fixed_boundary_nonaxisymmetric.py`, `mirror/mirror_free_boundary_beta_scan.py`, `mirror/mirror_exterior_field.py` | core; the beta scan needs `vmex[coils]`; the exterior field needs `vmex[freeb]` |
+| Open mirrors | `mirror/mirror_fixed_boundary_nonaxisymmetric.py`, `mirror/mirror_free_boundary_beta_scan.py`, `mirror/mirror_exterior_field.py` | core |
 | Research force-balance polishing | `python examples/force_balance_polishing.py` | core |
 
 The optimization scripts set resolutions, weights and iteration budgets near the top; check them before a research run.

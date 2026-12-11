@@ -64,7 +64,7 @@ def _source_hash() -> str | None:
     if _SOURCE_HASH is None:
         h = hashlib.sha256()
         roots = [("vmex", Path(__file__).resolve().parents[1])]
-        # SOLVAX runs in force/preconditioner lanes; optional ESSOS fields run
+        # SOLVAX runs in force/preconditioner lanes; ESSOS fields run
         # inside the free-boundary vacuum lane. Do not import optional packages.
         for package in ("solvax", "essos"):
             try:

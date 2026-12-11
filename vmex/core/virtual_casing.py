@@ -44,8 +44,8 @@ implicit adjoint (boundary) and virtual casing (coils) at once.  See
 ``examples/optimization/single_stage_optimization_finite_beta.py`` and the
 section of ``docs/explanation/nestor-vacuum.rst``.
 
-``virtual_casing_jax`` is an optional dependency. Surface-data construction
-remains available without it; virtual-casing solver paths raise a clear error.
+VMEX installs ``virtual_casing_jax``. Surface-data construction also works
+from a source checkout without it. Virtual-casing solves require it.
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ class _StandInSurfaceFieldData:
 
     The surface-data CONSTRUCTION (`surface_field_data_from_state` /
     `_from_wout`) is pure vmex numerics; only the virtual-casing
-    SOLVER paths genuinely need the optional dependency.  Consumers
+    SOLVER paths need the package.  Consumers
     that read ``gamma``/``B_total``/``normal``/... (e.g. the QI
     sheet-current builder) work identically with this container.
     """
@@ -87,7 +87,7 @@ class _StandInSurfaceFieldData:
     source_convention: str
 
 
-# ``virtual_casing_jax`` (optional, uwplasma/virtual_casing_jax) is imported on
+# ``virtual_casing_jax`` (uwplasma/virtual_casing_jax) is imported on
 # first use, not here: importing it builds JAX arrays, which starts the JAX
 # backends, and ``import vmex`` must leave device setup to the caller.
 _VCJ_NAMES = ("ExteriorFieldConfig", "VirtualCasingExteriorField", "VmecSurfaceFieldData")
@@ -616,7 +616,7 @@ def surface_field_data_from_high_order(
     -------
     A :class:`~virtual_casing_jax.VmecSurfaceFieldData` (the duck-typed
     stand-in when ``virtual_casing_jax`` is not installed. This function is
-    pure VMEX numerics and needs no optional dependency) holding, in the
+    pure VMEX numerics) holding, in the
     package's structure-of-arrays layout ``(3, nphi, ntheta)``: ``gamma``,
     the Cartesian boundary points ``(R cos phi, R sin phi, Z)`` in metres;
     ``B_total``, the total interior field on that boundary in tesla;

@@ -35,8 +35,7 @@ fetch it first with `python tools/fetch_assets.py --bundle reference-nc`:
 ## From ESSOS coils (no mgrid file)
 
 The solver consumes only a magnetic field. Set
-`MGRID_FILE = 'DIRECT_COILS'` and pass an ESSOS coils file
-(`pip install "vmex[coils]"`):
+`MGRID_FILE = 'DIRECT_COILS'` and pass an ESSOS coils file:
 
 ```console
 vmex input.case --coils coils.json
@@ -203,7 +202,7 @@ otherwise; under `jax.jit` they run on the CPU. The support contract grades
 the path `limited` (no forward JVP; cold compile time, GPU memory and
 failed-trial recovery are not ready for routine use): see
 {doc}`/reference/capabilities`, and {doc}`/explanation/nestor-vacuum` for the
-mechanism. Its coil examples need ESSOS (`pip install "vmex[coils]"`).
+mechanism.
 
 ## Model and references
 
