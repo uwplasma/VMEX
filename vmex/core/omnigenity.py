@@ -52,7 +52,7 @@ Two pieces:
    distance.  Use :class:`vmex.core.qi.ConstructedQIResidual` for production
    QI optimization and resolved reporting.
 
-:func:`j_invariant_qi_maxj_residual_from_boozer` additionally provides the
+:func:`j_invariant_qi_maxj_residual_from_boozer` provides the
 constructed-well J-invariant QI/max-J surrogate, with a normalization kept
 separate from the fixed-physical-pitch objectives.
 
