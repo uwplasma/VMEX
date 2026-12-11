@@ -362,6 +362,16 @@ def test_top_mode_is_the_lowest_eigenpair_of_the_restricted_operator(deck, mappe
 
 
 @needs_agni
+def test_top_mode_names_a_non_finite_operator(mapped):
+    """A non-finite equilibrium gives an operator with no eigenvalues: a clear error, not an empty index."""
+    eq, _ = mapped
+    bad = eq.replace(sqrtg=eq.sqrtg.at[len(eq.sqrtg) // 2].set(jnp.nan))
+    basis = agnimhd.Basis(*SHAPE, radial="lobatto", automorphism=AUTOMORPHISM, restrict=True)
+    with pytest.raises(FloatingPointError, match="family 1: AGNI's operator has [0-9]+ non-finite entries"):
+        agni._top_mode(bad, basis, 1, False, lambda *a: None)
+
+
+@needs_agni
 def test_unsupported_inputs_are_rejected(deck):
     inp, _, runtime, nodes, _ = deck
     with pytest.raises(NotImplementedError, match="APHI"):

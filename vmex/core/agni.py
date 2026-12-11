@@ -446,6 +446,11 @@ def _top_mode(eq, basis, family: int, axisym: bool, emit):
     H = np.empty((r, r), dtype=dtype)
     for j in range(0, r, 32):
         H[:, j:j + 32] = np.asarray(columns(jnp.arange(j, min(j + 32, r)))).T
+    if not np.isfinite(H).all():
+        raise FloatingPointError(
+            f"{name}: AGNI's operator has {H.size - np.count_nonzero(np.isfinite(H))} non-finite entries, so it has "
+            "no eigenvalues; the equilibrium mapped to AGNI's nodes is not finite (check the WOUT's convergence, "
+            "and that iota stays away from zero)")
     lam, y = scipy.linalg.eigh(H, subset_by_index=[0, 0], overwrite_a=True, check_finite=False)
     gamma2, y = -float(lam[0]), y[:, 0]
     residual = float(np.linalg.norm(np.asarray(reduce(op["Ax"](expand(y)))) + gamma2 * y))
