@@ -214,6 +214,33 @@ def _bracketed_root(f: Callable[[Array], tuple[Array, Array]], target: Array, bo
     return jax.lax.fori_loop(0, iterations, step, (target + 0.0 * bound, lo, hi))[0]
 
 
+#: Smallest certified 1 + lambda_u accepted on a surface: below it the chart folds or the PEST Jacobian
+#: divides by a near-zero denominator.
+CHART_FLOOR = 1e-2
+#: Largest PEST-root residual accepted on AGNI's nodes.
+ROOT_TOLERANCE = 1e-9
+
+
+def _chart_margin(lam_cos: Array, lam_sin: Array, m: np.ndarray, n: np.ndarray, oversample: int = 8) -> Array:
+    """Certified lower bound of ``1 + d lambda/du`` on each surface, ``(n_surfaces,)``.
+
+    ``lambda = sum c cos(m u - n z) + s sin(m u - n z)``.  The minimum over a uniform ``(u, z)`` grid of
+    ``oversample * (max m + 1)`` by ``oversample * (max |n| + 1)`` points is lowered by the largest
+    gradient of ``lambda_u`` times half the grid spacing, so the true minimum over the surface is at least
+    the returned value.  The PEST angle ``u + lambda`` is a monotone, invertible chart of ``u`` exactly when
+    this is positive; a fold (``1 + lambda_u < 0`` somewhere) gives a finite but wrong map.
+    """
+    m, n = np.asarray(m, dtype=float), np.asarray(n, dtype=float)
+    n_u, n_z = oversample * (int(m.max()) + 1), oversample * (int(np.abs(n).max()) + 1)
+    u = np.linspace(0.0, 2.0 * np.pi, n_u, endpoint=False)
+    z = np.linspace(0.0, 2.0 * np.pi, n_z, endpoint=False)
+    theta = m * u[:, None, None] - n * z[None, :, None]
+    lam_u = jnp.einsum("ik,uzk->iuz", lam_cos * m, -np.sin(theta)) + jnp.einsum("ik,uzk->iuz", lam_sin * m, np.cos(theta))
+    amp = jnp.abs(lam_cos) + jnp.abs(lam_sin)
+    slack = (amp @ (m * m)) * np.pi / n_u + (amp @ (m * np.abs(n))) * np.pi / n_z
+    return 1.0 + jnp.min(lam_u, axis=(1, 2)) - slack
+
+
 def _minor_radius(hs: Any, quadrature: tuple[int, int, int]) -> Array:
     """Zeta-averaged enclosed cross-section area, as an effective radius ``sqrt(<A>/pi)``."""
     n_rho, n_u, n_z = quadrature
@@ -310,6 +337,7 @@ def make_agni_map(
         u = jax.lax.stop_gradient(_bracketed_root(
             lambda u: residual(frozen, u), sigma * v2, bound, int(newton_iterations)))
         u = u - jnp.divide(*residual(lam_table, u))
+        chart = jnp.min(_chart_margin(A[0, 2, 0], A[1, 2, 0], hs.m, hs.n))
         X, E, H, lam, lam1, lam2 = _frame(hs, A, u, z2)
         sg, Einv = _columns(E)
         D = 1.0 + lam1[:, 1]
@@ -360,7 +388,7 @@ def make_agni_map(
             iota=sigma * chip[0] / phip[0], p=pres[0], p_r=pres[1],
             J_cross_grad_rho=jnp.cross(J, gr), B_dot_grad_grad_rho=bgg,
             _B=B, _J=J, _Bphi=dot(B, grad_phi),
-            _root=u.reshape(-1) + lam - sigma * points[:, 1], _e=e, _X=X,
+            _root=u.reshape(-1) + lam - sigma * points[:, 1], _e=e, _X=X, _chart=chart,
         )
 
     prescribed_current = int(np.asarray(runtime.setup.ncurr)) == 1
@@ -400,16 +428,23 @@ def make_agni_map(
         hs = lift(state, live)
         fields_ = fields(hs, live.setup.icurv)
         Psi = sigma * 2.0 * jnp.pi * live.setup.psi_edge
-        public = {k: v for k, v in fields_.items() if not k.startswith("_")}
+        root = jnp.max(jnp.abs(jax.lax.stop_gradient(fields_["_root"])))
+        chart = jax.lax.stop_gradient(fields_["_chart"])
+        valid = (root <= ROOT_TOLERANCE) & (chart > CHART_FLOOR)
+        # Fail closed: without a converged root on an unfolded chart every field is NaN, so a growth rate
+        # computed from it (also inside a traced optimization) is NaN rather than finite and wrong.
+        poison = jnp.where(valid, 0.0, jnp.nan)
+        public = {k: v + poison for k, v in fields_.items() if not k.startswith("_")}
         eq = EquilibriumData(
             n_rho=shape[0], n_theta=shape[1], n_zeta=shape[2],
-            a=_minor_radius(hs, radius_quadrature), NFP=nfp,
+            a=_minor_radius(hs, radius_quadrature) + poison, NFP=nfp,
             psi_r=rho * Psi / jnp.pi, psi_rr=jnp.full_like(rho, 1.0) * Psi / jnp.pi,
             validate=False, **public,
         )
         if not extras:
             return eq
-        return eq, {"root_residual": fields_["_root"], "B": fields_["_B"], "J": fields_["_J"], "e": fields_["_e"],
+        return eq, {"root_residual": fields_["_root"], "chart_margin": chart, "valid": valid,
+                    "B": fields_["_B"], "J": fields_["_J"], "e": fields_["_e"],
                     "B_dot_grad_phi": fields_["_Bphi"], "X": fields_["_X"], "points": points}
 
     return agni_map
@@ -478,6 +513,19 @@ def _top_mode(eq, basis, family: int, axisym: bool, emit):
     residual = float(np.linalg.norm(np.asarray(reduce(op["Ax"](expand(y)))) + gamma2 * y))
     emit(f"   {name}: gamma^2 = {gamma2:+.4e} ({time.perf_counter() - t0:.1f} s)")
     return gamma2, expand(y), residual, op
+
+
+def _checked(agni_map: Callable[..., Any], pair: tuple[Any, Any]):
+    """``(eq, extras)`` of the map, or ``FloatingPointError`` when its PEST chart is not established."""
+    eq, extras = jax.jit(lambda p: agni_map(p, extras=True))(pair)
+    root, chart = float(jnp.max(jnp.abs(extras["root_residual"]))), float(extras["chart_margin"])
+    if not root <= ROOT_TOLERANCE:
+        raise FloatingPointError(f"the straight-field-line angle did not converge to {ROOT_TOLERANCE:g} on "
+                                 f"AGNI's nodes (PEST-root residual {root:.1e})")
+    if not chart > CHART_FLOOR:
+        raise FloatingPointError(f"1 + d(lambda)/du falls to {chart:.2e} (below {CHART_FLOOR:g}) on some surface: "
+                                 "the straight-field-line chart folds or nearly folds there")
+    return eq, extras
 
 
 def require_agnimhd() -> None:
@@ -567,11 +615,7 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     if gigabytes > 16 or seconds > 300:
         emit("   WARNING: this resolution is far above a laptop budget (2 minutes, 16 GB)")
     agni_map = make_agni_map(runtime, nodes, inp=inp, force_balance=True)
-    eq, extras = jax.jit(lambda pair: agni_map(pair, extras=True))((state, runtime))
-    root = float(jnp.max(jnp.abs(extras["root_residual"])))
-    if not root <= 1e-9:
-        raise FloatingPointError(f"the straight-field-line angle did not converge to 1e-9 on AGNI's nodes "
-                                 f"(PEST-root residual {root:.1e})")
+    eq, extras = _checked(agni_map, (state, runtime))
     emit(f"   mapped to AGNI nodes, a = {float(eq.a):.4g} m ({time.perf_counter() - t0:.1f} s)")
     rows, fine = [], None
     for q in families:
@@ -588,7 +632,7 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
             if fine is None:
                 fine = _basis((3 * resolution[0] // 2, *resolution[1:]))
                 fine_map = make_agni_map(runtime, fine.nodes_and_diffmat(nfp, 0)[0], inp=inp, force_balance=True)
-                fine = (fine, jax.jit(fine_map)((state, runtime)))
+                fine = (fine, _checked(fine_map, (state, runtime))[0])
             emit(f"   n = {q}: checking at {fine[0].n_rho} radial shells, where a continuum mode falls to 0.44")
             if _top_mode(fine[1], fine[0], q, axisym, emit)[0] < 0.6 * gamma2:
                 result = "not converged in radial resolution (continuum)"

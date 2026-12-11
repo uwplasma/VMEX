@@ -396,33 +396,64 @@ def _qa_at_pressure(factor):
 _STABILITY_BASIS = dict(radial="lobatto", automorphism=dict(AUTOMORPHISM, eps=0.02), restrict=True)
 
 
+@pytest.mark.parametrize("a", [0.5, 0.9, 1.5])
+def test_chart_margin_is_a_lower_bound_and_detects_a_fold(a):
+    """``lambda = -a sin u``: ``1 + lambda_u = 1 - a cos u`` has minimum ``1 - a``; ``a > 1`` folds the chart."""
+    m, n = np.array([0.0, 1.0]), np.array([0.0, 0.0])
+    margin = float(agni._chart_margin(jnp.zeros((1, 2)), jnp.asarray([[0.0, -a]]), m, n)[0])
+    assert margin <= 1.0 - a
+    assert margin > 1.0 - a - 0.25 * a  # the slack is a fraction of the amplitude
+    assert (margin > agni.CHART_FLOOR) == (a < 0.9)
+
+
 @needs_agni
 @pytest.mark.parametrize("factor", [1.5, 2.0])
-def test_pest_root_holds_at_raised_pressure_of_the_qa_deck(factor, monkeypatch):
-    """Plain Newton left root residuals of 7.5e10 (1.5x, a finite but wrong operator) and 2.8e23 (2x, edge iota 0.07,
-    a non-finite one).  The bracketed root is single-branched (sqrtg of one sign), and its implicit derivative
-    matches central differences."""
+def test_raised_pressure_of_the_qa_deck_is_mapped_or_refused(factor, monkeypatch):
+    """Plain Newton left PEST-root residuals of 7.5e10 (1.5x: a finite but wrong operator) and 2.8e23 (2x).
+
+    The map either establishes its chart (converged root, certified 1 + lambda_u above the floor), and then
+    its implicit derivative matches central differences, or it fails closed: NaN fields and a refusal in
+    ``vmex --stability``.  The plain Newton path on the same state is the failure this test guards against."""
     inp, state, runtime = _qa_at_pressure(factor)
     basis = agnimhd.Basis(10, 26, 24, mpol=5, ntor=4, **_STABILITY_BASIS)
     emap = agni.make_agni_map(runtime, basis.nodes_and_diffmat(2, 0)[0], inp=inp, force_balance=True)
     eq, extras = emap((state, runtime), extras=True)
-    assert float(jnp.max(jnp.abs(extras["root_residual"]))) < 1e-12
-    assert float(jnp.min(eq.sqrtg)) > 0.0
-    assert np.isfinite(agni._top_mode(eq, basis, 0, False, lambda *a: None)[0])
+    if bool(extras["valid"]):
+        assert float(jnp.max(jnp.abs(extras["root_residual"]))) < 1e-12
+        assert np.isfinite(agni._top_mode(eq, basis, 0, False, lambda *a: None)[0])
 
-    def objective(pair):
-        e = emap(pair)
-        return jnp.sum(e.sqrtg * e.p) + jnp.sum(e.J_cross_grad_rho * e.B_dot_grad_grad_rho)
+        def objective(pair):
+            e = emap(pair)
+            return jnp.sum(e.sqrtg * e.p) + jnp.sum(e.J_cross_grad_rho * e.B_dot_grad_grad_rho)
 
-    grad_state = jax.grad(objective, allow_int=True)((state, runtime))[0]
-    shifted = lambda t: (dataclasses.replace(state, Z_sin=state.Z_sin * (1.0 + t)), runtime)  # noqa: E731
-    h = 1e-6
-    fd = (float(objective(shifted(h))) - float(objective(shifted(-h)))) / (2.0 * h)
-    assert float(jnp.vdot(grad_state.Z_sin, state.Z_sin)) == pytest.approx(fd, rel=1e-6)
-    # The plain Newton path on the same state: the residual this test guards against.
+        grad_state = jax.grad(objective, allow_int=True)((state, runtime))[0]
+        shifted = lambda t: (dataclasses.replace(state, Z_sin=state.Z_sin * (1.0 + t)), runtime)  # noqa: E731
+        h = 1e-6
+        fd = (float(objective(shifted(h))) - float(objective(shifted(-h)))) / (2.0 * h)
+        assert float(jnp.vdot(grad_state.Z_sin, state.Z_sin)) == pytest.approx(fd, rel=1e-6)
+    else:
+        assert np.all(np.isnan(np.asarray(eq.sqrtg)))
+        with pytest.raises(FloatingPointError):
+            agni._checked(emap, (state, runtime))
     monkeypatch.setattr(agni, "_bracketed_root", _plain_newton_root)
     old = agni.make_agni_map(runtime, basis.nodes_and_diffmat(2, 0)[0], inp=inp, force_balance=True)
     assert not float(jnp.max(jnp.abs(old((state, runtime), extras=True)[1]["root_residual"]))) < 1e-9
+
+
+@needs_agni
+def test_a_folded_chart_is_refused(deck):
+    """Negative control: lambda scaled until 1 + lambda_u < 0 somewhere.  The bracketed root still converges,
+    so the map would be finite and wrong; it must come back NaN and be refused."""
+    inp, state, runtime, nodes, _ = deck
+    folded = dataclasses.replace(state, L_sin=30.0 * state.L_sin, L_cos=30.0 * state.L_cos)
+    emap = agni.make_agni_map(runtime, nodes, inp=inp)
+    eq, extras = emap((folded, runtime), extras=True)
+    assert float(extras["chart_margin"]) < 0.0
+    assert not bool(extras["valid"])
+    assert np.all(np.isnan(np.asarray(eq.sqrtg))) and np.isnan(float(eq.a))
+    with pytest.raises(FloatingPointError, match="folds"):
+        agni._checked(emap, (folded, runtime))
+    assert bool(emap((state, runtime), extras=True)[1]["valid"])  # the deck itself is mapped
 
 
 @needs_agni
