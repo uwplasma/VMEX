@@ -92,10 +92,10 @@ def _harden_compilation_cache() -> None:
     if top is not None and getattr(top, "__file__", None) is None:
         warnings.warn(
             "vmex was imported as a namespace package (vmex.__file__ is "
-            "missing) — its __init__.py never ran.  This usually means the "
-            "current working directory shadows the installed package (e.g. "
-            "running Python from the directory containing the vmex "
-            "checkout).  Change directory or fix sys.path; package-level "
+            "missing), so its __init__.py never ran.  This usually means the "
+            "current working directory shadows the installed package.  Start "
+            "Python outside the directory that contains the vmex checkout, "
+            "or fix sys.path; package-level "
             "defaults such as the persistent compilation cache are otherwise "
             "skipped.",
             RuntimeWarning,
