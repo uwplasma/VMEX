@@ -2,8 +2,8 @@
 """Render the docs/reference/performance.rst baseline table from benchmarks/baseline.json.
 
 The table lives between the ``.. begin generated-baseline-table`` and
-``.. end generated-baseline-table`` markers and is REWRITTEN by this script —
-the narrative around it never carries numbers of its own, so the docs cannot
+``.. end generated-baseline-table`` markers and is rewritten by this script.
+The narrative around it never carries numbers of its own, so the docs cannot
 drift from the committed benchmark artifact.
 
 Usage::
@@ -48,38 +48,31 @@ def render(baseline: dict) -> str:
         label = case + (" (multigrid)" if grid == "multigrid" else "")
         v2k_txt, v2k = _cell(row.get("vmec2000"))
         cold_txt, _ = _cell(row.get("vmex_cold"))
-        warm_txt, warm = _cell(row.get("vmex_warm"))
-        ref_txt, _ = _cell(row.get("cpp_vmec"))
-        if warm is not None and v2k is not None and warm < v2k:
-            warm_txt = f"**{warm_txt}**"
-        rows.append((v2k if v2k is not None else float("inf"), label, v2k_txt, cold_txt, warm_txt, ref_txt))
+        warm_txt, _ = _cell(row.get("vmex_warm"))
+        rows.append((v2k if v2k is not None else float("inf"), label, v2k_txt, cold_txt, warm_txt))
     rows.sort()
 
-    wins = sum(1 for r in rows if r[4].startswith("**"))
     lines = [
         BEGIN,
         "",
         ".. list-table::",
         "   :header-rows: 1",
-        "   :widths: 34 14 14 14 14",
+        "   :widths: 40 20 20 20",
         "",
         "   * - case",
         "     - VMEC2000",
         "     - vmex cold",
         "     - vmex warm",
-        "     - external C++",
     ]
-    for _, label, v2k_txt, cold_txt, warm_txt, ref_txt in rows:
+    for _, label, v2k_txt, cold_txt, warm_txt in rows:
         lines += [
             f"   * - {label}",
             f"     - {v2k_txt}",
             f"     - {cold_txt}",
             f"     - {warm_txt}",
-            f"     - {ref_txt}",
         ]
     lines += [
         "",
-        f"Bold marks vmex warm beating VMEC2000 ({wins} of {len(rows)} rows).",
         "``*`` marks an equal-iteration-budget run whose CLI exit was nonzero",
         "(the deliberately NITER-bounded LASYM stress row: both codes exhaust",
         "the same budget, so the wall times compare equal work); ``failed``",
