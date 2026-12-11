@@ -373,6 +373,15 @@ def test_bracketed_root_converges_where_plain_newton_diverges():
     assert not float(jnp.max(jnp.abs(f(plain)[0]))) < 1e-6  # the defect the bracket removes
 
 
+@pytest.mark.parametrize("iterations", [0, 1, 2, 5, 30])
+def test_bracketed_root_keeps_an_exact_root(iterations):
+    """``g = 0`` at the start narrows no side of the bracket, so the root stays put for any bound."""
+    f = lambda u: (u + 0.5 * jnp.sin(u), 1.0 + 0.5 * jnp.cos(u))  # noqa: E731
+    bound = jnp.asarray([0.5, 0.0, 2.0])
+    u = agni._bracketed_root(f, jnp.zeros(3), bound, iterations)
+    np.testing.assert_array_equal(np.asarray(u), np.zeros(3))
+
+
 def _plain_newton_root(f, target, bound, iterations):
     """The PEST root as solved before the bracket: Newton from ``u = target``."""
     return jax.lax.fori_loop(0, iterations, lambda _, u: u - jnp.divide(*f(u)), target + 0.0 * bound)

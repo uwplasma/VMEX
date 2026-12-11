@@ -204,9 +204,10 @@ def _bracketed_root(f: Callable[[Array], tuple[Array, Array]], target: Array, bo
     def step(_, carry):
         u, lo, hi = carry
         g, slope = f(u)
-        lo, hi = jnp.where(g > 0.0, lo, u), jnp.where(g > 0.0, u, hi)
+        # A point with g = 0 narrows neither side, so an exact root (and a stationary step) stays in place.
+        lo, hi = jnp.where(g < 0.0, u, lo), jnp.where(g > 0.0, u, hi)
         newton = u - g / slope
-        inside = (slope > 0.0) & (newton > lo) & (newton < hi)
+        inside = (slope > 0.0) & (newton >= lo) & (newton <= hi)
         return jnp.where(inside, newton, 0.5 * (lo + hi)), lo, hi
 
     lo, hi = target - bound, target + bound
@@ -569,8 +570,8 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     eq, extras = jax.jit(lambda pair: agni_map(pair, extras=True))((state, runtime))
     root = float(jnp.max(jnp.abs(extras["root_residual"])))
     if not root <= 1e-9:
-        raise FloatingPointError(f"the straight-field-line angle has no root to 1e-9 on AGNI's nodes (residual "
-                                 f"{root:.1e}): lambda of this equilibrium is not invertible there")
+        raise FloatingPointError(f"the straight-field-line angle did not converge to 1e-9 on AGNI's nodes "
+                                 f"(PEST-root residual {root:.1e})")
     emit(f"   mapped to AGNI nodes, a = {float(eq.a):.4g} m ({time.perf_counter() - t0:.1f} s)")
     rows, fine = [], None
     for q in families:
