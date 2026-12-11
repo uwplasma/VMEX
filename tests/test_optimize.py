@@ -482,7 +482,7 @@ def test_band_target_matches_a_hand_written_one_sided_term(jac):
 def test_scalar_targets_vs_golden(solovev_eq):
     """Scalars vs golden VMEC2000 wout values: the golden run is an
     independently converged state (ftol 1e-14), so tolerances carry solver
-    drift; the iota of this ncurr=0 deck is prescribed (``ai = 1``), hence exact."""
+    drift; the iota of this ncurr=0 deck is prescribed (constant 1), hence exact."""
     eq = solovev_eq
     gold = _golden_wout("solovev")
     np.testing.assert_allclose(float(opt.aspect_ratio(eq.state, eq.runtime)),
@@ -1169,6 +1169,24 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
     monkeypatch.undo()
     jac_jit, jac_args = jac_calls[0]
     assert "callback" not in jac_jit.lower(*jac_args).as_text()
+
+    # A zero-step warm prediction must reproduce the Jacobian's refined
+    # equilibrium, including the correction to the solver's iterate.
+    from vmex.core import implicit as implicit_module
+
+    predicted = []
+    host_solve_status = implicit_module._host_solve_and_mask_status
+
+    def record_prediction(cfg, params):
+        predicted.append(implicit_module._PERTURB_SEED[cfg])
+        return host_solve_status(cfg, params)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(implicit_module, "_host_solve_and_mask_status", record_prediction)
+        np.testing.assert_array_equal(problem.residual(problem.x0), residual)
+    seed, = predicted
+    for predicted_field, refined_field in zip(jax.tree.leaves(seed), jax.tree.leaves(jac_args[1]), strict=True):
+        np.testing.assert_allclose(predicted_field, refined_field, rtol=0.0, atol=2e-15)
     compiled = problem.compile_residual_and_jacobian(progress=False)
     got_jac = weighted_jac[0] / 2.0
     reverse = opt.least_squares(obj, inp, max_mode=1, jac="implicit",
@@ -1268,8 +1286,6 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
         problem.metadata["weight_description"]
         == "weight multiplies squared cost"
     )
-
-    from vmex.core import implicit as implicit_module
 
     config = problem.metadata["config"]
     # Cold trial/retry kernels must compile on the optimizer's host thread,
