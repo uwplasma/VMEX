@@ -44,7 +44,10 @@ pip install .
 ```
 
 Both installs include the equilibrium solver, plotting, Boozer transforms, coil fields and optimization, particle tracing, and virtual-casing exterior fields.
-The [installation guide](https://vmex.readthedocs.io/en/latest/installation.html) covers optional integrations and accelerator setup.
+
+- VMEX installs CPU JAX. For a GPU, install the accelerator build afterward, for example `pip install -U "jax[cuda13]"`. [GPU guide](https://vmex.readthedocs.io/en/latest/howto/run-on-gpu.html)
+- `vmex --test` checks the installation by solving a bundled deck end to end. `vmex --doctor` reports the active packages and devices.
+- `pip install "vmex[all]"` adds the optional neoclassical, turbulence, Alfvén, optimizer and stability integrations available on your interpreter. [Installation guide](https://vmex.readthedocs.io/en/latest/installation.html)
 
 ## JAX settings
 

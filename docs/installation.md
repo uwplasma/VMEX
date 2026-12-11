@@ -3,12 +3,14 @@
 `pip install vmex` installs everything needed for solving, plotting, the
 Boozer transform and optimization with SciPy. It includes ESSOS for coils and
 tracing and `virtual-casing-jax` for exterior fields. Optional extras add
-effective ripple, turbulence proxies and external optimizers. Verify with
+effective ripple, turbulence proxies and external optimizers. The core solver loads optional integrations on demand. NESTOR free-boundary solves from MGRID tables use the base install. Verify with
 `vmex --doctor` and `vmex --test`.
 
 ## Requirements
 
 VMEX supports Python 3.10 through 3.13, and pip selects compatible dependencies.
+
+The base install includes CPU JAX, SciPy, netCDF4, h5py, SOLVAX linear solvers and booz_xform_jax transforms.
 
 The minimum version of each package is declared once, in `pyproject.toml`.
   `import vmex` refuses a required package below it, and a feature whose
@@ -42,7 +44,7 @@ can reproduce each step yourself.
 
 | extra | adds | used by |
 |---|---|---|
-| `vmex[neoclassical]` | `neo-jax`, `dkx` | effective ripple, `vmex --neoclassical` |
+| `vmex[neoclassical]` | `neo-jax`, `dkx` | differentiable effective ripple, transport screening and `vmex --neoclassical` |
 | `vmex[alfven]` | `alfvex`, `matplotlib` | shear-Alfven continuum gaps and modes (`vmex --alfven`, via ALFVEX) |
 | `vmex[stability]` | `agnimhd` (Python 3.12 or newer) | global ideal-MHD stability (`vmex --stability`) |
 | `vmex[turbulence]` | `gkx` (and the JAX that GKX requires) | gyrokinetic turbulence proxies |
@@ -90,15 +92,17 @@ conda install --channel conda-forge vmex
 ```
 
 or, with [Pixi](https://pixi.prefix.dev/), `pixi add vmex`. The
-[feedstock](https://github.com/conda-forge/vmex-feedstock) may lag PyPI.
+[feedstock](https://github.com/conda-forge/vmex-feedstock) may lag PyPI. Install optional extras with pip.
 
 ## From source
 
 ```console
 git clone https://github.com/uwplasma/VMEX
 cd VMEX
-pip install -e .          # editable install, recommended for development
+pip install .
 ```
+
+For an editable development install with optional integrations and test tools, use `pip install -e ".[all,dev]"`. Add `--filter=blob:none` to `git clone` to fetch older file contents on demand while retaining commit history.
 
 ## Float64 and other JAX settings
 
