@@ -521,6 +521,32 @@ def test_chart_margin_bounds_mixed_off_grid_modes(seed, scale):
 
 
 @needs_agni
+def test_map_under_vmap_guards_each_state_and_has_implicit_second_derivatives(deck):
+    """The actual map, batched by ``vmap`` under ``jit`` over a valid and a folded state: the valid one equals
+    its unbatched map, the folded one is NaN.  A Hessian-vector product through the map matches central
+    differences of its gradient."""
+    inp, state, runtime, nodes, _ = deck
+    emap = agni.make_agni_map(runtime, nodes, inp=inp)
+    folded = dataclasses.replace(state, L_sin=30.0 * state.L_sin, L_cos=30.0 * state.L_cos)
+    batch = jax.tree.map(lambda a, b: jnp.stack([a, b]), state, folded)
+    sqrtg = jax.jit(jax.vmap(lambda s: emap((s, runtime)).sqrtg))(batch)
+    np.testing.assert_array_equal(np.asarray(sqrtg[0]), np.asarray(emap((state, runtime)).sqrtg))
+    assert np.all(np.isnan(np.asarray(sqrtg[1])))
+
+    def objective(z_sin):
+        e = emap((dataclasses.replace(state, Z_sin=z_sin), runtime))
+        return jnp.sum(e.sqrtg * e.p) + jnp.sum(e.J_cross_grad_rho * e.B_dot_grad_grad_rho)
+
+    gradient = jax.jit(jax.grad(objective))
+    direction = state.Z_sin
+    hvp = jax.jit(lambda z: jax.jvp(jax.grad(objective), (z,), (direction,))[1])(state.Z_sin)
+    h = 1e-5
+    fd = (gradient(state.Z_sin + h * direction) - gradient(state.Z_sin - h * direction)) / (2.0 * h)
+    np.testing.assert_allclose(np.asarray(hvp), np.asarray(fd), rtol=1e-5,
+                               atol=1e-7 * float(jnp.max(jnp.abs(fd))))
+
+
+@needs_agni
 def test_bracketed_root_reproduces_plain_newton_where_it_converged(deck, monkeypatch):
     """At the deck's own pressure plain Newton converged; the bracketed root gives the same map and gradient."""
     inp, state, runtime, nodes, _ = deck
