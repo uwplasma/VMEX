@@ -360,6 +360,9 @@ class ImplicitConfig:
     #: unchanged, only the iteration count drops).  Makes the callback
     #: stateful across calls, so keep False for one-shot/diagnostic use.
     hot_restart: bool = False
+    #: Converged trials kept for the multisecant seed (:func:`_history_seed`)
+    #: of a hot restart without a first-order seed; 0 keeps the plain hot restart.
+    seed_history: int = 0
     #: the RESOLVED placement device (a ``jax.Device``) or ``None``.  Carried
     #: in the static config so every stage of the operation — the
     #: ``pure_callback`` host solve (which runs on a runtime worker thread
@@ -416,6 +419,7 @@ def make_config(
     refine_tol: float = 1.0e-10,
     max_fsq_ratio: float = 1.0e2,
     hot_restart: bool = False,
+    seed_history: int = 0,
     device: Any = None,
 ) -> ImplicitConfig:
     """Build the static config; ``resolution`` is the (final-stage) grid.
@@ -453,7 +457,7 @@ def make_config(
         adjoint_gcrot_m=int(adjoint_gcrot_m), adjoint_gcrot_k=int(adjoint_gcrot_k),
         refine_tol=refine_tol,
         max_fsq_ratio=float(max_fsq_ratio),
-        hot_restart=bool(hot_restart), device=device,
+        hot_restart=bool(hot_restart), seed_history=int(seed_history), device=device,
     ))
 
 
@@ -1400,11 +1404,46 @@ _SEEDED_SOLVE: weakref.WeakKeyDictionary[ImplicitConfig, bytes] = \
 # (pops) it.  A missing/failed seed falls back silently to the plain
 # ``_HOT_CACHE`` hot restart — only the initial guess changes, never the
 # fixed point.
+_PERTURB_SEED: weakref.WeakKeyDictionary[ImplicitConfig, SpectralState] = \
+    weakref.WeakKeyDictionary()
+
 # cfg -> the GPU its last seeded trial solve ran on (its state returns to the CPU).
 _TRIAL_GPU: weakref.WeakKeyDictionary[ImplicitConfig, Any] = weakref.WeakKeyDictionary()
 
-_PERTURB_SEED: weakref.WeakKeyDictionary[ImplicitConfig, SpectralState] = \
+# cfg -> the last ``cfg.seed_history`` converged trials as (parameter vector,
+# host state), oldest first: the data of the multisecant predictor
+# (:func:`_history_seed`).
+_SEED_HISTORY: weakref.WeakKeyDictionary[ImplicitConfig, collections.deque] = \
     weakref.WeakKeyDictionary()
+
+
+def _params_vector(params: ImplicitParams) -> np.ndarray:
+    """All parameter leaves as one host vector, in pytree order."""
+    return np.concatenate([np.ravel(np.asarray(leaf, dtype=np.float64))
+                           for leaf in jax.tree.leaves(params)])
+
+
+def _history_seed(history, p: np.ndarray) -> SpectralState | None:
+    """Multisecant continuation predictor of the state at parameters ``p``.
+
+    With converged pairs ``(p_j, z_j)``, the newest ``(p_m, z_m)`` last, the
+    step ``p - p_m`` is fitted in the least-squares sense on the differences
+    ``p_m - p_j`` and the same combination is applied to ``z_m - z_j``: the
+    secant (Broyden-type) approximation of ``dz/dp`` on the span of recent
+    steps, a predictor in the sense of continuation methods (Allgower and
+    Georg, *Introduction to Numerical Continuation Methods*, SIAM 2003,
+    ch. 2; Fang and Saad, Numer. Linear Algebra Appl. 16, 197 (2009) for the
+    multisecant form).  ``None`` without two pairs of matching shape.  The
+    predictor only moves the start of the solve, never its fixed point.
+    """
+    if history is None or len(history) < 2 or history[-1][0].shape != p.shape:
+        return None
+    p_m, z_m = history[-1]
+    steps = np.stack([p_m - p_j for p_j, _ in list(history)[:-1]], axis=1)
+    alpha = np.linalg.lstsq(steps, p - p_m, rcond=None)[0]
+    return jax.tree.map(
+        lambda last, *older: last + sum(a * (last - o) for a, o in zip(alpha, older)),
+        z_m, *[z for _, z in list(history)[:-1]])
 
 # cfg -> cumulative effort counters of a config, surfaced as ``solve_stats``
 # (``optimize.least_squares`` results, ``VmecProblem.evaluate`` diagnostics)
@@ -1610,6 +1649,12 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
     # must clearly outpace it (_rung_probe) or is abandoned, and two
     # budget-limited rungs end the ladder: they agree the trial is slow, not
     # badly seeded, and the cold rung would retrace the same path.
+    vector = _params_vector(params)
+    pairs = _SEED_HISTORY.get(cfg) if getattr(cfg, "seed_history", 0) else None
+    if pairs and pairs[-1][0].shape != vector.shape:
+        pairs.clear()  # the boundary parametrization changed
+    if perturb is None and hot is not None:
+        perturb = _history_seed(pairs, vector)
     attempts = [s for s in (perturb, hot) if s is not None] + [None]
     result = reference = None
     limited = 0
@@ -1639,6 +1684,9 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
                 break
         if cfg.hot_restart and bool(result.converged):
             _HOT_CACHE[cfg] = result.state
+            if getattr(cfg, "seed_history", 0):
+                _SEED_HISTORY.setdefault(cfg, collections.deque(maxlen=cfg.seed_history)).append(
+                    (vector, jax.tree.map(np.asarray, result.state)))
         _LAST_SOLVE[cfg] = (key, result)
         if seeded:
             _SEEDED_SOLVE[cfg] = key
@@ -2363,7 +2411,7 @@ def _host_solve_and_mask_impl(cfg: ImplicitConfig, params_np, *,
         # the cold solve of the same point certifies: re-solve cold and anchor
         # that state (the hot-restart cache then holds it).
         _count(cfg, cold_retries=1)
-        for memo in (_LAST_SOLVE, _LAST_REFINED, _HOT_CACHE, _PERTURB_SEED,
+        for memo in (_LAST_SOLVE, _LAST_REFINED, _HOT_CACHE, _PERTURB_SEED, _SEED_HISTORY,
                      _LAST_REFINEMENT_CORRECTION):
             memo.pop(cfg, None)
         result = host_solve()

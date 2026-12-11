@@ -2048,6 +2048,10 @@ def least_squares(
     ``eq.perturb`` before ``eq.solve``): the per-dof state responses are
     exactly the columns the implicit Jacobian already solves, so the
     linearization is stashed at each ``jac(x_ref)`` call for free.
+    Where no first-order prediction exists (a gradient taken with
+    ``jax.grad`` through the equilibrium builds no state responses),
+    ``"perturbation"`` seeds from the last three converged trials instead
+    (multisecant predictor, :func:`vmex.core.implicit._history_seed`).
     ``"state"`` is the plain hot restart; ``None`` disables warm starting.
     All three converge to the same fixed points, only the inner iteration
     count changes, and a missing or mismatched seed falls back through the
@@ -2495,6 +2499,7 @@ def _least_squares_implicit(
         inp,
         multigrid=True,
         hot_restart=(warm_start is not None),
+        seed_history=3 if warm_start == "perturbation" else 0,
         adjoint_tol=adjoint_tol,
         jacobian_adjoint_tol=jacobian_adjoint_tol,
         jacobian_adjoint_maxiter=jacobian_adjoint_maxiter,
