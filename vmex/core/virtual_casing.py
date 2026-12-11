@@ -60,41 +60,56 @@ import jax.numpy as jnp
 
 from .mgrid import MgridField
 
-try:  # optional dependency (uwplasma/virtual_casing_jax)
-    from virtual_casing_jax import (
-        ExteriorFieldConfig,
-        VirtualCasingExteriorField,
-        VmecSurfaceFieldData,
-    )
 
-    _HAVE_VCJ = True
-except ImportError as _exc:  # pragma: no cover - exercised only when the dep is absent
-    _HAVE_VCJ = False
-    _IMPORT_ERROR = _exc
+@dataclass(frozen=True)
+class _StandInSurfaceFieldData:
+    """Duck-typed stand-in when ``virtual_casing_jax`` is absent.
 
-    import dataclasses as _dataclasses
+    The surface-data CONSTRUCTION (`surface_field_data_from_state` /
+    `_from_wout`) is pure vmex numerics; only the virtual-casing
+    SOLVER paths genuinely need the optional dependency.  Consumers
+    that read ``gamma``/``B_total``/``normal``/... (e.g. the QI
+    sheet-current builder) work identically with this container.
+    """
 
-    @_dataclasses.dataclass(frozen=True)
-    class VmecSurfaceFieldData:  # type: ignore[no-redef]
-        """Duck-typed stand-in when ``virtual_casing_jax`` is absent.
+    gamma: object
+    B_total: object
+    normal: object
+    area_vector: object
+    theta: object
+    phi: object
+    nfp: int
+    stellsym: bool
+    signgs: int
+    source_convention: str
 
-        The surface-data CONSTRUCTION (`surface_field_data_from_state` /
-        `_from_wout`) is pure vmex numerics; only the virtual-casing
-        SOLVER paths genuinely need the optional dependency.  Consumers
-        that read ``gamma``/``B_total``/``normal``/... (e.g. the QI
-        sheet-current builder) work identically with this container.
-        """
 
-        gamma: object
-        B_total: object
-        normal: object
-        area_vector: object
-        theta: object
-        phi: object
-        nfp: int
-        stellsym: bool
-        signgs: int
-        source_convention: str
+# ``virtual_casing_jax`` (optional, uwplasma/virtual_casing_jax) is imported on
+# first use, not here: importing it builds JAX arrays, which starts the JAX
+# backends, and ``import vmex`` must leave device setup to the caller.
+_VCJ_NAMES = ("ExteriorFieldConfig", "VirtualCasingExteriorField", "VmecSurfaceFieldData")
+_VCJ: dict = {}
+
+
+def _vcj() -> dict:
+    """The ``virtual_casing_jax`` names VMEX uses, imported once on first call."""
+    if not _VCJ:
+        try:
+            import virtual_casing_jax as package
+        except ImportError as exc:  # pragma: no cover - exercised only when the dep is absent
+            _VCJ.update(_HAVE_VCJ=False, _IMPORT_ERROR=exc, VmecSurfaceFieldData=_StandInSurfaceFieldData)
+        else:
+            _VCJ.update({name: getattr(package, name) for name in _VCJ_NAMES}, _HAVE_VCJ=True)
+    return _VCJ
+
+
+def __getattr__(name: str):
+    if name in _VCJ_NAMES or name in ("_HAVE_VCJ", "_IMPORT_ERROR"):
+        try:
+            return _vcj()[name]
+        except KeyError:
+            pass
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 #: Vacuum permeability [T m / A] (VMEC2000 ``mu0`` convention).
@@ -119,8 +134,8 @@ def _require_vcj() -> None:
     from .._compat import require_optional
 
     require_optional("virtual-casing-jax", "the virtual-casing exterior field")
-    if not _HAVE_VCJ:  # pragma: no cover - installed but not importable: show why
-        raise _IMPORT_ERROR
+    if not _vcj()["_HAVE_VCJ"]:  # pragma: no cover - installed but not importable: show why
+        raise _vcj()["_IMPORT_ERROR"]
 
 
 # ---------------------------------------------------------------------------
@@ -371,7 +386,7 @@ def _assemble_surface_field_data(
     normal = flip * normal
     area_vector = flip * area_vector
 
-    return VmecSurfaceFieldData(
+    return _vcj()["VmecSurfaceFieldData"](
         gamma=gamma,
         B_total=B_total,
         normal=normal,
@@ -614,7 +629,7 @@ def surface_field_data_from_high_order(
 
     surface = evaluate_high_order_surface(state, nphi=nphi, ntheta=ntheta)
     stellsym = bool(use_stellsym) and not _carries_asymmetric_harmonics(state)
-    return VmecSurfaceFieldData(
+    return _vcj()["VmecSurfaceFieldData"](
         gamma=jnp.moveaxis(surface.gamma, -1, 0),
         B_total=jnp.moveaxis(surface.B_total, -1, 0),
         normal=jnp.moveaxis(surface.unitnormal, -1, 0),
@@ -652,13 +667,13 @@ def plan_vc_precision(
     here, outside the traced region, on the current concrete boundary.
     """
     _require_vcj()
-    cfg = ExteriorFieldConfig(
+    cfg = _vcj()["ExteriorFieldConfig"](
         digits=int(digits),
         chunk_size=chunk_size,
         target_chunk_size=target_chunk_size,
         dtype="float64",
     )
-    field = VirtualCasingExteriorField(surface_data, cfg)
+    field = _vcj()["VirtualCasingExteriorField"](surface_data, cfg)
     return field._vc.plan_precision(digits=int(digits), quad_nt=quad_nt, quad_np=quad_np)
 
 
@@ -689,13 +704,13 @@ def plasma_field_on_boundary(
     _require_vcj()
     field = virtual_casing_field
     if field is None:
-        cfg = ExteriorFieldConfig(
+        cfg = _vcj()["ExteriorFieldConfig"](
             digits=int(digits),
             chunk_size=chunk_size,
             target_chunk_size=target_chunk_size,
             dtype="float64",
         )
-        field = VirtualCasingExteriorField(surface_data, cfg)
+        field = _vcj()["VirtualCasingExteriorField"](surface_data, cfg)
     elif getattr(field, "surface_data", None) is not surface_data:
         raise ValueError("virtual_casing_field must be prepared from surface_data")
     kwargs: dict[str, Any] = dict(
@@ -821,7 +836,7 @@ def graded_plasma_field(surface_data, points, *, order: int = 0, nodes=None):
     the points and the surface data.
     """
     _require_vcj()
-    field = VirtualCasingExteriorField(surface_data, ExteriorFieldConfig(graded_nodes=nodes))
+    field = _vcj()["VirtualCasingExteriorField"](surface_data, _vcj()["ExteriorFieldConfig"](graded_nodes=nodes))
     return field.B_and_derivatives_accurate_xyz(points, order=order, tol=-1.0)[0]
 
 

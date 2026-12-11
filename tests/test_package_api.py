@@ -10,6 +10,7 @@ ESSOS coils-file loading for ``--coils``).
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -28,6 +29,40 @@ from vmex.core.mgrid import MgridField
 # ---------------------------------------------------------------------------
 # vmex/__init__.py
 # ---------------------------------------------------------------------------
+
+
+def test_import_does_not_start_jax_backends():
+    """Importing VMEX leaves JAX device setup to the caller.
+
+    A script that imports VMEX before a package which sets
+    ``jax_num_cpu_devices`` must still get that package's device count, so no
+    import may start the JAX backends (``virtual_casing_jax`` builds arrays
+    on import and is therefore imported on first use).
+    """
+    code = (
+        "import vmex, vmex.core.virtual_casing, vmex.core.single_stage, vmex.core.solver\n"
+        "from vmex import optimize\n"
+        "from jax._src import xla_bridge\n"
+        "print(xla_bridge.backends_are_initialized())\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300,
+                          env={**os.environ, "JAX_PLATFORMS": "cpu"})
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.split()[-1] == "False", proc.stdout
+
+
+def test_virtual_casing_names_resolve_on_first_use():
+    from vmex.core import virtual_casing as vc
+
+    if vc._HAVE_VCJ:
+        import virtual_casing_jax
+
+        assert vc.VmecSurfaceFieldData is virtual_casing_jax.VmecSurfaceFieldData
+        assert vc.ExteriorFieldConfig is virtual_casing_jax.ExteriorFieldConfig
+    else:  # pragma: no cover - optional dependency absent
+        assert vc.VmecSurfaceFieldData is vc._StandInSurfaceFieldData
+    with pytest.raises(AttributeError):
+        vc.not_a_name
 
 
 def test_every_lazy_export_resolves():
