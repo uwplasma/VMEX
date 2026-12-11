@@ -51,7 +51,7 @@ remains available without it; virtual-casing solver paths raise a clear error.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -59,6 +59,9 @@ import jax
 import jax.numpy as jnp
 
 from .mgrid import MgridField
+
+if TYPE_CHECKING:
+    from virtual_casing_jax import VmecSurfaceFieldData
 
 
 @dataclass(frozen=True)
