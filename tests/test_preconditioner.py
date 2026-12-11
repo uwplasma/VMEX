@@ -297,6 +297,9 @@ def test_scalfor_factored_solve_matches_checked_solve(jmax) -> None:
             force, mats, factors=factors)
         np.testing.assert_array_equal(np.asarray(solved), np.asarray(expected))
         assert bool(safe) == bool(expected_safe) == (mats is matrices)
+    _, safe = newp.scalfor(force.at[0, 0, 0, 0, 0].set(jnp.nan), matrices, jmax=jmax,
+                           return_safe=True, factors=newp.scalfor_factor(matrices, jmax=jmax))
+    assert not bool(safe)
 
 
 # ---------------------------------------------------------------------------

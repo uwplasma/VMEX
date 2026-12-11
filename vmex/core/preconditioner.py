@@ -697,17 +697,23 @@ def _scalfor_bands(matrices: TridiagonalMatrices, jmax: int):
 def scalfor_factor(matrices: TridiagonalMatrices, *, jmax: int) -> ScalforFactors:
     """Factor the :func:`scalfor` systems once per preconditioner rebuild.
 
-    The pivot check of the checked solve, and its backward-residual check on a
-    unit right-hand side, run here; failing columns are recorded in
-    ``fallback``.  ``jmax`` must be positive.
+    The pivot check of the checked solve, and its backward-residual check on
+    two right-hand sides (all ones, and signs alternating along the radius),
+    run here; failing columns are recorded in ``fallback``.  ``jmax`` must be
+    positive.
     """
     lower, diag, upper, _ = _scalfor_bands(matrices, int(jmax))
     factors = tridiagonal_factor(lower, diag, upper)
-    check = tridiagonal_solve_factored_checked(
-        factors, jnp.ones_like(factors.diagonal), pivot_rtol=_PIVOT_RTOL,
-        residual_rtol=_RESIDUAL_RTOL, fallback="none",
-    ).diagnostics
-    return ScalforFactors(factors, ~(check.well_conditioned & check.residual_acceptable))
+    ones = jnp.ones_like(factors.diagonal)
+    signs = (-1.0) ** jnp.arange(ones.shape[0]).reshape((-1,) + (1,) * (ones.ndim - 1))
+    passed = jnp.asarray(True)
+    for rhs in (ones, signs * ones):
+        check = tridiagonal_solve_factored_checked(
+            factors, rhs, pivot_rtol=_PIVOT_RTOL,
+            residual_rtol=_RESIDUAL_RTOL, fallback="none",
+        ).diagnostics
+        passed = passed & check.well_conditioned & check.residual_acceptable
+    return ScalforFactors(factors, ~passed)
 
 
 def scalfor(
@@ -761,6 +767,9 @@ def scalfor(
         the solve then reuses these factors and their rebuild-time checks
         instead of eliminating and checking every call; other platforms keep
         the checked solve, which on a GPU runs as one fused Thomas kernel.
+        With factors the status reflects the rebuild-time checks of the bands
+        and whether the solution is finite; the backward residual against
+        this particular force is not recomputed.
     """
     dx = jnp.asarray(matrices.dx)
     f = jnp.asarray(force)
@@ -789,7 +798,8 @@ def scalfor(
         def factored(rhs):
             fallback = factors.fallback.reshape(factors.fallback.shape + (1,) * (rhs.ndim - dx.ndim))
             solution = tridiagonal_solve_factored(factors.factors, rhs)
-            return jnp.where(fallback, rhs, solution), jnp.all(~factors.fallback)
+            solution = jnp.where(fallback, rhs, solution)
+            return solution, jnp.all(~factors.fallback) & jnp.all(jnp.isfinite(solution))
 
         if factors is None:
             solution, safe = checked(rhs)
