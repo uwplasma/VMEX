@@ -378,6 +378,30 @@ def test_density_weights_the_kinetic_energy_on_every_node(deck, mapped):
 
 
 @needs_agni
+@pytest.mark.full  # one ns = 51 finite-beta solve and three dense eigensolves
+def test_density_rescales_an_isolated_unstable_mode():
+    """The NFP 4 QI deck's family 0 is unstable (gamma^2 ~ 2.7e-4).  gamma^2 = -min dW/K, so a uniform weight
+    of 4 on the kinetic energy K divides gamma^2 by 4 and keeps the mode; a profile keeps it unstable."""
+    inp = dataclasses.replace(VmecInput.from_file(DATA / "input.nfp4_QI_finite_beta"), ns_array=np.asarray([51]),
+                              ftol_array=np.asarray([1e-12]), niter_array=np.asarray([10000]))
+    state = vj.solve_multigrid(inp, verbose=False).state
+    runtime = prepare_runtime(inp, resolution_from_input(inp, ns=51))
+    basis = agni._basis(agni.DEFAULT_RESOLUTION["stellarator"])
+    nodes = basis.nodes_and_diffmat(4, 0)[0]
+    maps = {name: agni.make_agni_map(runtime, nodes, inp=inp, force_balance=True, density=density)
+            for name, density in (("uniform", None), ("heavy", lambda s: np.full_like(s, 4.0)),
+                                  ("profile", lambda s: 1.0 - 0.9 * s**5))}
+    top = {name: agni._top_mode(m((state, runtime)), basis, 0, False, lambda *a: None) for name, m in maps.items()}
+    gamma2 = {name: t[0] for name, t in top.items()}
+    assert gamma2["uniform"] > 1e-4
+    assert gamma2["heavy"] == pytest.approx(gamma2["uniform"] / 4.0, rel=1e-8)
+    v_uniform, v_heavy = (np.asarray(top[name][1]) for name in ("uniform", "heavy"))
+    overlap = abs(np.vdot(v_uniform, v_heavy)) / (np.linalg.norm(v_uniform) * np.linalg.norm(v_heavy))
+    assert overlap == pytest.approx(1.0, abs=1e-8)
+    assert gamma2["profile"] > 1e-4
+
+
+@needs_agni
 def test_unsupported_inputs_are_rejected(deck):
     inp, _, runtime, nodes, _ = deck
     with pytest.raises(NotImplementedError, match="APHI"):
