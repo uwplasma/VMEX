@@ -478,13 +478,14 @@ def test_a_folded_chart_is_refused_in_value_and_derivatives(deck, monkeypatch):
                                   np.asarray(jax.jit(jax.grad(total_unguarded, allow_int=True))(state).Z_sin))
 
 
-@pytest.mark.parametrize("seed", range(16))
-def test_chart_margin_bounds_mixed_off_grid_modes(seed):
+@pytest.mark.parametrize("scale", [0.08, 0.25])  # every case unfolded, every case folded
+@pytest.mark.parametrize("seed", range(8))
+def test_chart_margin_bounds_mixed_off_grid_modes(seed, scale):
     """Random lambda with mixed (m, n) harmonics, folded and not: the bound never exceeds min D on a fine grid."""
     rng = np.random.default_rng(seed)
     m = np.array([0, 1, 1, 2, 2, 3, 4], dtype=float)
     n = np.array([0, 0, 3, -2, 5, 1, -3], dtype=float)
-    c, s = (rng.normal(scale=0.08, size=(1, m.size)) / np.maximum(m, 1) for _ in range(2))
+    c, s = (rng.normal(scale=scale, size=(1, m.size)) / np.maximum(m, 1) for _ in range(2))
     margin = float(agni._chart_margin(jnp.asarray(c), jnp.asarray(s), m, n)[0])
     u, z = np.meshgrid(np.linspace(0, 2 * np.pi, 1024, endpoint=False), np.linspace(0, 2 * np.pi, 1024, endpoint=False),
                        indexing="ij")
