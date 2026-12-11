@@ -192,6 +192,27 @@ def _columns(E: Array) -> tuple[Array, Array]:
     return det, dual / det[:, None, None]
 
 
+def _bracketed_root(f: Callable[[Array], tuple[Array, Array]], target: Array, bound: Array,
+                    iterations: int) -> Array:
+    """Root of ``g(u) = u + lambda(u) - target`` with ``|lambda| <= bound``, by Newton kept inside a bracket.
+
+    ``f(u)`` returns ``(g, dg/du)``.  The root lies in ``[target - bound, target + bound]``, where ``g``
+    changes sign; each step narrows that bracket by the sign of ``g`` and takes the Newton point when it
+    falls inside, the midpoint otherwise.  Plain Newton from ``u = target`` diverges once ``|lambda_u|``
+    nears 1, which happens on the outer surfaces of finite-beta equilibria with low edge iota.
+    """
+    def step(_, carry):
+        u, lo, hi = carry
+        g, slope = f(u)
+        lo, hi = jnp.where(g > 0.0, lo, u), jnp.where(g > 0.0, u, hi)
+        newton = u - g / slope
+        inside = (slope > 0.0) & (newton > lo) & (newton < hi)
+        return jnp.where(inside, newton, 0.5 * (lo + hi)), lo, hi
+
+    lo, hi = target - bound, target + bound
+    return jax.lax.fori_loop(0, iterations, step, (target + 0.0 * bound, lo, hi))[0]
+
+
 def _minor_radius(hs: Any, quadrature: tuple[int, int, int]) -> Array:
     """Zeta-averaged enclosed cross-section area, as an effective radius ``sqrt(<A>/pi)``."""
     n_rho, n_u, n_z = quadrature
@@ -232,7 +253,7 @@ def make_agni_map(
         ``(n_rho, n_u, n_zeta)`` Gauss/trapezoid points for the cross-section
         area that defines ``a``.
     newton_iterations
-        Fixed Newton trip count of the PEST root.
+        Fixed trip count of the bracketed Newton iteration for the PEST root.
     inp
         Optional ``VmecInput`` used to check ``APHI`` explicitly; without it the
         identity map is inferred from the runtime flux profiles.
@@ -281,11 +302,12 @@ def make_agni_map(
             lam, lam_u = _jets(hs, table, u, z2, [(0, 0, 0), (0, 1, 0)])
             return u + lam[0] - sigma * v2, 1.0 + lam_u[0]
 
-        # PEST root u + lambda(rho, u, nfp*phi) = sigma*v.  Newton on frozen coefficients, then one live
-        # step from the stop-gradient iterate: its derivative is the implicit-function one.
+        # PEST root u + lambda(rho, u, nfp*phi) = sigma*v.  Bracketed Newton on frozen coefficients, then one
+        # live step from the stop-gradient iterate: its derivative is the implicit-function one.
         frozen = jax.lax.stop_gradient(lam_table)
-        u = jax.lax.stop_gradient(jax.lax.fori_loop(
-            0, int(newton_iterations), lambda _, u: u - jnp.divide(*residual(frozen, u)), sigma * v2))
+        bound = jnp.sum(jnp.abs(frozen[:, 0, 0]), axis=(0, 2))[:, None]  # |lambda| <= sum of |lambda_mn| per surface
+        u = jax.lax.stop_gradient(_bracketed_root(
+            lambda u: residual(frozen, u), sigma * v2, bound, int(newton_iterations)))
         u = u - jnp.divide(*residual(lam_table, u))
         X, E, H, lam, lam1, lam2 = _frame(hs, A, u, z2)
         sg, Einv = _columns(E)
@@ -448,9 +470,8 @@ def _top_mode(eq, basis, family: int, axisym: bool, emit):
         H[:, j:j + 32] = np.asarray(columns(jnp.arange(j, min(j + 32, r)))).T
     if not np.isfinite(H).all():
         raise FloatingPointError(
-            f"{name}: AGNI's operator has {H.size - np.count_nonzero(np.isfinite(H))} non-finite entries, so it has "
-            "no eigenvalues; the equilibrium mapped to AGNI's nodes is not finite (check the WOUT's convergence, "
-            "and that iota stays away from zero)")
+            f"{name}: AGNI's operator has {H.size - np.count_nonzero(np.isfinite(H))} non-finite entries, so it "
+            "has no eigenvalues; the equilibrium mapped to AGNI's nodes is not finite")
     lam, y = scipy.linalg.eigh(H, subset_by_index=[0, 0], overwrite_a=True, check_finite=False)
     gamma2, y = -float(lam[0]), y[:, 0]
     residual = float(np.linalg.norm(np.asarray(reduce(op["Ax"](expand(y)))) + gamma2 * y))
@@ -546,6 +567,10 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
         emit("   WARNING: this resolution is far above a laptop budget (2 minutes, 16 GB)")
     agni_map = make_agni_map(runtime, nodes, inp=inp, force_balance=True)
     eq, extras = jax.jit(lambda pair: agni_map(pair, extras=True))((state, runtime))
+    root = float(jnp.max(jnp.abs(extras["root_residual"])))
+    if not root <= 1e-9:
+        raise FloatingPointError(f"the straight-field-line angle has no root to 1e-9 on AGNI's nodes (residual "
+                                 f"{root:.1e}): lambda of this equilibrium is not invertible there")
     emit(f"   mapped to AGNI nodes, a = {float(eq.a):.4g} m ({time.perf_counter() - t0:.1f} s)")
     rows, fine = [], None
     for q in families:

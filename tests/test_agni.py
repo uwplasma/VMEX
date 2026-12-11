@@ -361,6 +361,34 @@ def test_top_mode_is_the_lowest_eigenpair_of_the_restricted_operator(deck, mappe
     assert abs(np.vdot(U @ y[:, 0], v)) == pytest.approx(1.0, rel=1e-8)  # the same unit eigenvector
 
 
+def test_bracketed_root_converges_where_plain_newton_diverges():
+    """``u + a sin(u - c) = t`` with ``a`` near 1: Newton from ``u = t`` leaves the bracket, the bracketed one does not."""
+    a, c = 0.98, 0.3
+    target = jnp.linspace(-np.pi, np.pi, 257)
+    f = lambda u: (u + a * jnp.sin(u - c) - target, 1.0 + a * jnp.cos(u - c))  # noqa: E731
+    u = agni._bracketed_root(f, target, jnp.full_like(target, a), 30)
+    assert float(jnp.max(jnp.abs(f(u)[0]))) < 1e-13
+    plain = jax.lax.fori_loop(0, 30, lambda _, u: u - jnp.divide(*f(u)), target)
+    assert not float(jnp.max(jnp.abs(f(plain)[0]))) < 1e-6  # the defect the bracket removes
+
+
+@needs_agni
+def test_pest_root_holds_at_twice_the_pressure_of_the_qa_deck(tmp_path):
+    """At twice its pressure (edge iota 0.07) plain Newton left a PEST root residual of 3e23 and a non-finite operator."""
+    inp = dataclasses.replace(VmecInput.from_file(DECK), pres_scale=2.0, ns_array=np.asarray([51]),
+                              ftol_array=np.asarray([1e-12]), niter_array=np.asarray([10000]))
+    result = vj.solve_multigrid(inp, verbose=False)
+    runtime = prepare_runtime(inp, resolution_from_input(inp, ns=51))
+    basis = agnimhd.Basis(10, 26, 24, radial="lobatto", automorphism=dict(AUTOMORPHISM, eps=0.02), mpol=5, ntor=4,
+                          restrict=True)
+    eq, extras = agni.make_agni_map(runtime, basis.nodes_and_diffmat(2, 0)[0], inp=inp, force_balance=True)(
+        (result.state, runtime), extras=True)
+    assert float(jnp.max(jnp.abs(extras["root_residual"]))) < 1e-12
+    assert float(jnp.min(eq.sqrtg)) > 0.0
+    gamma2 = agni._top_mode(eq, basis, 0, False, lambda *a: None)[0]
+    assert np.isfinite(gamma2)
+
+
 @needs_agni
 def test_top_mode_names_a_non_finite_operator(mapped):
     """A non-finite equilibrium gives an operator with no eigenvalues: a clear error, not an empty index."""
