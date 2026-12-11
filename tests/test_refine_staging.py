@@ -695,3 +695,27 @@ def test_infinite_refine_tol_skips_the_certificate(monkeypatch) -> None:
     plain = np.concatenate([np.ravel(a) for a in jax.tree.leaves(jax.grad(volume)(p0))])
     assert np.all(np.isfinite(gated))
     np.testing.assert_array_equal(gated, plain)
+
+
+@pytest.mark.parametrize("lasym", [False, True])
+def test_jacobian_reuses_the_bands_the_refinement_factored(monkeypatch, lasym) -> None:
+    """The refinement factors at ``P(z)`` and the Jacobian asks at the raw state.
+
+    The two differ by the frozen m=1 (anti)symmetric parts, which are not a
+    move of the iterate, so the Jacobian must reuse the refinement's bands.
+    """
+    inp = VmecInput.from_file(str(DATA / "input.nfp4_QH_finite_beta"))
+    inp = inp.change_resolution(mpol=3, ntor=2, ntheta=12, nzeta=8)
+    inp = dataclasses.replace(inp, lasym=lasym, ns_array=np.asarray([5]), ftol_array=np.asarray([1.0e-10]),
+                              niter_array=np.asarray([100]))
+    cfg = im.make_config(inp, ftol=1.0e-10, max_iterations=100)
+    mask = im._fixed_boundary_dof_mask(cfg)
+    rng = np.random.default_rng(0)
+    state = im.SpectralState(**{name: rng.standard_normal(mask.R_cos.shape)
+                                for name in im._STATE_FIELDS})
+    monkeypatch.setattr(im, "_refine_block_factor_core", lambda *args: ("bands",))
+    monkeypatch.setattr(im, "_probe_responses", lambda cfg, arguments: None)
+    params = im.params_from_input(inp)
+    im._block_bands(cfg, params, state, mask, im._dof_projector(cfg, mask)(state))
+    assert im._block_bands(cfg, params, state, mask) == ("bands",)
+    assert im._SOLVE_STATS[cfg]["block_bands_reused"] == 1
