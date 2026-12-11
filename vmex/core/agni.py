@@ -214,20 +214,28 @@ def _bracketed_root(f: Callable[[Array], tuple[Array, Array]], target: Array, bo
     return jax.lax.fori_loop(0, iterations, step, (target + 0.0 * bound, lo, hi))[0]
 
 
-def _pest_root(live: Callable[[Array], tuple[Array, Array]], frozen: Callable[[Array], tuple[Array, Array]],
-               target: Array, bound: Array, iterations: int) -> Array:
-    """Root of ``g = 0`` whose value is detached and whose first derivative is the implicit-function one.
+def _pest_root(g: Callable[[Array, Array], tuple[Array, Array]], table: Array, target: Array,
+               bound: Callable[[Array], Array], iterations: int) -> Array:
+    """Root ``u(table)`` of ``g(table, u) = 0`` with the implicit-function derivatives of every order.
 
-    ``live`` and ``frozen`` return ``(g, dg/du)`` with differentiable and with stop-gradient coefficients.
-    The bracketed iteration and one Newton step on ``frozen`` give ``u*``; the returned
-    ``u* - (g(u*) - sg(g(u*))) / sg(D(u*))`` equals ``u*`` and has the derivative ``-dg / D`` at ``u*``,
-    with no term proportional to the remaining residual ``g(u*)``.  Derivatives beyond the first are those
-    of ``-g / sg(D)``, not the implicit second derivatives.
+    ``g(table, u)`` returns ``(g, dg/du)`` and ``bound(table)`` the bracket half-width around ``target``.
+    The value is the bracketed iteration followed by one Newton step.  Its tangent is ``-g_table dtable / D``
+    with ``D = dg/du`` at the returned root, written in differentiable terms of ``table`` and ``u``, so
+    differentiating the tangent again gives the implicit second derivatives, and so on.
     """
-    u = jax.lax.stop_gradient(_bracketed_root(frozen, target, bound, iterations))
-    u = jax.lax.stop_gradient(u - jnp.divide(*frozen(u)))
-    g, slope = live(u)
-    return u - (g - jax.lax.stop_gradient(g)) / jax.lax.stop_gradient(slope)
+    @jax.custom_jvp
+    def solve(table):
+        u = _bracketed_root(lambda u: g(table, u), target, bound(table), iterations)
+        return u - jnp.divide(*g(table, u))
+
+    @solve.defjvp
+    def _tangent(primals, tangents):
+        (table,), (d_table,) = primals, tangents
+        u = solve(table)
+        g_t = jax.jvp(lambda t: g(t, u)[0], (table,), (d_table,))[1]
+        return u, -g_t / g(table, u)[1]
+
+    return solve(table)
 
 
 #: Smallest certified 1 + lambda_u accepted on a surface: below it the chart folds or the PEST Jacobian
@@ -348,9 +356,8 @@ def make_agni_map(
             return u + lam[0] - sigma * v2, 1.0 + lam_u[0]
 
         # PEST root u + lambda(rho, u, nfp*phi) = sigma*v, with the implicit-function derivative.
-        frozen = jax.lax.stop_gradient(lam_table)
-        bound = jnp.sum(jnp.abs(frozen[:, 0, 0]), axis=(0, 2))[:, None]  # |lambda| <= sum of |lambda_mn| per surface
-        u = _pest_root(lambda u: residual(lam_table, u), lambda u: residual(frozen, u), sigma * v2, bound,
+        u = _pest_root(residual, lam_table, sigma * v2,
+                       lambda t: jnp.sum(jnp.abs(t[:, 0, 0]), axis=(0, 2))[:, None],  # |lambda| <= sum |lambda_mn|
                        int(newton_iterations))
         chart = jnp.min(_chart_margin(A[0, 2, 0], A[1, 2, 0], hs.m, hs.n))
         X, E, H, lam, lam1, lam2 = _frame(hs, A, u, z2)
