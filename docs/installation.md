@@ -56,10 +56,11 @@ can reproduce each step yourself.
 | `vmex[stability]` | `agnimhd` (Python 3.12 or newer) | global ideal-MHD stability (`vmex --stability`) |
 | `vmex[turbulence]` | `gkx` (and the JAX that GKX requires) | gyrokinetic turbulence proxies |
 | `vmex[optimizers]` | `jaxopt`, `optax` | the JAXopt and Optax example drivers |
-| `vmex[all]` | all of the above | every example |
+| `vmex[all]` | all extras supported on the current Python | combined workflows |
 
-Existing `vmex[coils]` and `vmex[freeb]` install commands remain supported
-as compatibility aliases.
+### Upgrading to 0.18.0
+
+Run `python -m pip install --upgrade vmex` for coils and exterior fields. Pip warns that VMEX does not provide the retired `coils` and `freeb` extras when an old install command requests them.
 
 `vmex[alfven]` installs [ALFVEX](https://github.com/uwplasma/ALFVEX) (module and command `alfvex`).
 

@@ -53,7 +53,7 @@ dependencies = [
   # JAX's persistent compilation cache uses file locks across processes.
   "filelock",
   # Boozer spectra and differentiable geometry, including asymmetric fields.
-  "booz_xform_jax>=0.5.2",
+  "booz_xform_jax>=0.7.0",
   # Checked tridiagonal solves support broadcast bands and preserve pivot diagnostics.
   "solvax>=0.42.0",
   "essos>=0.25.0",
@@ -82,20 +82,14 @@ optimizers = [
 # `vmex --neoclassical` through DKX.
 neoclassical = [
   "neo-jax>=1.3.1",
-  "dkx>=2.14.0",
+  "dkx>=3.0.0",
 ]
-# Compatibility aliases for existing install commands.
-freeb = []
-coils = []
 # Gyrokinetic turbulence-proxy objectives (``vmex.core.turbulence``) and
 # ``vmex --turbulence`` via GKX (https://github.com/uwplasma/GKX), whose
 # nonlinear heat-flux window compiles once per shape with bounded adjoint
 # memory and whose dense eigen-objectives differentiate in forward mode.
 turbulence = [
-  "gkx>=2.6.0",
-  # gkx's own jax floor.
-  "jax>=0.10.1",
-  "jaxlib>=0.10.1",
+  "gkx>=2.11.0",
 ]
 # Shear-Alfven continuum and global modes (``vmex --alfven``) via ALFVEX (PyPI
 # ``alfvex``).

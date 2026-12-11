@@ -85,8 +85,7 @@ def test_release_metadata_agrees() -> None:
     assert PROJECT["urls"]["Repository"] == "https://github.com/uwplasma/VMEX"
     names = {Requirement(dep).name for dep in PROJECT["dependencies"]}
     assert {"matplotlib", "booz_xform_jax", "numpy", "packaging", "essos", "virtual-casing-jax"} <= names
-    assert EXTRAS["coils"] == EXTRAS["freeb"] == []
-    assert not {"plots", "plot", "qi", "booz"} & set(EXTRAS)
+    assert not {"plots", "plot", "qi", "booz", "coils", "freeb"} & set(EXTRAS)
 
 
 def _reference_floors(*extras: str, python: str) -> dict[str, str]:
@@ -148,7 +147,7 @@ def test_floors_are_written_once() -> None:
     nightly = WORKFLOWS["nightly.yml"]
     lane = nightly[nightly.index("if: matrix.install == 'floors'"):]
     lane = lane[:lane.index("- name:")]
-    assert "tools/dependency_floors.py coils turbulence freeb neoclassical" in lane
+    assert "tools/dependency_floors.py turbulence neoclassical" in lane
     assert not {canonicalize_name(name) for name in re.findall(r"([\w.-]+)==", lane)} & set(highest)
     printed = subprocess.run([sys.executable, str(ROOT / "tools" / "dependency_floors.py")],
                              capture_output=True, text=True, check=True).stdout.split()

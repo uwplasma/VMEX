@@ -342,12 +342,12 @@ Multigrid ladder and stepping
      - Highest helical harmonic controlled (``0`` is the uniform vertical field
        only; at most ``NTOR``).  Experimental.
    * - ``PRE_NITER``
-     - —
+     - N/A
      - rejected when active with 2-D GMRES
      - VMEC2000's post-activation iteration-budget change is not
        implemented.
    * - ``MAX_MAIN_ITERATIONS``
-     - —
+     - N/A
      - rejected above 1
      - Use an explicit hot restart instead of extra ``NITER`` blocks.
    * - ``LGIVEUP`` / ``FGIVEUP``
@@ -356,7 +356,7 @@ Multigrid ladder and stepping
      - The ladder ends after a stage that leaves a residual above
        ``FGIVEUP * FTOL``, as in ``runvmec.f``.
    * - ``OMP_NUM_THREADS``
-     - —
+     - N/A
      - accepted no-op
      - JAX/XLA owns threading; see :doc:`/explanation/architecture`.
 
@@ -472,7 +472,7 @@ Axis and boundary
      - implemented
      - Asymmetric axis partners (``LASYM = T``).
    * - obsolete ``RAXIS`` / ``ZAXIS``
-     - —
+     - N/A
      - implemented
      - Nonzero entries override the modern names, as in
        ``read_indata_namelist``.
@@ -522,7 +522,7 @@ Free boundary
        runs fixed boundary.  ``'DIRECT_COILS'`` tabulates an
        ESSOS coil field into an in-memory mgrid (with ``vmex --coils``).
    * - ``EXTCUR``
-     - —
+     - N/A
      - implemented
      - External coil-group currents [A].  Missing entries are zero, as in
        VMEC2000; a nonzero entry beyond the mgrid's coil groups stops the run

@@ -173,7 +173,7 @@ def objective(x):
     history.append(dict(cost=cost, **terms))
     print(f"[{len(history):3d}] cost {cost:.4e}  lost {100 * terms['loss']:5.1f} %  "
           f"weighted {terms['weighted_loss']:.4f}  aspect {terms['aspect']:.3f}  "
-          f"min|iota| {terms['min_iota']:.3f}  ({time.perf_counter() - start:.1f} s)", flush=True)
+          f"min|iota| {terms['min_iota']:.3f}  ({time.perf_counter() - start:.1f} s)")
     return cost
 
 
