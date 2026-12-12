@@ -179,8 +179,23 @@ def _indexed_m0(deck: str) -> str:
     z_sec = " ".join(zvals.get(n, "0.0") for n in range(lo, hi + 1))
     deck = re.sub(r" *RBC\( *-?\d+, *0\) *= *[0-9.eE+-]+,?\n", "", deck)
     deck = re.sub(r" *ZBS\( *-?\d+, *0\) *= *[0-9.eE+-]+,?\n", "", deck)
-    return deck.replace(
-        "/", f"  RBC({lo}:{hi},0) = {r_sec}\n  ZBS({lo}:{hi},0) = {z_sec}\n/", 1)
+    # Insert before &INDATA's terminator, the first line holding only "/" (a "/" in a comment is not one).
+    deck, count = re.subn(r"^[ \t]*/[ \t]*$", f"  RBC({lo}:{hi},0) = {r_sec}\n  ZBS({lo}:{hi},0) = {z_sec}\n/",
+                          deck, count=1, flags=re.MULTILINE)
+    assert count == 1, "no namelist terminator line"
+    return deck
+
+
+def test_indexed_m0_keeps_the_nfp2_qi_deck():
+    """The m = 0 rewrite keeps every other INDATA value and the trailing BOOZ_XFORM_JAX group (no solve)."""
+    text = (ROOT / "examples" / "data" / "input.nfp2_QI").read_text()
+    rewritten = _indexed_m0(text)
+    base, got = VmecInput.from_indata_text(text), VmecInput.from_indata_text(rewritten)
+    assert (got.nfp, got.mpol, got.ntor, float(got.delt)) == (base.nfp, base.mpol, base.ntor, float(base.delt)) == (2, 6, 6, 0.9)
+    np.testing.assert_array_equal(got.rbc, base.rbc)
+    np.testing.assert_array_equal(got.zbs, base.zbs)
+    assert re.search(r"^ *RBC\(-?\d+:\d+,0\)", rewritten, re.MULTILINE)
+    assert re.search(r"^&BOOZ_XFORM_JAX\b.*^/", rewritten, re.MULTILINE | re.DOTALL)
 
 
 def _tricubic(inp: VmecInput, outdir: Path) -> MgridField:
