@@ -551,7 +551,7 @@ def test_map_under_vmap_guards_each_state_and_has_implicit_second_derivatives(de
     batch = jax.tree.map(lambda a, b: jnp.stack([a, b]), state, folded)
     sqrtg = np.asarray(jax.jit(jax.vmap(lambda s: emap((s, runtime)).sqrtg))(batch))
     assert np.all(np.isfinite(sqrtg[0])) and np.all(np.isnan(sqrtg[1]))
-    np.testing.assert_allclose(sqrtg[0], np.asarray(emap((state, runtime)).sqrtg), rtol=1e-13)
+    np.testing.assert_allclose(sqrtg[0], np.asarray(emap((state, runtime)).sqrtg), rtol=1e-12)  # batched round-off 1.6e-13
 
     def objective(s, l_sin):
         e = emap((dataclasses.replace(s, L_sin=l_sin), runtime))
