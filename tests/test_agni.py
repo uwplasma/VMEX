@@ -560,7 +560,10 @@ def test_map_under_vmap_guards_each_state_and_has_implicit_second_derivatives(de
     gradient = jax.grad(objective, argnums=1)
     batched = np.asarray(jax.jit(jax.vmap(gradient))(batch, batch.L_sin))
     assert np.all(np.isfinite(batched[0])) and np.abs(batched[0]).max() > 0.0
-    assert np.all(np.isnan(batched[1]))
+    # Folded: every coefficient that enters the map gets NaN; those that cannot (structural zeros of the
+    # tangent, e.g. the m = 0 column of L_sin) stay exactly 0, as they are in the valid gradient.
+    assert np.isnan(batched[1]).any() and np.all(np.isnan(batched[1]) | (batched[1] == 0.0))
+    np.testing.assert_array_equal(batched[1] == 0.0, batched[0] == 0.0)
     direction = state.L_sin
     hvp = np.asarray(jax.jit(lambda ls: jax.jvp(lambda x: gradient(state, x), (ls,), (direction,))[1])(state.L_sin))
     h = 1e-5
