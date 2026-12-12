@@ -90,6 +90,8 @@ vmex wout_my_case.nc --coils --coils-count 3 --coils-order 6 --coils-max-evaluat
 `*_coils.png` shows the signed normal field error, optimization history, coil limits and top view.
 `*_coils_3d.png` pairs the coil assembly with an unobstructed view of the plasma. The two JSON files
 contain the reusable coils and the numerical checks. Inspect the clearances before using a fit.
+Open `*_coils_boundary.vts` in ParaView to see the field on the plasma boundary.
+Open `*_coils.vtu` to see the coils, their currents and the field from the other coils.
 [Coil settings and validation](https://vmex.readthedocs.io/en/latest/howto/optimize-coils.html)
 
 ### Equilibrium settings

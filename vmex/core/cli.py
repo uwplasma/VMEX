@@ -473,7 +473,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Without a path: optimize coils for the equilibrium (ESSOS; wout_*.nc, or an "
             "input file after solving it), scaled with the boundary's major radius R: print the "
             "|B.n|/|B| and distance checks and write *_coils.json, *_coils_summary.json, "
-            "*_coils.png and *_coils_3d.png. With --scale the equilibrium is scaled to ARIES-CS size "
+            "*_coils.png, *_coils_3d.png, *_coils_boundary.vts and *_coils.vtu. "
+            "With --scale the equilibrium is scaled to ARIES-CS size "
             "first. With a path: an ESSOS coils file (.json or .npz with dofs_curves, dofs_currents, "
             "n_segments, nfp, stellsym) supplying the external field of an "
             "LFREEB = T deck: tabulated via ESSOS into an in-memory mgrid "
@@ -1387,10 +1388,14 @@ def _run_coils(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> Non
         )
     label = wout_path.stem.removeprefix("wout_")
     outdir.mkdir(parents=True, exist_ok=True)
-    coils_path, summary_path = result.save(outdir / label)
+    stem = outdir / label
+    coils_path, summary_path = result.save(stem)
+    boundary_vtk, coils_vtk = result.save_vtk(stem)
     if not quiet:
         emit(f"   Saved coils: {coils_path}")
         emit(f"   Saved summary: {summary_path}")
+        emit(f"   Saved boundary VTK: {boundary_vtk}")
+        emit(f"   Saved coils VTK: {coils_vtk}")
     figures = _run_with_progress(
         lambda: plot_coils(result, outdir, name=label),
         action=" Rendering coil figures", complete=" Coil figures rendered", progress=not quiet, report_interval=5.0,
