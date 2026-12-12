@@ -560,8 +560,10 @@ def test_map_under_vmap_guards_each_state_and_has_implicit_second_derivatives(de
     gradient = jax.grad(objective, argnums=1)
     batched = np.asarray(jax.jit(jax.vmap(gradient))(batch, batch.L_sin))
     assert np.all(np.isfinite(batched[0])) and np.abs(batched[0]).max() > 0.0
-    # Folded: every coefficient that enters the map gets NaN; those that cannot (structural zeros of the
-    # tangent, e.g. the m = 0 column of L_sin) stay exactly 0, as they are in the valid gradient.
+    # Folded: the coefficients that enter this map get NaN, and those that do not stay exactly 0, at the
+    # same places as in the valid gradient.  This holds for this fixture only: a zero in a valid gradient can
+    # also be a cancellation, and m = 0 sine modes with n != 0 can contribute in general.  Whether a map was
+    # refused is decided by extras["valid"], not by the NaN pattern of a gradient.
     assert np.isnan(batched[1]).any() and np.all(np.isnan(batched[1]) | (batched[1] == 0.0))
     np.testing.assert_array_equal(batched[1] == 0.0, batched[0] == 0.0)
     direction = state.L_sin
