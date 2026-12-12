@@ -2768,6 +2768,20 @@ def _adjoint_acceptance(cfg: ImplicitConfig, b_norm, rtol=None):
     return _ADJOINT_RESIDUAL_SLACK * tol * b_norm
 
 
+def _finite_verdict(passed, residual_norm, tolerance, solution):
+    """``passed`` only when the residual, the tolerance and every entry of ``solution`` are finite.
+
+    The tolerances scale with ``||rhs||`` and, for the block solves, with
+    ``|mu|`` (:func:`_residual_roundoff`), so an overflow makes them infinite:
+    an infinite residual (``inf <= inf``) or any finite one would otherwise
+    pass.  For finite values the verdict is ``passed`` unchanged.
+    """
+    finite = jnp.isfinite(residual_norm) & jnp.isfinite(tolerance)
+    for leaf in jax.tree.leaves(solution):
+        finite = finite & jnp.all(jnp.isfinite(leaf))
+    return jnp.logical_and(passed, finite)
+
+
 def _raise_adjoint_unconverged(cfg: ImplicitConfig, *, iterations: int,
                                residual_norm: float, tolerance: float,
                                method: str | None = None):
@@ -2804,9 +2818,9 @@ def _linear_response_report(sol, rhs, cfg: ImplicitConfig, rtol=None):
         residual_norm=sol.residual_norm,
         tolerance=tolerance,
         iterations=sol.iterations,
-        converged=jnp.logical_or(
-            sol.converged, sol.residual_norm <= tolerance
-        ),
+        converged=_finite_verdict(
+            jnp.logical_or(sol.converged, sol.residual_norm <= tolerance),
+            sol.residual_norm, tolerance, sol.x),
     )
 
 
@@ -2823,7 +2837,8 @@ def _checked_adjoint_x(sol, b_flat, cfg: ImplicitConfig):
     """
     b_norm = jnp.linalg.norm(b_flat)
     accept = _adjoint_acceptance(cfg, b_norm)
-    ok = jnp.logical_or(sol.converged, sol.residual_norm <= accept)
+    ok = _finite_verdict(jnp.logical_or(sol.converged, sol.residual_norm <= accept),
+                         sol.residual_norm, accept, sol.x)
     if not any(isinstance(v, jax.core.Tracer)
                for v in (ok, sol.x, sol.residual_norm, sol.iterations)):
         if not bool(np.asarray(ok)):
@@ -3618,7 +3633,7 @@ def _adjoint_block_core(params: ImplicitParams, z_star: SpectralState,
     _, pullback = jax.vjp(lambda z: raw(z, params), z_star)
     mu, residual_norm, tolerance = _block_adjoint(
         system, lambda value: pullback(value)[0], b, cfg, tol)
-    ok = residual_norm <= tolerance
+    ok = _finite_verdict(residual_norm <= tolerance, residual_norm, tolerance, mu)
     mu = jax.tree.map(lambda value: jnp.where(ok, value, jnp.nan), mu)
     return mu, _AdjointStats(residual_norm=residual_norm,
                              iterations=jnp.zeros((), jnp.int32),
@@ -3669,7 +3684,8 @@ def _adjoint_gcrot_core(params: ImplicitParams, z_star: SpectralState,
         max_restarts=cfg.adjoint_maxiter,
     )
     tolerance = _adjoint_acceptance(cfg, jnp.linalg.norm(b_flat), tol)
-    ok = jnp.logical_or(sol.converged, sol.residual_norm <= tolerance)
+    ok = _finite_verdict(jnp.logical_or(sol.converged, sol.residual_norm <= tolerance),
+                         sol.residual_norm, tolerance, sol.x)
     x = jnp.where(ok, sol.x, jnp.full_like(sol.x, jnp.nan))
     return unravel(x), _AdjointStats(
         residual_norm=sol.residual_norm, iterations=sol.iterations,
@@ -3915,7 +3931,7 @@ def _block_state_pullback(
         mu, residual_norm, tolerance = _block_adjoint(
             system, lambda value: vjp_z(value)[0], P(gbar), cfg,
             cfg.adjoint_tol if tol is None else tol)
-        converged = residual_norm <= tolerance
+        converged = _finite_verdict(residual_norm <= tolerance, residual_norm, tolerance, mu)
         mu = jax.tree.map(
             lambda value: jnp.where(converged, value, jnp.nan), mu)
         gradient = jax.tree.map(
