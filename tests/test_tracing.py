@@ -615,25 +615,27 @@ def test_vmex_fields_trace_on_several_cpu_devices(tmp_path):
 
 
 def test_flux_coordinate_field_is_a_pytree_of_its_arrays():
-    """The adapter's leaves are its arrays; flags, sizes and absent tables stay static, and a filtered copy
-    (arrays replaced by None, as ``eqx.partition`` makes) recombines to the same field."""
+    """The adapter's leaves are its arrays; flags, sizes and absent tables stay static. A flatten and unflatten,
+    and a filtered copy (arrays replaced by None, as ``eqx.partition`` makes) recombined, keep its structure and
+    give the same field and Cartesian points."""
     import jax
     import jax.numpy as jnp
-    from vmex.core.extender import _VmecFluxCoordinateField
+    from vmex import VmecInput
+    from vmex import optimize as opt
 
     eqx = pytest.importorskip("equinox")
-    spectra = dict(nfp=2, ns=3, lasym=False, rmns=None, xm=jnp.arange(3.0), rmnc=jnp.ones((3, 3)))
-    field = _VmecFluxCoordinateField(spectra)
+    inp = dataclasses.replace(VmecInput.from_file(SOLOVEV_DECK), ns_array=np.asarray([11]),
+                              ftol_array=np.asarray([1e-10]), niter_array=np.asarray([2000]))
+    field = opt.solve_equilibrium(inp, verbose=False).field_in_flux_coordinates()
+    assert field.spectra["rmns"] is None and "rmns" not in field.keys
     leaves, tree = jax.tree_util.tree_flatten(field)
-    assert field.keys == ("xm", "rmnc") and len(leaves) == 2
-    rebuilt = jax.tree_util.tree_unflatten(tree, leaves)
-    assert rebuilt.spectra.keys() == spectra.keys() and rebuilt.keys == field.keys
-    assert (rebuilt.spectra["nfp"], rebuilt.spectra["lasym"], rebuilt.spectra["rmns"]) == (2, False, None)
     arrays, static = eqx.partition(field, eqx.is_array)
-    assert static.keys == field.keys and static.spectra["xm"] is None
-    combined = eqx.combine(arrays, static)
-    np.testing.assert_array_equal(combined.spectra["rmnc"], spectra["rmnc"])
-    assert jax.tree_util.tree_structure(combined) == tree
+    assert static.keys == field.keys
+    point = jnp.asarray([0.5, 0.3, 0.2])
+    for copy in (jax.tree_util.tree_unflatten(tree, leaves), eqx.combine(arrays, static)):
+        assert jax.tree_util.tree_structure(copy) == tree
+        np.testing.assert_array_equal(copy.B_contravariant(point), field.B_contravariant(point))
+        np.testing.assert_array_equal(copy.to_xyz(point), field.to_xyz(point))
 
 
 def test_absB_takes_one_point_or_a_batch():
