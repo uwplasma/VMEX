@@ -3,7 +3,7 @@
   "bundles": [
     {
       "name": "reference-nc",
-      "url": "https://github.com/uwplasma/VMEX/releases/download/assets-20260812-nc/vmex_assets_reference_nc.tar.gz",
+      "url": "https://github.com/uwplasma/VMEX/releases/download/fixtures-v1/vmex_assets_reference_nc.tar.gz",
       "sha256": "68d6237846ab07be9af703be9b081413c444fa283ea733be2dc497dcbd0da46d",
       "size_bytes": 35846671,
       "source": "VMEX reference NetCDF and mgrid release assets",
@@ -45,7 +45,7 @@
     },
     {
       "name": "wout-fixtures",
-      "url": "https://github.com/uwplasma/VMEX/releases/download/assets-20260812-wout-fixtures/vmex_assets_wout_fixtures.tar.gz",
+      "url": "https://github.com/uwplasma/VMEX/releases/download/fixtures-v1/vmex_assets_wout_fixtures.tar.gz",
       "sha256": "27a0ef9fc5eaf11b2ea02623dc9918799ab1258886e865c1e0ca98af057c1adc",
       "size_bytes": 5051094,
       "source": "VMEX generated and reference WOUT fixtures for the documentation galleries",
@@ -60,7 +60,7 @@
     },
     {
       "name": "golden-v1",
-      "url": "https://github.com/uwplasma/VMEX/releases/download/golden-v1/vmec-jax-golden-v1.tar.gz",
+      "url": "https://github.com/uwplasma/VMEX/releases/download/fixtures-v1/vmec-jax-golden-v1.tar.gz",
       "sha256": "85b1de372066d1dd0c57b1a9ffb569ccc1276bb67dec81e7bf15a5a943ca05d7",
       "size_bytes": 2167603,
       "source": "VMEC2000 STELLOPT 9.0 outputs for nine public VMEX decks",
@@ -74,7 +74,7 @@
     },
     {
       "name": "ncsx-mgrid",
-      "url": "https://github.com/uwplasma/VMEX/releases/download/assets-20260823-ncsx/vmex_assets_ncsx_mgrid.tar.gz",
+      "url": "https://github.com/uwplasma/VMEX/releases/download/fixtures-v1/vmex_assets_ncsx_mgrid.tar.gz",
       "sha256": "bbfa34415953d0263c1ec87d928d6369bb598b16b47f56567e9e1dea9044c40f",
       "size_bytes": 2999834,
       "source": "MAKEGRID (STELLOPT v6.5.0-42-g9177f58) on public BENCHMARKS coils.NCSX (c09r00)",
