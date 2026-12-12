@@ -485,6 +485,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="With --coils: coils per half field period (default: 4).")
     p.add_argument("--coils-order", type=int, default=None,
                    help="With --coils: Fourier order of each coil coordinate (default: 5).")
+    p.add_argument("--coils-initial-radius", type=float, default=None, metavar="RADIUS",
+                   help="With --coils: starting circle radius [m] (default: R / 2, enlarged to clear the boundary).")
     p.add_argument("--coils-max-evaluations", type=int, default=None, metavar="N",
                    help="With --coils: L-BFGS-B evaluations of the objective and its gradient (default: 500, "
                         "about 450 iterations; cost is linear in it).")
@@ -1336,6 +1338,7 @@ def _run_coils(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> Non
     """Coil optimization driver for ``--coils`` (requires ESSOS)."""
     from .coils import COILS_PER_HALF_PERIOD, MAXEVAL, ORDER, optimize_coils
     from .plotting import plot_coils
+    from .problem import _run_with_progress
 
     count = COILS_PER_HALF_PERIOD if args.coils_count is None else args.coils_count
     order = ORDER if args.coils_order is None else args.coils_order
@@ -1343,17 +1346,14 @@ def _run_coils(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> Non
     if not quiet:
         emit(
             f" Optimizing {count} coils per half period of order {order} for {wout_path.name} "
-            f"(L-BFGS-B, up to {max_evaluations} evaluations; thresholds scale with the boundary's major radius R)"
-        )
-        emit(
-            "   Change with --coils-count N, --coils-order K, --coils-max-evaluations N, --coils-max-length L, "
-            "--coils-max-curvature K, --coils-min-distance D, --coils-min-surface-distance D"
+            f"(L-BFGS-B, evaluation budget {max_evaluations})"
         )
     try:
         result = optimize_coils(
             wout_path, coils_per_half_period=count, order=order, max_evaluations=max_evaluations,
             max_length=args.coils_max_length, max_curvature=args.coils_max_curvature,
             min_coil_distance=args.coils_min_distance, min_surface_distance=args.coils_min_surface_distance,
+            initial_radius=args.coils_initial_radius, progress=None if quiet else sys.stdout,
         )
     except ImportError as exc:
         raise VmecInputError("MISSING OR OUTDATED DEPENDENCY", hint=str(exc)) from exc
@@ -1366,10 +1366,8 @@ def _run_coils(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> Non
         lengths, curvatures = s["lengths_m"], s["max_curvatures_per_m"]
         emit(
             f" Optimization took {s['total_wall_time_s']:.2f} s (optimization {s['optimize_time_s']:.2f} s, JAX compile "
-            f"{s['compile_time_s']:.2f} s included): {s['iterations']} iterations, {s['evaluations']} evaluations, "
-            f"{s['platform']}; objective {s['loss_initial']:.3g} -> {s['loss_final']:.3g}"
+            f"{s['compile_time_s']:.2f} s included) on {s['platform']}."
         )
-        emit(f" Boundary major radius R = {s['settings']['major_radius_m']:.4g} m")
         emit(f" |B.n|/|B| on the boundary: mean {s['mean_abs_B_dot_n_over_B']:.3g}, max {s['max_abs_B_dot_n_over_B']:.3g}")
         emit(
             f" Coil length: {min(lengths):.4g} to {max(lengths):.4g} m (limit {s['settings']['max_length_m']:.4g}); "
@@ -1380,6 +1378,8 @@ def _run_coils(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> Non
             f"min coil-boundary distance: {s['min_coil_boundary_distance_m']:.4g} m "
             f"(limit {s['settings']['min_surface_distance_m']:.4g}); linking number {s['linking_number']}"
         )
+        emit(f" Coil penetration check: {s['coils_with_samples_inside_boundary']} of {s['coils']} coils "
+             "have sampled points inside the plasma boundary.")
         emit(
             f" On-axis |B|: {s['coil_on_axis_B_T']:.5g} T from the coils against {s['on_axis_B_T']:.5g} T in the wout "
             f"(direction cosine {s['on_axis_B_direction_cosine']:.4f}), from currents of up to "
@@ -1387,10 +1387,16 @@ def _run_coils(wout_path: Path, args, outdir: Path, *, emit, quiet: bool) -> Non
         )
     label = wout_path.stem.removeprefix("wout_")
     outdir.mkdir(parents=True, exist_ok=True)
-    written = dict(zip(("coils", "summary"), result.save(outdir / label)))
-    written.update(plot_coils(result, outdir, name=label))
-    for key, path in written.items():
-        if not quiet:
+    coils_path, summary_path = result.save(outdir / label)
+    if not quiet:
+        emit(f"   Saved coils: {coils_path}")
+        emit(f"   Saved summary: {summary_path}")
+    figures = _run_with_progress(
+        lambda: plot_coils(result, outdir, name=label),
+        action=" Rendering coil figures", complete=" Coil figures rendered", progress=not quiet, report_interval=5.0,
+    )
+    if not quiet:
+        for key, path in figures.items():
             emit(f"   Saved {key}: {path}")
 
 
@@ -1775,8 +1781,8 @@ def _dispatch(args, parser: argparse.ArgumentParser, *, emit) -> int:
     return _solve_input_file(args, input_path, outdir, emit=emit)
 
 
-_COIL_OPTIONS = ("coils_count", "coils_order", "coils_max_evaluations", "coils_max_length", "coils_max_curvature",
-                 "coils_min_distance", "coils_min_surface_distance")
+_COIL_OPTIONS = ("coils_count", "coils_order", "coils_initial_radius", "coils_max_evaluations", "coils_max_length",
+                 "coils_max_curvature", "coils_min_distance", "coils_min_surface_distance")
 
 
 def _normalize_coils(args, parser: argparse.ArgumentParser) -> None:

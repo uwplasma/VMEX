@@ -7,8 +7,9 @@ import importlib.util
 import io
 import json
 import re
+import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pytest
@@ -20,7 +21,7 @@ jax.config.update("jax_enable_x64", True)
 
 from vmex import _compat
 from vmex.core import cli
-from vmex.core.coils import default_targets
+from vmex.core.coils import _coils_with_samples_inside_boundary, _seed_geometry, default_targets
 from vmex.core.errors import INPUT_ERROR_FLAG
 
 needs_essos = pytest.mark.skipif(importlib.util.find_spec("essos") is None, reason="requires ESSOS")
@@ -70,14 +71,16 @@ def test_coil_options_default_to_none_so_the_scaled_defaults_apply():
     assert all(getattr(args, name) is None for name in cli._COIL_OPTIONS)
     args = _parse("wout_x.nc", "--coils", "--coils-count", "3", "--coils-order", "4", "--coils-max-evaluations", "50",
                   "--coils-max-length", "9", "--coils-max-curvature", "2", "--coils-min-distance", "0.2",
-                  "--coils-min-surface-distance", "0.4")
+                  "--coils-min-surface-distance", "0.4", "--coils-initial-radius", "0.8")
     assert (args.coils_count, args.coils_order, args.coils_max_evaluations) == (3, 4, 50)
     assert (args.coils_max_length, args.coils_max_curvature) == (9.0, 2.0)
     assert (args.coils_min_distance, args.coils_min_surface_distance) == (0.2, 0.4)
+    assert args.coils_initial_radius == 0.8
 
 
 @pytest.mark.parametrize("argv", [
     ("wout_x.nc", "--coils-count", "3"),
+    ("input.case", "--coils", "coils.json", "--coils-initial-radius", "0.8"),
     ("wout_x.nc", "--coils", "coils.json", "--coils-order", "3"),
     ("wout_x.nc", "--coils", "coils.json"),
 ])
@@ -118,6 +121,41 @@ def test_defaults_scale_with_the_major_radius_of_the_boundary():
         default_targets(SimpleNamespace(rmnc=np.zeros((2, 2))))
 
 
+@pytest.mark.parametrize("name, expected_ratio", [
+    ("LandremanPaul2021_QA_lowres", 0.5),
+    ("LandremanPaul2021_QH_reactorScale_lowres", 0.5),
+    ("nfp2_QI", 0.6541),
+])
+def test_initial_circles_clear_the_bundled_boundary_sections(name, expected_ratio):
+    from vmex.core.input import VmecInput
+
+    deck = VmecInput.from_file(DATA_DIR / f"input.{name}")
+    n, m = np.meshgrid(np.arange(-deck.ntor, deck.ntor + 1), np.arange(deck.rbc.shape[1]), indexing="ij")
+    boundary = SimpleNamespace(nfp=deck.nfp, xm=m.ravel(), xn=n.ravel() * deck.nfp,
+                               rmnc=deck.rbc.reshape(1, -1), zmns=deck.zbs.reshape(1, -1))
+    R = deck.rbc[deck.ntor, 0]
+    radius, gap, separation = _seed_geometry(boundary, 4, R, None)
+    assert radius / R == pytest.approx(expected_ratio, abs=5e-4)
+    assert gap > 0
+    assert separation == pytest.approx(2 * (R - radius) * np.sin(np.pi / (8 * deck.nfp)))
+    radius, gap, _ = _seed_geometry(boundary, 4, R, 0.3 * R)
+    assert radius == 0.3 * R
+    for invalid in (R, 1.1 * R):
+        with pytest.raises(ValueError, match="smaller than the major radius"):
+            _seed_geometry(boundary, 4, R, invalid)
+    assert gap < 0
+
+
+def test_penetration_checks_sample_azimuths_and_counts_coils():
+    boundary = SimpleNamespace(xm=np.array([0, 1, 0]), xn=np.array([0, 0, 2]),
+                               rmnc=np.array([[2.0, 0.3, 0.2]]), zmns=np.array([[0.0, 0.3, 0.0]]))
+    # R=2.35 lies inside the outward-shifted section at phi=0, but outside at phi=pi/2.
+    gamma = np.array([[[2.35, 0.0, 0.0], [2.35, 0.0, 0.1]],
+                      [[0.0, 2.35, 0.0], [0.0, 2.35, 0.1]]])
+    assert _coils_with_samples_inside_boundary(gamma, boundary) == 1
+    assert _coils_with_samples_inside_boundary(gamma[1:], boundary) == 0
+
+
 @needs_essos
 def test_defaults_from_a_small_wout(qa_wout):
     from vmex.core.wout import read_wout
@@ -148,6 +186,66 @@ def test_nonpositive_counts_are_rejected_before_any_work():
     for kwargs in ({"coils_per_half_period": 0}, {"order": 0}, {"max_evaluations": 0}):
         with pytest.raises(ValueError, match="must be positive"):
             optimize_coils("wout_missing.nc", **kwargs)
+    for radius in (0, -1, np.nan, np.inf):
+        with pytest.raises(ValueError, match="initial_radius must be positive and finite"):
+            optimize_coils("wout_missing.nc", initial_radius=radius)
+
+
+@pytest.mark.parametrize("success", [None, False, True])
+def test_coil_progress_reports_settings_and_the_available_solver_status(monkeypatch, capsys, success):
+    from vmex.core import coils, tracing
+
+    wout = SimpleNamespace(rmnc=np.array([[2.0]]), zmns=np.array([[0.0]]), xm=np.array([0]), xn=np.array([0]),
+                           lasym=False, nfp=3)
+    result = {"history": [[0.4, 0, 0, 0, 0], [0.2, 0, 0, 0, 0]], "evaluations": 4}
+    if success is not None:
+        result.update(success=success, message="requested tolerance reached" if success else "evaluation limit reached")
+
+    def legacy_optimizer(vmec, **settings):
+        assert settings["max_curvature_per_m"] == 7
+        assert settings["min_surface_distance_m"] == 0.6
+        return object(), result
+
+    def optimizer(vmec, *, progress=None, **settings):
+        if progress is not None:
+            progress(0, 1, 0.4)
+            progress(1, 4, 0.2)
+        return legacy_optimizer(vmec, **settings)
+
+    essos = ModuleType("essos")
+    objective_functions = ModuleType("essos.objective_functions")
+    objective_functions.optimize_coils_for_wout = legacy_optimizer if success is None else optimizer
+    essos.objective_functions = objective_functions
+    monkeypatch.setitem(sys.modules, "essos", essos)
+    monkeypatch.setitem(sys.modules, "essos.objective_functions", objective_functions)
+    monkeypatch.setattr(coils, "require_optional", lambda *args: None)
+    monkeypatch.setattr(coils, "_one_host_device", lambda: None)
+    monkeypatch.setattr(coils, "version", lambda name: "test")
+    monkeypatch.setattr(coils, "_orient", lambda field, vmec: field)
+    monkeypatch.setattr(coils, "coil_report", lambda field, vmec: ({}, np.zeros((1, 1)), object()))
+    monkeypatch.setattr(tracing, "_COMPILE_S", [0.0, 1.0])
+    monkeypatch.setattr(tracing, "essos_vmec_field", lambda wout: object())
+    monkeypatch.setattr(jax, "devices", lambda: [SimpleNamespace(platform="test")])
+
+    assert coils.optimize_coils(wout, max_curvature=7).summary["optimizer_success"] is success
+    assert capsys.readouterr().out == ""
+    progress = io.StringIO()
+    fit = coils.optimize_coils(wout, max_curvature=7, progress=progress)
+    output = progress.getvalue()
+    assert "Boundary major radius 2 m, initial coil radius 1 m, 3 field periods" in output
+    assert "7 1/m" in output and "0.6 m" in output
+    assert output.index("Targets") < output.index("Preparing the equilibrium field") < output.index("Running L-BFGS-B")
+    assert output.index("Iterations 1, evaluations 4") < output.index("Computing final coil quality")
+    if success is None:
+        assert "termination reason unavailable from ESSOS" in output
+        assert "L-BFGS-B iteration 0" not in output
+    else:
+        assert "iteration 0, evaluations 1, objective 0.4" in output
+        assert "iteration 1, evaluations 4, objective 0.2" in output
+        assert result["message"] in output
+        assert ("L-BFGS-B converged" if success else "L-BFGS-B stopped without convergence") in output
+    assert fit.summary["optimizer_success"] is success
+    assert fit.summary["optimizer_message"] == result.get("message")
 
 
 @needs_essos
@@ -179,11 +277,11 @@ def test_thresholds_override_the_scaled_defaults(qa_wout):
     from vmex.core.coils import optimize_coils
 
     result = optimize_coils(qa_wout, coils_per_half_period=1, order=1, max_evaluations=2, max_length=7.0, max_curvature=4.0,
-                            min_coil_distance=0.05, min_surface_distance=0.2)
+                            min_coil_distance=0.05, min_surface_distance=0.2, initial_radius=0.45)
     s = result.summary["settings"]
     assert (s["max_length_m"], s["max_curvature_per_m"]) == (7.0, 4.0)
     assert (s["min_coil_distance_m"], s["min_surface_distance_m"]) == (0.05, 0.2)
-    assert s["minor_radius_m"] == pytest.approx(0.5 * s["major_radius_m"])
+    assert s["minor_radius_m"] == 0.45
 
     # the currents carry the field direction of the wout whatever the sign the optimization ended with
     from essos.coils import Coils
@@ -248,8 +346,10 @@ def test_cli_coils_writes_loadable_coils_summary_and_figures(qa_wout, tmp_path):
                        "--coils-order", "2", "--coils-max-evaluations", "3"])
     stdout = buffer.getvalue()
     assert rc == 0, stdout
-    for line in ("Optimizing 2 coils per half period of order 2", "|B.n|/|B| on the boundary: mean",
-                 "Min coil-coil distance:", "linking number 0", "On-axis |B|:", "Saved coils:"):
+    for line in ("Optimizing 2 coils per half period of order 2", "evaluation budget 3", "Targets",
+                 "Running L-BFGS-B", "Computing final coil quality", "|B.n|/|B| on the boundary: mean",
+                 "Min coil-coil distance:", "linking number 0", "Coil penetration check:", "On-axis |B|:", "Saved coils:",
+                 "Saved summary:", "Rendering coil figures"):
         assert line in stdout, line
     for suffix in ("coils.json", "coils_summary.json", "coils.png", "coils_3d.png"):
         assert (tmp_path / f"qa_{suffix}").exists(), suffix
@@ -260,6 +360,7 @@ def test_cli_coils_writes_loadable_coils_summary_and_figures(qa_wout, tmp_path):
     assert summary["settings"]["min_surface_distance_m"] == pytest.approx(0.3 * summary["settings"]["major_radius_m"])
     assert summary["evaluations"] <= 4 and summary["loss_final"] < summary["loss_initial"]
     assert summary["linking_number"] == 0 and summary["min_coil_coil_distance_m"] > 0
+    assert 0 <= summary["coils_with_samples_inside_boundary"] <= summary["coils"]
     assert summary["on_axis_B_direction_cosine"] > 0  # the currents carry the field direction of the wout
     assert summary["coil_on_axis_B_T"] == pytest.approx(summary["on_axis_B_T"], rel=0.5)
     assert len(summary["lengths_m"]) == len(summary["currents_A"]) == 2
@@ -283,5 +384,6 @@ def test_default_run_reaches_a_small_normal_field_within_the_limits(qa_wout, tmp
     assert s["min_coil_coil_distance_m"] > 0.9 * t["min_coil_distance_m"]
     assert s["min_coil_boundary_distance_m"] > 0.9 * t["min_surface_distance_m"]
     assert s["linking_number"] == 0
+    assert s["coils_with_samples_inside_boundary"] == 0
     assert s["coil_on_axis_B_T"] == pytest.approx(s["on_axis_B_T"], rel=0.02)
     assert s["on_axis_B_direction_cosine"] > 0.99

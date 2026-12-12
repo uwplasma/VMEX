@@ -12,28 +12,30 @@ the command, the scaled defaults, the report and the figures.
 ```console
 vmex wout_case.nc --coils              # 4 coils per half period, order 5, 500 evaluations
 vmex input.case --coils                # solve first, then optimize
+vmex wout_case.nc --coils --coils-count 3 --coils-order 6 --coils-max-evaluations 800
 vmex wout_case.nc --scale --coils      # scale to ARIES-CS size first
 ```
 
 `--coils` followed by a path keeps its older meaning: an ESSOS coils file that
 supplies the external field of a free-boundary deck ({doc}`free-boundary`).
 
-The run prints the quality numbers and writes the files listed under Outputs. For
-the Landreman-Paul QA of the bundled deck
-(`examples/data/input.LandremanPaul2021_QA_lowres`), on one RTX A4000:
+The terminal shows the starting radius, limits, weights and evaluation budget.
+Long stages report elapsed time every five seconds. With an ESSOS version that
+supports progress callbacks, accepted iterations also report the evaluation count
+and objective, followed by the optimizer's reason for stopping. `--quiet` suppresses
+these updates. A finite fit can still exhaust its budget or miss its targets.
+
+The bundled Landreman-Paul QA deck on a 9 and 17 surface ladder gave
+the following results on CPU. The fit reached its evaluation budget and
+missed the requested plasma clearance by 1.2 mm. L-BFGS-B can finish a
+line search beyond the requested budget.
 
 ```text
- Optimizing 4 coils per half period of order 5 for wout_LandremanPaul2021_QA_lowres.nc (L-BFGS-B, up to 500 evaluations; thresholds scale with the boundary's major radius R)
- Optimization took 13.16 s (optimization 11.07 s, JAX compile 5.14 s included): 450 iterations, 501 evaluations, gpu; objective 0.397 -> 0.000641
- Boundary major radius R = 1 m
- |B.n|/|B| on the boundary: mean 0.000658, max 0.00569
- Coil length: 4.712 to 4.714 m (limit 4.712); max curvature 4.662 1/m (limit 5)
- Min coil-coil distance: 0.1034 m (limit 0.1); min coil-boundary distance: 0.2927 m (limit 0.3); linking number 0
- On-axis |B|: 1.0064 T from the coils against 1.0064 T in the wout (direction cosine 1.0000), from currents of up to 3.39e+05 A
-   Saved coils: ./LandremanPaul2021_QA_lowres_coils.json
-   Saved summary: ./LandremanPaul2021_QA_lowres_coils_summary.json
-   Saved figure: ./LandremanPaul2021_QA_lowres_coils.png
-   Saved 3d: ./LandremanPaul2021_QA_lowres_coils_3d.png
+ |B.n|/|B| on the boundary: mean 0.00102, max 0.00897
+ Coil length: 4.478 to 4.48 m (limit 4.712); max curvature 4.759 1/m (limit 5)
+ Min coil-coil distance: 0.1042 m (limit 0.1); min coil-boundary distance: 0.2988 m (limit 0.3); linking number 0
+ Coil penetration check: 0 of 16 coils have sampled points inside the plasma boundary.
+ On-axis |B|: 1.006 T from the coils against 1.006 T in the wout (direction cosine 1.0000), from currents of up to 3.392e+05 A
 ```
 
 ## Options
@@ -45,17 +47,23 @@ another size.
 | flag | default | what it sets | cost |
 |---|---|---|---|
 | `--coils-count N` | 4 | coils per half field period, `2 N_fp N` in all | pair terms grow as `(N N_fp)^2` |
+| `--coils-initial-radius M` | automatic | radius of each starting circle [m], strictly between 0 and R | none |
 | `--coils-order K` | 5 | Fourier order of each coil coordinate | small |
 | `--coils-max-evaluations N` | 500 | L-BFGS-B evaluations of the objective and its gradient, about 1.1 per iteration | linear in `N` |
-| `--coils-max-length L` | `3 pi R / 2` | coil length [m] above which the objective is penalized | none |
-| `--coils-max-curvature K` | `5 / R` | curvature [1/m] above which the objective is penalized | none |
-| `--coils-min-distance D` | `R / 10` | coil-coil distance [m] below which the objective is penalized | none |
-| `--coils-min-surface-distance D` | `0.3 R` | coil-boundary distance [m] below which the objective is penalized | none |
+| `--coils-max-length L` | `3 pi R / 2` | coil length [m] target maximum | none |
+| `--coils-max-curvature K` | `5 / R` | curvature [1/m] target maximum | none |
+| `--coils-min-distance D` | `R / 10` | coil-coil distance [m] target minimum | none |
+| `--coils-min-surface-distance D` | `0.3 R` | coil-boundary distance [m] target minimum | none |
 | `--scale`, `--scale-target axis` | off, `volavgB` | scale the equilibrium first ({doc}`scale-a-configuration`) | none |
 | `--outdir DIR` | next to the input | where the files go | none |
 
-The `2 N_fp N` coils start as circles of radius `R / 2` around a circle of radius `R`,
-as in the SIMSOPT stage-two example. With `--scale` the equilibrium is scaled in
+The `2 N_fp N` coils start as circles centered on a ring of radius `R`.
+The default radius is `R / 2` when these circles enclose the sampled plasma sections.
+Otherwise VMEX adds a margin of `0.05 R` to the largest sampled section radius,
+capped at half the remaining distance to the toroidal axis. An explicit initial
+radius overrides this choice. The length, curvature and spacing targets stay fixed.
+
+For a wout input, `--scale` applies before any coil settings in metres. The equilibrium is scaled in
 memory to ARIES-CS size (`<B> = 5.8646 T`, `a = 1.7044 m`, or two factors `B R`)
 and the scaled wout is written beside the coils, so the coil currents and the
 wout are consistent and the thresholds follow the new `R`.
@@ -68,16 +76,16 @@ in the last column:
 | term | definition | weight |
 |---|---|---|
 | normal field | mean `\|B.n\|/\|B\|` on the boundary, `30 x 30` points per half period | 1 |
-| length | mean of `max(L/L_max - 1, 0)^2` over the coils | 10 |
-| curvature | ESSOS `loss_coil_curvature` above `k_max`, over `k_max^2` and the mean length | 10 |
-| coil-coil distance | ESSOS `loss_coil_separation` below `d_cc`, over `d_cc^2` and the mean length | 100 |
-| coil-boundary distance | ESSOS `loss_coil_surface_distance` below `d_cs`, over `d_cs^2` and the mean length | 100 |
+| length | excess above 95% of the length target | 10 |
+| curvature | excess above 95% of the curvature target | 10 |
+| coil-coil distance | shortfall below 105% of the spacing target | 100 |
+| coil-boundary distance | shortfall below 105% of the clearance target | 100 |
 
-All currents are free: `B.n/|B|` depends on neither their common scale nor their
-sign, so after the optimization they are scaled so the coil field equals the field of the
-wout on its magnetic axis, in magnitude and direction (the summary reports the
-cosine). That makes the currents physical for the wout and lets
-`vmex input.case --coils case_coils.json` close the loop (below).
+Here `B` is the coil field alone. The absolute normal error is invariant
+under a common nonzero current multiplier. After fitting, ESSOS matches
+the toroidal mean on-axis field magnitude to the wout. VMEX chooses the
+common sign so the sampled field direction cosine is nonnegative. These
+aggregate checks do not imply pointwise agreement along the axis.
 
 The weights come from a sweep on the Landreman-Paul QA (200 iterations, 4 coils
 per half period); the other two equilibria below behave the same way.
@@ -117,13 +125,20 @@ Next to the input (or in `--outdir`), named after the wout:
   terms of the objective against the iteration, the length and curvature of each
   coil against their limits with the two minimum distances in the title, and a
   top view.
-- `*_coils_3d.png` shows the coils over the boundary coloured by `B.n/|B|`.
+- `*_coils_3d.png` shows the assembly and the same boundary without coils.
+  Both views use a sequential square-root scale for `|B.n|/|B|`. The tube
+  width is illustrative. See also [Wechsung et al., Fig. 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC9060451/).
+
+Projected curves can overlap. Check `coils_with_samples_inside_boundary` in the
+summary for coil points inside the plasma. A positive count warrants rejecting
+the design. A zero count cannot exclude intersections between samples. The
+reported distances refer to filaments and omit the winding pack.
 
 ![vmex --coils output for the Landreman-Paul QA: normal field, objective terms, coil limits and top view](../_static/figures/optimize_coils.webp)
 
 ## Quality and cost
 
-Three bundled decks (`examples/data`), 500 evaluations (400 to 450 iterations), 4 coils per half period,
+Reference runs with the original `R / 2` seed on all three bundled decks (`examples/data`), 500 evaluations (400 to 450 iterations), 4 coils per half period,
 ESSOS with JAX 0.12.1 on a Linux workstation. Warm and cold are the run time
 with and without the persistent compilation cache on one RTX A4000; the CPU column is eight
 cores of a loaded 36-core node, one JAX device, cold cache. Peak memory is 1.0 to 1.7 GB.
@@ -134,6 +149,7 @@ cores of a loaded 36-core node, one JAX device, cold cache. Peak memory is 1.0 t
 | Landreman-Paul QH, `N_fp = 4`, aspect 8 | 32 | 9.1e-3 / 7.1e-2 | 64.5 / 64.4 | 0.369 / 0.366 | 1.30 / 1.37 | 3.24 / 4.10 | 17 s / 55 s | 146 s |
 | `nfp2_QI`, `N_fp = 2`, aspect 8 | 16 | 6.1e-3 / 5.1e-2 | 4.72 / 4.71 | 5.03 / 5.00 | 0.096 / 0.100 | 0.258 / 0.300 | 14 s / 38 s | 103 s |
 
+The QI deck now starts with larger circles to clear its sampled boundary. Its row above is historical.
 The QH wout is the reactor-scale deck (`R = 13.7 m`), so its lengths are in metres of that size; the
 linking number is 0 in all three. One iteration costs about 0.2 s on eight CPU cores and 0.015 s on the GPU for the QA. VMEX asks
 JAX for one CPU device: ESSOS's own default of one device per core took 174 s against 95 s on the QA, with twice
@@ -151,9 +167,8 @@ period leaves 3.7e-2, 4.2e-2 and 4.5e-2 with curvature up to 12 to 18 against a 
 within 1 % of the curvature limit.
 
 
-The thresholds are penalties, not constraints. The QA meets all four within 2 %. At aspect
-ratio 8 the helical harmonics of the boundary decay quickly with distance, so the coils cannot stay
-`0.3 R` away and keep the normal field small, and the QH and QI fits end `0.24 R` and `0.26 R` away.
+The targets are soft. The QA fit meets all four within 2%. The QH and QI
+fits trade clearance for lower field error and end `0.24 R` and `0.26 R` away.
 Lowering `--coils-min-surface-distance` to `0.2 R` (2.7 m) takes the QH to a mean
 error of 2.5e-3, and `0.15 R` to 2.2e-3. The coil length is saturated in all three cases (the limit `3 pi R / 2`
 is 1.5 times a circle of radius `R / 2`), so a larger `--coils-max-length` buys normal field. The
