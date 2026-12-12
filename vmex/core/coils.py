@@ -5,7 +5,7 @@ stellarator-symmetric Fourier coils are fitted to the boundary of a wout with L-
 ``|B.n|/|B|`` plus penalties on coil length, curvature, coil-coil distance and coil-boundary distance, and
 their currents are scaled to the on-axis field of the wout.  The thresholds follow the SIMSOPT stage-two example
 (``examples/2_Intermediate/stage_two_optimization.py``, the Landreman-Paul QA of arXiv:2108.03711) in units of
-the major radius ``R`` of the boundary: initial circles of radius ``R / 2``, curvature ``5 / R``, coil-coil
+the major radius ``R`` of the boundary: initial circles of radius at least ``R / 2``, curvature ``5 / R``, coil-coil
 distance ``R / 10`` and coil-boundary distance ``3 R / 10``.  VMEX adds the weights of the penalties, the
 direction of the currents, the report of :func:`coil_report` (exact coil-coil distance, linking number, normal
 field on a finer grid), the figures and the command.
@@ -14,12 +14,13 @@ field on a finer grid), the figures and the command.
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import json
 import os
 import time
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import numpy as np
 
@@ -28,6 +29,7 @@ from .._compat import require_optional
 COILS_PER_HALF_PERIOD = 4
 ORDER = 5
 MAXEVAL = 500
+_PROGRESS_INTERVAL_S = 5.0
 # Boundary points per field period of the report grid.
 REPORT_GRID = 64
 TERMS = ("normal field", "length", "curvature", "coil-coil distance", "coil-boundary distance")
@@ -65,10 +67,53 @@ def default_targets(wout: Any) -> dict[str, float]:
     ``R / 10`` and a coil-boundary distance of ``3 R / 10``.
     """
     R = float(np.asarray(wout.rmnc)[-1, 0])
-    if not R > 0:
-        raise ValueError("the wout boundary has no positive major radius")
+    if not np.isfinite(R) or R <= 0:
+        raise ValueError("the wout boundary has no positive finite major radius")
     return {"major_radius_m": R, "minor_radius_m": R / 2, "max_length_m": 1.5 * np.pi * R,
             "max_curvature_per_m": 5 / R, "min_coil_distance_m": R / 10, "min_surface_distance_m": 0.3 * R}
+
+
+def _boundary_sections(wout: Any, phi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Sample the symmetric boundary in R-Z at each cylindrical azimuth in radians."""
+    m, n = np.asarray(wout.xm), np.asarray(wout.xn)
+    theta = np.linspace(0, 2 * np.pi, max(128, 16 * int(np.max(m))), endpoint=False)
+    poloidal, toroidal = theta[:, None] * m, phi[:, None] * n
+    cm, sm, cn, sn = np.cos(poloidal), np.sin(poloidal), np.cos(toroidal), np.sin(toroidal)
+    r, z = np.asarray(wout.rmnc)[-1], np.asarray(wout.zmns)[-1]
+    return (cn * r) @ cm.T + (sn * r) @ sm.T, (cn * z) @ sm.T - (sn * z) @ cm.T
+
+
+def _seed_geometry(wout: Any, count: int, R: float, radius: float | None) -> tuple[float, float, float]:
+    """Seed radius, radial gap beyond the sampled sections, and circle-to-circle distance, all in metres."""
+    total_coils = 2 * int(wout.nfp) * count
+    # Match ESSOS CreateEquallySpacedCurves, which starts at half a coil pitch.
+    phi = (np.arange(count) + 0.5) * (2 * np.pi / total_coils)
+    r, z = _boundary_sections(wout, phi)
+    extent = float(np.max(np.hypot(r - R, z)))
+    if not np.isfinite(extent):
+        raise ValueError("the wout boundary contains non-finite coordinates")
+    if radius is None:
+        if extent >= R:
+            raise ValueError("automatic initial circles would cross the toroidal axis; set --coils-initial-radius")
+        radius = R / 2 if extent < R / 2 else extent + min(0.05 * R, (R - extent) / 2)
+    if radius >= R:
+        raise ValueError("initial_radius must be smaller than the major radius to avoid intersecting coils")
+    separation = 2 * (R - radius) * np.sin(np.pi / total_coils)
+    return radius, radius - extent, float(separation)
+
+
+def _coils_with_samples_inside_boundary(gamma: np.ndarray, wout: Any) -> int:
+    """Count coils with at least one quadrature point inside its local plasma cross-section."""
+    count = 0
+    for x, y, z in gamma.transpose(0, 2, 1):
+        radial, height = _boundary_sections(wout, np.arctan2(y, x))
+        next_radial, next_height = np.roll(radial, -1, axis=1), np.roll(height, -1, axis=1)
+        # Count crossings of the ray from each coil point toward increasing R.
+        crosses_height = (height > z[:, None]) != (next_height > z[:, None])
+        dz = next_height - height
+        side = (radial - np.hypot(x, y)[:, None]) * dz + (z[:, None] - height) * (next_radial - radial)
+        count += int(np.any(np.count_nonzero(crosses_height & (side * dz > 0), axis=1) % 2))
+    return count
 
 
 @dataclasses.dataclass(frozen=True)
@@ -117,20 +162,22 @@ def coil_report(coils: Any, vmec: Any) -> tuple[dict, np.ndarray, Any]:
     Distances are in metres.  The coil-coil distance is exact between the
     closed polylines through the coil points (ESSOS ``coil_separation``); the
     coil-boundary distance is between the coil points and the boundary grid.
-    The linking number sums ``|lk|`` over the coil pairs.
+    The linking number sums ``|lk|`` over the coil pairs. The penetration check
+    tests coil samples against the plasma cross-section at their azimuths.
     """
     import jax
     import jax.numpy as jnp
     import essos.objective_functions as of
     from essos.fields import BiotSavart
     from essos.surfaces import BdotN_over_B, SurfaceRZFourier
-    from scipy.spatial.distance import cdist
+    from scipy.spatial import cKDTree
 
     nfp = int(vmec.nfp)
     surface = SurfaceRZFourier.from_vmec(vmec, ntheta=REPORT_GRID, nphi=REPORT_GRID * nfp, close=False)
     field = BiotSavart(coils)
     bn = np.asarray(BdotN_over_B(surface, field))
     gamma, n = np.asarray(coils.gamma), len(coils.dofs_currents)  # the first n coils are the base coils
+    boundary_points = cKDTree(np.asarray(surface.gamma).reshape(-1, 3))
     phi = jnp.linspace(0, 2 * jnp.pi / nfp, 16, endpoint=False)
     axis = jnp.stack([0 * phi, 0 * phi, phi], axis=1)
     b_wout = jax.vmap(vmec.B)(axis)
@@ -141,7 +188,8 @@ def coil_report(coils: Any, vmec: Any) -> tuple[dict, np.ndarray, Any]:
         "max_curvatures_per_m": np.max(np.asarray(coils.curvature), axis=1)[:n].tolist(),
         "currents_A": np.asarray(coils.currents)[:n].tolist(),
         "min_coil_coil_distance_m": float(of.coil_separation(coils)),
-        "min_coil_boundary_distance_m": float(cdist(gamma.reshape(-1, 3), np.asarray(surface.gamma).reshape(-1, 3)).min()),
+        "min_coil_boundary_distance_m": float(boundary_points.query(gamma.reshape(-1, 3))[0].min()),
+        "coils_with_samples_inside_boundary": _coils_with_samples_inside_boundary(gamma, vmec),
         "linking_number": int(of.loss_linkingnumber(coils)),
         "on_axis_B_T": float(jnp.mean(jnp.linalg.norm(b_wout, axis=1))),
         "coil_on_axis_B_T": float(jnp.mean(jnp.linalg.norm(b_coils, axis=1))),
@@ -152,23 +200,29 @@ def coil_report(coils: Any, vmec: Any) -> tuple[dict, np.ndarray, Any]:
 
 def optimize_coils(source: Any, *, coils_per_half_period: int = COILS_PER_HALF_PERIOD, order: int = ORDER,
                    max_evaluations: int = MAXEVAL, max_length: float | None = None, max_curvature: float | None = None,
-                   min_coil_distance: float | None = None, min_surface_distance: float | None = None) -> CoilResult:
+                   min_coil_distance: float | None = None, min_surface_distance: float | None = None,
+                   initial_radius: float | None = None, progress: TextIO | None = None) -> CoilResult:
     """Optimize coils for the boundary of a wout path or :class:`~vmex.core.wout.WoutData` (ESSOS, ``vmex --coils``).
 
     ``max_length`` [m], ``max_curvature`` [1/m], ``min_coil_distance`` and ``min_surface_distance`` [m] override the
     thresholds of :func:`default_targets`; ``max_evaluations`` bounds the evaluations of the objective and its
     gradient (about 1.1 per L-BFGS-B iteration).  The summary holds the settings, the quality numbers of
     :func:`coil_report`, the wall times and the versions.
+    ``initial_radius`` [m] overrides the geometry-based radius of the starting circles.
+    Pass a ``progress`` stream to receive settings, elapsed times and optimizer progress.
     """
     total = time.perf_counter()
     if min(coils_per_half_period, order, max_evaluations) < 1:
         raise ValueError("coils_per_half_period, order and max_evaluations must be positive")
+    if initial_radius is not None and not (np.isfinite(initial_radius) and initial_radius > 0):
+        raise ValueError("initial_radius must be positive and finite")
     import jax
 
     require_optional("essos", "coil optimization")
     _one_host_device()
     import essos.objective_functions as of
 
+    from .problem import _run_with_progress
     from .tracing import _COMPILE_S, _compile_listener, essos_vmec_field
     from .wout import read_wout
 
@@ -182,26 +236,84 @@ def optimize_coils(source: Any, *, coils_per_half_period: int = COILS_PER_HALF_P
             if not (np.isfinite(value) and value > 0):
                 raise ValueError(f"{key} must be positive and finite")
             targets[key] = float(value)
+    radius, seed_gap, seed_separation = _seed_geometry(wout, int(coils_per_half_period),
+                                                       targets["major_radius_m"], initial_radius)
+    targets["minor_radius_m"] = radius
+    weights = dict(zip(TERMS[1:], WEIGHTS.values()))
+    optimizer_options = {}
+    if progress is not None:
+        print(
+            f" Boundary major radius {targets['major_radius_m']:.4g} m, "
+            f"initial coil radius {targets['minor_radius_m']:.4g} m, {int(wout.nfp)} field periods.",
+            file=progress, flush=True,
+        )
+        print(
+            f" Targets | max length {targets['max_length_m']:.4g} m, max curvature {targets['max_curvature_per_m']:.4g} 1/m, "
+            f"min coil-coil separation {targets['min_coil_distance_m']:.4g} m, "
+            f"min coil-boundary separation {targets['min_surface_distance_m']:.4g} m.",
+            file=progress, flush=True,
+        )
+        print(" Penalty weights | " + ", ".join(f"{name} {weight:g}" for name, weight in weights.items()),
+              file=progress, flush=True)
+        if seed_gap <= 0:
+            print(f" Initial circles do not enclose the sampled boundary sections (radial gap {seed_gap:.4g} m).",
+                  file=progress, flush=True)
+        if seed_separation < targets["min_coil_distance_m"]:
+            print(f" Initial coil-coil separation {seed_separation:.4g} m is below the target.",
+                  file=progress, flush=True)
+        last_update = total
+
+        def report_iteration(iteration: int, evaluations: int, loss: float) -> None:
+            nonlocal last_update
+            now = time.perf_counter()
+            if iteration <= 1 or iteration % 10 == 0 or now - last_update >= _PROGRESS_INTERVAL_S:
+                print(f"   L-BFGS-B iteration {iteration}, evaluations {evaluations}, "
+                      f"objective {loss:.6g}, {now - fit_start:.1f} s elapsed", file=progress, flush=True)
+                last_update = now
+
+        if "progress" in inspect.signature(of.optimize_coils_for_wout).parameters:
+            optimizer_options["progress"] = report_iteration
+
+    def run(function, action: str, complete: str):
+        return _run_with_progress(function, action=f" {action}", complete=f" {complete}",
+                                  progress=progress is not None, report_interval=_PROGRESS_INTERVAL_S, stream=progress)
+
     if not _COMPILE_S[1]:
         jax.monitoring.register_event_duration_secs_listener(_compile_listener)
         _COMPILE_S[1] = 1.0
     compile_start, start = _COMPILE_S[0], time.perf_counter()
-    vmec = essos_vmec_field(wout)
-    coils, result = of.optimize_coils_for_wout(
-        vmec, coils_per_half_period=int(coils_per_half_period), order=int(order), max_evaluations=int(max_evaluations),
-        **targets, **WEIGHTS)
-    coils = _orient(coils, vmec)
+    vmec = run(lambda: essos_vmec_field(wout), "Preparing the equilibrium field", "Equilibrium field ready")
+    fit_start = time.perf_counter()
+    coils, result = run(
+        lambda: of.optimize_coils_for_wout(
+            vmec, coils_per_half_period=int(coils_per_half_period), order=int(order),
+            max_evaluations=int(max_evaluations), **targets, **WEIGHTS, **optimizer_options),
+        "Running L-BFGS-B (the first evaluation may compile JAX kernels)", "L-BFGS-B fit returned",
+    )
+    history = np.asarray(result["history"])[:, :len(TERMS)]
+    iterations, evaluations = len(history) - 1, int(result["evaluations"])
+    loss_initial, loss_final = float(history[0].sum()), float(result.get("loss_final", history[-1].sum()))
+    success, message = result.get("success"), result.get("message")
+    if progress is not None:
+        status = ("converged" if success else "stopped without convergence") if success is not None else "stopped"
+        reason = message or "termination reason unavailable from ESSOS"
+        print(f" L-BFGS-B {status} ({reason}). Iterations {iterations}, evaluations {evaluations}, "
+              f"objective {loss_initial:.6g} -> {loss_final:.6g}.", file=progress, flush=True)
+    coils = run(lambda: _orient(coils, vmec), "Orienting coil currents", "Coil currents oriented")
     optimize_s = time.perf_counter() - start
-    quality, bn, surface = coil_report(coils, vmec)
-    history, devices = np.asarray(result["history"]), jax.devices()
+    compile_s = _COMPILE_S[0] - compile_start
+    quality, bn, surface = run(lambda: coil_report(coils, vmec), "Computing final coil quality", "Coil quality computed")
+    devices = jax.devices()
     summary = {
         "settings": {"coils_per_half_period": int(coils_per_half_period), "order": int(order),
-                     "max_evaluations": int(max_evaluations), **targets, "weights": dict(zip(TERMS[1:], WEIGHTS.values()))},
-        "nfp": int(wout.nfp), "evaluations": int(result["evaluations"]), "iterations": len(history) - 1,
-        "loss_initial": float(history[0].sum()), "loss_final": float(history[-1].sum()),
+                     "max_evaluations": int(max_evaluations), **targets, "weights": weights},
+        "initial_coil_boundary_radial_gap_m": seed_gap, "initial_coil_coil_distance_m": seed_separation,
+        "nfp": int(wout.nfp), "evaluations": evaluations, "iterations": iterations,
+        "optimizer_success": None if success is None else bool(success), "optimizer_message": message,
+        "loss_initial": loss_initial, "loss_final": loss_final,
         "loss_terms_final": dict(zip(TERMS, history[-1].tolist())),
         **quality,
-        "compile_time_s": _COMPILE_S[0] - compile_start, "optimize_time_s": optimize_s,
+        "compile_time_s": compile_s, "optimize_time_s": optimize_s,
         "total_wall_time_s": time.perf_counter() - total, "platform": devices[0].platform, "devices": len(devices),
         "versions": {name: version(name) for name in ("vmex", "essos", "jax")},
     }

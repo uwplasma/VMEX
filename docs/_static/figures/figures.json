@@ -24,22 +24,22 @@
     },
     {
       "path": "docs/_static/figures/optimize_coils.webp",
-      "sha256": "b705276adf94498995b7e49d375135332b5be6c690590523bd40ca8b7dcb95f8",
-      "bytes": 61838,
+      "sha256": "851f543465eede801138f70d8c6aeb5cfcda1d9f3e31607543d0ec3d8a05a407",
+      "bytes": 55532,
       "generator": "docs/_static/figures/sources/make_coils_figure.py",
       "command": "python docs/_static/figures/sources/make_coils_figure.py",
       "inputs": [
         "examples/data/input.LandremanPaul2021_QA_lowres"
       ],
       "record": null,
-      "generated": "2026-12-05",
-      "hardware": "x86_64 Linux workstation (36 cores, 8 used), CPU",
+      "generated": "2026-12-11",
+      "hardware": "x86_64 Linux workstation (36 cores, 2 used), CPU",
       "reproducible": "command",
       "bytes_verified": false,
       "used_in": [
         "docs/howto/optimize-coils.md"
       ],
-      "note": "The four-panel *_coils.png of vmex --coils for the bundled Landreman-Paul QA deck on a 9 and 17 surface ladder, default coils (4 per half period, order 5, 500 evaluations), downsized to 1100 px WebP. Needs ESSOS with optimize_coils_for_wout. Two runs reproduced the mean |B.n|/|B| of 6.5e-4 exactly but not the bytes, because the title carries the wall time."
+      "note": "The four-panel *_coils.png of vmex --coils for the bundled Landreman-Paul QA deck on a 9 and 17 surface ladder, default coils (4 per half period, order 5, 500 evaluations), downsized to 1100 px WebP. Needs ESSOS with optimize_coils_for_wout. Mean |B.n|/|B| was 1.02e-3 on this run."
     },
     {
       "path": "docs/_static/figures/readme_interior_field.webp",

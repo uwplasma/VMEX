@@ -70,11 +70,29 @@ vmex --plot wout_my_case.nc
 vmex --booz wout_my_case.nc
 vmex --scale wout_my_case.nc
 vmex --trace wout_my_case.nc
+vmex --coils wout_my_case.nc
 vmex input.my_case --turbulence
 vmex --neoclassical wout_my_case.nc --nc-profiles profiles.json
 vmex input.nearby --restart wout_my_case.nc
 vmex wout_my_case.nc --to-input    # writes input.my_case
 ```
+
+### Fit modular coils
+
+`vmex --coils wout_my_case.nc` fits coils to the equilibrium boundary. To solve an input deck first,
+run `vmex input.my_case --coils`. VMEX chooses starting circles from the boundary and prints the
+settings, progress, field error, coil clearances and output paths. To change the design, try
+
+```console
+vmex wout_my_case.nc --coils --coils-count 3 --coils-order 6 --coils-max-evaluations 800 --outdir coils
+```
+
+`*_coils.png` shows the signed normal field error, optimization history, coil limits and top view.
+`*_coils_3d.png` pairs the coil assembly with an unobstructed view of the plasma. The two JSON files
+contain the reusable coils and the numerical checks. Inspect the clearances before using a fit.
+[Coil settings and validation](https://vmex.readthedocs.io/en/latest/howto/optimize-coils.html)
+
+### Equilibrium settings
 
 `--scale` writes `*_scaled` at ARIES-CS size (a = 1.7044 m, ⟨B⟩ = 5.8646 T); two factors `B R` scale
 by hand.
