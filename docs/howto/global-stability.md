@@ -225,7 +225,9 @@ angle and the geometric toroidal angle). It is
 traceable and differentiable, so it can be passed to
 `agnimhd.growth_rate(..., equilibrium_map=...)` for gradients of `gamma^2`;
 `force_balance=True` selects the force-balance current, which needs uniform
-angular nodes.
+angular nodes. `density=` takes a function of `s`, such as `n_e(s) / n_e(0)`, and weights
+AGNI's kinetic energy with it; it changes the size of an unstable `gamma^2`, not
+the marginal point.
 
 The map solves for the VMEC angle of each PEST node and certifies the chart:
 the root residual must be at most `1e-9` and a lower bound of
