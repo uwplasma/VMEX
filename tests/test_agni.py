@@ -517,6 +517,7 @@ def test_a_folded_chart_is_refused_in_value_and_derivatives(deck, monkeypatch):
     monkeypatch.setattr(agni, "CHART_FLOOR", -np.inf)
     monkeypatch.setattr(agni, "ROOT_TOLERANCE", np.inf)
     unguarded = agni.make_agni_map(runtime, nodes, inp=inp)
+    assert np.all(np.isfinite(np.asarray(unguarded((folded, runtime)).sqrtg)))  # the patched thresholds are live
     total_unguarded = lambda s: jnp.sum(unguarded((s, runtime)).sqrtg) + unguarded((s, runtime)).a  # noqa: E731
     np.testing.assert_array_equal(np.asarray(valid_eq.sqrtg), np.asarray(unguarded((state, runtime)).sqrtg))
     np.testing.assert_array_equal(np.asarray(grad_valid.Z_sin),
@@ -595,15 +596,18 @@ def test_map_under_vmap_guards_each_state_and_has_implicit_second_derivatives(de
 def test_bracketed_root_reproduces_plain_newton_where_it_converged(deck, monkeypatch):
     """At the deck's own pressure plain Newton converged; the bracketed root gives the same map and gradient."""
     inp, state, runtime, nodes, _ = deck
+    gradient = lambda m: jax.grad(lambda pair: jnp.sum(m(pair).sqrtg), allow_int=True)((state, runtime))[0].R_cos  # noqa: E731
+    # Maps trace on first use, so the bracketed results are computed before the patch.
     emap = agni.make_agni_map(runtime, nodes, inp=inp)
-    monkeypatch.setattr(agni, "_bracketed_root", _plain_newton_root)
+    new_eq, g_new = emap((state, runtime)), gradient(emap)
+    calls = []
+    monkeypatch.setattr(agni, "_bracketed_root", lambda *a: calls.append(1) or _plain_newton_root(*a))
     old = agni.make_agni_map(runtime, nodes, inp=inp)
-    new_eq, old_eq = emap((state, runtime)), old((state, runtime))
+    old_eq, g_old = old((state, runtime)), gradient(old)
+    assert calls  # the plain Newton path was traced
     for name in ("sqrtg", "J_cross_grad_rho", "B_dot_grad_grad_rho", "g_sup_rr"):
         np.testing.assert_allclose(np.asarray(getattr(new_eq, name)), np.asarray(getattr(old_eq, name)),
                                    rtol=1e-11, atol=1e-11 * float(jnp.max(jnp.abs(getattr(old_eq, name)))))
-    g_new, g_old = (jax.grad(lambda pair, m=m: jnp.sum(m(pair).sqrtg), allow_int=True)((state, runtime))[0].R_cos
-                    for m in (emap, old))
     np.testing.assert_allclose(np.asarray(g_new), np.asarray(g_old), rtol=1e-10, atol=1e-12)
 
 
