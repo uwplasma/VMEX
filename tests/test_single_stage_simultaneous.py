@@ -155,6 +155,8 @@ def _joint(inp, base, plan, target):
 
 def _setup(cth):
     inp, _, base = cth
+    # The boundary is the design variable here, so the equilibrium is fixed-boundary.
+    inp = dataclasses.replace(inp, lfreeb=False)
     p0 = im.params_from_input(inp)
     sol0 = im.run(inp, p0, **SOLVE)
     sd0 = FBD.surface_field_data_from_state(inp, sol0.state, nphi=NP, ntheta=NT)
