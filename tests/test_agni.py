@@ -361,6 +361,262 @@ def test_top_mode_is_the_lowest_eigenpair_of_the_restricted_operator(deck, mappe
     assert abs(np.vdot(U @ y[:, 0], v)) == pytest.approx(1.0, rel=1e-8)  # the same unit eigenvector
 
 
+def test_bracketed_root_converges_where_plain_newton_diverges():
+    """``u + a sin(u - c) = t`` with ``a`` near 1: Newton from ``u = t`` leaves the bracket, the bracketed one does not."""
+    a, c = 0.98, 0.3
+    target = jnp.linspace(-np.pi, np.pi, 257)
+    f = lambda u: (u + a * jnp.sin(u - c) - target, 1.0 + a * jnp.cos(u - c))  # noqa: E731
+    u = agni._bracketed_root(f, target, jnp.full_like(target, a), 30)
+    u = u - jnp.divide(*f(u))  # the live step make_agni_map takes after the bracketed iteration
+    assert float(jnp.max(jnp.abs(f(u)[0]))) < 1e-13
+    plain = jax.lax.fori_loop(0, 30, lambda _, u: u - jnp.divide(*f(u)), target)
+    assert not float(jnp.max(jnp.abs(f(plain)[0]))) < 1e-6  # the defect the bracket removes
+
+
+@pytest.mark.parametrize("iterations", [0, 1, 2, 5, 30])
+def test_bracketed_root_keeps_an_exact_root(iterations):
+    """``g = 0`` at the start narrows no side of the bracket, so the root stays put for any bound."""
+    f = lambda u: (u + 0.5 * jnp.sin(u), 1.0 + 0.5 * jnp.cos(u))  # noqa: E731
+    bound = jnp.asarray([0.5, 0.0, 2.0])
+    u = agni._bracketed_root(f, jnp.zeros(3), bound, iterations)
+    np.testing.assert_array_equal(np.asarray(u), np.zeros(3))
+
+
+def test_pest_root_derivatives_are_implicit_near_a_fold():
+    """``u + p sin(u - c) = t`` at ``p = 0.95``, where ``D = 1 + p cos(u - c)`` falls to 0.05.  After 3 bracketed
+    steps the detached root is off by 2.4e-2 and the returned one by 1e-7; the first derivative in ``p`` is
+    within 1e-4 of the implicit ``u_p = -sin/D``, where one live Newton step from the same point is off by
+    0.11.  From a converged root the second derivative is ``u_pp = -(2 cos u_p - p sin u_p^2)/D``."""
+    c, t, p = 0.3, jnp.linspace(-np.pi, np.pi, 129), 0.95
+    g = lambda q, u: (u + q * jnp.sin(u - c) - t, 1.0 + q * jnp.cos(u - c))  # noqa: E731
+    root = lambda q, n: agni._pest_root(g, q, t, lambda q: jnp.ones_like(t), n)  # noqa: E731
+    exact = root(p, 80)
+    D = 1.0 + p * jnp.cos(exact - c)
+    u_p = -jnp.sin(exact - c) / D
+    u_pp = -(2.0 * jnp.cos(exact - c) * u_p - p * jnp.sin(exact - c) * u_p**2) / D
+    assert float(jnp.min(D)) < 0.06
+    u, du = jax.jvp(lambda q: root(q, 3), (p,), (1.0,))
+    assert 1e-9 < float(jnp.max(jnp.abs(u - exact))) < 1e-6
+    assert float(jnp.max(jnp.abs(du - u_p))) < 1e-4
+    second = jax.jacfwd(jax.jacrev(lambda q: root(q, 80)))(p)
+    np.testing.assert_allclose(np.asarray(second), np.asarray(u_pp), rtol=1e-9, atol=1e-9)
+    u0 = agni._bracketed_root(lambda u: g(p, u), t, jnp.ones_like(t), 3)
+    old = jax.jvp(lambda q: u0 - jnp.divide(*g(q, u0)), (p,), (1.0,))[1]
+    assert float(jnp.max(jnp.abs(old - u_p))) > 1e-2
+
+
+def test_two_live_newton_steps_are_approximate_off_root():
+    """``u^2 = p`` from a detached seed 1: two Newton steps give ``(1 + p)/4 + p/(1 + p)``, so at ``p = 4``
+    value 2.05, first derivative 0.29 and second -0.016, against the root's 2, 0.25 and -0.03125."""
+    def root(p):
+        return agni._pest_root(lambda q, u: (u**2 - q, 2 * u), p, jnp.asarray(1.0), jnp.ones_like, 0)
+
+    p = jnp.asarray(4.0)
+    value, first = jax.jvp(root, (p,), (jnp.ones_like(p),))
+    second = jax.jacfwd(jax.jacrev(root))(p)
+    np.testing.assert_allclose([value, first, second], [2.05, 0.29, -0.016], rtol=1e-12, atol=1e-12)
+
+
+def _plain_newton_root(f, target, bound, iterations):
+    """The PEST root as solved before the bracket: Newton from ``u = target``."""
+    return jax.lax.fori_loop(0, iterations, lambda _, u: u - jnp.divide(*f(u)), target + 0.0 * bound)
+
+
+def _qa_at_pressure(factor):
+    inp = dataclasses.replace(VmecInput.from_file(DECK), pres_scale=factor, ns_array=np.asarray([51]),
+                              ftol_array=np.asarray([1e-12]), niter_array=np.asarray([10000]))
+    return inp, vj.solve_multigrid(inp, verbose=False).state, prepare_runtime(inp, resolution_from_input(inp, ns=51))
+
+
+_STABILITY_BASIS = dict(radial="lobatto", automorphism=dict(AUTOMORPHISM, eps=0.02), restrict=True)
+
+
+@pytest.mark.parametrize(("a", "certified"), [(0.5, True), (0.9, True), (1.5, False)])
+def test_chart_margin_is_a_lower_bound_and_detects_a_fold(a, certified):
+    """``lambda = -a sin u``: ``D = 1 - a cos u`` has minimum ``1 - a``; ``a > 1`` folds the chart.
+
+    On 16 nodes in ``u`` the Taylor slack is ``0.5 a (pi/16)^2``, so ``a = 0.9`` (true minimum 0.1) is
+    certified at 0.0827, above the floor."""
+    m, n = np.array([0.0, 1.0]), np.array([0.0, 0.0])
+    margin = float(agni._chart_margin(jnp.zeros((1, 2)), jnp.asarray([[0.0, -a]]), m, n)[0])
+    assert margin <= 1.0 - a
+    assert margin == pytest.approx(1.0 - a - 0.5 * a * (np.pi / 16) ** 2, abs=1e-12)
+    assert (margin > agni.CHART_FLOOR) == certified
+
+
+@needs_agni
+@pytest.mark.parametrize(("factor", "certified"), [(1.5, True), (2.0, False)])
+def test_raised_pressure_of_the_qa_deck_is_mapped_or_refused(factor, certified, monkeypatch):
+    """Plain Newton left PEST-root residuals of 7.5e10 (1.5x: a finite but wrong operator) and 2.8e23 (2x).
+
+    At 1.5x the map converges (root 1e-15) on a certified chart (margin +0.086) and its implicit derivative
+    matches central differences; at 2x the certified margin is -0.006, so it fails closed: NaN fields and a
+    refusal in ``vmex --stability``.  The plain Newton path on the same states is the failure guarded against."""
+    inp, state, runtime = _qa_at_pressure(factor)
+    basis = agnimhd.Basis(10, 26, 24, mpol=5, ntor=4, **_STABILITY_BASIS)
+    emap = agni.make_agni_map(runtime, basis.nodes_and_diffmat(2, 0)[0], inp=inp, force_balance=True)
+    eq, extras = emap((state, runtime), extras=True)
+    assert bool(extras["valid"]) == certified
+    assert float(extras["chart_margin"]) == pytest.approx(0.0857 if certified else -0.0058, abs=5e-4)
+    if certified:
+        assert float(jnp.max(jnp.abs(extras["root_residual"]))) < 1e-12
+        assert np.isfinite(agni._top_mode(eq, basis, 0, False, lambda *a: None)[0])
+
+        def objective(pair):
+            e = emap(pair)
+            return jnp.sum(e.sqrtg * e.p) + jnp.sum(e.J_cross_grad_rho * e.B_dot_grad_grad_rho)
+
+        grad_state = jax.grad(objective, allow_int=True)((state, runtime))[0]
+        shifted = lambda t: (dataclasses.replace(state, Z_sin=state.Z_sin * (1.0 + t)), runtime)  # noqa: E731
+        h = 1e-6
+        fd = (float(objective(shifted(h))) - float(objective(shifted(-h)))) / (2.0 * h)
+        assert float(jnp.vdot(grad_state.Z_sin, state.Z_sin)) == pytest.approx(fd, rel=1e-6)
+        # Along lambda, which moves the PEST root.
+        lam = lambda t: (dataclasses.replace(state, L_sin=state.L_sin * (1.0 + t)), runtime)  # noqa: E731
+        fd_lam = (float(objective(lam(h))) - float(objective(lam(-h)))) / (2.0 * h)
+        assert fd_lam != 0.0
+        assert float(jnp.vdot(grad_state.L_sin, state.L_sin)) == pytest.approx(fd_lam, rel=1e-6)
+    else:
+        assert np.all(np.isnan(np.asarray(eq.sqrtg)))
+        with pytest.raises(FloatingPointError):
+            agni._checked(emap, (state, runtime))
+    monkeypatch.setattr(agni, "_bracketed_root", _plain_newton_root)
+    old = agni.make_agni_map(runtime, basis.nodes_and_diffmat(2, 0)[0], inp=inp, force_balance=True)
+    old_residual = float(jnp.max(jnp.abs(old((state, runtime), extras=True)[1]["root_residual"])))
+    assert np.isfinite(old_residual) and old_residual > 1e-9
+
+
+@needs_agni
+def test_a_folded_chart_is_refused_in_value_and_derivatives(deck, monkeypatch):
+    """Negative control: lambda scaled until 1 + lambda_u < 0 somewhere.  The bracketed root still converges,
+    so the map would be finite and wrong.  Its fields, ``a`` and ``psi_r``, and their JVP and gradient under
+    jit, must all be NaN, and the CLI must refuse it."""
+    inp, state, runtime, nodes, _ = deck
+    folded = dataclasses.replace(state, L_sin=30.0 * state.L_sin, L_cos=30.0 * state.L_cos)
+    emap = agni.make_agni_map(runtime, nodes, inp=inp)
+    eq, extras = emap((folded, runtime), extras=True)
+    assert float(extras["chart_margin"]) < 0.0 and not bool(extras["valid"])
+    for name in ("sqrtg", "g_sup_rr", "J_cross_grad_rho", "psi_r", "psi_rr"):
+        assert np.all(np.isnan(np.asarray(getattr(eq, name)))), name
+    for name in ("B", "J", "e", "B_dot_grad_phi", "X"):
+        assert np.all(np.isnan(np.asarray(extras[name]))), name
+    assert np.all(np.isfinite(np.asarray(extras["root_residual"])))  # diagnostics stay readable
+    assert np.isnan(float(eq.a))
+    total = lambda s: jnp.sum(emap((s, runtime)).sqrtg) + emap((s, runtime)).a  # noqa: E731
+    grad = jax.jit(jax.grad(total, allow_int=True))(folded)
+    assert np.all(np.isnan(np.asarray(grad.Z_sin)))
+    tangent = jax.tree.map(jnp.zeros_like, folded)
+    tangent = dataclasses.replace(tangent, Z_sin=folded.Z_sin)
+    assert np.isnan(float(jax.jit(lambda s, t: jax.jvp(total, (s,), (t,))[1])(folded, tangent)))
+    with pytest.raises(FloatingPointError, match="unable to certify"):
+        agni._checked(emap, (folded, runtime))
+    # A valid map: the guard is exactly 1, so value and gradient equal the unguarded ones.
+    valid_eq, valid_extras = emap((state, runtime), extras=True)
+    assert bool(valid_extras["valid"])
+    grad_valid = jax.jit(jax.grad(total, allow_int=True))(state)
+    monkeypatch.setattr(agni, "CHART_FLOOR", -np.inf)
+    monkeypatch.setattr(agni, "ROOT_TOLERANCE", np.inf)
+    unguarded = agni.make_agni_map(runtime, nodes, inp=inp)
+    total_unguarded = lambda s: jnp.sum(unguarded((s, runtime)).sqrtg) + unguarded((s, runtime)).a  # noqa: E731
+    np.testing.assert_array_equal(np.asarray(valid_eq.sqrtg), np.asarray(unguarded((state, runtime)).sqrtg))
+    np.testing.assert_array_equal(np.asarray(grad_valid.Z_sin),
+                                  np.asarray(jax.jit(jax.grad(total_unguarded, allow_int=True))(state).Z_sin))
+
+
+@pytest.mark.parametrize("scale", [0.08, 0.25])  # every case unfolded, every case folded
+@pytest.mark.parametrize("seed", range(8))
+def test_chart_margin_bounds_mixed_off_grid_modes(seed, scale):
+    """Random lambda with mixed (m, n) harmonics, folded and not: the bound never exceeds min D on a fine grid."""
+    rng = np.random.default_rng(seed)
+    m = np.array([0, 1, 1, 2, 2, 3, 4], dtype=float)
+    n = np.array([0, 0, 3, -2, 5, 1, -3], dtype=float)
+    c, s = (rng.normal(scale=scale, size=(1, m.size)) / np.maximum(m, 1) for _ in range(2))
+    margin = float(agni._chart_margin(jnp.asarray(c), jnp.asarray(s), m, n)[0])
+    u, z = np.meshgrid(np.linspace(0, 2 * np.pi, 1024, endpoint=False), np.linspace(0, 2 * np.pi, 1024, endpoint=False),
+                       indexing="ij")
+    theta = m * u[..., None] - n * z[..., None]
+    D = 1.0 + np.sum(m * (-c[0] * np.sin(theta) + s[0] * np.cos(theta)), axis=-1)
+    assert margin <= D.min() + 1e-12
+
+
+@needs_agni
+def test_map_under_vmap_guards_each_state_and_has_implicit_second_derivatives(deck):
+    """The actual map under ``jit`` and ``vmap``.  Batched over a valid and a folded state, the valid primal
+    equals its unbatched map and the folded one is NaN.  Along a direction in ``lambda`` (``L_sin``), which
+    moves the PEST root, the batched gradient is finite and nonzero for the valid state and NaN for the folded
+    one, and a Hessian-vector product of the valid state matches central differences of the gradient."""
+    inp, state, runtime, nodes, _ = deck
+    emap = agni.make_agni_map(runtime, nodes, inp=inp)
+    folded = dataclasses.replace(state, L_sin=30.0 * state.L_sin, L_cos=30.0 * state.L_cos)
+    batch = jax.tree.map(lambda a, b: jnp.stack([a, b]), state, folded)
+    sqrtg = np.asarray(jax.jit(jax.vmap(lambda s: emap((s, runtime)).sqrtg))(batch))
+    assert np.all(np.isfinite(sqrtg[0])) and np.all(np.isnan(sqrtg[1]))
+    np.testing.assert_allclose(sqrtg[0], np.asarray(emap((state, runtime)).sqrtg), rtol=1e-12)  # batched round-off 1.6e-13
+
+    def objective(s, l_sin):
+        e = emap((dataclasses.replace(s, L_sin=l_sin), runtime))
+        return jnp.sum(e.sqrtg * e.p) + jnp.sum(e.J_cross_grad_rho * e.B_dot_grad_grad_rho)
+
+    gradient = jax.grad(objective, argnums=1)
+    batched = np.asarray(jax.jit(jax.vmap(gradient))(batch, batch.L_sin))
+    assert np.all(np.isfinite(batched[0])) and np.abs(batched[0]).max() > 0.0
+    # Folded: the coefficients that enter this map get NaN, and those that do not stay exactly 0, at the
+    # same places as in the valid gradient.  This holds for this fixture only: a zero in a valid gradient can
+    # also be a cancellation, and m = 0 sine modes with n != 0 can contribute in general.  Whether a map was
+    # refused is decided by extras["valid"], not by the NaN pattern of a gradient.
+    assert np.isnan(batched[1]).any() and np.all(np.isnan(batched[1]) | (batched[1] == 0.0))
+    np.testing.assert_array_equal(batched[1] == 0.0, batched[0] == 0.0)
+    direction = state.L_sin
+    hvp = np.asarray(jax.jit(lambda ls: jax.jvp(lambda x: gradient(state, x), (ls,), (direction,))[1])(state.L_sin))
+    h = 1e-5
+    grad_jit = jax.jit(lambda ls: gradient(state, ls))
+    fd = np.asarray((grad_jit(state.L_sin + h * direction) - grad_jit(state.L_sin - h * direction)) / (2.0 * h))
+    assert np.all(np.isfinite(hvp)) and np.all(np.isfinite(fd)) and np.abs(fd).max() > 0.0
+    np.testing.assert_allclose(hvp, fd, rtol=1e-5, atol=1e-7 * np.abs(fd).max())
+
+    # A scalar scaling of lambda moves the PEST root itself; the node positions X depend on it.  The second
+    # derivative, batched over two scalings, matches central differences of the batched gradient.
+    x0 = emap((state, runtime), extras=True)[1]["X"]
+
+    def misfit(scale):
+        return jnp.sum((emap((dataclasses.replace(state, L_sin=scale * state.L_sin), runtime), extras=True)[1]["X"]
+                        - x0) ** 2)
+
+    first = jax.grad(misfit)
+    scales = jnp.asarray([1.0, 1.0001])
+    second = np.asarray(jax.jit(jax.vmap(lambda c: jax.jvp(first, (c,), (jnp.ones_like(c),))[1]))(scales))
+    batched = jax.jit(jax.vmap(first))
+    fd = np.asarray((batched(scales + h) - batched(scales - h)) / (2.0 * h))
+    assert np.all(np.isfinite(second)) and np.all(np.isfinite(fd)) and fd[0] > 0.0
+    np.testing.assert_allclose(second, fd, rtol=1e-5, atol=1e-12)
+
+
+@needs_agni
+def test_bracketed_root_reproduces_plain_newton_where_it_converged(deck, monkeypatch):
+    """At the deck's own pressure plain Newton converged; the bracketed root gives the same map and gradient."""
+    inp, state, runtime, nodes, _ = deck
+    emap = agni.make_agni_map(runtime, nodes, inp=inp)
+    monkeypatch.setattr(agni, "_bracketed_root", _plain_newton_root)
+    old = agni.make_agni_map(runtime, nodes, inp=inp)
+    new_eq, old_eq = emap((state, runtime)), old((state, runtime))
+    for name in ("sqrtg", "J_cross_grad_rho", "B_dot_grad_grad_rho", "g_sup_rr"):
+        np.testing.assert_allclose(np.asarray(getattr(new_eq, name)), np.asarray(getattr(old_eq, name)),
+                                   rtol=1e-11, atol=1e-11 * float(jnp.max(jnp.abs(getattr(old_eq, name)))))
+    g_new, g_old = (jax.grad(lambda pair, m=m: jnp.sum(m(pair).sqrtg), allow_int=True)((state, runtime))[0].R_cos
+                    for m in (emap, old))
+    np.testing.assert_allclose(np.asarray(g_new), np.asarray(g_old), rtol=1e-10, atol=1e-12)
+
+
+@needs_agni
+def test_top_mode_names_a_non_finite_operator(mapped):
+    """A non-finite equilibrium gives an operator with no eigenvalues: a clear error, not an empty index."""
+    eq, _ = mapped
+    bad = eq.replace(sqrtg=eq.sqrtg.at[len(eq.sqrtg) // 2].set(jnp.nan))
+    basis = agnimhd.Basis(*SHAPE, radial="lobatto", automorphism=AUTOMORPHISM, restrict=True)
+    with pytest.raises(FloatingPointError, match="family 1: AGNI's operator has [0-9]+ non-finite entries"):
+        agni._top_mode(bad, basis, 1, False, lambda *a: None)
+
+
 @needs_agni
 def test_unsupported_inputs_are_rejected(deck):
     inp, _, runtime, nodes, _ = deck
