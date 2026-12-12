@@ -61,7 +61,6 @@ import concurrent.futures
 import dataclasses
 import functools
 import inspect
-import warnings
 from dataclasses import dataclass
 from functools import cached_property
 from threading import RLock
@@ -80,6 +79,7 @@ from solvax import (
 from .device import AUTO
 from .errors import (
     INPUT_ERROR_FLAG, WERROR_MESSAGES, AdjointSolveError, VmecConvergenceError, VmecInputError,
+    notice_once,
 )
 from .input import VmecInput
 from .multigrid import solve_multigrid
@@ -389,7 +389,7 @@ def _linear_response_summary(report: Any) -> jnp.ndarray:
 
 
 def _record_linear_response(holder: dict, summary: Any, cfg: Any = None) -> None:
-    """Record solver effort and warn once before a failed-column fallback."""
+    """Record the implicit Jacobian's solver effort."""
     values = np.asarray(jax.device_get(summary), dtype=float).ravel()
     if cfg is not None and values.size >= 6 and np.all(np.isfinite(values[4:6])):
         from . import implicit as imp
@@ -403,16 +403,6 @@ def _record_linear_response(holder: dict, summary: Any, cfg: Any = None) -> None
     holder["jac_certifier_unconverged"] = unconverged
     holder["jac_certifier_worst"] = max(
         int(holder.get("jac_certifier_worst", 0)), iterations)
-    if unconverged and not holder.get("jac_certifier_warned"):
-        holder["jac_certifier_warned"] = True
-        tol = "unknown" if cfg is None else f"{cfg.jacobian_adjoint_tol:g}"
-        budget = "unknown" if cfg is None else f"{cfg.jacobian_adjoint_maxiter:d}"
-        warnings.warn(
-            f"{unconverged} implicit-Jacobian columns missed tolerance {tol} "
-            f"after {iterations} Krylov iterations (restart budget {budget}). "
-            "The automatic method retries with the reverse adjoint; a forced "
-            "block or forward method raises.",
-            RuntimeWarning, stacklevel=2)
 
 
 def _select_host_jacobian(
@@ -445,6 +435,11 @@ def _select_host_jacobian(
             residual_norm=float(residual),
             tolerance=float(tolerance),
         )
+    notice_once("jacobian-reverse-retry", (
+        f"{failed} implicit-Jacobian columns missed tolerance {tolerance:g} after {int(iterations)} "
+        "Krylov iterations; the automatic method recomputes this Jacobian with the reverse adjoint"
+        if failed else "the implicit Jacobian was not finite; the automatic method recomputes it "
+        "with the reverse adjoint"))
     return reverse_candidate(), True
 
 
