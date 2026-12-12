@@ -4219,8 +4219,8 @@ def run(
     """
     inp = VmecInput.from_file(source) if isinstance(source, str) else source
     if inp.lfreeb:
-        from .errors import INPUT_ERROR_FLAG, WERROR_MESSAGES, VmecInputError
-        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+        from .errors import VmecInputError
+        raise VmecInputError("LFREEB = T: implicit.run needs a fixed-boundary input", hint=(
             "implicit.run differentiates a fixed-boundary equilibrium but the input has "
             "LFREEB = T; use vmex.core.freeboundary_implicit for free-boundary derivatives, or "
             "pass dataclasses.replace(inp, lfreeb=False) to differentiate this boundary as fixed"))

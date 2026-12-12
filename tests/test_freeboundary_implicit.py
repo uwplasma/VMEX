@@ -17,7 +17,7 @@ from jax.flatten_util import ravel_pytree
 from scipy.sparse.linalg import LinearOperator, gcrotmk
 
 from tests.test_lasym_free_case import lasym_free_field, lasym_free_input
-from vmex.core import implicit as im
+from vmex.core import implicit as im, multigrid, optimize, solver
 from vmex.core.input import VmecInput
 from vmex.core.mgrid import MgridField, read_mgrid
 from vmex.core.solver import SpectralState
@@ -164,6 +164,39 @@ def test_fixed_boundary_implicit_solve_rejects_free_boundary_without_mgrid():
     with pytest.raises(VmecInputError) as err:
         im.solve_implicit(im.params_from_input(deck), im.make_config(deck, ftol=1.0e-11, max_iterations=3000))
     assert "solve_free_boundary" in err.value.hint and "lfreeb=False" in err.value.hint
+
+
+@pytest.fixture(scope="module")
+def free_deck():
+    """A deck marked free-boundary whose mgrid file exists, so the refusal is the first check that fails."""
+    inp = VmecInput.from_file(str(DATA / "input.solovev"))
+    return dataclasses.replace(inp, lfreeb=True, mgrid_file=str(DATA / "mgrid_cth_like_lasym_small.nc"))
+
+
+@pytest.mark.parametrize("call, message, hint", [
+    (lambda inp: im.run(inp),
+     "LFREEB = T: implicit.run needs a fixed-boundary input",
+     ("vmex.core.freeboundary_implicit", "dataclasses.replace(inp, lfreeb=False)")),
+    (lambda inp: optimize.solve_equilibrium(inp),
+     "LFREEB = T: solve_equilibrium needs a fixed-boundary input",
+     ("vmex.solve_free_boundary_multigrid", "dataclasses.replace(inp, lfreeb=False)")),
+    (lambda inp: solver.solve(inp, lambda_m0_floor=1.0e-3),
+     "LFREEB = T: solve option lambda_m0_floor needs a fixed-boundary input",
+     ("solve_free_boundary, which does not take lambda_m0_floor; drop it", "lfreeb=False")),
+    (lambda inp: multigrid.solve_multigrid(inp, lambda_m0_floor=1.0e-3, hold_m1=True),
+     "LFREEB = T: solve_multigrid options lambda_m0_floor, hold_m1 need a fixed-boundary input",
+     ("solve_free_boundary_multigrid, which does not take lambda_m0_floor, hold_m1; drop them",
+      "lfreeb=False")),
+], ids=["implicit.run", "solve_equilibrium", "solve", "solve_multigrid"])
+def test_refusal_names_the_entry_point_or_option(free_deck, call, message, hint):
+    # solve and solve_multigrid announce the free-boundary route before checking their options.
+    with pytest.warns(RuntimeWarning) if "option" in message else contextlib.nullcontext():
+        with pytest.raises(VmecInputError) as err:
+            call(free_deck)
+    assert err.value.message == message
+    assert err.value.ier_flag == 5
+    for piece in hint:
+        assert piece in err.value.hint
 
 
 def test_free_boundary_config_rejects_fixed_boundary_input():
