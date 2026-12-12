@@ -228,3 +228,15 @@ traceable and differentiable, so it can be passed to
 angular nodes. `density=` takes a function of `s`, such as `n_e(s) / n_e(0)`, and weights
 AGNI's kinetic energy with it; it changes the size of an unstable `gamma^2`, not
 the marginal point.
+
+The map solves for the VMEC angle of each PEST node and certifies the chart:
+the root residual must be at most `1e-9` and a lower bound of
+`1 + d(lambda)/du` on every surface must exceed `1e-2`. With
+`map(pair, extras=True)`, `extras["valid"]` says whether both hold, and
+`extras["root_residual"]` and `extras["chart_margin"]` give the numbers. When
+`valid` is false, every field of the returned `EquilibriumData` is NaN, so a
+growth rate computed from it is NaN rather than finite and wrong; `vmex
+--stability` stops with an error instead. `extras["valid"]` is what decides
+whether a map was refused. The NaN pattern of a gradient is not: an entry
+that does not depend on the map stays 0. The first and second derivatives
+through the root are the implicit-function ones at a converged root.

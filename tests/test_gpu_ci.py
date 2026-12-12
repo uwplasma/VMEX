@@ -981,6 +981,27 @@ def test_seeded_trial_solve_compiles_on_the_gpu_under_jit(monkeypatch):
 
 
 @_requires_gpu
+def test_explicit_cpu_device_keeps_seeded_trial_solves_on_the_cpu(monkeypatch):
+    """An explicit device="cpu" on a GPU box keeps the warm trial solve on the CPU too."""
+    inp = VmecInput.from_file(DATA_DIR / "input.solovev")
+    cpu, homes, solve = jax.devices("cpu")[0], [], im.solve
+
+    def recorded(*args, **kwargs):
+        result = solve(*args, **kwargs)
+        homes.append(next(iter(result.state.R_cos.devices())).platform)
+        return result
+
+    monkeypatch.setattr(im, "solve", recorded)
+    monkeypatch.setattr(im, "recommended_device", lambda resolution: "gpu")
+    cfg = im.make_config(inp, ftol=1e-10, hot_restart=True, device=cpu)
+    cfg = im._canonical_config(dataclasses.replace(cfg, forward_device=cpu))
+    objective = jax.jit(jax.grad(lambda p: jnp.sum(im.solve_implicit(p, cfg).R_cos[-1] ** 2)))
+    p0 = im.params_from_input(inp, device=cpu)
+    for p in (p0, dataclasses.replace(p0, pres_scale=p0.pres_scale * 1.01)):
+        objective(p)
+    assert len(homes) >= 2 and set(homes) == {"cpu"}
+
+@_requires_gpu
 def test_implicit_optimizer_nondefault_gpu_parity():
     """Optimizer constants must be created directly on the selected GPU."""
     devices = jax.devices("gpu")

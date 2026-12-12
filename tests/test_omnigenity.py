@@ -79,10 +79,11 @@ def test_half_mesh_midpoint_tie_selects_lower_surface(monkeypatch):
     class TablesReached(RuntimeError):
         pass
 
-    def stop_at_tables(*_):
+    def stop_at_tables(_state, _runtime, selected_rows):
+        assert np.asarray(selected_rows).tolist() == [3]
         raise TablesReached
 
-    monkeypatch.setattr(omn, "boozer_input_tables", stop_at_tables)
+    monkeypatch.setattr(omn, "_spectrum_tables", stop_at_tables)
     runtime = SimpleNamespace(
         setup=SimpleNamespace(lasym=False, s_full=np.linspace(0.0, 1.0, 31)),
         resolution=SimpleNamespace(nfp=2),
