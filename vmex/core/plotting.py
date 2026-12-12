@@ -2821,6 +2821,44 @@ def plot_tracing(result, outdir: str | Path, *, name: str = "trace") -> dict[str
     return written
 
 
+def _coil_view(ax, surface, coils, colors, elevation):
+    """Orthographic view with plasma and filament faces sorted together, far to near."""
+    from matplotlib.collections import PolyCollection
+
+    # A single depth order avoids drawing rear coil segments through the plasma.
+    def quads(grid):
+        across = np.roll(grid, -1, axis=-2)
+        return np.stack((grid, across, np.roll(across, -1, axis=-3), np.roll(grid, -1, axis=-3)),
+                        axis=-2).reshape(-1, 4, 3)
+
+    faces = quads(surface)
+    rgb = colors[..., :3].reshape(-1, 3)
+    if coils is not None:
+        # A narrow tube is a drawing aid only. Use the local tangent and the coil's mean plane.
+        def unit(v):
+            return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-30)
+
+        tangent = unit(np.roll(coils, -1, axis=1) - np.roll(coils, 1, axis=1))
+        normal = np.cross(coils, np.roll(coils, -1, axis=1)).sum(axis=1, keepdims=True)
+        side = unit(np.cross(tangent, normal))
+        angle = np.arange(10)[:, None] * (2 * np.pi / 10)
+        offsets = (side[:, :, None] * np.cos(angle) + np.cross(side, tangent)[:, :, None] * np.sin(angle))
+        tubes = coils[:, :, None] + 0.004 * np.ptp(surface[..., 0]) * offsets
+        light = np.clip(offsets.reshape(-1, 3) @ [0.25, -0.5, 0.83], 0, 1)
+        copper = (0.5 + 0.5 * light[:, None]) * [1, 0.59, 0.23]
+        faces = np.concatenate((faces, quads(tubes)))
+        rgb = np.concatenate((rgb, copper))
+    a = np.deg2rad(elevation)
+    projected = faces @ np.array([[1, 0, 0], [0, np.sin(a), -np.cos(a)], [0, np.cos(a), np.sin(a)]])
+    order = np.argsort(projected[..., 2].mean(axis=1))
+    ax.add_collection(PolyCollection(projected[order, :, :2], facecolors=rgb[order], edgecolors="face",
+                                     linewidths=0.25))
+    ax.autoscale_view()
+    ax.margins(0.025)
+    ax.set_aspect("equal")
+    ax.set_axis_off()
+
+
 def plot_coils(result, outdir: str | Path, *, name: str = "coils") -> dict[str, Path]:
     """Write the ``--coils`` figure set for a :class:`~vmex.core.coils.CoilResult`.
 
@@ -2828,7 +2866,7 @@ def plot_coils(result, outdir: str | Path, *, name: str = "coils") -> dict[str, 
     field period; the terms of the objective against the L-BFGS-B iteration; the
     length and largest curvature of each base coil against their limits; and a
     top view of the boundary and the coils.  ``<name>_coils_3d.png`` shows the
-    coils over the boundary coloured by ``B.n/|B|``.
+    coil assembly and the unobstructed boundary coloured by ``|B.n|/|B|``.
     """
     plt = _import_matplotlib()
     outdir = _ensure_outdir(outdir)
@@ -2841,8 +2879,9 @@ def plot_coils(result, outdir: str | Path, *, name: str = "coils") -> dict[str, 
     written = {}
     with _rc_context():
         fig, ((a_bn, a_h), (a_c, a_top)) = plt.subplots(2, 2, figsize=(11, 8.4), layout="constrained")
-        h = a_bn.imshow(bn[:nphi].T, origin="lower", aspect="auto", cmap="RdBu_r", vmin=-limit, vmax=limit,
+        h = a_bn.imshow(bn[:nphi].T, origin="lower", aspect="auto", cmap="viridis", vmin=-limit, vmax=limit,
                         extent=(0, 360 / nfp, 0, 360))
+        a_bn.grid(False)
         fig.colorbar(h, ax=a_bn, label=r"$B\cdot n/|B|$")
         a_bn.set(xlabel=r"$\phi$ [deg] (one period)", ylabel=r"$\theta$ [deg]", title="normal field on the boundary")
         a_h.semilogy(history.sum(axis=1), color="0.4", lw=3, alpha=0.5, label="total")
@@ -2857,14 +2896,12 @@ def plot_coils(result, outdir: str | Path, *, name: str = "coils") -> dict[str, 
         a_c.bar(index + 0.2, np.asarray(s["max_curvatures_per_m"]) / st["max_curvature_per_m"], 0.4,
                 label="max curvature / limit")
         a_c.axhline(1.0, color="k", lw=1, ls="--")
-        a_c.set(xlabel="coil", xticks=index, ylabel="ratio to the limit", ylim=(0, 1.35),
+        a_c.set(xlabel="coil", xticks=index, ylabel="ratio to the limit", ylim=(0, max(1.35, 1.3 * max(bar.get_height() for bar in a_c.patches))),
                 title=(f"min distance: coil-coil {s['min_coil_coil_distance_m']:.3g} m (limit {st['min_coil_distance_m']:.3g})\n"
                        f"coil-boundary {s['min_coil_boundary_distance_m']:.3g} m (limit {st['min_surface_distance_m']:.3g})"))
         a_c.legend(fontsize=9, ncol=2, loc="upper center")
-        a_top.plot(surf[..., 0].ravel(), surf[..., 1].ravel(), ",", color="0.75")
-        for c in gamma:
-            a_top.plot(*np.vstack([c, c[:1]])[:, :2].T, lw=1.2)
-        a_top.set(xlabel="x [m]", ylabel="y [m]", aspect="equal", title="top view")
+        _coil_view(a_top, surf, gamma, np.broadcast_to([0.65, 0.78, 0.84], surf.shape), 90)
+        a_top.set_title("Top view · plasma and coil centerlines")
         fig.suptitle(f"{name}: {s['coils']} coils, mean |B.n|/|B| {s['mean_abs_B_dot_n_over_B']:.2g}, "
                      f"max {s['max_abs_B_dot_n_over_B']:.2g}, {s['optimize_time_s']:.0f} s on {s['platform']}", fontsize=11)
         path = outdir / f"{name}_coils.png"
@@ -2872,26 +2909,17 @@ def plot_coils(result, outdir: str | Path, *, name: str = "coils") -> dict[str, 
         plt.close(fig)
         written["figure"] = path
 
-        # mplot3d sorts whole artists by depth: the boundary in toroidal sectors and the coils in pieces let the
-        # parts behind the plasma stay hidden.
-        fig = plt.figure(figsize=(7, 6), layout="constrained")
-        ax3 = fig.add_subplot(projection="3d")
-        norm, cmap = plt.Normalize(-limit, limit), plt.get_cmap("RdBu_r")
-        for k in range(0, len(surf) - 1, 8):
-            part = slice(k, k + 9)
-            ax3.plot_surface(*surf[part].transpose(2, 0, 1), facecolors=cmap(norm(bn[part])), rcount=9,
-                             ccount=surf.shape[1], linewidth=0, antialiased=False, shade=False)
-        step = max(1, gamma.shape[1] // 16)
-        for c in gamma:
-            c = np.vstack([c, c[:1]])
-            for k in range(0, len(c) - 1, step):
-                ax3.plot(*c[k:k + step + 1].T, color="0.15", lw=1.3)
-        extent = np.ptp(gamma.reshape(-1, 3), axis=0)
-        ax3.set_box_aspect(extent / extent.max(), zoom=1.5)
-        ax3.view_init(elev=40, azim=-60)
-        ax3.set_axis_off()
-        fig.colorbar(plt.cm.ScalarMappable(norm, cmap), ax=ax3, shrink=0.6, label=r"$B\cdot n/|B|$ on the boundary")
-        ax3.set_title(f"{name}: {s['coils']} coils over the boundary")
+        fig, axes = plt.subplots(1, 2, figsize=(12, 5.4), layout="constrained")
+        from matplotlib.colors import PowerNorm
+
+        norm, cmap = PowerNorm(0.5, vmin=0, vmax=limit), plt.get_cmap("viridis")
+        colors = cmap(norm(np.abs(bn)))
+        for ax, curves, title in zip(axes, (gamma, None), ("Coil assembly", "Plasma boundary")):
+            _coil_view(ax, surf, curves, colors, 38)
+            ax.set_title(title)
+        fig.suptitle(f"{name} · {s['coils']} coils · {nfp} field periods")
+        fig.colorbar(plt.cm.ScalarMappable(norm, cmap), ax=axes, location="bottom", shrink=0.65, aspect=40,
+                     label=r"Absolute normal field error (square-root scale)  $|B\cdot n|/|B|$")
         path = outdir / f"{name}_coils_3d.png"
         _save_figure(fig, path, dpi=_DPI)
         plt.close(fig)

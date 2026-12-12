@@ -339,6 +339,17 @@ def test_nonfinite_force_kernel_plane_ends_in_the_numerical_failure(monkeypatch)
     monkeypatch.setattr(forces, "tomnsps", poisoned)
     monkeypatch.setattr(solver, "_LANE_EXECUTABLES", {})
     monkeypatch.setattr(aot, "_directory", lambda: None)  # a cached lane would skip the patch
-    with pytest.raises(VmecNumericalError, match="NON-FINITE"):
-        solve(dataclasses.replace(VmecInput.from_file(DATA / "input.nfp2_QI"), niter_array=[27]),
-              max_iterations=27)
+
+    # The outer scan and its nested force pass can both retain a trace.
+    # Drop the warm trace first and the poisoned trace on every exit.
+    def clear_traces():
+        solver._block_lane.clear_cache()
+        solver._eval_pass.clear_cache()
+
+    clear_traces()
+    try:
+        deck = dataclasses.replace(VmecInput.from_file(DATA / "input.nfp2_QI"), niter_array=[27])
+        with pytest.raises(VmecNumericalError, match="NON-FINITE"):
+            solve(deck, max_iterations=27, use_fft=False)
+    finally:
+        clear_traces()

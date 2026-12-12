@@ -517,6 +517,7 @@ def test_a_folded_chart_is_refused_in_value_and_derivatives(deck, monkeypatch):
     monkeypatch.setattr(agni, "CHART_FLOOR", -np.inf)
     monkeypatch.setattr(agni, "ROOT_TOLERANCE", np.inf)
     unguarded = agni.make_agni_map(runtime, nodes, inp=inp)
+    assert np.all(np.isfinite(np.asarray(unguarded((folded, runtime)).sqrtg)))  # the patched thresholds are live
     total_unguarded = lambda s: jnp.sum(unguarded((s, runtime)).sqrtg) + unguarded((s, runtime)).a  # noqa: E731
     np.testing.assert_array_equal(np.asarray(valid_eq.sqrtg), np.asarray(unguarded((state, runtime)).sqrtg))
     np.testing.assert_array_equal(np.asarray(grad_valid.Z_sin),
@@ -595,15 +596,18 @@ def test_map_under_vmap_guards_each_state_and_has_implicit_second_derivatives(de
 def test_bracketed_root_reproduces_plain_newton_where_it_converged(deck, monkeypatch):
     """At the deck's own pressure plain Newton converged; the bracketed root gives the same map and gradient."""
     inp, state, runtime, nodes, _ = deck
+    gradient = lambda m: jax.grad(lambda pair: jnp.sum(m(pair).sqrtg), allow_int=True)((state, runtime))[0].R_cos  # noqa: E731
+    # Maps trace on first use, so the bracketed results are computed before the patch.
     emap = agni.make_agni_map(runtime, nodes, inp=inp)
-    monkeypatch.setattr(agni, "_bracketed_root", _plain_newton_root)
+    new_eq, g_new = emap((state, runtime)), gradient(emap)
+    calls = []
+    monkeypatch.setattr(agni, "_bracketed_root", lambda *a: calls.append(1) or _plain_newton_root(*a))
     old = agni.make_agni_map(runtime, nodes, inp=inp)
-    new_eq, old_eq = emap((state, runtime)), old((state, runtime))
+    old_eq, g_old = old((state, runtime)), gradient(old)
+    assert calls  # the plain Newton path was traced
     for name in ("sqrtg", "J_cross_grad_rho", "B_dot_grad_grad_rho", "g_sup_rr"):
         np.testing.assert_allclose(np.asarray(getattr(new_eq, name)), np.asarray(getattr(old_eq, name)),
                                    rtol=1e-11, atol=1e-11 * float(jnp.max(jnp.abs(getattr(old_eq, name)))))
-    g_new, g_old = (jax.grad(lambda pair, m=m: jnp.sum(m(pair).sqrtg), allow_int=True)((state, runtime))[0].R_cos
-                    for m in (emap, old))
     np.testing.assert_allclose(np.asarray(g_new), np.asarray(g_old), rtol=1e-10, atol=1e-12)
 
 
@@ -615,6 +619,46 @@ def test_top_mode_names_a_non_finite_operator(mapped):
     basis = agnimhd.Basis(*SHAPE, radial="lobatto", automorphism=AUTOMORPHISM, restrict=True)
     with pytest.raises(FloatingPointError, match="family 1: AGNI's operator has [0-9]+ non-finite entries"):
         agni._top_mode(bad, basis, 1, False, lambda *a: None)
+
+
+@needs_agni
+def test_density_weights_the_kinetic_energy_on_every_node(deck, mapped):
+    """``density(s)`` reaches ``EquilibriumData.density`` on every node, rho-major, and changes nothing else."""
+    inp, state, runtime, nodes, diffmat = deck
+    profile = lambda s: 1.0 - 0.9 * s**5  # noqa: E731
+    weighted = agni.make_agni_map(runtime, nodes, inp=inp, density=profile)((state, runtime))
+    rho = np.asarray(nodes["rho"])
+    np.testing.assert_allclose(np.asarray(weighted.density).reshape(SHAPE),
+                               np.broadcast_to(profile(rho**2)[:, None, None], SHAPE), rtol=1e-15)
+    eq, _ = mapped
+    assert eq.density is None
+    np.testing.assert_array_equal(np.asarray(weighted.sqrtg), np.asarray(eq.sqrtg))
+    with pytest.raises(ValueError, match="finite and positive"):
+        agni.make_agni_map(runtime, nodes, inp=inp, density=lambda s: 1.0 - s)
+
+
+@needs_agni
+@pytest.mark.full  # one ns = 51 finite-beta solve and three dense eigensolves
+def test_density_rescales_an_isolated_unstable_mode():
+    """The NFP 4 QI deck's family 0 is unstable (gamma^2 ~ 2.7e-4).  gamma^2 = -min dW/K, so a uniform weight
+    of 4 on the kinetic energy K divides gamma^2 by 4 and keeps the mode; a profile keeps it unstable."""
+    inp = dataclasses.replace(VmecInput.from_file(DATA / "input.nfp4_QI_finite_beta"), ns_array=np.asarray([51]),
+                              ftol_array=np.asarray([1e-12]), niter_array=np.asarray([10000]))
+    state = vj.solve_multigrid(inp, verbose=False).state
+    runtime = prepare_runtime(inp, resolution_from_input(inp, ns=51))
+    basis = agni._basis(agni.DEFAULT_RESOLUTION["stellarator"])
+    nodes = basis.nodes_and_diffmat(4, 0)[0]
+    maps = {name: agni.make_agni_map(runtime, nodes, inp=inp, force_balance=True, density=density)
+            for name, density in (("uniform", None), ("heavy", lambda s: np.full_like(s, 4.0)),
+                                  ("profile", lambda s: 1.0 - 0.9 * s**5))}
+    top = {name: agni._top_mode(m((state, runtime)), basis, 0, False, lambda *a: None) for name, m in maps.items()}
+    gamma2 = {name: t[0] for name, t in top.items()}
+    assert gamma2["uniform"] > 1e-4
+    assert gamma2["heavy"] == pytest.approx(gamma2["uniform"] / 4.0, rel=1e-8)
+    v_uniform, v_heavy = (np.asarray(top[name][1]) for name in ("uniform", "heavy"))
+    overlap = abs(np.vdot(v_uniform, v_heavy)) / (np.linalg.norm(v_uniform) * np.linalg.norm(v_heavy))
+    assert overlap == pytest.approx(1.0, abs=1e-8)
+    assert gamma2["profile"] > 1e-4
 
 
 @needs_agni

@@ -303,7 +303,9 @@ class MagneticField:
         return jnp.linalg.norm(self.B(points), axis=-1)
 
     def AbsB(self, points: Array | None = None) -> Array:
-        """Return SIMSOPT-compatible ``|B|`` with shape ``(n, 1)``."""
+        """Return SIMSOPT-compatible ``|B|`` with shape ``(n, 1)``; one ``(3,)`` point, as ESSOS traces, gives a scalar."""
+        if points is not None and jnp.ndim(points) == 1:
+            return jnp.linalg.norm(self.B_contravariant(points))
         return self.absB(points)[:, None]
 
     def _spatial_derivative(self, order: int, xyz: Array) -> Array:
@@ -607,11 +609,29 @@ def _B_contravariant_flux(spectra: dict[str, Array], points: Array) -> Array:
                       _cos_sin(bv, bv_s, cosine, sine)), axis=1)
 
 
+@jax.tree_util.register_pytree_node_class
 class _VmecFluxCoordinateField:
-    """ESSOS tracing adapter whose points and vectors use ``(s, theta, phi)``."""
+    """ESSOS tracing adapter whose points and vectors use ``(s, theta, phi)``.
 
-    def __init__(self, spectra: dict[str, Array]) -> None:
+    A pytree whose leaves are the spectra's arrays, so a tracer that places its
+    arguments on several devices places these too; sizes and flags are static.
+    """
+
+    def __init__(self, spectra: dict[str, Array], keys: tuple[str, ...] | None = None) -> None:
         self.spectra = spectra
+        # The array keys are fixed here, not read from the values, so a copy whose arrays a filter replaced by
+        # None flattens to the same structure.
+        self.keys = keys if keys is not None else tuple(
+            k for k, v in spectra.items() if not isinstance(v, (bool, int, float, str, type(None))))
+
+    def tree_flatten(self):
+        return [self.spectra[k] for k in self.keys], (self.keys, tuple(
+            (k, v) for k, v in self.spectra.items() if k not in self.keys))
+
+    @classmethod
+    def tree_unflatten(cls, aux, children):
+        keys, static = aux
+        return cls({**dict(static), **dict(zip(keys, children))}, keys)
 
     def B_contravariant(self, point: Array) -> Array:
         point = jnp.asarray(point)

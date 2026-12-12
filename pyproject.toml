@@ -57,6 +57,7 @@ dependencies = [
   # Checked tridiagonal solves support broadcast bands and preserve pivot diagnostics.
   "solvax>=0.42.0",
   "essos>=0.25.0",
+  "pyevtk>=1.1.0",
   "virtual-casing-jax>=0.0.22",
 ]
 
