@@ -18,6 +18,7 @@ import inspect
 import json
 import os
 import time
+from functools import cache
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any, TextIO
@@ -125,6 +126,7 @@ class CoilResult:
     history: np.ndarray = dataclasses.field(repr=False)  # (iteration, TERMS): weighted terms of the objective
     bn: np.ndarray = dataclasses.field(repr=False)  # B.n/|B| on the report grid, (nphi, ntheta)
     surface: Any = dataclasses.field(repr=False)  # the report grid, one full torus
+    _bmag: np.ndarray | None = dataclasses.field(default=None, repr=False)
 
     def save(self, stem: str | Path) -> tuple[Path, Path]:
         """Write ``<stem>_coils.json`` (ESSOS ``Coils.to_json``; ``Coils.from_json`` and
@@ -135,6 +137,82 @@ class CoilResult:
         self.coils.to_json(str(coils_path))
         summary_path.write_text(json.dumps(self.summary, indent=2, default=float) + "\n")
         return coils_path, summary_path
+
+    def save_vtk(self, stem: str | Path) -> tuple[Path, Path]:
+        """Write the plasma boundary (.vts) and full coil assembly (.vtu) for ParaView."""
+        from pyevtk.hl import gridToVTK, unstructuredGridToVTK
+        from pyevtk.vtk import VtkPolyLine
+
+        stem = Path(stem)
+        boundary_path = stem.with_name(f"{stem.name}_coils_boundary")
+        coils_path = stem.with_name(f"{stem.name}_coils")
+
+        def close_grid(samples):
+            # Match the edges of the endpoint-free report grid at both seams.
+            return np.pad(np.asarray(samples, dtype=np.float32), ((0, 1), (0, 1)), mode="wrap")[None, :, :]
+
+        bmag = self._bmag
+        if bmag is None:
+            _, bmag = _boundary_coil_field(self.surface, self.coils)
+        xyz = [close_grid(component) for component in np.moveaxis(np.asarray(self.surface.gamma), -1, 0)]
+        boundary_file = gridToVTK(str(boundary_path), *xyz, pointData={
+            "B_dot_n_over_B": close_grid(self.bn), "B_coils_T": close_grid(bmag),
+        })
+
+        gamma = np.asarray(self.coils.gamma, dtype=np.float32)
+        n_coils, n_points, _ = gamma.shape
+        # Repeat the first point ID to close each polyline.
+        points = np.arange(n_coils * n_points, dtype=np.int32).reshape(n_coils, n_points)
+        coils_file = unstructuredGridToVTK(
+            str(coils_path), *(np.ascontiguousarray(component) for component in gamma.reshape(-1, 3).T),
+            connectivity=np.concatenate((points, points[:, :1]), axis=1).ravel(),
+            offsets=(n_points + 1) * np.arange(1, n_coils + 1, dtype=np.int32),
+            cell_types=np.full(n_coils, VtkPolyLine.tid, dtype=np.uint8),
+            cellData={"coil_id": np.arange(n_coils, dtype=np.int32),
+                      "current_A": np.asarray(self.coils.currents, dtype=np.float32)},
+            pointData={"B_mutual_T": np.asarray(_mutual_field_strength(self.coils), dtype=np.float32).ravel()},
+        )
+        return Path(boundary_file), Path(coils_file)
+
+
+def _mutual_field_strength(coils: Any) -> Any:
+    """Magnitude of the field from all other filaments at each coil sample."""
+    return _mutual_field_kernel()(coils.gamma, coils.gamma_dash, coils.currents)
+
+
+@cache
+def _mutual_field_kernel():
+    import jax
+    import jax.numpy as jnp
+    from essos.fields import BiotSavart_from_gamma
+
+    @jax.jit
+    def evaluate(gamma, dash, currents):
+        n_coils = gamma.shape[0]
+        if n_coils == 1:
+            return jnp.zeros(gamma.shape[:2], dtype=gamma.dtype)
+
+        def at_coil(i):
+            # The filament field is singular at its own points. Gather only the other source coils.
+            others = (i + jnp.arange(1, n_coils)) % n_coils
+            field = BiotSavart_from_gamma(gamma[others], dash[others], currents=currents[others])
+            return jnp.linalg.norm(jax.vmap(field.B)(gamma[i]), axis=-1)
+
+        # Bound the number of simultaneous source-target pairs to one receiving coil.
+        return jax.lax.map(at_coil, jnp.arange(n_coils))
+
+    return evaluate
+
+
+def _boundary_coil_field(surface: Any, coils: Any) -> tuple[np.ndarray, np.ndarray]:
+    from essos.fields import BiotSavart
+    from essos.surfaces import B_on_surface
+
+    b = np.asarray(B_on_surface(surface, BiotSavart(coils)))
+    magnitude = np.linalg.norm(b, axis=-1)
+    with np.errstate(invalid="ignore"):
+        bn = np.sum(b * np.asarray(surface.unitnormal), axis=-1) / magnitude
+    return bn, magnitude
 
 
 def _orient(coils: Any, vmec: Any) -> Any:
@@ -165,17 +243,22 @@ def coil_report(coils: Any, vmec: Any) -> tuple[dict, np.ndarray, Any]:
     The linking number sums ``|lk|`` over the coil pairs. The penetration check
     tests coil samples against the plasma cross-section at their azimuths.
     """
+    part, bn, surface, _ = _coil_report(coils, vmec)
+    return part, bn, surface
+
+
+def _coil_report(coils: Any, vmec: Any) -> tuple[dict, np.ndarray, Any, np.ndarray]:
     import jax
     import jax.numpy as jnp
     import essos.objective_functions as of
     from essos.fields import BiotSavart
-    from essos.surfaces import BdotN_over_B, SurfaceRZFourier
+    from essos.surfaces import SurfaceRZFourier
     from scipy.spatial import cKDTree
 
     nfp = int(vmec.nfp)
     surface = SurfaceRZFourier.from_vmec(vmec, ntheta=REPORT_GRID, nphi=REPORT_GRID * nfp, close=False)
     field = BiotSavart(coils)
-    bn = np.asarray(BdotN_over_B(surface, field))
+    bn, bmag = _boundary_coil_field(surface, coils)
     gamma, n = np.asarray(coils.gamma), len(coils.dofs_currents)  # the first n coils are the base coils
     boundary_points = cKDTree(np.asarray(surface.gamma).reshape(-1, 3))
     phi = jnp.linspace(0, 2 * jnp.pi / nfp, 16, endpoint=False)
@@ -195,7 +278,7 @@ def coil_report(coils: Any, vmec: Any) -> tuple[dict, np.ndarray, Any]:
         "coil_on_axis_B_T": float(jnp.mean(jnp.linalg.norm(b_coils, axis=1))),
         "on_axis_B_direction_cosine": float(jnp.sum(b_wout * b_coils) / jnp.sqrt(jnp.sum(b_wout**2) * jnp.sum(b_coils**2))),
     }
-    return part, bn, surface
+    return part, bn, surface, bmag
 
 
 def optimize_coils(source: Any, *, coils_per_half_period: int = COILS_PER_HALF_PERIOD, order: int = ORDER,
@@ -302,7 +385,7 @@ def optimize_coils(source: Any, *, coils_per_half_period: int = COILS_PER_HALF_P
     coils = run(lambda: _orient(coils, vmec), "Orienting coil currents", "Coil currents oriented")
     optimize_s = time.perf_counter() - start
     compile_s = _COMPILE_S[0] - compile_start
-    quality, bn, surface = run(lambda: coil_report(coils, vmec), "Computing final coil quality", "Coil quality computed")
+    quality, bn, surface, bmag = run(lambda: _coil_report(coils, vmec), "Computing final coil quality", "Coil quality computed")
     devices = jax.devices()
     summary = {
         "settings": {"coils_per_half_period": int(coils_per_half_period), "order": int(order),
@@ -317,4 +400,4 @@ def optimize_coils(source: Any, *, coils_per_half_period: int = COILS_PER_HALF_P
         "total_wall_time_s": time.perf_counter() - total, "platform": devices[0].platform, "devices": len(devices),
         "versions": {name: version(name) for name in ("vmex", "essos", "jax")},
     }
-    return CoilResult(coils=coils, summary=summary, history=history, bn=bn, surface=surface)
+    return CoilResult(coils=coils, summary=summary, history=history, bn=bn, surface=surface, _bmag=bmag)
