@@ -61,7 +61,6 @@ import concurrent.futures
 import dataclasses
 import functools
 import inspect
-import warnings
 from dataclasses import dataclass
 from functools import cached_property
 from threading import RLock
@@ -80,6 +79,7 @@ from solvax import (
 from .device import AUTO
 from .errors import (
     INPUT_ERROR_FLAG, WERROR_MESSAGES, AdjointSolveError, VmecConvergenceError, VmecInputError,
+    notice_once,
 )
 from .input import VmecInput
 from .multigrid import solve_multigrid
@@ -407,12 +407,13 @@ def _record_linear_response(holder: dict, summary: Any, cfg: Any = None) -> None
         holder["jac_certifier_warned"] = True
         tol = "unknown" if cfg is None else f"{cfg.jacobian_adjoint_tol:g}"
         budget = "unknown" if cfg is None else f"{cfg.jacobian_adjoint_maxiter:d}"
-        warnings.warn(
+        # Routine: the automatic method recomputes the Jacobian with the certified reverse
+        # adjoint (a forced block or forward method raises its own error), so the result is
+        # not degraded and this is progress, not a warning.
+        notice_once("jacobian-reverse-retry", (
             f"{unconverged} implicit-Jacobian columns missed tolerance {tol} "
-            f"after {iterations} Krylov iterations (restart budget {budget}). "
-            "The automatic method retries with the reverse adjoint; a forced "
-            "block or forward method raises.",
-            RuntimeWarning, stacklevel=2)
+            f"after {iterations} Krylov iterations (restart budget {budget}); "
+            "the automatic method recomputes this Jacobian with the reverse adjoint."))
 
 
 def _select_host_jacobian(
