@@ -1041,8 +1041,11 @@ def test_jacobian_certificate_retains_the_worst_residual_evidence():
     )
 
 
-def test_uncertified_jacobian_falls_back_or_raises_with_evidence():
-    """Automatic lanes retry reverse; forced lanes fail with the certificate."""
+def test_uncertified_jacobian_falls_back_or_raises_with_evidence(monkeypatch, capsys):
+    """Automatic lanes retry reverse with a notice; forced lanes fail with the certificate and no notice."""
+    from vmex.core import errors
+
+    monkeypatch.setattr(errors, "_NOTICED", set())
     candidate = np.zeros((2, 3))
     reverse = np.ones_like(candidate)
     missed = jnp.asarray([5.0, 1.0, 2.0e-3, 1.0e-4])
@@ -1058,7 +1061,9 @@ def test_uncertified_jacobian_falls_back_or_raises_with_evidence():
     )
     np.testing.assert_array_equal(got, reverse)
     assert used_reverse and len(calls) == 1
+    assert "1 implicit-Jacobian columns missed tolerance 0.0001" in capsys.readouterr().out
 
+    monkeypatch.setattr(errors, "_NOTICED", set())
     for method in ("block", "gmres"):
         with pytest.raises(AdjointSolveError) as caught:
             opt._select_host_jacobian(
@@ -1069,6 +1074,7 @@ def test_uncertified_jacobian_falls_back_or_raises_with_evidence():
         assert caught.value.residual_norm == 2.0e-3
         assert caught.value.tolerance == 1.0e-4
     assert len(calls) == 1
+    assert "reverse adjoint" not in capsys.readouterr().out
 
     certified = missed.at[1].set(0.0)
     got, used_reverse = opt._select_host_jacobian(
