@@ -614,6 +614,28 @@ def test_vmex_fields_trace_on_several_cpu_devices(tmp_path):
     assert "traced on 2 devices" in proc.stdout
 
 
+def test_flux_coordinate_field_is_a_pytree_of_its_arrays():
+    """The adapter's leaves are its arrays; flags, sizes and absent tables stay static, and a filtered copy
+    (arrays replaced by None, as ``eqx.partition`` makes) recombines to the same field."""
+    import jax
+    import jax.numpy as jnp
+    from vmex.core.extender import _VmecFluxCoordinateField
+
+    eqx = pytest.importorskip("equinox")
+    spectra = dict(nfp=2, ns=3, lasym=False, rmns=None, xm=jnp.arange(3.0), rmnc=jnp.ones((3, 3)))
+    field = _VmecFluxCoordinateField(spectra)
+    leaves, tree = jax.tree_util.tree_flatten(field)
+    assert field.keys == ("xm", "rmnc") and len(leaves) == 2
+    rebuilt = jax.tree_util.tree_unflatten(tree, leaves)
+    assert rebuilt.spectra.keys() == spectra.keys() and rebuilt.keys == field.keys
+    assert (rebuilt.spectra["nfp"], rebuilt.spectra["lasym"], rebuilt.spectra["rmns"]) == (2, False, None)
+    arrays, static = eqx.partition(field, eqx.is_array)
+    assert static.keys == field.keys and static.spectra["xm"] is None
+    combined = eqx.combine(arrays, static)
+    np.testing.assert_array_equal(combined.spectra["rmnc"], spectra["rmnc"])
+    assert jax.tree_util.tree_structure(combined) == tree
+
+
 def test_absB_takes_one_point_or_a_batch():
     """``AbsB`` gives a scalar at one ``(3,)`` point, as ESSOS traces, directly, under jit and under vmap,
     and ``(n, 1)`` for a batch."""
