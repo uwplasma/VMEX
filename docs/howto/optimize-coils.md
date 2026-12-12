@@ -128,6 +128,14 @@ Next to the input (or in `--outdir`), named after the wout:
 - `*_coils_3d.png` shows the assembly and the same boundary without coils.
   Both views use a sequential square-root scale for `|B.n|/|B|`. The tube
   width is illustrative. See also [Wechsung et al., Fig. 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC9060451/).
+- `*_coils_boundary.vts` is the full plasma boundary in ParaView. Color by
+  `B_dot_n_over_B` for the signed normal field divided by the field magnitude,
+  or `B_coils_T` for the magnitude of the coil field in tesla.
+- `*_coils.vtu` contains one closed polyline per physical coil, with its
+  zero-based `coil_id` and signed `current_A` in amperes. `B_mutual_T` is the
+  magnitude in tesla of the field from the other coils at each point. The
+  receiving filament is excluded because its self-field is singular on its
+  centerline. Use ParaView's **Tube** filter to give the polylines thickness.
 
 Projected curves can overlap. Check `coils_with_samples_inside_boundary` in the
 summary for coil points inside the plasma. A positive count warrants rejecting
@@ -220,6 +228,7 @@ import vmex as vj
 result = vj.optimize_coils("wout_case.nc", coils_per_half_period=4, max_evaluations=500)
 print(result.summary["mean_abs_B_dot_n_over_B"], result.summary["linking_number"])
 result.save("figs/case")                      # figs/case_coils.json, figs/case_coils_summary.json
+result.save_vtk("figs/case")                  # figs/case_coils_boundary.vts, figs/case_coils.vtu
 vj.plot_coils(result, "figs", name="case")    # the two figures
 ```
 

@@ -8,6 +8,7 @@ import io
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -222,7 +223,7 @@ def test_coil_progress_reports_settings_and_the_available_solver_status(monkeypa
     monkeypatch.setattr(coils, "_one_host_device", lambda: None)
     monkeypatch.setattr(coils, "version", lambda name: "test")
     monkeypatch.setattr(coils, "_orient", lambda field, vmec: field)
-    monkeypatch.setattr(coils, "coil_report", lambda field, vmec: ({}, np.zeros((1, 1)), object()))
+    monkeypatch.setattr(coils, "_coil_report", lambda field, vmec: ({}, np.zeros((1, 1)), object(), np.ones((1, 1))))
     monkeypatch.setattr(tracing, "_COMPILE_S", [0.0, 1.0])
     monkeypatch.setattr(tracing, "essos_vmec_field", lambda wout: object())
     monkeypatch.setattr(jax, "devices", lambda: [SimpleNamespace(platform="test")])
@@ -335,10 +336,38 @@ def _missing(name):
 # -- a small run ------------------------------------------------------------------------------
 
 
+def _vtk_arrays(path):
+    """Read pyevtk's raw appended blocks and the XML metadata that indexes them."""
+    xml, raw = path.read_bytes().split(b"<AppendedData", 1)
+    root = ET.fromstring(xml + b"</VTKFile>")
+    raw = raw.split(b">", 1)[1].lstrip()
+    assert raw.startswith(b"_")
+    raw = raw[1:]
+    endian = "<" if root.attrib["byte_order"] == "LittleEndian" else ">"
+    dtypes = {"Float32": "f4", "Int32": "i4", "UInt8": "u1"}
+    arrays = {}
+    for array in root.findall(".//DataArray"):
+        start = int(array.attrib["offset"])
+        size = int.from_bytes(raw[start:start + 8], "little" if endian == "<" else "big")
+        arrays[array.attrib["Name"]] = np.frombuffer(raw[start + 8:start + 8 + size], endian + dtypes[array.attrib["type"]])
+    return root, arrays
+
+
+def _reference_field(point, gamma, dash, currents):
+    """Periodic Biot-Savart quadrature with coordinates in metres and currents in amperes."""
+    delta = point - gamma
+    integrand = np.cross(dash, delta) / np.linalg.norm(delta, axis=-1)[..., None]**3
+    return 1e-7 * np.sum(currents[:, None] * integrand.mean(axis=1), axis=0)
+
+
 @needs_essos
 def test_cli_coils_writes_loadable_coils_summary_and_figures(qa_wout, tmp_path):
-    """The --coils contract: coils.json that ESSOS reloads, the summary, two figures, the quality numbers."""
+    """The --coils outputs include loadable coils, a summary, two figures and ParaView grids."""
     from essos.coils import Coils
+
+    from vmex.core.coils import REPORT_GRID, _mutual_field_strength, coil_report
+    from vmex.core.tracing import essos_vmec_field
+    from vmex.core.wout import read_wout
 
     buffer = io.StringIO()
     with contextlib.redirect_stdout(buffer):
@@ -349,7 +378,7 @@ def test_cli_coils_writes_loadable_coils_summary_and_figures(qa_wout, tmp_path):
     for line in ("Optimizing 2 coils per half period of order 2", "evaluation budget 3", "Targets",
                  "Running L-BFGS-B", "Computing final coil quality", "|B.n|/|B| on the boundary: mean",
                  "Min coil-coil distance:", "linking number 0", "Coil penetration check:", "On-axis |B|:", "Saved coils:",
-                 "Saved summary:", "Rendering coil figures"):
+                 "Saved summary:", "Saved boundary VTK:", "Saved coils VTK:", "Rendering coil figures"):
         assert line in stdout, line
     for suffix in ("coils.json", "coils_summary.json", "coils.png", "coils_3d.png"):
         assert (tmp_path / f"qa_{suffix}").exists(), suffix
@@ -366,6 +395,48 @@ def test_cli_coils_writes_loadable_coils_summary_and_figures(qa_wout, tmp_path):
     assert len(summary["lengths_m"]) == len(summary["currents_A"]) == 2
     assert {"mean_abs_B_dot_n_over_B", "max_abs_B_dot_n_over_B", "min_coil_boundary_distance_m", "on_axis_B_T",
             "optimize_time_s", "compile_time_s", "versions", "platform"} <= set(summary)
+
+    gamma, dash, currents = map(np.asarray, (coils.gamma, coils.gamma_dash, coils.currents))
+    n_coils, n_points, _ = gamma.shape
+    root, vtu = _vtk_arrays(tmp_path / "qa_coils.vtu")
+    assert root.attrib["type"] == "UnstructuredGrid"
+    np.testing.assert_array_equal(vtu["types"], np.full(n_coils, 4))  # VTK_POLY_LINE
+    offsets = (n_points + 1) * np.arange(1, n_coils + 1)
+    np.testing.assert_array_equal(vtu["offsets"], offsets)
+    links = vtu["connectivity"].reshape(n_coils, n_points + 1)
+    np.testing.assert_array_equal(links[:, :-1], np.arange(n_coils * n_points).reshape(n_coils, n_points))
+    np.testing.assert_array_equal(links[:, -1], links[:, 0])
+    np.testing.assert_array_equal(vtu["coil_id"], np.arange(n_coils))
+    np.testing.assert_array_equal(vtu["current_A"], currents.astype(np.float32))
+    np.testing.assert_array_equal(vtu["points"].reshape(gamma.shape), gamma.astype(np.float32))
+    mutual = vtu["B_mutual_T"].reshape(n_coils, n_points)
+    assert np.isfinite(mutual).all()
+    for i in (0, n_coils - 1):
+        others = np.arange(n_coils) != i
+        reference = _reference_field(gamma[i, 0], gamma[others], dash[others], currents[others])
+        assert mutual[i, 0] == pytest.approx(np.linalg.norm(reference), rel=1e-6)
+    single = SimpleNamespace(gamma=gamma[:1], gamma_dash=dash[:1], currents=currents[:1])
+    np.testing.assert_array_equal(_mutual_field_strength(single), np.zeros((1, n_points)))
+
+    vmec = essos_vmec_field(read_wout(qa_wout))
+    nphi, ntheta = REPORT_GRID * int(vmec.nfp), REPORT_GRID
+    _, bn_report, surface = coil_report(coils, vmec)
+    root, vts = _vtk_arrays(tmp_path / "qa_coils_boundary.vts")
+    assert root.find("StructuredGrid").attrib["WholeExtent"] == f"0 0 0 {nphi} 0 {ntheta}"
+    shape = (nphi + 1, ntheta + 1)
+    bn, bmag = (vts[name].reshape(shape, order="F") for name in ("B_dot_n_over_B", "B_coils_T"))
+    xyz = vts["points"].reshape(-1, 3).reshape((*shape, 3), order="F")
+    for data in (xyz, bn, bmag):
+        np.testing.assert_array_equal(data[0], data[-1])
+        np.testing.assert_array_equal(data[:, 0], data[:, -1])
+    np.testing.assert_array_equal(xyz[:-1, :-1], np.asarray(surface.gamma, dtype=np.float32))
+    np.testing.assert_allclose(bn[:-1, :-1], bn_report, atol=1e-7, rtol=1e-6)
+    assert np.all(bmag > 0)
+    assert np.mean(np.abs(bn[:-1, :-1])) == pytest.approx(summary["mean_abs_B_dot_n_over_B"], rel=1e-6)
+    i, j = nphi // 3, ntheta // 4
+    reference = _reference_field(np.asarray(surface.gamma[i, j]), gamma, dash, currents)
+    assert bmag[i, j] == pytest.approx(np.linalg.norm(reference), rel=1e-6)
+    assert bn[i, j] == pytest.approx(np.dot(reference, surface.unitnormal[i, j]) / np.linalg.norm(reference), abs=1e-7)
 
 
 @needs_essos
