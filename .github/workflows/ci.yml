@@ -148,6 +148,9 @@ jobs:
       - name: Install
         run: |
           uv pip install ".[dev]"
+      - name: Check test ownership when the manifest test is outside the selected lanes
+        if: needs.changes.outputs.run_tests == 'true' && !contains(fromJSON(needs.changes.outputs.parity).*.lane, 'c2-mirror-eq')
+        run: python tools/test_manifest.py check
       - name: Check source, package, and docs
         # The Mac runners have no C.UTF-8 locale and Sphinx sets the locale at start.
         env:
