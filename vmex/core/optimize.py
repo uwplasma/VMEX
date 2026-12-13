@@ -3398,7 +3398,7 @@ def _least_squares_implicit(
             residual = fun(xh)
             if certified_trial(xh):
                 value = 0.5 * float(residual @ residual)
-                if jac_solver == "reverse":
+                if jac_solver == "reverse" or (residual_size > 1 and use_reverse()):
                     # The reverse lane needs J^T r, not J: one pullback of r.
                     # A one-row problem's Jacobian already costs one pullback,
                     # so the automatic lane keeps its memoized Jacobian.  A

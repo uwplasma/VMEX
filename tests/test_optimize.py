@@ -1090,8 +1090,26 @@ def test_auto_jacobian_takes_the_reverse_adjoint_for_a_reverse_only_row(monkeypa
     reference = opt.VmecProblem.from_tuples(inp, [(opt.aspect_ratio, 4.0, 1.0), terms[1]], max_mode=2,
                                             implicit_jacobian_method="reverse_adjoint", use_ess=False)
     monkeypatch.setattr(errors, "_NOTICED", set())
+    calls = []
+    original = opt._problem_jit
+
+    def observe(key, slot, build):
+        fn = original(key, slot, build)
+        if slot != "gradient_reverse":
+            return fn
+
+        def record(*args):
+            calls.append(slot)
+            return fn(*args)
+
+        return record
+
+    monkeypatch.setattr(opt, "_problem_jit", observe)
     auto = opt.VmecProblem.from_tuples(inp, terms, max_mode=2, use_ess=False)
     jac = reference.residual_jac(reference.x0)
+    _, host_gradient = auto.value_and_grad(auto.x0)
+    assert calls == ["gradient_reverse"]
+    np.testing.assert_allclose(host_gradient, jac.T @ auto.residual(auto.x0), rtol=1e-9, atol=1e-12)
     np.testing.assert_allclose(auto.residual_jac(auto.x0), jac, rtol=1e-10, atol=1e-14)
     assert "reverse-mode derivative (jax.custom_vjp)" in capsys.readouterr().out
     x = auto.x0
