@@ -652,6 +652,53 @@ def test_jitted_free_boundary_gradient_matches_the_eager_path():
     assert fbi._projected_residual(cfg, mask) is fbi._projected_residual(cfg, mask)
 
 
+@pytest.mark.parametrize("tolerance", [np.nan, 1.0e-10])
+def test_invalid_adjoint_threshold_stops_both_host_solvers(tolerance):
+    """A finite RHS can overflow when computing its norm."""
+    cfg = SimpleNamespace(adjoint_tol=tolerance)
+    rhs = jnp.array([1.0 if np.isnan(tolerance) else 1.0e200])
+    with np.errstate(over="ignore"):
+        with pytest.raises(AdjointSolveError, match="threshold"):
+            fbi._host_boundary_schur_adjoint(
+                SimpleNamespace(implicit=cfg), None, None, None, None, None,
+                None, None, rhs, fail="best_effort")
+        with pytest.raises(AdjointSolveError, match="threshold"):
+            fbi._host_adjoint(None, None, None, None, None, None, None, rhs,
+                              cfg, fail="best_effort")
+
+
+def test_schur_keeps_the_last_finite_improvement(monkeypatch):
+    """A failed correction must not poison the exact solver's warm start."""
+    rhs = jnp.ones(1)
+    trials = iter([rhs / 2, rhs * np.nan])
+    monkeypatch.setattr(fbi, "_apply_pullback", lambda _, x: x)
+    solution, norm = fbi._refine_schur(rhs, lambda _: next(trials), None, 1.0e-10)
+    np.testing.assert_array_equal(solution, rhs / 2)
+    assert norm == 0.5
+
+
+@pytest.mark.parametrize("candidate, action", [(np.inf, 1.), (1., np.inf)])
+def test_schur_discards_invalid_trial(monkeypatch, candidate, action):
+    """A projected operator can hide a non-finite component of its input."""
+    rhs = jnp.ones(1)
+    monkeypatch.setattr(fbi, "_apply_pullback", lambda *_: rhs * action)
+    solution, norm = fbi._refine_schur(rhs, lambda _: rhs * candidate, None, 1.0e-10)
+    assert solution is None and norm == np.inf
+
+
+@pytest.mark.parametrize("candidate, action", [(np.inf, 1.), (1., np.inf)])
+def test_host_adjoint_best_effort_requires_finite_values(monkeypatch, candidate, action):
+    monkeypatch.setattr(im, "_count", lambda *_a, **_k: None)
+    cfg = SimpleNamespace(adjoint_tol=1.0e-10, adjoint_maxiter=5,
+                          adjoint_gcrot_m=2, adjoint_gcrot_k=1)
+    rhs = jnp.ones(1)
+    monkeypatch.setattr(fbi, "gcrotmk", lambda *_a, **_k: (np.array([candidate]), 0))
+    monkeypatch.setattr(fbi, "_transpose_matvec", lambda *_: rhs * action)
+    with pytest.raises(AdjointSolveError, match="non-finite"):
+        fbi._host_adjoint(lambda z, *_: z, rhs, None, None, None, None, None,
+                          rhs, cfg, fail="best_effort", certify=True)
+
+
 def test_host_adjoint_best_effort_warns_instead_of_raising(monkeypatch):
     """A stalled Krylov solve is a warning under the opt-in policy, not a stop.
 

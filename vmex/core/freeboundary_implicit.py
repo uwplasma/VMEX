@@ -48,7 +48,7 @@ from .freeboundary import (
     _vacuum_scalars,
     free_boundary_resolution,
 )
-from .errors import VmecConvergenceError, VmecError
+from .errors import AdjointSolveError, VmecConvergenceError, VmecError
 from .input import VmecInput
 from .solver import SpectralState, evaluate_forces
 
@@ -1137,6 +1137,16 @@ def _host_schur_lane(cfg, *args):
                            f"{str(exc)[:200]}") from None
 
 
+def _host_adjoint_tolerance(cfg, rhs_norm):
+    """Reject invalid certificates before assembling or solving the system."""
+    tolerance = float(im._adjoint_acceptance(cfg, rhs_norm))
+    if not np.isfinite(tolerance):
+        raise AdjointSolveError(
+            message="free-boundary adjoint has a non-finite acceptance threshold",
+            tolerance=tolerance, residual_norm=np.inf)
+    return tolerance
+
+
 def _host_boundary_schur_adjoint(
     cfg, z_star, params, field_parameters, frozen, rcon0, zcon0, mask, rhs,
     *, fail="error",
@@ -1161,6 +1171,8 @@ def _host_boundary_schur_adjoint(
     transpose operator.
     """
     icfg = cfg.implicit
+    rhs_norm = float(im._tree_norm(rhs))
+    tolerance = _host_adjoint_tolerance(icfg, rhs_norm)
     # The Schur columns come from NESTOR's dense edge response, which is its
     # exact linearization at this root: a VMEC transpose per column instead
     # of a NESTOR reverse sweep.  Reuse its primal ``bsqvac = response[0]``
@@ -1233,28 +1245,9 @@ def _host_boundary_schur_adjoint(
             jnp.asarray(sparse_inverse_packed(
                 np.asarray(correction_rows))), mask, cfg=cfg))
 
-    rhs_norm = float(im._tree_norm(rhs))
-    tolerance = float(im._adjoint_acceptance(icfg, rhs_norm))
-    # A miss is a few digits at most, 4e-7 against 1e-7 at 8/8/31: refine on
-    # the exact coupled transpose, about 0.3 s a step, before the cold Krylov
-    # fallback, which took 300 s there.  This is a stationary iteration, so it
-    # contracts only where the reduced solve is a good inverse: a step that
-    # does not lower the exact residual ends it, and the best iterate is kept.
-    trial, solution, residual_norm = schur_inverse(rhs), None, np.inf
-    for step in range(_SCHUR_REFINEMENTS + 1):
-        defect = jax.tree.map(
-            jnp.subtract, rhs, _apply_pullback(coupled_pullback, trial))
-        trial_norm = float(im._tree_norm(defect))
-        if im._adjoint_debug_enabled():
-            print(f"[vmex adjoint] Schur certificate step={step} "
-                  f"residual={trial_norm:.3e} tolerance={tolerance:.3e}")
-        if not trial_norm < residual_norm:
-            break
-        solution, residual_norm = trial, trial_norm
-        if residual_norm <= tolerance or step == _SCHUR_REFINEMENTS:
-            break
-        trial = jax.tree.map(jnp.add, trial, schur_inverse(defect))
-    if not residual_norm <= tolerance:
+    solution, residual_norm = _refine_schur(
+        rhs, schur_inverse, coupled_pullback, tolerance)
+    if solution is None or residual_norm > tolerance:
         # The raw near-axis scaling can leave the reduced solve a few ulps
         # outside the strict certificate. Continue from it with the original
         # coupled operator; this changes no mathematics and usually needs only
@@ -1269,6 +1262,31 @@ def _host_boundary_schur_adjoint(
             zcon0, rhs, icfg, fail=fail,
             x0=solution if residual_norm < rhs_norm else None)
     return solution
+
+
+def _refine_schur(rhs, schur_inverse, coupled_pullback, tolerance):
+    """Keep the best finite Schur trial, or start the exact solve cold."""
+    # A miss is a few digits at most, 4e-7 against 1e-7 at 8/8/31: refine on
+    # the exact coupled transpose, about 0.3 s a step, before the cold Krylov
+    # fallback, which took 300 s there.  This is a stationary iteration, so it
+    # contracts only where the reduced solve is a good inverse: a step that
+    # does not lower the exact residual ends it, and the best iterate is kept.
+    trial, solution, residual_norm = schur_inverse(rhs), None, np.inf
+    for step in range(_SCHUR_REFINEMENTS + 1):
+        defect = jax.tree.map(
+            jnp.subtract, rhs, _apply_pullback(coupled_pullback, trial))
+        trial_norm = float(im._tree_norm(defect))
+        if im._adjoint_debug_enabled():
+            print(f"[vmex adjoint] Schur certificate step={step} "
+                  f"residual={trial_norm:.3e} tolerance={tolerance:.3e}")
+        if not trial_norm < residual_norm or not all(
+                np.isfinite(np.asarray(x)).all() for x in jax.tree.leaves(trial)):
+            break
+        solution, residual_norm = trial, trial_norm
+        if residual_norm <= tolerance or step == _SCHUR_REFINEMENTS:
+            break
+        trial = jax.tree.map(jnp.add, trial, schur_inverse(defect))
+    return solution, residual_norm
 
 
 # ---------------------------------------------------------------------------
@@ -1824,6 +1842,7 @@ def _host_adjoint(
     from it on that exact operator instead of returning it.
     """
     rhs_flat, unravel = ravel_pytree(rhs)
+    tolerance = _host_adjoint_tolerance(cfg, np.linalg.norm(np.asarray(rhs_flat)))
 
     if pullback is None:
         pullback = _prepare_transpose(
@@ -1851,8 +1870,8 @@ def _host_adjoint(
         k=min(cfg.adjoint_gcrot_k, shape[0]),
         maxiter=cfg.adjoint_maxiter, x0=x0_flat,
     )
-    tolerance = float(im._adjoint_acceptance(
-        cfg, np.linalg.norm(np.asarray(rhs_flat))))
+    solution = np.asarray(solution, dtype=dtype)
+    finite = np.isfinite(solution).all()
     if certify:
         exact = _prepare_transpose(
             z_star, params, field_parameters, frozen, rcon0, zcon0,
@@ -1860,20 +1879,24 @@ def _host_adjoint(
         residual_norm = float(np.linalg.norm(
             np.asarray(rhs_flat) - np.asarray(_transpose_matvec(
                 jnp.asarray(solution, dtype=rhs_flat.dtype), exact, z_star))))
-        if np.isfinite(residual_norm) and residual_norm <= tolerance:
+        if finite and residual_norm <= tolerance:
             return unravel(jnp.asarray(solution, dtype=rhs_flat.dtype))
         # The cheaper operator did not certify here; finish on the exact one
         # rather than hand back a derivative this lane cannot vouch for, and
         # count it: a lane that always lands here has silently lost its gain.
         im._count(cfg, adjoint_certificate_fallbacks=1)
         warm = (unravel(jnp.asarray(solution, dtype=rhs_flat.dtype))
-                if np.all(np.isfinite(solution)) else None)
+                if finite else None)
         return _host_adjoint(
             residual, z_star, params, field_parameters, frozen, rcon0, zcon0,
             rhs, cfg, x0=warm, fail=fail)
     residual_norm = float(np.linalg.norm(np.asarray(rhs_flat) - apply(solution)))
-    if not np.isfinite(residual_norm) or residual_norm > tolerance:
-        if fail != "best_effort" or not np.isfinite(residual_norm):
+    if not finite or not np.isfinite(residual_norm):
+        raise AdjointSolveError(
+            message="free-boundary host GCROT returned a non-finite solution or residual",
+            iterations=calls, residual_norm=residual_norm, tolerance=tolerance)
+    if residual_norm > tolerance:
+        if fail != "best_effort":
             im._raise_adjoint_unconverged(
                 cfg, iterations=calls, residual_norm=residual_norm,
                 tolerance=tolerance, method="host GCROT",
