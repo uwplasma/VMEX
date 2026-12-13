@@ -316,6 +316,13 @@ def _drop(names) -> str:
     return f"{', '.join(names)}; drop {'it' if len(names) == 1 else 'them'}"
 
 
+def _fixed_only_message(caller: str, names) -> str:
+    """First line of the error of fixed-boundary-only options on an ``LFREEB = T`` input."""
+    names = list(names)
+    noun, verb = ("option", "needs") if len(names) == 1 else ("options", "need")
+    return f"LFREEB = T: {caller} {noun} {', '.join(names)} {verb} a fixed-boundary input"
+
+
 def free_boundary_route(inp: VmecInput, caller: str, solver: str) -> Path:
     """mgrid file for an ``LFREEB = T`` input handed to a fixed-boundary entry point.
 
@@ -511,7 +518,8 @@ def solve_multigrid(
                           polish_config=polish_config is not None,
                           lambda_m0_floor=lambda_m0_floor is not None, hold_m1=hold_m1 is not None)
         if any(fixed_only.values()):
-            raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+            raise VmecInputError(_fixed_only_message(
+                "solve_multigrid", (k for k, v in fixed_only.items() if v)), hint=(
                 "solve_multigrid: LFREEB = T runs solve_free_boundary_multigrid, which does not take "
                 f"{_drop(k for k, v in fixed_only.items() if v)}, or pass "
                 "dataclasses.replace(inp, lfreeb=False) to solve this boundary as fixed"))

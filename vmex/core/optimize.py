@@ -78,7 +78,7 @@ from solvax import (
 
 from .device import AUTO
 from .errors import (
-    INPUT_ERROR_FLAG, WERROR_MESSAGES, AdjointSolveError, VmecConvergenceError, VmecInputError,
+    AdjointSolveError, VmecConvergenceError, VmecInputError,
     notice_once,
 )
 from .input import VmecInput
@@ -494,7 +494,7 @@ def solve_equilibrium(
     ``wout`` attribute gives the VMEC2000 output tables in SI units.
     """
     if inp.lfreeb:
-        raise VmecInputError(WERROR_MESSAGES[INPUT_ERROR_FLAG], hint=(
+        raise VmecInputError("LFREEB = T: solve_equilibrium needs a fixed-boundary input", hint=(
             "solve_equilibrium builds a fixed-boundary optimisation equilibrium but the input "
             "has LFREEB = T; use vmex.solve_free_boundary_multigrid (or the single-stage "
             "free-boundary optimisation), or pass dataclasses.replace(inp, lfreeb=False)"))
