@@ -155,13 +155,17 @@ two agree, and at `ns = 51` the equilibrium itself carries about 4 % at
 For scans in normalized flux, try `ballooning_lambda(..., radial_order="spline")`.
 The local polynomials switch stencils halfway between adjacent nodes. Their
 radial derivatives can jump there, even changing the sign of the eigenvalue.
-The spline option uses cubic splines in flux for the profiles and in its square
-root for geometry. It extends each harmonic across the axis with parity
+The spline option uses cubic splines in flux for the profiles and quintic
+splines in its square root for geometry. The drive uses second derivatives
+of position, so cubic geometry would leave kinks at the knots. It extends each harmonic across the axis with parity
 $(-1)^m$ and converts the live lambda coefficients to the same half mesh as
 the wout. The spline weights depend only on the mesh and requested surface,
 so gradients with respect to the equilibrium still pass through the tables.
 Check convergence with radial resolution and field-line length. Near the axis
-and edge the half-mesh profiles require extrapolation. The default stays at
+and edge the half-mesh profiles require extrapolation. A smooth scan can
+still give an inaccurate sign there. The sampled flux is a static input.
+Pass the same option to `ballooning_residual` or `ballooning_growth_rate`
+when using these objectives in a radial scan. The default stays at
 degree four for comparison with existing calculations.
 
 ## Checks

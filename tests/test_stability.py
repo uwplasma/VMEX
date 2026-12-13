@@ -1333,15 +1333,26 @@ def test_ballooning_spline_crosses_stencil_switches(finite_beta_3d_eq):
     np.testing.assert_allclose(lam, values[0, 0, 0], atol=1e-10)
 
     def objective(scale):
-        scaled = dataclasses.replace(eq.state, L_sin=scale * eq.state.L_sin)
+        scaled = dataclasses.replace(eq.state, **{name: scale * getattr(eq.state, name)})
         return stab.ballooning_lambda(scaled, eq.runtime, surfaces=[surfaces[0]], **line).sum()
 
     h = 1e-5
-    fd = (objective(1 + h) - objective(1 - h)) / (2 * h)
-    assert abs(fd) > 1e-8
-    np.testing.assert_allclose(jax.grad(objective)(1.0), fd, rtol=1e-4, atol=1e-8)
+    for name in ("L_sin", "Z_sin"):
+        fd = (objective(1 + h) - objective(1 - h)) / (2 * h)
+        assert abs(fd) > 1e-8
+        np.testing.assert_allclose(jax.grad(objective)(1.0), fd, rtol=1e-4, atol=1e-8)
 
 
 def test_ballooning_spline_needs_four_half_mesh_samples():
     with pytest.raises(ValueError, match="needs ns >= 5"):
         stab._surface_coefficients({"ns": 4}, 0.5, jnp.zeros(1), jnp.zeros(1), 81, 3., "spline")
+
+
+def test_ballooning_geometry_spline_curvature_at_knots_and_ends():
+    # R = rho^4 has R_ss / 2 = 1, including between the axis and the first
+    # mesh point. Cubic interpolation in rho fails even at interior knots.
+    nodes = np.linspace(0., 1., 9)
+    ctx = dict(m=jnp.array([0.]), rmnc=jnp.asarray(nodes[:, None] ** 2))
+    for s in (0.001, 0.25 - 1e-6, 0.25, 0.25 + 1e-6, 0.999):
+        tab = stab._spline_geometry(ctx, [("rtab", "rmnc")], nodes, s)["rtab"]
+        np.testing.assert_allclose(tab[:, 0], [s**2, 2*s, 1.], atol=1e-10)

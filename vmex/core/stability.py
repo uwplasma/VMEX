@@ -733,11 +733,11 @@ def _ballooning_context(state: SpectralState, rt: SolverRuntime) -> dict:
 _RadialOrder = int | Literal["spline"]
 
 
-def _spline_weights(nodes, x):
+def _spline_weights(nodes, x, degree=3):
     """Static weights for value, first and second derivative at one surface."""
-    from scipy.interpolate import CubicSpline
+    from scipy.interpolate import make_interp_spline
 
-    spline = CubicSpline(nodes, np.eye(len(nodes)))
+    spline = make_interp_spline(nodes, np.eye(len(nodes)), k=degree)
     return np.stack([spline(x, nu) for nu in range(3)])
 
 
@@ -751,7 +751,9 @@ def _spline_geometry(ctx, names, nodes, s):
     tabs = {}
     for is_lambda, grid in ((False, full), (True, half)):
         start = 0 if is_lambda else 1
-        w = _spline_weights(np.r_[-grid[start:][::-1], grid], rho)
+        # The drive uses second derivatives of position. Cubic geometry
+        # leaves kinks in that drive at the knots.
+        w = _spline_weights(np.r_[-grid[start:][::-1], grid], rho, degree=5)
         w[2] = (w[2] - w[1] / rho) / (8 * s)
         w[1] /= 2 * rho
         for key, name in names:
@@ -1245,7 +1247,7 @@ def ballooning_lambda(
         full-mesh surface is the three-point central difference. Local stencils
         switch between nodes and can give discontinuous radial derivatives.
         Use ``"spline"`` for continuous cubic interpolation of profiles in s
-        and parity-extended geometry in sqrt(s), with lambda on the wout
+        and quintic parity-extended geometry in sqrt(s), with lambda on the wout
         half mesh. Check radial convergence, especially near the endpoints
         where half-mesh quantities are extrapolated.
     """
@@ -1284,6 +1286,9 @@ def ballooning_residual(
 ) -> Array:
     """One least-squares row per field line: ``max(λ - threshold, 0)``.
 
+    For radial scans, pass ``radial_order="spline"`` to avoid jumps when the
+    default local polynomial changes stencil. Surfaces are static inputs.
+
     The objective of Gaur et al. (2025) and DESC's ``BallooningStability``:
     stable lines contribute nothing, unstable ones their excess, so the
     optimizer works on every unstable line rather than on one smoothed
@@ -1318,6 +1323,9 @@ def ballooning_growth_rate(
     **lines,
 ) -> Array:
     """Scalar ballooning objective: the largest λ over all sampled lines.
+
+    For radial scans, pass ``radial_order="spline"`` to avoid jumps when the
+    default local polynomial changes stencil. Surfaces are static inputs.
 
     ``reduction="max"`` (default) returns the hard maximum, differentiable
     wherever one line dominates.  ``"softmax"`` returns
