@@ -183,6 +183,7 @@ EXECUTED_EXAMPLES = {
     "examples/optimization/single_stage_optimization.py",
     "examples/optimization/single_stage_optimization_augmented_lagrangian.py",
     "examples/optimization/single_stage_optimization_finite_beta.py",
+    "examples/optimization/QI_optimization_agni_stability.py",  # run by tests/test_agni_optimization.py
     "examples/optimization/single_stage_optimization_least_squares.py",
     "examples/optimization/single_stage_optimization_QA_QH_QI.py",
     "examples/optimization/stellarator_asymmetry/QA_optimization.py",

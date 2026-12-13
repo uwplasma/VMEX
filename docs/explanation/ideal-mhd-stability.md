@@ -68,6 +68,81 @@ two that appears on AGNI's own 24 x 12 x 8 basis comes from that basis: 12 x 8
 angular nodes alias the equilibrium coefficients, and DESC itself moves from
 `3.2e-5` to `4.8e-5` between it and the default basis.
 
+## Optimizing against AGNI's spectrum
+
+`examples/optimization/QI_optimization_agni_stability.py` lowers
+`F2 = sum_i max(gamma_i^2 - tau, 0)^2` over the lowest eigenvalues of family
+0, with `tau = 1e-6`, by L-BFGS-B on the eight `m, |n| <= 1` boundary
+coefficients of `input.nfp4_QI_finite_beta`. `F2` stays differentiable when
+unstable modes cross or cluster, where the largest `gamma^2` alone does not.
+It demonstrates the derivative and the optimization on a discrete objective;
+it is not a stability design. The numbers below are for `ns = 31`,
+`MPOL = NTOR = 5` and AGNI `(8, 4, 3)` unless stated. Every compared
+evaluation holds the constrained `m = 1` combinations, so all states come
+from one solve route; this does not establish that the equilibrium is unique.
+
+**The derivative.** AGNI restricts the displacement to a fixed physical space
+whose whitened image `U` moves with the mass. Holding that physical space
+fixed gives the derivative of the eigenvalue the code computes. Holding the
+whitened vector fixed instead misses `-2 (U'y)^T r`, where `r` is the
+residual of the restricted eigenpair in the full space, which is not zero.
+Their difference equals that term to within `5e-12` to `4e-11` (relative) for
+both current models. With the force-balance current, holding the whitened
+vector gives the wrong sign in 3 of the 8 boundary directions. With the
+physical space held, the reverse-mode gradient of `F2` through the implicit
+solve agrees with central differences of re-solved equilibria to `1.7e-6` to
+`8.7e-6` relative (`F1` and `F2`, step `1e-4`) in three boundary directions.
+
+**The current model.** With `force_balance=True` the current harmonic `(m, k)`
+is divided by `m iota + k`. On this deck the `(3, -4)` harmonic grows as
+`1 / (4 - 3 iota)` toward the 4/3 surface, an exact first-order pole, and when
+that surface enters the plasma the harmonic switches to its `curl B` value on
+every shell. The switch is decided on AGNI's angular FFT grid, so it can also
+bring in nonzero harmonics outside the equilibrium's represented band (the
+mean harmonic is set separately). Along one boundary path `gamma^2_max` goes from about `-4e-9` to
+`3.4e-4` across that switch. With `force_balance=False` the current is
+`curl B` of the truncated equilibrium. Neither is certified on this
+equilibrium: on the five mid-radius shells `curl B` misses `J x B = grad p` by
+68 to 104 % of `|p' grad rho|` at `ns = 31, M = 5` (39 to 46 % at
+`ns = 71, M = 7`), and the two currents differ by 62 to 81 %.
+
+The verdict depends on the current model and on the equilibrium's Fourier
+resolution (AGNI `(8, 4, 3)`, base boundary):
+
+| `ns`, `M` | `gamma^2`, force balance | `gamma^2`, `curl B` | currents differ (mid shells) | `curl B` force defect (mid shells) |
+|---|---|---|---|---|
+| 31, 5 | `2.56e-4`, `1.89e-4` | none above `1e-9` | 62-81 % | 68-104 % |
+| 51, 6 | `2.42e-4`, `1.57e-4` | `6.65e-4`, `8.2e-5` | 46-58 % | 47-63 % |
+| 71, 7 | `2.30e-4`, `1.82e-4` | none above `1e-9` | 40-44 % | 39-46 % |
+
+At matched resolution (`ns = 51, M = 6`, AGNI `(12, 8, 5)`) both models find
+six unstable modes; with `curl B` the largest `gamma^2` is 3.3 times and `F2`
+10.8 times larger. "None" in the table holds on that coarse basis only.
+
+**The demonstration.** With the force-balance current, the example's ten
+L-BFGS-B iterations lower `F2` by 98.7 % at AGNI `(8, 4, 3)` while aspect
+ratio, mean iota and volume move by less than 1 %. The optimizer stops at its
+iteration limit, not at a minimum, and the run moves away from the 4/3 surface:
+the soft margin (an experimental restriction, not a stability criterion, and
+no guarantee that the surface stays outside) never becomes active. On the same current model the reduction is 96.3 % at AGNI
+`(10, 5, 4)`, which the example re-evaluates, and 94.8 % at `(12, 8, 5)`
+(largest `gamma^2` down 69.6 %, modes above `tau` from 7 to 2); the final
+boundary keeps unstable modes. With the `curl B` current neither boundary has
+a mode above `1e-9` at AGNI `(8, 4, 3)`, while at `(10, 5, 4)` the starting
+boundary has one (`7.8e-4`) and the final boundary none. At `(12, 8, 5)` the
+same two boundaries give `curl B` values up to `0.346` (7 modes above `tau`)
+and `0.2255` (5), about a thousand times the force-balance values; those runs
+are not certified and are not interpreted. The `curl B` numbers are therefore
+not settled at finer bases, and no verdict follows for either model.
+
+Open questions for review:
+
+- which current model AGNI should be given for a VMEC-type equilibrium, or
+  whether both should be reported;
+- how to treat harmonics near or at resonance (the pole and the switch make
+  the objective non-smooth where a rational surface enters the plasma);
+- what equilibrium resolution makes the verdict independent of `ns` and `M`.
+
 ## Infinite-n ballooning
 
 A ballooning mode has a large toroidal mode number and is localized along a
