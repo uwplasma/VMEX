@@ -152,6 +152,18 @@ COBRAVMEC (`radial_order=2`) it is 66 % and 15 % low. Away from the axis the
 two agree, and at `ns = 51` the equilibrium itself carries about 4 % at
 `s = 0.7`.
 
+For scans in normalized flux, try `ballooning_lambda(..., radial_order="spline")`.
+The local polynomials switch stencils halfway between adjacent nodes. Their
+radial derivatives can jump there, even changing the sign of the eigenvalue.
+The spline option uses cubic splines in flux for the profiles and in its square
+root for geometry. It extends each harmonic across the axis with parity
+$(-1)^m$ and converts the live lambda coefficients to the same half mesh as
+the wout. The spline weights depend only on the mesh and requested surface,
+so gradients with respect to the equilibrium still pass through the tables.
+Check convergence with radial resolution and field-line length. Near the axis
+and edge the half-mesh profiles require extrapolation. The default stays at
+degree four for comparison with existing calculations.
+
 ## Checks
 
 - **COBRAVMEC, three-dimensional.**

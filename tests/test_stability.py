@@ -1304,3 +1304,44 @@ def test_lambda_tables_close_the_m0_axis_row_like_the_wout(finite_beta_3d_eq):
     np.testing.assert_allclose(live[1:], from_wout[1:], rtol=0, atol=1e-12 * scale)
     np.testing.assert_allclose(live[0, m != 1], from_wout[0, m != 1], rtol=0, atol=1e-12 * scale)
     assert np.abs(from_wout[0, m == 0]).max() > 0.1 * scale  # the closure is exercised
+
+
+@pytest.mark.parametrize("fixture", ["finite_beta_3d_eq", "lasym_finite_beta_eq"])
+def test_ballooning_spline_uses_wout_half_mesh(request, fixture):
+    eq = request.getfixturevalue(fixture)
+    ctx = stab._ballooning_context(eq.state, eq.runtime)
+    ns = int(ctx["ns"])
+    for i in (1, ns // 2, ns - 1):
+        s = (i - 0.5) / (ns - 1)
+        tabs = stab._surface_tables(ctx, None, s=s, order="spline")
+        np.testing.assert_allclose(tabs["ltab"][0], eq.wout.lmns[i], atol=1e-12)
+        if ctx["lasym"]:
+            np.testing.assert_allclose(tabs["ltab_cos"][0], eq.wout.lmnc[i], atol=1e-12)
+
+
+def test_ballooning_spline_crosses_stencil_switches(finite_beta_3d_eq):
+    eq = finite_beta_3d_eq
+    ctx = stab._ballooning_context(eq.state, eq.runtime)
+    # Both the geometry and the staggered profile stencils change at these cuts.
+    cuts = (np.array([2.5, 3.0]) / (int(ctx["ns"]) - 1))[:, None]
+    surfaces = (cuts + [-1e-10, 1e-10]).ravel()
+    line = dict(alphas=[0.0], radial_order="spline", richardson=False, **FAST)
+    values = stab.ballooning_lambda(eq.state, eq.runtime, surfaces=surfaces, **line)
+    np.testing.assert_allclose(values[::2], values[1::2], rtol=1e-6, atol=1e-8)
+    _, _, lam = stab.ballooning_eigenfunction(eq.state, eq.runtime, surface=surfaces[0],
+                                              radial_order="spline", **FAST)
+    np.testing.assert_allclose(lam, values[0, 0, 0], atol=1e-10)
+
+    def objective(scale):
+        scaled = dataclasses.replace(eq.state, L_sin=scale * eq.state.L_sin)
+        return stab.ballooning_lambda(scaled, eq.runtime, surfaces=[surfaces[0]], **line).sum()
+
+    h = 1e-5
+    fd = (objective(1 + h) - objective(1 - h)) / (2 * h)
+    assert abs(fd) > 1e-8
+    np.testing.assert_allclose(jax.grad(objective)(1.0), fd, rtol=1e-4, atol=1e-8)
+
+
+def test_ballooning_spline_needs_four_half_mesh_samples():
+    with pytest.raises(ValueError, match="needs ns >= 5"):
+        stab._surface_coefficients({"ns": 4}, 0.5, jnp.zeros(1), jnp.zeros(1), 81, 3., "spline")
