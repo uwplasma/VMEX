@@ -6,6 +6,7 @@ import contextlib
 import dataclasses
 import importlib.util
 import io
+import os
 from pathlib import Path
 
 import numpy as np
@@ -567,6 +568,91 @@ def test_essos_tracing_fields_from_axis_to_wall(solovev_wout):
     np.testing.assert_allclose(setup["exterior_field"].B(point), toroidal(point[None])[0], rtol=1e-3, atol=1e-3)
     direct = essos_tracing_fields(solovev_wout, toroidal, wall=0.05, n=None, plasma="vacuum", ntheta=16, nphi=8)
     np.testing.assert_allclose(direct["exterior_field"].B(point[None])[0], toroidal(point[None])[0], rtol=1e-10)
+
+
+_TWO_DEVICE_TRACES = r"""
+import dataclasses, sys
+import jax, jax.numpy as jnp, numpy as np
+from essos.dynamics import trace_field_lines
+from vmex import VmecInput, optimize as opt
+
+inp = VmecInput.from_file(sys.argv[1]).change_resolution(mpol=3, ntor=3, ntheta=12, nzeta=12)
+inp = dataclasses.replace(inp, ns_array=np.asarray([11]), ftol_array=np.asarray([1e-10]),
+                          niter_array=np.asarray([3000]))
+equilibrium = opt.solve_equilibrium(inp, verbose=False)
+toroidal = lambda xyz: jnp.stack((-xyz[:, 1], xyz[:, 0], 0 * xyz[:, 2]), -1) / (xyz[:, 0]**2 + xyz[:, 1]**2)[:, None]
+equilibrium.set_points_flux([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+axis, edge = equilibrium.field.get_points_cart()
+outside = axis + jnp.asarray([1.05, 1.1, 1.15])[:, None] * (edge - axis)
+traces = {"interior": (equilibrium.field_in_flux_coordinates(),
+                       jnp.asarray([[0.2, 0.0, 0.0], [0.5, 1.0, 0.0], [0.8, 2.0, 0.0]]), dict(toroidal_turns=0.2)),
+          "exterior": (equilibrium.exterior_field(external_field=toroidal, plasma="vacuum", nphi=8, ntheta=16),
+                       outside, dict(length=0.3))}
+for name, (field, seeds, span) in traces.items():
+    one, every = (np.asarray(trace_field_lines(field, seeds, samples=8, tolerance=1e-8, progress=False,
+                                               devices=devices, **span).trajectories)
+                  for devices in (jax.devices()[:1], jax.devices()))
+    assert np.isfinite(every).all(), name
+    np.testing.assert_allclose(every, one, rtol=0, atol=1e-12, err_msg=name)
+print("traced on", len(jax.devices()), "devices")
+"""
+
+
+def test_vmex_fields_trace_on_several_cpu_devices(tmp_path):
+    """ESSOS shards field lines over every CPU device; the VMEX interior and exterior fields must trace the same there.
+
+    A three-dimensional deck: on an axisymmetric one the interior field traced on several devices even before the fix.
+    """
+    pytest.importorskip("essos")
+    import subprocess
+    import sys
+
+    env = {**os.environ, "JAX_PLATFORMS": "cpu", "XLA_FLAGS": "--xla_force_host_platform_device_count=2"}
+    proc = subprocess.run([sys.executable, "-c", _TWO_DEVICE_TRACES, str(DATA_DIR / "input.LandremanPaul2021_QA_lowres")], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, timeout=600)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    assert "traced on 2 devices" in proc.stdout
+
+
+def test_flux_coordinate_field_is_a_pytree_of_its_arrays():
+    """The adapter's leaves are its arrays; flags, sizes and absent tables stay static. A flatten and unflatten,
+    and a filtered copy (arrays replaced by None, as ``eqx.partition`` makes) recombined, keep its structure and
+    give the same field and Cartesian points."""
+    import jax
+    import jax.numpy as jnp
+    from vmex import VmecInput
+    from vmex import optimize as opt
+
+    eqx = pytest.importorskip("equinox")
+    inp = dataclasses.replace(VmecInput.from_file(SOLOVEV_DECK), ns_array=np.asarray([11]),
+                              ftol_array=np.asarray([1e-10]), niter_array=np.asarray([2000]))
+    field = opt.solve_equilibrium(inp, verbose=False).field_in_flux_coordinates()
+    assert field.spectra["rmns"] is None and "rmns" not in field.keys
+    leaves, tree = jax.tree_util.tree_flatten(field)
+    arrays, static = eqx.partition(field, eqx.is_array)
+    assert static.keys == field.keys
+    point = jnp.asarray([0.5, 0.3, 0.2])
+    for copy in (jax.tree_util.tree_unflatten(tree, leaves), eqx.combine(arrays, static)):
+        assert jax.tree_util.tree_structure(copy) == tree
+        np.testing.assert_array_equal(copy.B_contravariant(point), field.B_contravariant(point))
+        np.testing.assert_array_equal(copy.to_xyz(point), field.to_xyz(point))
+
+
+def test_absB_takes_one_point_or_a_batch():
+    """``AbsB`` gives a scalar at one ``(3,)`` point, as ESSOS traces, directly, under jit and under vmap,
+    and ``(n, 1)`` for a batch."""
+    import jax
+    import jax.numpy as jnp
+    from vmex.core.extender import MagneticField
+
+    field = MagneticField(lambda xyz: jnp.stack((-xyz[:, 1], xyz[:, 0], 0 * xyz[:, 2]), -1))
+    points = jnp.asarray([[1.0, 0.0, 0.0], [0.0, 2.0, 0.5]])
+    assert field.AbsB(points).shape == (2, 1)
+    for single in (field.AbsB, jax.jit(field.AbsB)):
+        value = single(points[1])
+        assert value.shape == ()
+        np.testing.assert_allclose(float(value), 2.0, rtol=1e-15)
+    np.testing.assert_allclose(jax.vmap(field.AbsB)(points), field.AbsB(points)[:, 0], rtol=1e-15)
 
 
 def test_in_memory_equilibrium_matches_the_file_route(traced, solovev_wout):
