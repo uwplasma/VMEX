@@ -261,6 +261,30 @@ def test_force_balance_current_keeps_the_current_profile(deck):
     np.testing.assert_allclose(averages[1][1:-2], averages[0][1:-2], rtol=0.015)  # curl B errs near the edge
 
 
+@pytest.mark.parametrize("mode", [3, 4])
+def test_current_harmonics_at_radial_contact(mode):
+    """Check rounded and exactly representable rational transforms under JIT."""
+    m = jnp.array([mode, -mode, 2, 7])
+    k = jnp.array([4, -4, 4, 4])
+    curl = jnp.arange(12.).reshape(3, 4) + 1
+    root = -4 / mode
+
+    def current(io):
+        values = agni._current_harmonics(io[:, None], m, k, abs(m) <= 4, 1., 1., curl)
+        return values.sum(), values
+
+    evaluate = jax.jit(jax.value_and_grad(current, has_aux=True))
+    for profile in ([-0.9, root, -0.9], [root, -0.9, -0.9], [-0.9, root, -1.5]):
+        io = jnp.array(profile)
+        (_, values), grad = evaluate(io)
+        np.testing.assert_array_equal(values[:, :2], curl[:, :2])
+        np.testing.assert_allclose(values[:, 2], -2 / (2 * io + 4))
+        np.testing.assert_array_equal(values[:, 3], 0.)
+        np.testing.assert_allclose(grad, 4 / (2 * io + 4) ** 2)
+    io = jnp.array([-0.9, root + 1e-8, -0.9])
+    np.testing.assert_allclose(current(io)[1][:, 0], -mode / (mode * io + 4))
+
+
 @needs_agni
 def test_resonant_harmonics_keep_the_equilibrium_current(deck):
     """A harmonic with ``m iota + n`` changing sign inside the plasma keeps ``curl B``; the others are solved.

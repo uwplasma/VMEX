@@ -275,6 +275,19 @@ def _minor_radius(hs: Any, quadrature: tuple[int, int, int]) -> Array:
     return jnp.sqrt(jnp.mean(area) / np.pi)
 
 
+def _current_harmonics(iota, m, k, represented, c, sqrtg_hat, curl_hat):
+    """Use the equilibrium current on every shell for a resonant harmonic."""
+    den = m * iota + k
+    # Include contact at an extremum. A fused multiply-add can leave a
+    # rounding residual even for iota = -k/m, e.g. m = 3 and k = 4.
+    eps = jnp.finfo(den.dtype).eps * jnp.abs(k)
+    resonant = (den.min(axis=0) <= eps) & (den.max(axis=0) >= -eps)
+    solve = represented & ~resonant
+    # Mask before dividing so a zero on an interior shell cannot poison the VJP.
+    factor = -c * m / jnp.where(solve, den, 1.0)
+    return jnp.where(resonant, curl_hat, jnp.where(solve, factor * sqrtg_hat, 0.0))
+
+
 def make_agni_map(
     runtime: Any,
     nodes: dict,
@@ -309,7 +322,10 @@ def make_agni_map(
     force_balance
         Replace ``curl B / mu0`` by the current that satisfies force balance on
         each surface (see ``_force_balance_current``); needs uniform ``theta``
-        and ``zeta`` nodes.
+        and ``zeta`` nodes. Harmonics for which ``m iota + k`` touches or
+        crosses zero on the sampled radial range retain the equilibrium
+        current on all shells. Changing this set can change the current
+        discontinuously. Derivatives apply only within a fixed set.
     density
         Optional mass-density weight of AGNI's kinetic energy as a function of
         the normalized toroidal flux ``s``, for example ``n_e(s) / n_e(0)``.
@@ -441,13 +457,8 @@ def make_agni_map(
         S, F_curl = sqrtg.reshape(shape), (sqrtg * dot(J, grad_phi)).reshape(shape)
         c = (p_r / (B_phi * sqrtg)).reshape(shape)[:, :1, :1]  # p_r / psi_r
         io = iota.reshape(shape)[:, :1, :1]
-        den = m_fft * io + k_fft
-        A = jnp.where(represented, -c * m_fft / jnp.where(represented, den, 1.0), 0.0)
         F_curl_hat = jnp.fft.fft2(F_curl, axes=(1, 2))
-        # A harmonic resonant inside the plasma (m iota + n changes sign) has a 1/(m iota + n) Pfirsch-Schlueter
-        # current that a nested-surface equilibrium cannot carry; it keeps the equilibrium's own (curl B) value.
-        resonant = (den.min(axis=0) < 0.0) & (den.max(axis=0) > 0.0)
-        F_hat = jnp.where(resonant, F_curl_hat, A * jnp.fft.fft2(S, axes=(1, 2)))
+        F_hat = _current_harmonics(io, m_fft, k_fft, represented, c, jnp.fft.fft2(S, axes=(1, 2)), F_curl_hat)
         F_hat = F_hat.at[:, 0, 0].set(F00 * S[0].size if F00 is not None else F_curl_hat[:, 0, 0])
         F = jnp.real(jnp.fft.ifft2(F_hat, axes=(1, 2))).reshape(-1)
         io, c = (jnp.broadcast_to(x, shape).reshape(-1) for x in (io, c))
