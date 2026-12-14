@@ -285,6 +285,50 @@ def test_current_harmonics_at_radial_contact(mode):
     np.testing.assert_allclose(current(io)[1][:, 0], -mode / (mode * io + 4))
 
 
+@pytest.mark.parametrize("mode", [3, 4])
+@pytest.mark.parametrize("straddles", [False, True])
+def test_current_fourier_derivatives_on_fixed_resonance_branch(mode, straddles):
+    """Move the current, Jacobian and pressure factor while retaining a rational shell."""
+    m = np.fft.fftfreq(12, 1 / 12)[None, :, None]
+    k = 4 * np.fft.fftfreq(8, 1 / 8)[None, None, :]
+    represented = (np.abs(m) <= 4) & (np.abs(k) <= 4) & (m != 0)
+    theta = 2 * jnp.pi * jnp.arange(12)[None, :, None] / 12
+    phase = 2 * jnp.pi * jnp.arange(8)[None, None, :] / 8
+    contact = jnp.sin(mode * theta + phase)
+    regular = jnp.cos(2 * theta + phase)
+    shell = jnp.array([1., 2., 3.])[:, None, None]
+
+    def fields(t):
+        # Move the middle shell only when its neighbours already straddle the rational.
+        middle = -4 / mode + (t if straddles else 0.)
+        outer = -1.5 if straddles else -.8
+        io = jnp.stack([-.9 + t, middle, outer - t])[:, None, None]
+        c = shell + t
+        curl = (shell - t) * contact + regular
+        jac = 2 + (.2 + t) * regular + .1 * contact
+        return io, c, curl, jac
+
+    def current(t):
+        io, c, curl, jac = fields(t)
+        spectrum = agni._current_harmonics(io, m, k, represented, c, jnp.fft.fft2(jac), jnp.fft.fft2(curl))
+        return jnp.fft.ifft2(spectrum).real
+
+    def check(t):
+        result, tangent = jax.jvp(current, (t,), (jnp.ones_like(t),))
+        _, pull = jax.vjp(current, t)
+        return result, tangent, pull(shell * (contact + regular))[0]
+
+    value, jvp, vjp = jax.jit(check)(0.)
+    io, c, _, _ = fields(0.)
+    expected = shell * contact - 2 * c * .2 * regular / (2 * io + 4)
+    np.testing.assert_allclose(value, expected, atol=1e-12, rtol=1e-12)
+    assert jnp.isfinite(vjp) and jnp.isfinite(jvp).all()
+    np.testing.assert_allclose(vjp, jnp.sum(jvp * shell * (contact + regular)), rtol=1e-12)
+    for h in (1e-5, 1e-6):
+        fd = (current(h) - current(-h)) / (2 * h)
+        np.testing.assert_allclose(jvp, fd, rtol=1e-8, atol=2e-9, equal_nan=False)
+
+
 @needs_agni
 def test_resonant_harmonics_keep_the_equilibrium_current(deck):
     """A harmonic with ``m iota + n`` changing sign inside the plasma keeps ``curl B``; the others are solved.
