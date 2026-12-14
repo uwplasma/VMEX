@@ -1246,12 +1246,16 @@ def test_selected_two_well_cluster_is_finite_in_reverse_mode():
     np.testing.assert_allclose(grads[2],v[:,-1]**2,atol=1e-10)
 
 
-@pytest.mark.full  # one ns = 21 stellarator solve, its adjoint and two re-solves
-def test_ballooning_gradient_through_the_equilibrium_matches_finite_differences():
+@pytest.mark.full  # ns = 21 stellarator solve, adjoint and four re-solves per case
+@pytest.mark.parametrize("lines", [
+    pytest.param({}, id="default"),
+    pytest.param(dict(radial_order="spline", surfaces=(0.375, 0.625, 0.875)), id="spline-midpoints"),
+])
+def test_ballooning_gradient_through_the_equilibrium_matches_finite_differences(lines):
     """d(sum of squared ballooning residuals)/d(RBC(0,1), pres_scale) through the solve.
 
-    Default lines (three surfaces, eight field lines, 321 points over five
-    turns) on a reduced finite-beta QA stellarator.  Several of its stable
+    Compare the defaults and splines midway between full-mesh nodes on a
+    reduced finite-beta QA stellarator. Several of its stable
     lines carry a near-degenerate top pair, which is where a NaN vector
     derivative used to stop the adjoint solve.
     """
@@ -1264,13 +1268,14 @@ def test_ballooning_gradient_through_the_equilibrium_matches_finite_differences(
     cfg = im.make_config(inp, ftol=1e-14, max_iterations=6000)
 
     def objective(p):
-        r = stab.ballooning_residual(im.solve_implicit(p, cfg), im.runtime_from_params(p, cfg))
+        r = stab.ballooning_residual(im.solve_implicit(p, cfg), im.runtime_from_params(p, cfg), **lines)
         return jnp.sum(r * r)
 
     p0 = im.params_from_input(inp)
     grad = jax.grad(objective)(p0)
     rbc = np.array(p0.rbc, dtype=float)
     index = (int(inp.ntor), 1)
+    assert abs(float(grad.rbc[index])) > 0 and abs(float(grad.pres_scale)) > 0
     step = 1e-4 * abs(rbc[index])
     shifted = []
     for sign in (1.0, -1.0):
