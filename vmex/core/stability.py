@@ -67,7 +67,7 @@ Scope notes
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Any, Literal, Sequence
 
 import numpy as np
 
@@ -730,7 +730,51 @@ def _ballooning_context(state: SpectralState, rt: SolverRuntime) -> dict:
     )
 
 
-def _local_taylor(table: Array, nodes: np.ndarray, s: float, order: int) -> Array:
+_RadialOrder = int | Literal["spline"]
+
+
+def _spline_weights(nodes, x, degree=3):
+    """Static weights for value, first and second derivative at one surface."""
+    from scipy.interpolate import make_interp_spline
+
+    spline = make_interp_spline(nodes, np.eye(len(nodes)), k=degree)
+    return np.stack([spline(x, nu) for nu in range(3)])
+
+
+def _spline_geometry(ctx, names, nodes, s):
+    """Mirror Fourier modes through the axis in rho, then differentiate in s."""
+    rho = np.sqrt(s)
+    odd = (ctx["m"] % 2) != 0
+    parity = jnp.where(odd, -1., 1.)
+    full = np.sqrt(nodes)
+    half = np.sqrt((nodes[1:] + nodes[:-1]) / 2)
+    tabs = {}
+    for is_lambda, grid in ((False, full), (True, half)):
+        start = 0 if is_lambda else 1
+        # The drive uses second derivatives of position. Cubic geometry
+        # leaves kinks in that drive at the knots.
+        w = _spline_weights(np.r_[-grid[start:][::-1], grid], rho, degree=5)
+        w[2] = (w[2] - w[1] / rho) / (8 * s)
+        w[1] /= 2 * rho
+        for key, name in names:
+            if name.startswith("lm") != is_lambda:
+                continue
+            table = ctx[name]
+            if is_lambda:
+                # wrout.f averages odd modes after removing their sqrt(s) factor.
+                table = table.at[0].set(jnp.where(ctx["m"] <= 1, table[1], table[0]))
+                right = half / full[1:]
+                left = np.r_[right[0], half[1:] / full[1:-1]]
+                table = 0.5 * (table[1:] * jnp.where(odd, right[:, None], 1.)
+                               + table[:-1] * jnp.where(odd, left[:, None], 1.))
+            else:
+                table = table.at[0].set(jnp.where(odd, 0., table[0]))
+            mirrored = jnp.concatenate((table[start:][::-1] * parity, table))
+            tabs[key] = jnp.asarray(w, dtype=table.dtype) @ mirrored
+    return tabs
+
+
+def _local_taylor(table: Array, nodes: np.ndarray, s: float, order: _RadialOrder) -> Array:
     """``(f, f', f''/2)`` at ``s`` from the degree-``order`` local polynomial.
 
     The polynomial interpolates ``table`` (rows at the radial ``nodes``) on the
@@ -739,6 +783,10 @@ def _local_taylor(table: Array, nodes: np.ndarray, s: float, order: int) -> Arra
     three-point central difference VMEC itself uses; ``order = 4`` makes the
     first and second radial derivatives O(hs^4) and O(hs^3).
     """
+    if order == "spline":
+        weights = _spline_weights(nodes, s)
+        weights[2] *= 0.5
+        return jnp.asarray(weights, dtype=table.dtype) @ table
     k = int(order) + 1
     centre = int(np.argmin(np.abs(nodes - s)))
     start = min(max(centre - k // 2, 0), nodes.size - k)
@@ -748,7 +796,7 @@ def _local_taylor(table: Array, nodes: np.ndarray, s: float, order: int) -> Arra
 
 
 def _surface_tables(ctx: dict, j: int | None, *, s: float | None = None,
-                    order: int = 2) -> dict:
+                    order: _RadialOrder = 2) -> dict:
     """Local radial Taylor tables of the geometry spectra.
 
     By default at full-mesh surface ``j`` with the three-point stencil (the
@@ -769,6 +817,8 @@ def _surface_tables(ctx: dict, j: int | None, *, s: float | None = None,
             (ctx[name][j + 1] - 2.0 * ctx[name][j] + ctx[name][j - 1]) / (2.0 * hs * hs)])
             for key, name in names}
     nodes = np.linspace(0.0, 1.0, int(ctx["ns"]))
+    if order == "spline":
+        return _spline_geometry(ctx, names, nodes, s)
     return {key: _local_taylor(ctx[name], nodes, float(s), order) for key, name in names}
 
 
@@ -1049,9 +1099,11 @@ def _richardson_eigenvalue(g: Array, c: Array, f: Array, h: Array) -> Array:
 
 
 def _surface_coefficients(ctx: dict, s: float, alphas: Array, zeta0s: Array,
-                          npoints: int, nturns: float, radial_order: int):
+                          npoints: int, nturns: float, radial_order: _RadialOrder):
     """``(g, c, f, h, eta)`` of every (α, ζ0) line on the surface at ``s``; ``g/c/f`` are ``(nlines, npoints)``."""
     ns = int(ctx["ns"])
+    if radial_order == "spline" and ns < 5:
+        raise ValueError("spline interpolation needs ns >= 5")
     nodes = np.linspace(0.0, 1.0, ns)
     half = nodes[1:] - 0.5 / (ns - 1)
     sqrt_s = jnp.sqrt(jnp.asarray(s, dtype=ctx["s"].dtype))
@@ -1094,7 +1146,7 @@ def _surface_coefficients(ctx: dict, s: float, alphas: Array, zeta0s: Array,
 
 
 def _surface_lambda(ctx: dict, s: float, alphas: Array, zeta0s: Array,
-                    npoints: int, nturns: float, radial_order: int,
+                    npoints: int, nturns: float, radial_order: _RadialOrder,
                     richardson: bool) -> Array:
     """Ballooning eigenvalues on the surface at normalized flux ``s`` -> ``(nalpha, nzeta0)``."""
     g, c, f, h, _ = _surface_coefficients(ctx, s, alphas, zeta0s, npoints, nturns, radial_order)
@@ -1142,7 +1194,7 @@ def ballooning_lambda(
     npoints: int = 1281,
     nturns: float = 20.0,
     richardson: bool = True,
-    radial_order: int = 4,
+    radial_order: _RadialOrder = 4,
 ) -> jnp.ndarray:
     """Most-unstable ideal-ballooning eigenvalue per field line (traceable).
 
@@ -1192,12 +1244,17 @@ def ballooning_lambda(
         every-other-point subgrid (:func:`_richardson_eigenvalue`).
     radial_order:
         Degree of the local radial polynomials: 4 (default) or 2, which at a
-        full-mesh surface is the three-point central difference.
+        full-mesh surface is the three-point central difference. Local stencils
+        switch between nodes and can give discontinuous radial derivatives.
+        Use ``"spline"`` for continuous cubic interpolation of profiles in s
+        and quintic parity-extended geometry in sqrt(s), with lambda on the wout
+        half mesh. Check radial convergence, especially near the endpoints
+        where half-mesh quantities are extrapolated.
     """
     ctx = _ballooning_context(state, rt)
     ns = int(ctx["ns"])
     values = _resolve_surfaces(surfaces, s_indices, ns)
-    if ns < int(radial_order) + 2:
+    if radial_order != "spline" and ns < int(radial_order) + 2:
         raise ValueError(f"radial_order {radial_order} needs ns >= {int(radial_order) + 2}")
     dtype = ctx["s"].dtype
     if alphas is None:
@@ -1214,7 +1271,7 @@ def ballooning_lambda(
         raise ValueError("npoints must be odd and >= 7")
     return jnp.stack([
         _surface_lambda(ctx, s, alphas_arr, zeta0_arr, int(npoints), float(nturns),
-                        int(radial_order), bool(richardson))
+                        radial_order, bool(richardson))
         for s in values
     ])
 
@@ -1228,6 +1285,9 @@ def ballooning_residual(
     **lines,
 ) -> Array:
     """One least-squares row per field line: ``max(λ - threshold, 0)``.
+
+    For radial scans, pass ``radial_order="spline"`` to avoid jumps when the
+    default local polynomial changes stencil. Surfaces are static inputs.
 
     The objective of Gaur et al. (2025) and DESC's ``BallooningStability``:
     stable lines contribute nothing, unstable ones their excess, so the
@@ -1264,6 +1324,9 @@ def ballooning_growth_rate(
 ) -> Array:
     """Scalar ballooning objective: the largest λ over all sampled lines.
 
+    For radial scans, pass ``radial_order="spline"`` to avoid jumps when the
+    default local polynomial changes stencil. Surfaces are static inputs.
+
     ``reduction="max"`` (default) returns the hard maximum, differentiable
     wherever one line dominates.  ``"softmax"`` returns
     ``T · logsumexp(λ/T)``, an upper bound within ``T·log(N)`` of the
@@ -1292,7 +1355,7 @@ def ballooning_eigenfunction(
     zeta0: float = 0.0,
     npoints: int = 1281,
     nturns: float = 20.0,
-    radial_order: int = 4,
+    radial_order: _RadialOrder = 4,
 ) -> tuple[np.ndarray, np.ndarray, float]:
     """Most-unstable ballooning eigenfunction of one field line, for plots.
 
@@ -1311,7 +1374,7 @@ def ballooning_eigenfunction(
     dtype = ctx["s"].dtype
     g, c, f, h, eta = (np.asarray(a) for a in _surface_coefficients(
         ctx, s, jnp.asarray([alpha], dtype=dtype), jnp.asarray([zeta0], dtype=dtype),
-        int(npoints), float(nturns), int(radial_order)))
+        int(npoints), float(nturns), radial_order))
     g, c, f = g[0], c[0], f[0]
     g_half = 0.5 * (g[1:] + g[:-1]) / (h * h)
     f_in = f[1:-1]

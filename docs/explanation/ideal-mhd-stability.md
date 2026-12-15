@@ -152,6 +152,37 @@ COBRAVMEC (`radial_order=2`) it is 66 % and 15 % low. Away from the axis the
 two agree, and at `ns = 51` the equilibrium itself carries about 4 % at
 `s = 0.7`.
 
+For scans in normalized flux, try `ballooning_lambda(..., radial_order="spline")`.
+The local polynomials switch stencils halfway between adjacent nodes. Their
+radial derivatives can jump there, even changing the sign of the eigenvalue.
+The spline option uses cubic splines in flux for the profiles and quintic
+splines in its square root for geometry. The drive uses second derivatives
+of position, so cubic geometry would leave kinks at the knots. The spline
+extends each harmonic across the axis with parity
+$(-1)^m$ and converts the live lambda coefficients to the same half mesh as
+the wout. The spline weights depend only on the mesh and requested surface,
+so gradients with respect to the equilibrium still pass through the tables.
+
+**Checking near-axis scans.** For a grid with `ns` radial nodes the first
+half-mesh sample is at `s = 0.5/(ns - 1)`. Below it, lambda and the half-mesh
+profiles rely on extrapolation or reflection. A smooth curve there can still
+have the wrong sign. The field gradient uses second derivatives of the
+geometry, so sensitivity can extend beyond the first sample.
+
+1. Record the number of radial intervals from the axis, `s * (ns - 1)`.
+   Treat the first few intervals with particular caution.
+2. Refine the equilibrium at **fixed physical flux fraction** `s`. Comparing
+   the same row number across grids instead compares different surfaces.
+3. Increase field-line length at fixed points per turn, then increase the
+   points per turn separately. If the changes are comparable to the distance
+   from zero, report the sign as unresolved. No fixed row count guarantees
+   convergence.
+
+The sampled flux is a static input.
+Pass the same option to `ballooning_residual` or `ballooning_growth_rate`
+when using these objectives in a radial scan. The default stays at
+degree four for comparison with existing calculations.
+
 ## Checks
 
 - **COBRAVMEC, three-dimensional.**
