@@ -405,6 +405,42 @@ def _record_linear_response(holder: dict, summary: Any, cfg: Any = None) -> None
         int(holder.get("jac_certifier_worst", 0)), iterations)
 
 
+def _jacobian_layout(blocks, params, state, solver):
+    """Row counts and whether a forward Jacobian needs the reverse adjoint."""
+    def has_custom_vjp(graph):
+        # Repeated jit calls can share a subgraph. Visit each just once.
+        graph = getattr(graph, "jaxpr", graph)
+        if id(graph) in seen:
+            return False
+        seen.add(id(graph))
+        for eqn in graph.eqns:
+            if eqn.primitive.name.startswith("custom_vjp"):
+                return True
+            for child in jax.tree.leaves(eqn.params):
+                if (hasattr(child, "eqns") or hasattr(child, "jaxpr")) and has_custom_vjp(child):
+                    return True
+        return False
+
+    graph, shapes = jax.make_jaxpr(blocks, return_shape=True)(params, state)
+    sizes = [int(np.prod(block.shape)) for block in shapes]
+    seen = set()
+    if solver == "reverse" or not has_custom_vjp(graph):
+        return sizes, False
+
+    # Lower without executing. A custom VJP behind stop_gradient needs
+    # no tangent, and a nested jit can defer a missing JVP to lowering.
+    def tangent(p, z, dp, dz):
+        return jax.jvp(blocks, (p, z), (dp, dz))[1]
+
+    try:
+        jax.jit(tangent).lower(params, state, params, state)
+    except TypeError as exc:
+        if "forward-mode autodiff (jvp) to a custom_vjp" not in str(exc):
+            raise
+        return sizes, True
+    return sizes, False
+
+
 def _select_host_jacobian(
     candidate: np.ndarray,
     summary: Any,
@@ -1722,7 +1758,9 @@ def make_problem(
 
     ``implicit_jacobian_method="auto"`` is the beginner-facing default: it
     selects one reverse adjoint for a scalar residual and an amortized
-    block-tridiagonal factorization for vector residuals.  Advanced choices
+    block-tridiagonal factorization for vector residuals. Rows requiring
+    reverse-mode differentiation (JAX custom VJP) use the reverse adjoint
+    even in a vector objective. Advanced choices
     are ``"block_tridiagonal"``, ``"forward_gmres"``, and
     ``"reverse_adjoint"``; the names describe how the exact implicit
     Jacobian is assembled.  An uncertified automatic response is recomputed
@@ -2605,9 +2643,8 @@ def _least_squares_implicit(
     # The initial point is strict: it must solve and define a finite residual
     # shape before any optimizer is entered.  Later trial points use the
     # exception-free status callback below.
-    params0_np = jax.tree.map(
-        lambda a: np.asarray(a, dtype=np.float64),
-        params_of(_place(x0), problem_data))
+    seed_params = params_of(_place(x0), problem_data)
+    params0_np = jax.tree.map(lambda a: np.asarray(a, dtype=np.float64), seed_params)
     # ``refine=False``: the preflight validates the seed solve and the
     # residual shape but never differentiates this state, so it does not pay
     # for the fixed-point anchor here.  The first derivative evaluation
@@ -2632,8 +2669,8 @@ def _least_squares_implicit(
                 for owner in root_owners)
         return {**data, "roots": roots_memo["roots"]}
 
-    def term_blocks(x, state):
-        rt = imp.runtime_from_params(params_of(x, problem_data), cfg)
+    def term_blocks(params, state):
+        rt = imp.runtime_from_params(params, cfg)
         if traceable_scalar is not None:
             return [term_rows(state, rt, problem_data)]
         return [jnp.atleast_1d(w * _gap(jnp.asarray(f(state, rt)), band or t)).ravel()
@@ -2641,8 +2678,11 @@ def _least_squares_implicit(
 
     # Row counts from shapes alone: evaluating the terms eagerly here cost
     # ~200 one-off op compiles; the values come from the jitted rows below.
-    sizes = [int(np.prod(block.shape)) for block in
-             jax.eval_shape(term_blocks, _place(x0), state0)]
+    # Match _jac_parts: even fixed profiles receive explicit zero tangents
+    # in ImplicitParams, which JAX treats as active for a custom VJP.
+    sizes, reverse_only = _jacobian_layout(
+        term_blocks, seed_params, state0,
+        "reverse" if traceable_scalar is not None else jac_solver)
     residual_size = int(sum(sizes))
     if residual_size == 0:
         raise FloatingPointError("non-finite or empty objective at the initial point")
@@ -3207,6 +3247,18 @@ def _least_squares_implicit(
         with imp._timed(cfg, "jacobian"):
             return jacobian_host(x)
 
+    def use_reverse():
+        if reverse_only:
+            if jac_solver != "auto":
+                method = "block_tridiagonal" if jac_solver == "block" else "forward_gmres"
+                raise TypeError(
+                    f"implicit_jacobian_method={method!r} differentiates every row in forward mode, but a row "
+                    "defines only a reverse-mode rule (jax.custom_vjp). Use 'auto' or 'reverse_adjoint'.")
+            notice_once("jacobian-reverse-only", "a row has only a reverse-mode derivative (jax.custom_vjp), "
+                        "so the automatic method computes Jacobians with the reverse adjoint")
+            return True
+        return jac_solver == "reverse" or (jac_solver == "auto" and holder["nres"] == 1)
+
     def jacobian_host(x: np.ndarray) -> np.ndarray:
         # A direct residual_jac(x) call need not be preceded by residual(x).
         # Establish the point's status through the exception-free host solve
@@ -3255,11 +3307,8 @@ def _least_squares_implicit(
             return candidate
 
         primary_error = None
+        reverse = use_reverse()
         try:
-            reverse = (
-                jac_solver == "reverse"
-                or (jac_solver == "auto" and holder["nres"] == 1)
-            )
             if reverse:
                 jac = reverse_candidate()
             else:
@@ -3290,7 +3339,7 @@ def _least_squares_implicit(
         # Retry through the independent certified per-column GMRES lane before
         # rejecting the derivative.  This fallback is paid only on failure.
         if jac is None or not np.all(np.isfinite(jac)):
-            if jac_solver in ("auto", "block"):
+            if not reverse_only and jac_solver in ("auto", "block"):
                 try:
                     state = solved_state()
                     rows, dz_cols, summary = gmres_jit(
@@ -3349,7 +3398,7 @@ def _least_squares_implicit(
             residual = fun(xh)
             if certified_trial(xh):
                 value = 0.5 * float(residual @ residual)
-                if jac_solver == "reverse":
+                if jac_solver == "reverse" or (residual_size > 1 and use_reverse()):
                     # The reverse lane needs J^T r, not J: one pullback of r.
                     # A one-row problem's Jacobian already costs one pullback,
                     # so the automatic lane keeps its memoized Jacobian.  A
@@ -3528,10 +3577,7 @@ def _least_squares_implicit(
         )
 
     def jax_residual_jacobian(x: jnp.ndarray) -> jnp.ndarray:
-        reverse = (
-            jac_solver == "reverse"
-            or (jac_solver == "auto" and holder["nres"] == 1)
-        )
+        reverse = use_reverse()
         if reverse:
             return reverse_jit(x, problem_data)
         rows, _dz_cols, summary = jac_jit(
@@ -3554,10 +3600,7 @@ def _least_squares_implicit(
         params = params_of(x, data)
         state, status, _, _ = imp.solve_implicit_status(params, cfg)
         runtime = imp.runtime_from_params(params, cfg)
-        reverse = (
-            jac_solver == "reverse"
-            or (jac_solver == "auto" and holder["nres"] == 1)
-        )
+        reverse = use_reverse()
 
         def accepted(_):
             rows = term_rows(state, runtime, data)

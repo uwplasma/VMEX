@@ -1041,6 +1041,121 @@ def test_jacobian_certificate_retains_the_worst_residual_evidence():
     )
 
 
+def test_jacobian_layout_checks_active_paths_and_preserves_user_errors():
+    """Reverse-only rules can be nested, unused, or broken in their own code."""
+    @jax.custom_vjp
+    def identity(x):
+        return x
+
+    identity.defvjp(lambda x: (x, None), lambda _, g: (g,))
+
+    def conditional(p, z):
+        return [p, jax.lax.cond(p > 0, jnp.sin, identity, z)]
+
+    def inactive(p, z):
+        return [p, z + jax.lax.stop_gradient(identity(z))]
+
+    shared = jax.jit(jnp.sin)
+    assert opt._jacobian_layout(lambda p, z: [shared(p), shared(z)], 1., 2., "auto") == ([1, 1], False)
+    assert opt._jacobian_layout(conditional, 1., 2., "auto") == ([1, 1], True)
+    assert opt._jacobian_layout(inactive, 1., 2., "auto") == ([1, 1], False)
+
+    def broken(x):
+        raise TypeError("objective bug")
+
+    @jax.custom_vjp
+    def invalid(x):
+        return x
+
+    invalid.defvjp(broken, lambda _, g: (g,))
+    with pytest.raises(TypeError, match="objective bug"):
+        opt._jacobian_layout(lambda p, z: [p, invalid(z)], 1., 2., "auto")
+
+
+def test_auto_jacobian_takes_the_reverse_adjoint_for_a_reverse_only_row(monkeypatch, capsys):
+    """Auto selects reverse for a custom VJP, forced forward methods explain the limitation."""
+    from vmex.core import errors
+
+    @jax.custom_vjp
+    def reverse_only(value):
+        return value
+
+    reverse_only.defvjp(lambda value: (value, None), lambda _, g: (g,))
+    inp = VmecInput.from_file(DATA_DIR / "input.solovev").change_resolution(mpol=3, ntor=0, ntheta=12, nzeta=4)
+    inp = dataclasses.replace(inp, ns_array=np.asarray([5]), ftol_array=np.asarray([1.0e-10]),
+                              niter_array=np.asarray([1000]))
+    reverse_only = jax.jit(reverse_only)
+    terms = [(lambda state, rt: reverse_only(opt.aspect_ratio(state, rt)), 4.0, 1.0),
+             (opt.volume_average_beta, 0.01, 10.0)]
+    reference = opt.VmecProblem.from_tuples(inp, [(opt.aspect_ratio, 4.0, 1.0), terms[1]], max_mode=2,
+                                            implicit_jacobian_method="reverse_adjoint", use_ess=False)
+    monkeypatch.setattr(errors, "_NOTICED", set())
+    calls = []
+    original = opt._problem_jit
+
+    def observe(key, slot, build):
+        fn = original(key, slot, build)
+        if slot != "gradient_reverse":
+            return fn
+
+        def record(*args):
+            calls.append(slot)
+            return fn(*args)
+
+        return record
+
+    monkeypatch.setattr(opt, "_problem_jit", observe)
+    auto = opt.VmecProblem.from_tuples(inp, terms, max_mode=2, use_ess=False)
+    jac = reference.residual_jac(reference.x0)
+    _, host_gradient = auto.value_and_grad(auto.x0)
+    assert calls == ["gradient_reverse"]
+    np.testing.assert_allclose(host_gradient, jac.T @ auto.residual(auto.x0), rtol=1e-9, atol=1e-12)
+    np.testing.assert_allclose(auto.residual_jac(auto.x0), jac, rtol=1e-10, atol=1e-14)
+    assert "reverse-mode derivative (jax.custom_vjp)" in capsys.readouterr().out
+    x = auto.x0
+    np.testing.assert_allclose(jax.jit(auto.jax_residual_jac)(x), jac, rtol=1e-10, atol=1e-14)
+    _, gradient = jax.jit(auto.jax_value_and_grad)(x)
+    np.testing.assert_allclose(gradient, jac.T @ auto.residual(x), rtol=1e-9, atol=1e-12)
+    for method in ("block_tridiagonal", "forward_gmres"):
+        forced = opt.VmecProblem.from_tuples(inp, terms, max_mode=2, implicit_jacobian_method=method, use_ess=False)
+        with pytest.raises(TypeError, match=f"implicit_jacobian_method='{method}' differentiates every row"):
+            forced.residual_jac(forced.x0)
+        with pytest.raises(TypeError, match=f"implicit_jacobian_method='{method}' differentiates every row"):
+            jax.jit(forced.jax_residual_jac).lower(x)
+
+    # psi_edge is independent of these boundary dofs. The actual column
+    # builder differentiates the full parameter tree, including zero tangents.
+    def fixed(state, rt):
+        return reverse_only(rt.setup.psi_edge) + opt.aspect_ratio(state, rt)
+
+    profile = opt.VmecProblem.from_tuples(inp, [(fixed, 4.0, 1.0), terms[1]], max_mode=2, use_ess=False)
+    jax.jit(profile.jax_residual_jac).lower(x)
+
+    def inactive(state, rt):
+        value = opt.aspect_ratio(state, rt)
+        return value + reverse_only(jax.lax.stop_gradient(value))
+
+    forward = opt.VmecProblem.from_tuples(inp, [(inactive, 4.0, 1.0), terms[1]], max_mode=2,
+                                          implicit_jacobian_method="block_tridiagonal", use_ess=False)
+    np.testing.assert_allclose(forward.residual_jac(x), jac, rtol=1e-7, atol=1e-10)
+
+    # Scalar auto already starts in reverse. A failed solve must retain
+    # its certificate error rather than retrying an impossible forward JVP.
+    original_jit = opt._problem_jit
+
+    def fail_reverse(key, slot, build):
+        if slot == "jac_reverse":
+            return lambda *_: jnp.full((1, len(x)), jnp.nan)
+        if slot == "jac_gmres":
+            return lambda *_: pytest.fail("forward retry on a reverse-only row")
+        return original_jit(key, slot, build)
+
+    monkeypatch.setattr(opt, "_problem_jit", fail_reverse)
+    scalar = opt.VmecProblem.from_tuples(inp, terms[:1], max_mode=2, use_ess=False)
+    with pytest.raises(AdjointSolveError, match="reverse Jacobian"):
+        scalar.residual_jac(scalar.x0)
+
+
 def test_uncertified_jacobian_falls_back_or_raises_with_evidence(monkeypatch, capsys):
     """Automatic lanes retry reverse with a notice; forced lanes fail with the certificate and no notice."""
     from vmex.core import errors
