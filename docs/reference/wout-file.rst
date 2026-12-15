@@ -71,6 +71,21 @@ Full mesh: ``iotaf``, ``q_factor``, ``presf``, ``phi``, ``phipf``, ``chi``,
 Half mesh: ``iotas``, ``mass``, ``pres``, ``beta_vol``, ``buco``, ``bvco``,
 ``vp``, ``specw``, ``phips``, ``over_r``.
 
+.. caution::
+
+   Check the edge pressure before using a wout in a stability calculation.
+   For three or more radial nodes, the VMEC convention gives
+   ``presf[-1] = 1.5 * pres[-1] - 0.5 * pres[-2]`` in Python indexing.
+   This extrapolation can give a negative value even when the input profile
+   and both half-mesh samples are positive. A spline through ``presf``
+   inherits that endpoint.
+
+   Compare the edge against the original input and check the half-mesh
+   samples in ``pres[1:]``. If you rebuild the equilibrium with a different
+   pressure profile, use that same profile and its derivative in the
+   stability calculation. Clipping only the final pressure sample can leave
+   the pressure gradient inconsistent with the equilibrium.
+
 Convergence history: ``fsqt(:)``, ``wdot(:)``.
 
 Fourier tables (mode x radius)
