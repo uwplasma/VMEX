@@ -278,9 +278,9 @@ def _minor_radius(hs: Any, quadrature: tuple[int, int, int]) -> Array:
 def _current_harmonics(iota, m, k, represented, c, sqrtg_hat, curl_hat):
     """Use the equilibrium current on every shell for a resonant harmonic."""
     den = m * iota + k
-    # Include contact at an extremum. A fused multiply-add can leave a
-    # rounding residual even for iota = -k/m, e.g. m = 3 and k = 4.
-    eps = jnp.finfo(den.dtype).eps * jnp.abs(k)
+    # Allow roundoff in both flux derivatives, their ratio and the product
+    # with m. For k = 0 there is no cancellation, so keep exact contact.
+    eps = 4 * jnp.finfo(den.dtype).eps * jnp.abs(k)
     resonant = (den.min(axis=0) <= eps) & (den.max(axis=0) >= -eps)
     solve = represented & ~resonant
     # Mask before dividing so a zero on an interior shell cannot poison the VJP.

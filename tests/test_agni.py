@@ -261,6 +261,28 @@ def test_force_balance_current_keeps_the_current_profile(deck):
     np.testing.assert_allclose(averages[1][1:-2], averages[0][1:-2], rtol=0.015)  # curl B errs near the edge
 
 
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_current_contact_from_rounded_flux_ratio(dtype):
+    """Multiplying both flux derivatives by the same scale preserves contact."""
+    scale = 0.401
+    root = dtype(7 * scale) / dtype(5 * scale)
+    m, k = jnp.array([5, -5]), jnp.array([-7, 7])
+    curl = jnp.arange(6.).reshape(3, 2) + 1
+
+    @jax.jit
+    def current(io):
+        return agni._current_harmonics(io[:, None], m, k, True, 1., 1., curl)
+
+    io = jnp.array([1.5, root, 1.5], dtype=dtype)
+    np.testing.assert_array_equal(current(io), curl)
+    away = io.at[1].add(128 * jnp.finfo(dtype).eps)
+    np.testing.assert_allclose(current(away)[0], [-10., -10.])
+    # With k = 0 a small nonzero transform is not a cancellation.
+    tiny = jnp.full((3, 1), jnp.finfo(dtype).eps / 8, dtype=dtype)
+    values = agni._current_harmonics(tiny, m, 0, True, 1., 1., curl)
+    np.testing.assert_allclose(values * tiny, -1.)
+
+
 @pytest.mark.parametrize("mode", [3, 4])
 def test_current_harmonics_at_radial_contact(mode):
     """Check rounded and exactly representable rational transforms under JIT."""
