@@ -9,7 +9,15 @@ mode number with a conducting wall at the plasma boundary.
 fixed AGNI node set.  The map is differentiable in the state and in the live
 runtime arrays (boundary, flux, pressure), so it can be handed to
 ``agnimhd.growth_rate(..., equilibrium_map=...)`` for gradients of the
-finite-n growth rate.  It performs no equilibrium solve and no file I/O.
+finite-n squared growth rate.  It performs no equilibrium solve and no file I/O.
+
+Check eigenpair convergence separately from the equilibrium solve.  In
+AGNI 0.3.1 the restricted optimize path holds the physical trial
+vector fixed while differentiating the Rayleigh quotient.  At a finite
+Lanczos budget, rerunning the solver under perturbations also moves the
+trial vector.  Check the projected residual, spectral separation and mode
+overlap before comparing derivatives.  An unresolved cluster does not
+identify a differentiable individual mode.
 
 Conventions (SI throughout)
 ---------------------------

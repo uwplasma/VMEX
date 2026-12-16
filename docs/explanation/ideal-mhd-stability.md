@@ -55,11 +55,14 @@ modes sit next to the axis. On the QI NFP 2 case DESC itself moves by 25 %
 between `M = 9` and `10` (edge `iota` 0.470 and 0.431, against 0.464 in VMEX) and
 gives `2.15e-4` at `M = 12`, within 3 % of the force-balance value at `MPOL = 9`.
 
-A harmonic whose `m iota + n` changes sign inside the plasma is resonant: its
-force-balance Pfirsch-Schlueter amplitude goes as `1/(m iota + n)`, and an
-equilibrium with nested surfaces cannot carry that singularity (Newcomb 1959;
-it would need a current sheet on the rational surface). VMEX keeps the
-equilibrium's own `curl B` value for those harmonics and solves the others. On
+VMEX checks the range of `m iota + n` over the sampled shells for each
+harmonic. A sign change or contact with zero selects the equilibrium's
+`curl B` coefficient on every shell for that harmonic. The contact tolerance
+is four times machine epsilon times `abs(n)`, so it vanishes for `n = 0`.
+For other represented harmonics the force-balance reconstruction divides
+by `m iota + n`. A small nonzero denominator can still produce a large
+current. Check the sampled detuning and repeat with more radial points
+before interpreting a growth rate near a rational surface. On
 the QI NFP 2 case at `MPOL = 9` the `(m, n) = (6, -2)` harmonic is resonant on the
 `iota = 1/3` surface; solving it there gives a current spike forty to two hundred times the
 `curl B` value and a family-1 growth rate of `7e-7` instead of `2.2e-4`.
