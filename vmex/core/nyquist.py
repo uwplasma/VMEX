@@ -17,7 +17,7 @@ VMEC2000 counterparts
   stability profiles ``DMerc/DShear/DWell/DCurr/DGeod``:
   :func:`mercier_and_jxb`.
 - ``Sources/General/bcovar.f`` (IEQUI=1 block), the surface-average
-  correction of ``bsubv`` used for the lasym output lane:
+  correction of ``bsubv`` for both symmetry settings:
   :func:`apply_bsubv_equif_correction`.
 
 The math is extracted from the parity-proven legacy modules
@@ -463,7 +463,7 @@ def bsubs_full_mesh_for_wrout(*, bsubs_half: np.ndarray) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# bcovar.f IEQUI=1 bsubv correction (lasym output lane)
+# bcovar.f IEQUI=1 bsubv correction (both symmetry settings)
 # ---------------------------------------------------------------------------
 
 
@@ -480,7 +480,7 @@ def bsubv_lambda_full_mesh(
 
     ``bsubv`` rebuilt on the full mesh from the lambda derivatives (``lvv =
     gvv/sqrt(g)``) and blended with the plain forward average using the v8.49
-    damping ``bdamp = 2*0.05*(1 - s)``, the source of the lasym IEQUI
+    damping ``bdamp = 2*0.05*(1 - s)``, the source of the IEQUI
     correction (see :func:`apply_bsubv_equif_correction`).  Mirrors
     :func:`vmex.core.forces.lambda_force_kernels` before its ``-lamscale``
     output scaling.
@@ -944,8 +944,8 @@ def wout_field_tables(
     """Build every legacy-engine wout quantity from the core field state.
 
     Reproduces the wrout.f output sequence: bss.f ``bsubs``; the jxbforce.f
-    low-pass filtering of ``bsubu/bsubv`` (with the lasym IEQUI ``bsubv``
-    correction feeding the antisymmetric channel); the Nyquist coefficient
+    low-pass filtering of ``bsubu/bsubv`` after the IEQUI correction
+    of both parity channels; the Nyquist coefficient
     analysis of ``sqrt(g)``, ``|B|``, ``B^u/B^v``, ``B_u/B_v`` and ``B_s``;
     and the jxbforce.f/mercier.f 1D diagnostics.
 
@@ -972,14 +972,14 @@ def wout_field_tables(
     bsubv_raw = np.asarray(fields.bsubv, dtype=float)
     bmag = np.sqrt(2.0 * np.abs(bsq - pres[:, None, None]))
 
+    bsubv_raw = apply_bsubv_equif_correction(
+        bsubv=bsubv_raw, trig=trig,
+        bsubv_e=bsubv_lambda_full_mesh(
+            geometry=geometry, jacobian=jacobian, metrics=metrics,
+            fields=fields, s=s, phipf=phipf,
+        ),
+    )
     if not bool(lasym):
-        bsubv_raw = apply_bsubv_equif_correction(
-            bsubv=bsubv_raw, trig=trig,
-            bsubv_e=bsubv_lambda_full_mesh(
-                geometry=geometry, jacobian=jacobian, metrics=metrics,
-                fields=fields, s=s, phipf=phipf,
-            ),
-        )
         tables, bsubs_half, bsubu_out, bsubv_out = symmetric_wout_tables(
             geometry=geometry, jacobian=jacobian, sqrtg=sqrtg, bmag=bmag,
             bsupu=bsupu, bsupv=bsupv, bsubu=bsubu_raw, bsubv=bsubv_raw,
@@ -995,22 +995,10 @@ def wout_field_tables(
                                      bsupu=bsupu, bsupv=bsupv, s=s)
         bsubs_full = bsubs_full_mesh_for_wrout(bsubs_half=bsubs_half)
         # -- jxbforce.f low-pass filtering of the covariant components --------
-        bsubv_e = bsubv_lambda_full_mesh(
-            geometry=geometry, jacobian=jacobian, metrics=metrics,
-            fields=fields, s=s, phipf=phipf,
-        )
-        bsubv_asym_source = apply_bsubv_equif_correction(
-            bsubv=bsubv_raw, bsubv_e=bsubv_e, trig=trig,
-        )
         bsubu_out, bsubv_out = filter_bsubuv_lasym(
             bsubu=bsubu_raw, bsubv=bsubv_raw, trig=trig,
             mmax_force=mmax_force, nmax_force=nmax_force, s=s,
         )
-        _, bsubv_asym_source = filter_bsubuv_lasym(
-            bsubu=bsubu_raw, bsubv=bsubv_asym_source, trig=trig,
-            mmax_force=mmax_force, nmax_force=nmax_force, s=s,
-        )
-
         # -- Nyquist coefficient tables (wrout.f) ------------------------------
         pairs = {}
         for name, field, reversed_sym in (
@@ -1020,11 +1008,6 @@ def wout_field_tables(
             ("bsubs", bsubs_full, True),
         ):
             pairs[name] = symoutput_split(f=field, trig=trig, reversed_sym=reversed_sym)
-        # wrout.f uses the IEQUI-corrected field for the antisymmetric bsubv
-        # channel only (the symmetric channel keeps the filter output).
-        pairs["bsubv"] = (pairs["bsubv"][0],
-                          symoutput_split(f=bsubv_asym_source, trig=trig)[1])
-
         gmnc = wrout_cos_coeffs(f=pairs["g"][0], modes=nyq_modes, trig=trig)
         bmnc = wrout_cos_coeffs(f=pairs["b"][0], modes=nyq_modes, trig=trig)
         bsubumnc = wrout_cos_coeffs(f=pairs["bsubu"][0], modes=nyq_modes, trig=trig)

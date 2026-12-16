@@ -257,6 +257,8 @@ def test_mercier_data_is_zero_on_a_radially_degenerate_grid():
         setup=SimpleNamespace(s_full=np.linspace(0.0, 1.0, 2)))
     profiles = stab._mercier_data_state(object(), runtime)
     assert len(profiles) == 12
+    terms = stab._mercier_data_state(object(), runtime, components=True)
+    assert len(terms) == 4 and all(np.array_equal(t, np.zeros(2)) for t in terms)
     assert all(np.asarray(p).shape == (2,) and not np.any(np.asarray(p))
                for p in profiles)
 

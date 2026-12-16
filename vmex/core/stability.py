@@ -77,7 +77,7 @@ import jax.numpy as jnp
 from solvax import tridiagonal_solve
 from .geometry import apply_lambda_axis_closure, apply_lambda_cos_axis_closure
 from .solver import SolverRuntime, SpectralState, _physical_coefficients
-from .statephysics import _field_chain, _iotas_half_from_fields
+from .statephysics import _equif_bsubv, _field_chain, _iotas_half_from_fields
 from .transforms import physical_to_internal_scale
 
 __all__ = [
@@ -283,6 +283,9 @@ def _mercier_data_state(
 ) -> tuple[Array, ...]:
     """Traceable Mercier profiles plus explicit pressure-drive ingredients.
 
+    With components=True return only shear, current, well and geodesic
+    contributions in that order, padded with zeros at both ends.
+
     The shared pure-JAX reconstruction follows VMEC2000 ``jxbforce.f`` and
     ``mercier.f``.  The returned Glasser ``H`` uses the normalization of
     Landreman & Jorge (2020), Eqs. (5.1) and (5.4) (``D_R`` and ``H``;
@@ -296,24 +299,7 @@ def _mercier_data_state(
         return (zero,) * (4 if components else 12)
     geometry, jacobian, metrics, fields, energies = _field_chain(state, rt)
     bsubs = _mercier_bsubs(geometry, jacobian, fields, s)
-    source = fields.bsubv
-    if not setup.lasym:
-        from .forces import lambda_force_kernels
-
-        # Undo lambda-force scaling only on interior full-mesh rows.
-        blmn = lambda_force_kernels(
-            geometry=geometry, jacobian=jacobian, metrics=metrics,
-            fields=fields, s=s, phipf=setup.phipf,
-        )[0]
-        full = -blmn[1:-1] / fields.lamscale
-
-        def reconstruct(next_row, target):
-            row = 2 * target - next_row
-            return row, row
-
-        _, half = jax.lax.scan(reconstruct, source[-1], full, reverse=True)
-        offset = jnp.einsum("sij,ij->s", source[1:-1] - half, rt.trig.wint)
-        source = source.at[1:-1].set(half + offset[:, None, None])
+    source = _equif_bsubv(geometry, jacobian, metrics, fields, rt)
     bsubu, bsubv, (bsubsu, bsubsv) = _mercier_current_tables(fields.bsubu, source, bsubs, rt)
 
     hs = 1.0 / float(ns - 1)
