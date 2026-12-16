@@ -180,8 +180,33 @@ ladders carry the active-vacuum state and adaptive `NVACSKIP` across
 `NS_ARRAY` stages ({doc}`/explanation/iteration`). On GPUs, the dense NESTOR
 factor runs on CPU by design ({doc}`run-on-gpu`).
 
-## Remove the constraint bias (opt-in)
-A converged LCFS balances VMEC's spectral-condensation force as well as the vacuum pressure, so `|B|` differs from the coil field by 1e-3 to 1e-2 in VMEC2000, VMEC++ and VMEX alike. `vmex.relax_free_boundary_constraint(inp, result, external_field=field)` restarts a converged state once with `tcon0 = 1e-3` and returns the lowest-`fsq` iterate (`converged = False`: judge it by the field; `examples/free_boundary_relax_constraint.py`). On vacuum mgrids of simsopt or ESSOS coils the largest `|B|` error against the table at `s = 0.25` falls 1.4e-3 to 1.5e-4 (LP-QA 7 / 12), 1.7e-3 to 5.5e-4 (W7-X 10 / 12) and 2.2e-3 to 5.7e-4 (NCSX 10 / 12), and the LCFS moves 1-8 mm. It stays opt-in: it gives up VMEC2000 parity and `ftol`, and needs `mpol` and `ntor` that resolve the coils. Rms force error `|J x B - grad p| / (B^2 / mu0 a)` from each wout alone at `s = 0.25 / 0.9`:
+## Compare finite-pressure equilibria at the same boundary
+
+1. Replay the final free solution as a fixed-boundary solve. Use all signed
+   Fourier coefficients of the last closed flux surface, including asymmetric
+   terms. Check the normal displacement after aligning angles. Copy the final
+   `PHIEDGE`, pressure profile, `NCURR` and current or transform profile.
+   Matching `CURTOR` alone leaves the edge current gradient undetermined.
+2. Check the plasma and vacuum fields separately. Both must be tangent to
+   the surface, with $B_{out}^2-B_{in}^2=2\mu_0 p_{edge}$. At zero edge
+   pressure the magnitudes can agree while the tangential directions differ.
+   For a comparison without a surface current, check the vector jump too.
+3. Keep the same resolution and start from the free state. Compare the
+   interior force residuals before iterating. Fixed boundary normally uses
+   the edge spectral constraint scaled by normalized flux $s$ as its
+   reference. Active vacuum updates damp the reference by 0.9 per update.
+   Equal `TCON0` therefore need not give equal forces. Check a cold start
+   too. Repeat with smaller positive `TCON0` on both sides and refine the
+   radial and angular grids separately. Record convergence for every solve.
+4. Compare shear, well, current and geodesic contributions to Mercier at
+   common interior $s$ before taking minima or band averages. The last
+   interior full node moves with `NS`. For quasisymmetry and quasi-isodynamic
+   objectives, use the same evaluator, angular resolution, harmonic cutoffs
+   and flux nodes. Compare at the last shared interior sample before using
+   an edge extrapolation.
+
+## Test a weaker spectral constraint (opt-in)
+A converged LCFS balances VMEC's spectral-condensation force as well as the vacuum pressure, so `|B|` differs from the coil field by 1e-3 to 1e-2 in VMEC2000, VMEC++ and VMEX alike. `vmex.relax_free_boundary_constraint(inp, result, external_field=field)` restarts a converged state once with `tcon0 = 1e-3`. For an unconverged run with a recorded history, it replays to the minimum only if the final summed force residual exceeds ten times the minimum. Check the returned convergence flag and the field error separately (see `examples/free_boundary_relax_constraint.py`). On vacuum mgrids of simsopt or ESSOS coils the largest `|B|` error against the table at `s = 0.25` falls 1.4e-3 to 1.5e-4 (LP-QA 7 / 12), 1.7e-3 to 5.5e-4 (W7-X 10 / 12) and 2.2e-3 to 5.7e-4 (NCSX 10 / 12), and the LCFS moves 1-8 mm. It stays opt-in: it gives up VMEC2000 parity and `ftol`, and needs `mpol` and `ntor` that resolve the coils. Rms force error `|J x B - grad p| / (B^2 / mu0 a)` from each wout alone at `s = 0.25 / 0.9`:
 
 | case (`mpol` / `ntor`) | VMEC2000 | VMEC++ | VMEX | VMEX relaxed |
 |---|---|---|---|---|
