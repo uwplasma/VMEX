@@ -973,6 +973,13 @@ def wout_field_tables(
     bmag = np.sqrt(2.0 * np.abs(bsq - pres[:, None, None]))
 
     if not bool(lasym):
+        bsubv_raw = apply_bsubv_equif_correction(
+            bsubv=bsubv_raw, trig=trig,
+            bsubv_e=bsubv_lambda_full_mesh(
+                geometry=geometry, jacobian=jacobian, metrics=metrics,
+                fields=fields, s=s, phipf=phipf,
+            ),
+        )
         tables, bsubs_half, bsubu_out, bsubv_out = symmetric_wout_tables(
             geometry=geometry, jacobian=jacobian, sqrtg=sqrtg, bmag=bmag,
             bsupu=bsupu, bsupv=bsupv, bsubu=bsubu_raw, bsubv=bsubv_raw,
