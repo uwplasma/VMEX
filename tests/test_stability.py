@@ -124,6 +124,29 @@ def test_traceable_dmerc_matches_wout_and_has_state_jvp(shaped_tokamak_eq):
     np.testing.assert_allclose(pressure_grad, pressure_fd, rtol=1e-7)
 
 
+def test_vacuum_qa_current_and_mercier_match_vmec2000():
+    """Compare the resolved interior of a current-free, nonaxisymmetric input.
+
+    Run VMEC2000 on this input and read jdotb and DMerc at wout rows
+    [2:-1]. The reference includes the finite-grid parallel current, so
+    the test checks output parity without assuming continuum stability.
+    """
+    seed = VmecInput.from_file(DATA_DIR / "input.LandremanPaul2021_QA_lowres")
+    inp = dataclasses.replace(
+        seed.change_resolution(mpol=4, ntor=4, ntheta=14, nzeta=12),
+        ns_array=np.array([11]), ftol_array=np.array([1e-12]), niter_array=np.array([4000]),
+    )
+    eq = opt.solve_equilibrium(inp)
+    assert eq.result.converged
+    current = [0.528432, -0.769428, 0.818984, -0.485725, 1.121943, -0.318654, 1.232824, -0.615097]
+    mercier = [-2.62847816, -0.60891298, -0.31601746, -0.22988976,
+               -0.19258114, -0.16750611, -0.14642228, -0.12855655]
+    for values in (eq.wout.jdotb[2:-1], stab.jdotb_residual(eq.state, eq.runtime)):
+        np.testing.assert_allclose(values, current, rtol=0, atol=1e-4)
+    for values in (eq.wout.DMerc, stab.d_merc_state(eq.state, eq.runtime)):
+        np.testing.assert_allclose(values[2:-1], mercier, rtol=0, atol=1e-6)
+
+
 def test_traceable_jdotb_and_glasser_profiles(shaped_tokamak_eq):
     """J.B matches WOUT and D_R follows the published GGJ relation."""
     state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
@@ -257,6 +280,8 @@ def test_mercier_data_is_zero_on_a_radially_degenerate_grid():
         setup=SimpleNamespace(s_full=np.linspace(0.0, 1.0, 2)))
     profiles = stab._mercier_data_state(object(), runtime)
     assert len(profiles) == 12
+    terms = stab._mercier_data_state(object(), runtime, components=True)
+    assert len(terms) == 4 and all(np.array_equal(t, np.zeros(2)) for t in terms)
     assert all(np.asarray(p).shape == (2,) and not np.any(np.asarray(p))
                for p in profiles)
 

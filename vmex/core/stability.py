@@ -77,7 +77,7 @@ import jax.numpy as jnp
 from solvax import tridiagonal_solve
 from .geometry import apply_lambda_axis_closure, apply_lambda_cos_axis_closure
 from .solver import SolverRuntime, SpectralState, _physical_coefficients
-from .statephysics import _field_chain, _iotas_half_from_fields
+from .statephysics import _equif_bsubv, _field_chain, _iotas_half_from_fields
 from .transforms import physical_to_internal_scale
 
 __all__ = [
@@ -279,9 +279,12 @@ def _mercier_current_tables(bsubu: Array, bsubv: Array, bsubs: Array, rt: Solver
 
 def _mercier_data_state(
     state: SpectralState,
-    rt: SolverRuntime,
+    rt: SolverRuntime, *, components=False,
 ) -> tuple[Array, ...]:
     """Traceable Mercier profiles plus explicit pressure-drive ingredients.
+
+    With components=True return only shear, current, well and geodesic
+    contributions in that order, padded with zeros at both ends.
 
     The shared pure-JAX reconstruction follows VMEC2000 ``jxbforce.f`` and
     ``mercier.f``.  The returned Glasser ``H`` uses the normalization of
@@ -293,10 +296,11 @@ def _mercier_data_state(
     ns = int(s.shape[0])
     if ns < 3:
         zero = jnp.zeros_like(s)
-        return (zero,) * 12
-    geometry, jacobian, _, fields, energies = _field_chain(state, rt)
+        return (zero,) * (4 if components else 12)
+    geometry, jacobian, metrics, fields, energies = _field_chain(state, rt)
     bsubs = _mercier_bsubs(geometry, jacobian, fields, s)
-    bsubu, bsubv, (bsubsu, bsubsv) = _mercier_current_tables(fields.bsubu, fields.bsubv, bsubs, rt)
+    source = _equif_bsubv(geometry, jacobian, metrics, fields, rt)
+    bsubu, bsubv, (bsubsu, bsubsv) = _mercier_current_tables(fields.bsubu, source, bsubs, rt)
 
     hs = 1.0 / float(ns - 1)
     sign_jac = float(np.sign(setup.signgs)) if int(setup.signgs) != 0 else 1.0
@@ -348,6 +352,11 @@ def _mercier_data_state(
     tjb = jnp.einsum("sij,ij->s", jdotb, wint) * factor
     tjj = jnp.einsum("sij,ij->s", jdotb * bdotj_norm / b2i, wint) * factor
     dmerc = 0.25 * shear**2 - shear * (tjb - ip * tbb) + presp * (vpp - presp * tpp) * tbb + tjb**2 - tbb * tjj
+    if components:
+        return tuple(jnp.pad(term, (1, 1)) for term in (
+            0.25 * shear**2, -shear * (tjb - ip * tbb),
+            presp * (vpp - presp * tpp) * tbb, tjb**2 - tbb * tjj,
+        ))
     dmerc_full = jnp.zeros_like(s).at[1:-1].set(dmerc)
 
     # jxbforce.f flux-surface <J.B>/<B.B> averages.  ``bdotk`` omits the

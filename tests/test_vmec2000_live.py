@@ -102,17 +102,13 @@ def test_live_vmec2000_fixed_boundary_parity(
             err_msg=name,
         )
     for name, rtol in (
-        # Low-resolution bsubv filtering makes this derivative-based profile
-        # noisier than the equilibrium and bdotb fields.
-        ("jdotb", 1.0e-3),
+        ("jdotb", 1.0e-4),
         ("bdotb", 1.0e-5),
         ("DMerc", 0.05),
         ("DShear", 0.05),
         ("DCurr", 0.05),
         ("DWell", 1.0e-8),
-        # Solovev's ns=11 first validated DGeod points differ by up to 7.8%;
-        # the profile amplitude and stability sign remain matched.
-        ("DGeod", 0.1),
+        ("DGeod", 1.0e-4),
     ):
         expected = np.asarray(getattr(reference, name))[2:-1]
         scale = max(float(np.max(np.abs(expected))), np.finfo(float).tiny)

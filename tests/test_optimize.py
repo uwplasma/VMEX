@@ -515,14 +515,14 @@ def test_scalar_regression_pins(solovev_eq):
 def test_d_merc(solovev_eq):
     """DMerc objective: identity to the wout engine (golden-validated in
     test_wout_golden.py) plus a golden A/B on interior surfaces (near
-    axis/edge carry the usual Mercier noise).  Pin recorded 2026-07-09
-    (x64 CPU)."""
+    axis/edge carry the usual Mercier noise). Compare the middle surface
+    directly to the VMEC2000 reference."""
     eq = solovev_eq
     dm = np.asarray(opt.d_merc(eq))
     assert np.all(np.isfinite(dm))
     np.testing.assert_array_equal(dm, np.asarray(eq.wout.DMerc))
-    np.testing.assert_allclose(dm[5], -5.689907338850136e-06, rtol=1e-4)
     gold = np.asarray(_golden_wout("solovev").DMerc)
+    np.testing.assert_allclose(dm[5], gold[5], rtol=1e-4)
     scale = float(np.max(np.abs(gold[2:-1])))
     np.testing.assert_allclose(dm[2:-1], gold[2:-1],
                                rtol=5e-2, atol=1e-3 * scale)

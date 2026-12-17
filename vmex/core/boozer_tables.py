@@ -36,6 +36,7 @@ from .fourier import mode_table
 from .fields import magnetic_fields, metric_elements, surface_currents
 from .geometry import half_mesh_jacobian
 from .solver import SolverRuntime, SpectralState, _geometry
+from .statephysics import _equif_bsubv
 
 __all__ = ["boozer_input_tables", "high_order_boozer_input_tables"]
 
@@ -173,7 +174,8 @@ def boozer_input_tables(state: SpectralState, rt: SolverRuntime, j: int) -> dict
     bsq2 = 2.0 * (jnp.asarray(fields.total_pressure)[j] - jnp.asarray(fields.pressure)[j])
     bmag = mirror(jnp.sqrt(jnp.maximum(bsq2, 1e-300)), "even")
     bsubu = mirror(jnp.asarray(fields.bsubu)[j], "even")
-    bsubv = mirror(jnp.asarray(fields.bsubv)[j], "even")
+    # Match the equilibrium reconstruction used by WOUT before truncation.
+    bsubv = mirror(_equif_bsubv(geometry, jacobian, metrics, fields, rt)[j], "even")
     bmnc, bsubumnc, bsubvmnc = (project(a, "cos") for a in (bmag, bsubu, bsubv))
     bmns, bsubumns, bsubvmns = (project(a, "sin") for a in (bmag, bsubu, bsubv))
     # VMEC writes the covariant components only on the force-balance mode
