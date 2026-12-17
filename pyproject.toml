@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vmex"
-version = "0.18.1"
+version = "0.18.2"
 description = "Differentiable 3D MHD equilibrium solver and optimizer for fusion plasmas"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -53,12 +53,12 @@ dependencies = [
   # JAX's persistent compilation cache uses file locks across processes.
   "filelock",
   # Boozer spectra and differentiable geometry, including asymmetric fields.
-  "booz_xform_jax>=0.7.0",
+  "booz_xform_jax>=0.8.1",
   # Checked tridiagonal solves support broadcast bands and preserve pivot diagnostics.
-  "solvax>=0.42.0",
-  "essos>=0.25.0",
+  "solvax>=0.43.0",
+  "essos>=0.25.2",
   "pyevtk>=1.1.0",
-  "virtual-casing-jax>=0.0.22",
+  "virtual-casing-jax>=0.0.23",
 ]
 
 [project.scripts]
