@@ -274,3 +274,28 @@ def test_multigrid_gradient_vs_frozen_path_fd():
           f"(Newton res {res:.0e})")
     assert res < 1e-8, f"frozen solve not converged (res {res:.1e})"
     assert rel <= 1e-6
+
+
+def test_force_balance_pressure_gradient_matches_resolved_energy():
+    """The raw anchor must solve the same m=1 force equations as the forward iteration."""
+    r = np.array([[3., 1., .05, 0.]])
+    inp = VmecInput(
+        nfp=1, mpol=4, ntor=0, ns_array=np.array([13]), ftol_array=np.array([1e-12]),
+        niter_array=np.array([2000]), phiedge=1., ncurr=0, am=np.array([2e4, -2e4]),
+        ai=np.array([.5, -.2]), ac=np.array([1., -1.]), aphi=np.array([1.]), lforbal=True,
+        rbc=r, zbs=np.array([[0., 1.2, 0., 0.]]), rbs=np.zeros_like(r), zbc=np.zeros_like(r),
+        raxis_c=np.array([3.]), zaxis_s=np.zeros(1),
+    )
+    cfg = im.make_config(inp, ns=13, ftol=1e-12, max_iterations=2000)
+    p = im.params_from_input(inp)
+
+    def energy(scale):
+        params = dataclasses.replace(p, pres_scale=scale)
+        state = im.solve_implicit(params, cfg)
+        return im.mhd_energy(state, im.runtime_from_params(params, cfg))[0]
+
+    h = 1e-4
+    derivative = jax.grad(energy)(p.pres_scale)
+    fd = (energy(p.pres_scale + h) - energy(p.pres_scale - h)) / (2 * h)
+    assert abs(float(fd)) > 1e-4
+    np.testing.assert_allclose(derivative, fd, rtol=1e-5)
