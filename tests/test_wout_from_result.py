@@ -124,3 +124,28 @@ def test_toroidal_flux_follows_fileout_for_a_nonuniform_aphi():
     wout = wout_from_state(inp=inp, state=state, fsqr=1.0, fsqz=1.0, fsql=1.0, converged=False)
     s = np.linspace(0.0, 1.0, 11)
     np.testing.assert_allclose(wout.phi, inp.phiedge * (0.5 * s + 0.5 * s**2), rtol=1e-13, atol=1e-15)
+
+
+@pytest.mark.parametrize("constrained", [False, True])
+@pytest.mark.parametrize("deck", ["input.li383_low_res", "input.cth_like_free_bdy_lasym_small"])
+def test_wout_respects_solver_m1_representation(constrained, deck, tmp_path):
+    from vmex.core.cli import _write_wout_from_result
+    from vmex.core.optimize import Equilibrium
+    from vmex.core.solver import _initial_carry, _initial_state, _result_from_carry, prepare_runtime, resolution_from_input
+
+    inp = vj.VmecInput.from_file(DATA / deck)
+    rt = prepare_runtime(inp, resolution_from_input(inp, ns=7), lconm1=constrained)
+    state = _initial_state(rt.setup)
+    result = _result_from_carry(_initial_carry(state, rt, ijacob=0, time_step0=1.), rt)
+    exported = wout_from_result(inp, result)
+    cached = Equilibrium(inp, state, rt, result).wout
+    written = _write_wout_from_result(inp, DATA / deck, result, tmp_path / "wout_test.nc")
+    for name in ("rmnc", "zmns", "rmns", "zmnc"):
+        if getattr(result, name) is None:
+            continue
+        np.testing.assert_array_equal(getattr(cached, name), getattr(exported, name))
+        np.testing.assert_array_equal(getattr(written, name), getattr(exported, name))
+        np.testing.assert_allclose(getattr(exported, name), getattr(result, name), atol=1e-13, rtol=1e-13)
+    direct = wout_from_state(inp=inp, state=state, fsqr=result.fsqr, fsqz=result.fsqz, fsql=result.fsql,
+                             lconm1=constrained, niter=result.iterations, converged=result.converged)
+    _assert_same_wout(exported, direct)

@@ -207,7 +207,7 @@ class SpectralState:
     """Evolved spectral state in the signed-(m, n) internal packing.
 
     VMEC2000 ``xc``: internal normalization (``mscale*nscale`` divided out),
-    m = 1-*constrained* basis (``residue.f90`` ``lconm1``), odd-m WITHOUT the
+    m = 1 basis constrained when enabled (``residue.f90`` ``lconm1``), odd-m WITHOUT the
     ``scalxc`` factor (``totzsps`` applies it during synthesis).  For
     stellarator-symmetric runs ``R_sin/Z_cos/L_cos`` are identically zero.
     All arrays have shape ``(ns, mnmax)``.
@@ -2165,6 +2165,7 @@ class SolveResult:
     strong_force: Any = None
     polish_report: Any = None
     position_control: Any = None
+    lconm1: bool = True
 
 
 def _result_from_carry(carry: _LoopCarry, rt: SolverRuntime) -> SolveResult:
@@ -2222,7 +2223,7 @@ def _result_from_carry(carry: _LoopCarry, rt: SolverRuntime) -> SolveResult:
         r00=float(carry.r00),
         time_step=float(carry.time_step),
         jacobian_resets=int(carry.ijacob),
-        state=state, xm=xm, xn=xn,
+        state=state, xm=xm, xn=xn, lconm1=setup.lconm1,
         rmnc=rmnc, zmns=zmns, rmns=rmns, zmnc=zmnc, iotaf=iotaf,
         fsq_history=trajectory[:, 1:7].copy(),
     )
