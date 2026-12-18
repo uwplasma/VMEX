@@ -1014,3 +1014,64 @@ def test_redl_state_poloidal_orientation(eq):
     h = 1e-5
     fd = (current(1 + h, -1.) - current(1 - h, -1.)) / (2 * h)
     np.testing.assert_allclose(flipped_grad, fd, rtol=1e-8)
+
+
+def test_bootstrap_profiles_use_normalized_flux(eq):
+    """Compare the same flux surfaces on two meshes of the Solovev equilibrium."""
+    inp = dataclasses.replace(eq.inp, aphi=np.array([0.5, 0.5]))
+    remapped = opt.solve_equilibrium(inp)
+    assert remapped.result.converged
+    s = np.array([0.15, 0.3, 0.5, 0.7, 0.85])
+    boot = bs.RedlBootstrapMismatch(PAPER_PROFILES, 0, surfaces=s)
+    _, jv_ref, jr_ref = boot.current_profiles(eq)
+    _, jv, jr = boot.current_profiles(remapped)
+    state, rt = remapped.state, remapped.runtime
+    geom = bs.redl_geometry_from_state(state, rt, surfaces=s)
+    jr_state, _ = bs.j_dot_B_redl(PAPER_PROFILES, geom, 0)
+    jv_state = bs.vmec_j_dot_B(state, rt, surfaces=s)
+    np.testing.assert_allclose(jr, jr_ref, rtol=0.015)
+    np.testing.assert_allclose(jr_state, jr_ref, rtol=0.015)
+    np.testing.assert_allclose(jv_state, jv_ref, rtol=0.002)
+    w = remapped.wout
+    np.testing.assert_allclose(jv, np.interp(s, w.phi / w.phi[-1], w.jdotb), rtol=1e-12)
+    np.testing.assert_allclose(bs.trapped_fraction_from_state(state, rt, surfaces=s),
+                               geom.f_t, rtol=1e-12)
+
+
+def test_wout_flux_labels_and_invalid_grids(eq):
+    w = eq.wout
+    x = np.linspace(0., 1., w.ns)
+    mid = (x[1:] + x[:-1]) / 2
+    grid = dataclasses.replace(w, phi=-(x + x**2), phipf=-(1 + 2*x))
+    full, half = bs._wout_flux_grid(grid)
+    np.testing.assert_allclose(full, (x + x**2) / 2)
+    np.testing.assert_allclose(half, (mid + mid**2) / 2, atol=1e-15)
+    for invalid in (np.zeros_like(x), x[::-1] + 1):
+        with pytest.raises(ValueError, match="flux"):
+            bs.redl_geometry_from_wout(dataclasses.replace(w, phi=invalid), [0.5])
+
+
+def test_nonuniform_flux_current_gradient(eq):
+    """For I proportional to s^2 the interior derivative is exactly linear in flux."""
+    hm = bs._half_mesh_fields(eq.state, eq.runtime)
+    s = (hm.s_half + hm.s_half**2) / 2
+    surfaces = jnp.array([0.3, 0.5, 0.7])
+
+    def current(scale):
+        fields = hm._replace(s_half=s, I=scale * s**2, bmag=jnp.ones_like(hm.bmag),
+                             p_int=jnp.zeros_like(s))
+        return bs._jv_from_half(fields, surfaces).sum()
+
+    expected = hm.signgs * 2 * surfaces.sum() / (bs.MU0 * hm.phi_edge)
+    np.testing.assert_allclose(jax.jit(jax.grad(current))(1.), expected, rtol=1e-12)
+
+
+def test_nonuniform_picard_current():
+    inp = _tokamak_ncurr1(curtor=-2.0e5, ac01=(1.0, 0.0))
+    kwargs = dict(n_iter=10, tol=1e-3, relax=0.5, degree=6, s_eval=np.linspace(0.02, 0.98, 25))
+    reference = bs.self_consistent_bootstrap(inp, TOKAMAK_PROFILES, 0, **kwargs)
+    mapped = bs.self_consistent_bootstrap(
+        dataclasses.replace(inp, aphi=np.array([0.5, 0.5])), TOKAMAK_PROFILES, 0, **kwargs)
+    assert reference.converged and mapped.converged
+    assert mapped.equilibrium.result.converged
+    np.testing.assert_allclose(mapped.input.curtor, reference.input.curtor, rtol=0.01)
