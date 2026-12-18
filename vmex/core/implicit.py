@@ -4102,13 +4102,15 @@ def aspect_ratio(state: SpectralState, rt: SolverRuntime,
 def iota_profile(state: SpectralState, rt: SolverRuntime) -> Array:
     """Full-mesh ``iotaf`` (``add_fluxes.f90``), differentiable.
 
-    ``ncurr = 0``: the prescribed profile (p-dependent through ``ai``);
+    ``ncurr = 0``: the prescribed profile in solver poloidal orientation
+    (p-dependent through ``ai``);
     ``ncurr = 1``: reconstructed from the converged current-constrained
     ``chips`` exactly as in the solver's result assembly.
     """
     setup = rt.setup
     if int(setup.ncurr) != 1:
-        return jnp.asarray(setup.iotaf)
+        prescribed = jnp.asarray(setup.iotaf)
+        return jnp.where(setup.lflip, -prescribed, prescribed)
     _, _, _, fields, _ = _field_chain(state, rt)
     chips = fields.chips
     phips = jnp.asarray(setup.phips)

@@ -2204,7 +2204,10 @@ def _result_from_carry(carry: _LoopCarry, rt: SolverRuntime) -> SolveResult:
         iotaf[1:-1] = 0.5 * (iotas[1:-1] + iotas[2:])
         iotaf[-1] = 1.5 * iotas[-1] - 0.5 * iotas[-2]
     else:
+        # The input full mesh retains its original orientation in profil1d.
         iotaf = np.asarray(setup.iotaf)
+        if setup.lflip:
+            iotaf = -iotaf
 
     iterations = int(carry.iteration)
     trajectory = np.asarray(carry.trajectory)[:iterations]

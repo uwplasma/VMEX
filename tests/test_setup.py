@@ -399,3 +399,28 @@ def test_tvolume_rejects_a_degenerate_or_unreachable_target(monkeypatch):
     monkeypatch.setattr(setup_mod, "_volume_cubic", lambda *a: (jnp.asarray(1.0), jnp.asarray(-0.5)))
     with pytest.raises(ValueError, match="did not converge"):
         rescale_boundary_volume(*args)
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_prescribed_iota_uses_solver_orientation(flip):
+    from vmex.core.solver import _initial_carry, _initial_state, _result_from_carry, prepare_runtime
+
+    inp = VmecInput.from_file(DATA_DIR / "input.solovev")
+    sign = -1.0 if flip else 1.0
+    ai = np.zeros_like(inp.ai, dtype=float)
+    ai[:2] = [0.5, -0.2]
+    inp = dataclasses.replace(inp, ai=ai, zbs=sign * np.asarray(inp.zbs))
+    rt = prepare_runtime(inp)
+    state = _initial_state(rt.setup)
+    carry = _initial_carry(state, rt, ijacob=0, time_step0=1.0)
+    expected = sign * (0.5 - 0.2 * np.asarray(rt.setup.s_full))
+    np.testing.assert_allclose(im.iota_profile(state, rt), expected)
+    np.testing.assert_allclose(_result_from_carry(carry, rt).iotaf, expected)
+    np.testing.assert_allclose(im.iota_edge(state, rt), expected[-1])
+
+    def edge(delta):
+        setup = dataclasses.replace(rt.setup, iotaf=rt.setup.iotaf + delta)
+        return im.iota_edge(state, dataclasses.replace(rt, setup=setup))
+
+    fd = (edge(1e-5) - edge(-1e-5)) / 2e-5
+    np.testing.assert_allclose([jax.grad(edge)(0.), fd], sign, rtol=1e-9)
