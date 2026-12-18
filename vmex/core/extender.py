@@ -397,6 +397,11 @@ class MagneticField:
             B_from_data = cast(Callable[[Any, Array], Array], self._B_from_data)
 
             def quantity_from_data(field_data, points):
+                # The surface factory supplies the same Cartesian jets as the
+                # primal. Nesting jacfwd through its graded quadrature instead
+                # expands the continuation tape along every spatial direction.
+                if hasattr(self, "_B_from_data_factory"):
+                    return cast(Callable[..., Array], B_from_data)(field_data, points, order)
                 return spatial_quantity(lambda xyz: B_from_data(field_data, xyz), points)
 
             # The pullback below evaluates this graph anyway; take the shape
@@ -1854,7 +1859,7 @@ class VmecExtender(MagneticField):
             data = surface_data_fn(plasma_parameters)
             return data.gamma, data.B_total, data.normal, data.area_vector, external_dofs
 
-        def B_from_surface_arrays(owner, arrays: tuple[Array, ...], points: Array) -> Array:
+        def B_from_surface_arrays(owner, arrays: tuple[Array, ...], points: Array, order: int) -> Array:
             from dataclasses import replace
 
             gamma, B_total, normal, area_vector, external_dofs = arrays
@@ -1868,12 +1873,12 @@ class VmecExtender(MagneticField):
                 levels=levels, chunk_size=chunk_size,
                 target_chunk_size=target_chunk_size,
                 near_surface=owner.near_surface,
-                graded_nodes=owner.graded_nodes).B(points)
+                graded_nodes=owner.graded_nodes)._field(order, points)
 
         def pullback_field(owner):
             # A copied facade owns its quadrature settings too: binding the
             # original instance here would differentiate a different field.
-            return lambda arrays, points: B_from_surface_arrays(owner, arrays, points)
+            return lambda arrays, points, order=0: B_from_surface_arrays(owner, arrays, points, order)
 
         field = cls.from_surface_data(
             initial_surface_data, external_field=initial_external_field,
