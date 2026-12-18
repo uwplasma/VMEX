@@ -471,7 +471,7 @@ def redl_geometry_from_state(
     """Redl geometry inputs as a traceable function of ``(state, runtime)``.
 
     ``|B|`` and ``sqrt(g)`` are taken on the solver's half-mesh internal grid
-    (see :func:`_half_mesh_fields`); ``psi_edge = -signgs*hs*sum(phipf[1:])``.
+    (see :func:`_half_mesh_fields`); ``psi_edge = -signgs*setup.psi_edge``.
     Per-surface scalars and the angular fields are linearly interpolated from
     the half mesh onto ``surfaces`` before :func:`compute_trapped_fraction`.
 
