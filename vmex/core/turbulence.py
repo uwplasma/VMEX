@@ -63,10 +63,10 @@ Scope notes
   z-grid convention of ``gkx.core_grid.build_spectral_grid``); the
   parallel boundary is handled by GKX's twist-shift machinery from
   the emitted ``q``/``s_hat``/``nfp``.
-- ``gds21``/``gbdrift0`` signs follow simsopt ``vmec_fieldlines`` with
-  ``psi = s * psi_edge`` in vmex's internal (signed) edge-flux
-  convention.  The default single-``kx`` proxies (``nx = 1``) are
-  insensitive to this overall sign, matching GKX's own VMEC bridge.
+- The radial drifts use the GX sign with the same radial basis as
+  ``gds21`` and signed ``psi = s * psi_edge``. This reverses both
+  ``gbdrift0`` and ``cvdrift0`` relative to SIMSOPT 1.11.1
+  ``vmec_fieldlines``. The radial terms vanish at zero radial wavenumber.
 - The scalar metadata ``epsilon`` and ``R0`` carry GKX's meaning of those
   keys -- the meaning it applies when it writes run artifacts
   (``aminor = epsilon * R0``, ``a_ref``, ``rmaj``) and in its analytic model
@@ -372,7 +372,7 @@ def _gk_fieldline_geometry_from_context(
     gds22 = (psi_edge * psi_edge * gss) * shat * shat / (L_ref * L_ref * B_ref * B_ref * s_j)
     gbdrift = (-2.0 * B_ref * L_ref * L_ref * sqrt_s * sign_psi
                * bxgb_dot_ga / (modB ** 3))
-    gbdrift0 = (psi_edge * bxgb_dot_gs) * 2.0 * shat * sign_psi / (modB ** 3 * sqrt_s)
+    gbdrift0 = -(psi_edge * bxgb_dot_gs) * 2.0 * shat * sign_psi / (modB ** 3 * sqrt_s)
     cvdrift = gbdrift - (2.0 * B_ref * L_ref * L_ref * sqrt_s * dpres
                          / (jnp.abs(psi_edge) * modB * modB))
     bgrad = L_ref * b_dot_gradb / (modB * modB)           # b . grad ln|B|, normalized
