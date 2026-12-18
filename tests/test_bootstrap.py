@@ -1075,3 +1075,28 @@ def test_nonuniform_picard_current():
     assert reference.converged and mapped.converged
     assert mapped.equilibrium.result.converged
     np.testing.assert_allclose(mapped.input.curtor, reference.input.curtor, rtol=0.01)
+
+
+def test_picard_pressure_derivative_uses_flux(eq, monkeypatch):
+    """Manufacture I(s)=s² on a nonuniform flux mesh with linear pressure."""
+    from types import SimpleNamespace
+
+    w = eq.wout
+    x = np.linspace(0., 1., int(w.ns))
+    s = x[1:-1]
+    mid = (x[1:] + x[:-1]) / 2
+    w = dataclasses.replace(w, phi=w.phi[-1] * (x + x**2) / 2,
+                            phipf=w.phi[-1] * (0.5 + x))
+    b2 = np.asarray(bs.redl_geometry_from_wout(w, s).fsa_B2)
+    # Choose p' so B² I' + mu0 p' I vanishes at both pinned endpoints.
+    slope = -2 * b2[-1]
+    pres = -slope / bs.MU0 * (1 - (mid + mid**2) / 2)
+    w = dataclasses.replace(w, pres=np.r_[0., pres])
+    monkeypatch.setattr(opt, "solve_equilibrium",
+                        lambda *a, **kw: SimpleNamespace(state=eq.state, wout=w))
+    jr = (2 * s * b2 + slope * s**2) / w.phi[-1]
+    result = bs.self_consistent_bootstrap(
+        eq.inp, PAPER_PROFILES, 0, n_iter=2, degree=1, s_eval=s,
+        current_model=lambda *_: jr)
+    np.testing.assert_allclose(result.input.ac[:2], [0., 2.], atol=1e-11, rtol=0.)
+    np.testing.assert_allclose(result.input.curtor, 1., atol=1e-11, rtol=0.)
