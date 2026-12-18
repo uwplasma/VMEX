@@ -149,3 +149,25 @@ def test_wout_respects_solver_m1_representation(constrained, deck, tmp_path):
     direct = wout_from_state(inp=inp, state=state, fsqr=result.fsqr, fsqz=result.fsqz, fsql=result.fsql,
                              lconm1=constrained, niter=result.iterations, converged=result.converged)
     _assert_same_wout(exported, direct)
+
+
+def test_cli_native_polish_exports_resampled_constrained_basis(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from vmex.core import polish
+    from vmex.core.cli import _write_wout_from_result
+    from vmex.core.solver import _initial_carry, _initial_state, _result_from_carry, prepare_runtime, resolution_from_input
+
+    deck = DATA / "input.li383_low_res"
+    inp = vj.VmecInput.from_file(deck)
+    res = resolution_from_input(inp, ns=7)
+    rt = prepare_runtime(inp, res, lconm1=False)
+    state = _initial_state(rt.setup)
+    result = _result_from_carry(_initial_carry(state, rt, ijacob=0, time_step0=1.), rt)
+    result = dataclasses.replace(result, native_equilibrium=object(), polish_report=SimpleNamespace(converged=True))
+    sampled = _initial_state(prepare_runtime(inp, res, lconm1=True).setup)
+    monkeypatch.setattr(polish, "polished_wout_state", lambda native, source, solve_ns: sampled)
+    monkeypatch.setattr(polish, "polished_wout_input", lambda native, source: source)
+    written = _write_wout_from_result(inp, deck, result, tmp_path / "wout_polished.nc")
+    np.testing.assert_allclose(written.rmnc, result.rmnc, atol=1e-13, rtol=1e-13)
+    np.testing.assert_allclose(written.zmns, result.zmns, atol=1e-13, rtol=1e-13)

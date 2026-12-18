@@ -71,7 +71,7 @@ _DIM_MN = "mn_mode"
 _DIM_MN_NYQ = "mn_mode_nyq"
 _DIM_TIME = "time"
 _NDFMAX = 101   # spline aux-array length (vmec_input.f ndatafmax)
-_PRESET = 21    # am/ac/ai polynomial storage (0:20)
+_PRESET = 21    # pressure, current and transform polynomial storage (0:20)
 _NSTORE = 100   # fsqt/wdot history length (nstore_seq)
 
 # (netcdf_name, long_name, units) attribute table copied from VMEC2000 output.
