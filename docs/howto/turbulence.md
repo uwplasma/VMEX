@@ -23,6 +23,22 @@ Three GKX runs follow the equilibrium, each printed with its elapsed time:
 GKX chooses the solvers. Linear runs integrate in time and fall back to a Krylov eigensolve when the fit
 is not a clean growing mode. Nonlinear runs use the adaptive CFL-controlled RK4 step.
 
+## Selecting a surface
+
+`--turbulence-s` and the Python argument `s` select normalized toroidal
+flux, using the WOUT flux profile or the same midpoint sum of the live
+half-mesh flux derivatives. The Python argument `s_index` selects a
+full-mesh row. For example, with `APHI = 0.5, 0.5` and 41 grid points,
+row 20 has mesh coordinate 0.5 and normalized flux 0.375. Use
+`--turbulence-s 0.375` to sample it. The adapter converts radial derivatives
+to flux coordinates before interpolating, including the curvature of
+the flux map in second derivatives. Use a strictly increasing normalized
+flux map with nonzero slope at the sampled rows. With neither argument,
+the default selects the row nearest 60% of the mesh interval. For a fixed
+physical surface across meshes, specify `s`. At a knot, differentiation
+with respect to `s` uses the interval to the right, except at the last
+interior row where it uses the interval to the left.
+
 ## Flags and defaults
 
 | Flag | Default | Meaning |
