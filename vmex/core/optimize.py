@@ -273,7 +273,7 @@ class Equilibrium:
         """Full wout dataset of this state (``vmex.core.wout``, cached)."""
         r = self.result
         return wout_from_state(
-            inp=self.inp, state=self.state,
+            inp=self.inp, state=self.state, lconm1=self.runtime.setup.lconm1,
             fsqr=float(r.fsqr), fsqz=float(r.fsqz), fsql=float(r.fsql),
             niter=int(r.iterations), converged=bool(r.converged),
         )
