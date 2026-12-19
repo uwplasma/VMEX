@@ -540,8 +540,11 @@ def gk_fieldline_geometry_from_wout(
 
     ``wout`` may be a :class:`~vmex.core.wout.WoutData` or a filesystem path
     accepted by :func:`vmex.read_wout`.  The returned mapping has the same
-    keys, normalization, field-line policy, and spectral evaluation as
-    :func:`gk_fieldline_geometry`.  This read-only route does not reconstruct
+    keys, field-line policy, and spectral evaluation as
+    :func:`gk_fieldline_geometry`. This route uses the saved ``phi[-1]``
+    for both edge flux and reference field. For cubic and higher APHI
+    profiles, quadrature can shift both scales relative to the live state.
+    This read-only route does not reconstruct
     a solver state and does not re-converge the equilibrium.
     """
     from pathlib import Path

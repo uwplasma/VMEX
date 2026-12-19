@@ -522,8 +522,9 @@ def toroidal_flux_profile(*, phips, signgs):
     """``phi`` [Wb] on the full mesh (``fileout.f``).
 
     ``phi(js) = signgs*twopi*hs*sum(phips(2:js))`` with ``phi(axis) = 0``:
-    the midpoint sum of the half-mesh internal ``phips``, so ``phi[-1]`` is
-    ``PHIEDGE`` for any APHI.
+    the midpoint sum of the half-mesh internal ``phips``. For cubic and
+    higher APHI polynomials this can differ from the input edge flux.
+    The profile normalization uses a separate 100-interval trapezoid rule.
     """
     phips = np.asarray(phips, dtype=float)
     out = np.zeros_like(phips)

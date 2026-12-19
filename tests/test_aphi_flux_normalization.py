@@ -63,6 +63,7 @@ jax.config.update("jax_enable_x64", True)
 
 from vmex.core.errors import INPUT_ERROR_FLAG, VmecInputError
 from vmex.core.input import VmecInput
+from vmex.core.postprocess import toroidal_flux_profile
 from vmex.core.setup import (
     _torflux_functions,
     _torflux_sign_reversal,
@@ -161,6 +162,11 @@ def test_flux_profiles_normalize_torflux_edge_multi_term() -> None:
     )
     np.testing.assert_allclose(np.asarray(prof["phips"]), expected_half, rtol=1e-13)
     np.testing.assert_allclose(np.asarray(prof["phipf"]), expected_full, rtol=1e-13)
+    # For this cubic, the two quadratures integrate 2 - 3s + 3s**2.
+    # The midpoint sum uses the radial grid and the trapezoid uses 100 intervals.
+    phi = toroidal_flux_profile(phips=prof["phips"], signgs=-1)
+    ratio = (1.5 - 0.25 / (len(phi) - 1)**2) / (1.5 + 0.5 / 100**2)
+    np.testing.assert_allclose(phi[-1], inp.phiedge * ratio, rtol=1e-13, atol=0)
 
 
 def test_profile_argument_is_unnormalized_clamped_torflux() -> None:
