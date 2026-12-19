@@ -33,7 +33,11 @@ row 20 has mesh coordinate 0.5 and normalized flux 0.375. Use
 `--turbulence-s 0.375` to sample it. The adapter converts radial derivatives
 to flux coordinates before interpolating, including the curvature of
 the flux map in second derivatives. Use a strictly increasing normalized
-flux map with nonzero slope at the sampled rows.
+flux map with nonzero slope at the sampled rows. With neither argument,
+the default selects the row nearest 60% of the mesh interval. For a fixed
+physical surface across meshes, specify `s`. At a knot, differentiation
+with respect to `s` uses the interval to the right, except at the last
+interior row where it uses the interval to the left.
 
 ## Flags and defaults
 

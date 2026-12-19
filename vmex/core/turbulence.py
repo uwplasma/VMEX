@@ -194,13 +194,17 @@ def _resolve_surface(s_index, s, flux):
     if not isinstance(valid, jax.core.Tracer) and not bool(valid):
         raise ValueError(f"s = {s} lies outside the interior surfaces of this ns = {ns} grid")
     j = jnp.clip(jnp.searchsorted(flux, target + tol, side="right") - 1, 2, ns - 2)
-    # At the last interior knot there is no second interior stencil.
-    weight = (target - flux[j]) / (flux[j + 1] - flux[j])
-    weight = jnp.where(jnp.abs(target - flux[j]) <= tol, 0., weight)
-    return j, jnp.where(valid, weight, jnp.nan)
+    # Take the right derivative at a knot, or the left at the last interior
+    # row. With only one interior row the interpolant is constant.
+    k = jnp.where(j == ns - 2, jnp.maximum(j - 1, 2), j + 1)
+    delta = target - flux[j]
+    # Snap roundoff to the indexed value without erasing its flux tangent.
+    delta -= jax.lax.stop_gradient(jnp.where(jnp.abs(delta) <= tol, delta, 0.))
+    weight = delta / jnp.where(k == j, 1., flux[k] - flux[j])
+    return j, (k, jnp.where(valid, weight, jnp.nan))
 
 
-def _surface(ctx: dict, j, w) -> dict:
+def _surface(ctx: dict, j, bracket) -> dict:
     """Convert each local Taylor expansion to normalized flux before interpolation."""
     hs, iotas, pres = ctx["hs"], ctx["iotas"], ctx["pres"]
     slope = ctx["phipf"] / ctx["psi_edge"]
@@ -228,9 +232,10 @@ def _surface(ctx: dict, j, w) -> dict:
         }
 
     surface = at(j)
-    if w is None:
+    if bracket is None:
         return surface
-    other = at(jnp.where(w == 0., j, jnp.minimum(j + 1, ctx["ns"] - 2)))
+    k, w = bracket
+    other = at(k)
     return jax.tree.map(lambda a, b: (1.0 - w) * a + w * b, surface, other)
 
 
@@ -302,8 +307,8 @@ def _gk_fieldline_geometry_from_context(
     Parameters
     ----------
     s_index:
-        Full-mesh surface index in ``[2, ns - 2]``; default ~60 % of the
-        radius (a typical core gradient region).
+        Full-mesh surface index in ``[2, ns - 2]``; default near 60 % of the
+        mesh interval, independent of the flux remap.
     s:
         Normalized toroidal flux of the tube, instead of ``s_index``: the
         surface data are interpolated linearly between the two bracketing
@@ -333,10 +338,10 @@ def _gk_fieldline_geometry_from_context(
     increasing = jnp.all(jnp.diff(flux) > 0.)
     if not isinstance(increasing, jax.core.Tracer) and not bool(increasing):
         raise ValueError("Field-line geometry requires increasing normalized flux")
-    j, w = _resolve_surface(s_index, s, flux)
+    j, bracket = _resolve_surface(s_index, s, flux)
     dtype = ctx["s"].dtype
 
-    surface = _surface(ctx, j, w)
+    surface = _surface(ctx, j, bracket)
     s_j = jnp.where(increasing, surface["s"], jnp.nan)
     sqrt_s = jnp.sqrt(s_j)
     iota, diota, dpres = surface["iota"], surface["diota"], surface["dpres"]

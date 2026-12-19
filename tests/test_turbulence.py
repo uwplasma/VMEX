@@ -545,6 +545,18 @@ def test_stretched_flux_tube_matches_uniform_radius():
         error = np.linalg.norm(live[name] - uniform[name])
         assert error < 0.01 * np.linalg.norm(uniform[name]), name
 
+    def sample(flux):
+        tube = turb.gk_fieldline_geometry(eq.state, eq.runtime, s=flux, **opts)
+        return jnp.stack((tube["vmex"]["s"], tube["q"], tube["gds2"][3]))
+
+    # The linear interpolant has a right derivative at a knot and a left
+    # derivative at the last interior row.
+    for x, step in ((0.25, 1e-6), (63 / 64, -1e-6)):
+        knot = (x + x**2) / 2
+        tangent = jax.jacfwd(sample)(knot)
+        fd = (sample(knot + step) - sample(knot)) / step
+        np.testing.assert_allclose(tangent, fd, rtol=5e-5, atol=1e-8)
+
     def drift(alpha, state, rt):
         return turb.gk_fieldline_geometry(state, rt, s=0.16, alpha=alpha, **opts)["gbdrift"][2]
 
