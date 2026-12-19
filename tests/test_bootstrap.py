@@ -1036,6 +1036,12 @@ def test_bootstrap_profiles_use_normalized_flux(eq):
     np.testing.assert_allclose(jv, np.interp(s, w.phi / w.phi[-1], w.jdotb), rtol=1e-12)
     np.testing.assert_allclose(bs.trapped_fraction_from_state(state, rt, surfaces=s),
                                geom.f_t, rtol=1e-12)
+    native = bs.trapped_fraction_from_state(state, rt)
+    np.testing.assert_allclose(native, w.vmex_trapped_fraction, atol=2e-12, rtol=2e-12)
+    x = np.asarray(rt.setup.s_full)
+    matched = bs.trapped_fraction_from_state(state, rt, surfaces=(x + x**2) / 2)
+    # On this 11-row mesh, confusing flux with x changes f_t by up to 0.058.
+    np.testing.assert_allclose(matched, native, atol=0.003, rtol=0)
 
 
 def test_wout_flux_labels_and_invalid_grids(eq):

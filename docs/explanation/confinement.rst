@@ -872,6 +872,12 @@ with one-sided differences at the endpoints. The Picard iteration interpolates
 the pressure derivative onto a uniform flux grid before fitting the current
 profile. Explicit trapped-fraction surfaces use normalized flux, while the
 default output retains the native full mesh for WOUT export.
+For example, with ``APHI = 0.5, 0.5``, the row at mesh label :math:`x=0.5`
+lies at flux :math:`s=(x+x^2)/2=0.375`. Request ``surfaces=[0.375]`` to
+sample that location. Passing ``setup.s_full`` explicitly instead requests
+uniformly spaced fluxes. Even at matched locations the native and explicit
+values can differ at finite resolution because one interpolates in the mesh
+label and the other in flux.
 
 The trapped fraction itself uses the singularity-removing
 substitution :math:`y=\sqrt{1-\lambda B_{\max}}` in
