@@ -185,6 +185,14 @@ traceable ``residuals_state`` lane, so the *same* term optimizes under both
 ``jac=None`` and ``jac="implicit"`` (see :doc:`/reference/objectives`).
 
 
+The radial label in this objective is the VMEC mesh coordinate :math:`s`.
+For a nonuniform toroidal flux profile (``APHI``), the signed derivative
+:math:`d\psi/ds` varies with radius. Both evaluations use the half-mesh
+``phips`` in :math:`\nabla\psi=(d\psi/ds)\nabla s`. Using the edge flux
+instead can produce a spurious residual even in axisymmetry. Reversing
+the poloidal coordinate reverses both the Jacobian and ``phips``.
+
+
 Omnigenity and quasi-isodynamicity
 ----------------------------------
 

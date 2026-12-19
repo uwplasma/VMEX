@@ -273,7 +273,7 @@ class Equilibrium:
         """Full wout dataset of this state (``vmex.core.wout``, cached)."""
         r = self.result
         return wout_from_state(
-            inp=self.inp, state=self.state,
+            inp=self.inp, state=self.state, lconm1=self.runtime.setup.lconm1,
             fsqr=float(r.fsqr), fsqz=float(r.fsqz), fsql=float(r.fsql),
             niter=int(r.iterations), converged=bool(r.converged),
         )
@@ -577,7 +577,8 @@ class QuasisymmetryRatioResidual:
     035001, 2022).  ``f`` vanishes identically iff ``|B|`` depends on the
     Boozer angles only through ``helicity_m*theta_B - nn*phi_B``.
 
-    ``surfaces`` are normalized toroidal fluxes ``s_j``, interpolated linearly
+    ``surfaces`` are VMEC mesh coordinates (normalized toroidal flux for
+    identity APHI). The signed derivative ``phips`` and fields are interpolated
     on the half mesh; ``weights`` ``w_j`` default to 1.  The grid is
     ``ntheta x nphi`` (default 63 x 64) uniform VMEC angles over one field
     period.
@@ -664,7 +665,7 @@ class QuasisymmetryRatioResidual:
         bsupu = synth(tables["bsupumnc"], tables["bsupumns"])
         bsupv = synth(tables["bsupvmnc"], tables["bsupvmns"])
 
-        d_psi_d_s = -_as_1d(np.asarray(wout.phi, dtype=float))[-1] / (2.0 * jnp.pi)
+        d_psi_d_s = half(_as_1d(np.asarray(wout.phips, dtype=float)))[:, None, None]
         sqrtg_safe = jnp.where(sqrtg != 0.0, sqrtg, jnp.ones_like(sqrtg))
         B_dot_grad_B = bsupu * dB_dtheta + bsupv * dB_dphi
         B_cross_grad_B_dot_grad_psi = (
@@ -757,8 +758,8 @@ class QuasisymmetryRatioResidual:
         dB_dtheta = jnp.real(jnp.fft.ifft2(1j * kt[None, :, None] * bhat, axes=(1, 2)))
         dB_dphi = jnp.real(jnp.fft.ifft2(1j * kz[None, None, :] * bhat, axes=(1, 2)))
 
-        iota_h, G_h, I_h, phi_edge = _half_mesh_profiles(rt, fields)
-        d_psi_d_s = -phi_edge
+        iota_h, G_h, I_h, _ = _half_mesh_profiles(rt, fields)
+        d_psi_d_s = jnp.asarray(setup.phips)[1:, None, None]
 
         gsqrt = full(jacobian.sqrt_g)
         gsqrt_safe = jnp.where(gsqrt != 0.0, gsqrt, jnp.ones_like(gsqrt))
@@ -896,8 +897,11 @@ def stability_terms(
     the list, so that every stage shares one compiled objective.
     """
     phi2 = float(inp.phiedge) ** 2
-    s = np.linspace(0.0, 1.0, int(np.asarray(inp.ns_array)[-1]))[2:-1]
-    weights = np.where(s >= from_s, weight * (1.0 + (edge_factor - 1.0) * s**4), 0.0)
+    intervals = int(np.asarray(inp.ns_array)[-1]) - 1
+    # Divide once so an inclusive cutoff at i / intervals retains surface i.
+    included = np.arange(2, intervals) / intervals >= from_s
+    s = np.linspace(0.0, 1.0, intervals + 1)[2:-1]
+    weights = np.where(included, weight * (1.0 + (edge_factor - 1.0) * s**4), 0.0)
 
     def mercier(state: SpectralState, rt: SolverRuntime) -> Array:
         return phi2 * d_merc_state(state, rt)[2:-1]

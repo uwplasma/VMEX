@@ -282,7 +282,7 @@ def gk_closed_fieldline_geometry(
         / mod_b**3
     )
     gbdrift0 = (
-        b_reference * effective_minor_radius**2 * sign_psi * sampled["b_cross_grad_b_dot_grad_s"] / (mod_b**3 * sqrt_s)
+        -b_reference * effective_minor_radius**2 * sign_psi * sampled["b_cross_grad_b_dot_grad_s"] / (mod_b**3 * sqrt_s)
     )
     cvdrift = gbdrift - (
         2.0
@@ -338,7 +338,7 @@ def gk_closed_fieldline_geometry(
             "xyz": sampled["xyz"],
             "field_line_convention": (
                 "closed Clebsch alpha = theta - I'/Psi' u + lambda/Psi'; "
-                "equal-arc periodic GKX coordinate; direct zero-shear radial kx"
+                "equal-arc periodic GKX coordinate; direct zero-shear radial kx; GX radial drift sign"
             ),
             "scope": (
                 "closed periodic mirror-hybrid equilibrium; no open-end loss, sheath, source, or loss-cone model"

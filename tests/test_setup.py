@@ -401,6 +401,28 @@ def test_tvolume_rejects_a_degenerate_or_unreachable_target(monkeypatch):
         rescale_boundary_volume(*args)
 
 
+def test_zero_bloat_preserves_current_pressure_and_free_boundary_ratio():
+    """read_indata.f maps zero BLOAT to one before evaluating any profiles."""
+    from vmex.core.freeboundary import _presf_ns_scale, _presf_ns_scale_traceable
+
+    deck = VmecInput.from_file(DATA_DIR / "input.cth_like_fixed_bdy")
+    inp = dataclasses.replace(deck, pmass_type="power_series", am=np.array([2.0, -1.0]),
+                              spres_ped=0.65, bloat=1.0)
+    res = resolution_from_input(inp)
+    ref = run_setup(inp, res)
+    assert np.any(np.asarray(ref.icurv))
+    assert np.any(np.asarray(ref.mass))
+    zero = dataclasses.replace(inp, bloat=0.0)
+    got = run_setup(zero, res)
+    for field in ("psi_edge", "icurv", "mass"):
+        np.testing.assert_array_equal(getattr(got, field), getattr(ref, field))
+    # funct3d.f uses the raw pmass ratio times the already clamped pres(ns).
+    for case in (inp, zero):
+        np.testing.assert_allclose(_presf_ns_scale(case, 9), 16 / 17)
+        params = im.params_from_input(case)
+        np.testing.assert_allclose(_presf_ns_scale_traceable(params, case, 9), 16 / 17)
+
+
 @pytest.mark.parametrize("flip", [False, True])
 def test_prescribed_iota_uses_solver_orientation(flip):
     from vmex.core.solver import _initial_carry, _initial_state, _result_from_carry, prepare_runtime

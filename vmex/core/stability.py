@@ -723,7 +723,7 @@ def _ballooning_context(state: SpectralState, rt: SolverRuntime) -> dict:
     R_major = volume_p / (2.0 * jnp.pi * area_safe)
 
     hs = s[1] - s[0]
-    psi_edge = hs * jnp.sum(phipf[1:])          # internal psi = phi/(2 pi)
+    psi_edge = jnp.asarray(setup.psi_edge)
     B_ref = 2.0 * jnp.abs(psi_edge) / (L_ref * L_ref)
     sign_psi = jnp.sign(psi_edge)
 

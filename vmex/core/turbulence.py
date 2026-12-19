@@ -9,8 +9,8 @@ two layers:
    line of the converged interior solution and emits the flux-tube
    geometry contract of ``gkx.geometry.flux_tube_contract.flux_tube_geometry_from_mapping``
    (``bmag``, ``gradpar``, ``gds2/gds21/gds22``, ``gbdrift/gbdrift0``,
-   ``cvdrift/cvdrift0``, ``bgrad``, …) in the GS2/GX normalizations of
-   simsopt's ``vmec_fieldlines`` (Landreman), the conventions of the
+   ``cvdrift/cvdrift0``, ``bgrad``, …) in GX normalization with
+   the radial drift sign described below. The adapter uses the conventions of the
    ballooning objective in :mod:`vmex.core.stability`, whose spectral
    point-evaluation machinery is reused here, extended with the
    ``grad s``/``grad psi`` metric and drift projections.  Exact trig sums
@@ -63,10 +63,10 @@ Scope notes
   z-grid convention of ``gkx.core_grid.build_spectral_grid``); the
   parallel boundary is handled by GKX's twist-shift machinery from
   the emitted ``q``/``s_hat``/``nfp``.
-- ``gds21``/``gbdrift0`` signs follow simsopt ``vmec_fieldlines`` with
-  ``psi = s * psi_edge`` in vmex's internal (signed) edge-flux
-  convention.  The default single-``kx`` proxies (``nx = 1``) are
-  insensitive to this overall sign, matching GKX's own VMEC bridge.
+- The radial drifts use the GX sign with the same radial basis as
+  ``gds21`` and signed ``psi = s * psi_edge``. This reverses both
+  ``gbdrift0`` and ``cvdrift0`` relative to SIMSOPT 1.11.1
+  ``vmec_fieldlines``. The radial terms vanish at zero radial wavenumber.
 - The scalar metadata ``epsilon`` and ``R0`` carry GKX's meaning of those
   keys -- the meaning it applies when it writes run artifacts
   (``aminor = epsilon * R0``, ``a_ref``, ``rmaj``) and in its analytic model
@@ -287,8 +287,8 @@ def _gk_fieldline_geometry_from_context(
     ``gkx.geometry.flux_tube_contract.flux_tube_geometry_from_mapping`` (keys
     :data:`GK_GEOMETRY_FIELDS` plus ``grho``/``jacobian`` and the scalar
     metadata ``q``, ``s_hat``, ``epsilon``, ``R0``, ``B0``, ``alpha``,
-    ``nfp``), all in the GS2/GX normalizations of simsopt
-    ``vmec_fieldlines`` with ``L_ref`` the effective minor radius and
+    ``nfp``), using GX normalization and radial drift sign.
+    Here ``L_ref`` is the effective minor radius and
     ``B_ref = 2 |psi_edge| / L_ref^2`` (identical to
     :mod:`vmex.core.stability`).  ``epsilon`` is the field-line ``|B|``
     modulation depth (:func:`b_modulation_depth`) and ``R0`` the wout
@@ -372,7 +372,7 @@ def _gk_fieldline_geometry_from_context(
     gds22 = (psi_edge * psi_edge * gss) * shat * shat / (L_ref * L_ref * B_ref * B_ref * s_j)
     gbdrift = (-2.0 * B_ref * L_ref * L_ref * sqrt_s * sign_psi
                * bxgb_dot_ga / (modB ** 3))
-    gbdrift0 = (psi_edge * bxgb_dot_gs) * 2.0 * shat * sign_psi / (modB ** 3 * sqrt_s)
+    gbdrift0 = -(psi_edge * bxgb_dot_gs) * 2.0 * shat * sign_psi / (modB ** 3 * sqrt_s)
     cvdrift = gbdrift - (2.0 * B_ref * L_ref * L_ref * sqrt_s * dpres
                          / (jnp.abs(psi_edge) * modB * modB))
     bgrad = L_ref * b_dot_gradb / (modB * modB)           # b . grad ln|B|, normalized
@@ -414,8 +414,8 @@ def _gk_fieldline_geometry_from_context(
             "theta_pest": alpha_c + x_eval,
             "gradpar_profile": gradpar_profile,
             "field_line_convention":
-                "PEST theta* = alpha + iota (phi - zeta0); simsopt "
-                "vmec_fieldlines normalizations; internal signed psi_edge",
+                "PEST theta* = alpha + iota (phi - zeta0); GX normalization; "
+                "GX radial drift sign; internal signed psi_edge",
         },
     }
 
