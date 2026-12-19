@@ -139,3 +139,31 @@ def test_lasym_state_derivative_matches_finite_difference(lasym_eq):
     fd = (qs.total_state(plus, lasym_eq.runtime)
           - qs.total_state(minus, lasym_eq.runtime)) / (2.0 * h)
     assert float(ad) == pytest.approx(float(fd), rel=2e-5, abs=1e-8)
+
+
+def test_nonuniform_flux_axisymmetry_and_edge_normalization():
+    """The local flux derivative varies across surfaces while the edge flux stays fixed."""
+    from vmex.core.stability import _ballooning_context
+    from vmex.core.statephysics import _field_chain, _half_mesh_profiles
+
+    inp = VmecInput.from_file(DATA_DIR / "input.solovev")
+    equilibrium = opt.solve_equilibrium(dataclasses.replace(inp, aphi=np.array([0.5, 0.5])))
+    assert equilibrium.result.converged
+    state, rt = equilibrium.state, equilibrium.runtime
+    fields = _field_chain(state, rt)[3]
+    edge = inp.phiedge / (2 * np.pi)
+    np.testing.assert_allclose(_half_mesh_profiles(rt, fields)[-1], edge, rtol=1e-13)
+    np.testing.assert_allclose(_ballooning_context(state, rt)["psi_edge"], rt.setup.signgs * edge, rtol=1e-13)
+    qs = opt.QuasisymmetryRatioResidual([0.25, 0.5, 0.75], 1, 0)
+    assert float(qs.total(equilibrium.wout)) < 1e-8
+    assert float(qs.total_state(state, rt)) < 1e-8
+
+
+def test_axisymmetric_qs_invariant_to_poloidal_reversal(eq):
+    """Reversing theta reverses the Jacobian, signed flux and poloidal components."""
+    w = eq.wout
+    flipped = dataclasses.replace(
+        w, signgs=-w.signgs, gmnc=-w.gmnc, phips=-w.phips, iotas=-w.iotas,
+        buco=-w.buco, bsubumnc=-w.bsubumnc, bsupumnc=-w.bsupumnc)
+    qs = opt.QuasisymmetryRatioResidual(SURFACES, 1, 0)
+    np.testing.assert_allclose(qs.profile(flipped), qs.profile(w), rtol=1e-12, atol=1e-18)

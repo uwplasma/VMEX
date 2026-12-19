@@ -233,13 +233,13 @@ def _half_mesh_profiles(rt: SolverRuntime, fields):
 
     ``iota`` follows ``add_fluxes.f``, the Boozer covariant averages ``G``/``I``
     (wout ``bvco``/``buco``) ``fbal.f``; ``phi_edge = phi(s=1)/(2 pi)`` carries
-    the wout sign convention, so ``d(psi)/ds = -phi_edge``.
+    the wout sign convention, while ``setup.phips`` gives the signed local derivative.
     """
     setup = rt.setup
     s = jnp.asarray(setup.s_full)
     cur = surface_currents(bsubu=fields.bsubu, bsubv=fields.bsubv,
                            trig=rt.trig, s=s, signgs=setup.signgs)
-    phi_edge = float(setup.signgs) * (s[1] - s[0]) * jnp.sum(jnp.asarray(setup.phipf)[1:])
+    phi_edge = float(setup.signgs) * jnp.asarray(setup.psi_edge)
     return (_iotas_half_from_fields(setup, fields)[1:],
             jnp.asarray(cur.bvco)[1:], jnp.asarray(cur.buco)[1:], phi_edge)
 
