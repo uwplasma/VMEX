@@ -230,7 +230,7 @@ class RedlGeometry:
     All arrays are 1D over ``surfaces`` (values of normalized toroidal flux).
     ``G``/``I`` are the Boozer covariant averages (wout ``bvco``/``buco``,
     [T*m]); ``R = (G + iota*I) * <1/B>`` is the effective major radius for the
-    Sauter collisionality; ``psi_edge = -phi(s=1)/(2 pi)`` [Wb/rad] (wout sign
+    Sauter collisionality; ``psi_edge = signgs*phi(s=1)/(2 pi)`` [Wb/rad] (wout sign
     convention).  ``nfp`` is static metadata.
     """
 
@@ -331,7 +331,7 @@ def redl_geometry_from_wout(
         modB += jnp.einsum("sm,tpm->stp", bmns, sinangle)
         sqrtg += jnp.einsum("sm,tpm->stp", gmns, sinangle)
 
-    psi_edge = -_as_1d(np.asarray(wout.phi, dtype=float))[-1] / (2.0 * jnp.pi)
+    psi_edge = wout.signgs * _as_1d(np.asarray(wout.phi, dtype=float))[-1] / (2.0 * jnp.pi)
     return _redl_geometry(surfaces, iota, G, I, modB, sqrtg, psi_edge, nfp, n_lambda)
 
 
@@ -341,8 +341,8 @@ class _HalfMeshFields(NamedTuple):
     ``bmag``/``w`` are ``(ns-1, ntheta1, nzeta)`` on the mirrored full theta
     circle; the per-surface arrays are 1D of length ``ns-1``.  ``p_int`` is
     the kinetic pressure in internal units (``mu0*Pa``); ``phi_edge`` is
-    ``phi(s=1)/(2 pi)`` [Wb/rad] (the un-negated wout convention, the Redl
-    ``psi_edge`` is its negative).
+    ``phi(s=1)/(2 pi)`` [Wb/rad] (WOUT convention, so the Redl
+    ``psi_edge`` is ``signgs * phi_edge``).
     """
 
     s_half: Array
@@ -458,7 +458,8 @@ def _geometry_from_half(hm: _HalfMeshFields, surfaces, *, n_lambda: int) -> Redl
     I = _interp_half_grid(hm.I, surfaces, hm.s_half)  # noqa: E741 - Boozer I
     modB = _interp_half_grid(hm.bmag, surfaces, hm.s_half)
     sqrtg = _interp_half_grid(hm.w, surfaces, hm.s_half)
-    return _redl_geometry(surfaces, iota, G, I, modB, sqrtg, -hm.phi_edge, hm.nfp, n_lambda)
+    return _redl_geometry(surfaces, iota, G, I, modB, sqrtg,
+                          hm.signgs * hm.phi_edge, hm.nfp, n_lambda)
 
 
 def redl_geometry_from_state(
@@ -471,7 +472,7 @@ def redl_geometry_from_state(
     """Redl geometry inputs as a traceable function of ``(state, runtime)``.
 
     ``|B|`` and ``sqrt(g)`` are taken on the solver's half-mesh internal grid
-    (see :func:`_half_mesh_fields`); ``psi_edge = -signgs*setup.psi_edge``.
+    (see :func:`_half_mesh_fields`); ``psi_edge = setup.psi_edge``.
     Per-surface scalars and the angular fields are linearly interpolated from
     the half mesh onto ``surfaces`` before :func:`compute_trapped_fraction`.
 
