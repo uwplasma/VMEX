@@ -202,6 +202,58 @@ def test_synthetic_surface_gradient_fd_validates():
     assert abs(dir_ad - dir_fd) <= 1e-5 * abs(dir_fd) + 1e-9, f"AD {dir_ad:.6e} vs FD {dir_fd:.6e}"
 
 
+def test_sheet_current_is_the_tangential_jump_and_completes_the_report():
+    """Asset-free: the third interface condition and the report of all three.
+
+    ``sheet_current_residual`` is ``n x (B_out - B_in)``, tangent to the surface, and with the normal residual it
+    makes up the whole jump of the field; ``report`` is the area-weighted RMS of each condition relative to
+    ``|B_in|``; the sheet-current objective is differentiable in the external field's parameters.
+    """
+    sd = _synthetic_surface()
+    prob = VC.PlasmaVacuumInterface.from_surface_data(sd, digits=3)
+    np.testing.assert_array_equal(np.asarray(prob.B_in), np.asarray(sd.B_total))
+
+    def external(params):
+        def field(pts):
+            x, y = pts[..., 0], pts[..., 1]
+            R2 = x**2 + y**2
+            return jnp.stack([-params[0] * y / R2, params[0] * x / R2, params[1] + 0.0 * x], axis=-1)
+        return field
+
+    params = jnp.array([0.2, 0.05])
+    field = external(params)
+    jump = np.asarray(prob.total_B_out(field) - prob.B_in)
+    normal = np.asarray(prob.normal)
+    sheet = np.asarray(prob.sheet_current_residual(field))
+    np.testing.assert_allclose(sheet, np.cross(normal, jump, axis=0), atol=1e-14)
+    np.testing.assert_allclose(np.sum(sheet * normal, axis=0), 0.0, atol=1e-14)
+    np.testing.assert_allclose(np.sum(jump * normal, axis=0) ** 2 + np.sum(sheet**2, axis=0),
+                               np.sum(jump**2, axis=0), rtol=1e-12)
+
+    B = np.sqrt(np.asarray(prob.Bin_mag2))
+    w = np.asarray(prob.weights)
+    report = prob.report(field)
+    bn = np.asarray(prob.bnormal_residual(field)) / B
+    assert report.normal == pytest.approx(np.sqrt(np.sum(w * bn**2)), rel=1e-12)
+    assert report.normal_max == pytest.approx(np.max(np.abs(bn)), rel=1e-12)
+    assert report.pressure == pytest.approx(
+        np.sqrt(np.sum(w * (np.asarray(prob.pressure_balance_residual(field)) / (2 * B**2)) ** 2)), rel=1e-12)
+    assert report.sheet_current == pytest.approx(np.sqrt(np.sum(w * np.sum(sheet**2, axis=0) / B**2)), rel=1e-12)
+    assert report.sheet_current > 0.0
+    rows = np.asarray(prob.residual_rows(field))
+    np.testing.assert_allclose(rows[0], bn, rtol=1e-12)
+    np.testing.assert_allclose(rows[2:], sheet / B, rtol=1e-12, atol=1e-15)
+
+    J_sheet = float(prob.sheet_current_objective(field))
+    assert J_sheet == pytest.approx(float(np.sum(w * np.sum(sheet**2, axis=0))), rel=1e-12)
+    grad = jax.grad(lambda p: prob.sheet_current_objective(external(p)))(params)
+    v = jnp.array([1.0, -0.7])
+    fd = _directional_fd(lambda p: prob.sheet_current_objective(external(p)), params, v, 1e-6)
+    assert float(jnp.sum(grad * v)) == pytest.approx(fd, rel=1e-6)
+    with pytest.raises(ValueError, match="B_in"):
+        dataclasses.replace(prob, B_in=None).sheet_current_residual(field)
+
+
 def test_finite_beta_extender_field_and_gradient_outside_lcfs(monkeypatch):
     """The VMEX field composes coil and plasma fields beyond the LCFS."""
     surface = _synthetic_surface(nphi=12, ntheta=12, nfp=1)

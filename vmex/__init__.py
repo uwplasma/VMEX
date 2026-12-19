@@ -138,6 +138,7 @@ links to the module that documents it.
   :class:`~vmex.core.extender.VmecInteriorField`, field inside the plasma;
   :class:`~vmex.core.extender.VmecExtender`, field outside the plasma surface
 - :class:`~vmex.core.virtual_casing.PlasmaVacuumInterface` /
+  :class:`~vmex.core.virtual_casing.InterfaceReport` /
   :func:`~vmex.core.virtual_casing.surface_field_data_from_state` /
   :func:`~vmex.core.virtual_casing.surface_field_data_from_high_order` /
   :func:`~vmex.core.virtual_casing.surface_field_data_from_wout`.
@@ -303,6 +304,7 @@ _LAZY_ATTRS: dict[str, tuple[str, str | None]] = {
     "VmecExtender": (".core.extender", "VmecExtender"),
     "PlasmaVacuumInterface": (
         ".core.virtual_casing", "PlasmaVacuumInterface"),
+    "InterfaceReport": (".core.virtual_casing", "InterfaceReport"),
     "surface_field_data_from_state": (
         ".core.virtual_casing", "surface_field_data_from_state"),
     "surface_field_data_from_high_order": (
