@@ -911,7 +911,7 @@ def _polar_rotated_state(rt: SolverRuntime, state: SpectralState) -> SpectralSta
     )
 
 
-def hot_restart_state(rt: SolverRuntime, state: SpectralState) -> SpectralState:
+def hot_restart_state(rt: SolverRuntime, state: SpectralState, m0: str = "linear") -> SpectralState:
     """Adapt a previous solve's state to this runtime's boundary (hot restart).
 
     In fixed-boundary mode the R/Z edge row never evolves, so restarting from
@@ -920,10 +920,17 @@ def hot_restart_state(rt: SolverRuntime, state: SpectralState) -> SpectralState:
     surfaces (measured: initial ``fsqr ~ 0.5`` on cth, i.e. *worse* than the
     fresh interior guess).  Instead the boundary delta is spread smoothly
     into the volume with the ``profil3d.f`` interior-guess radial profile.
-    ``sqrts**m`` for ``m > 0``, linear in ``s`` for ``m = 0`` (the axis is
-    held fixed), which lands the edge row exactly on the new boundary
-    (``facj(ns) = 1``) and keeps the interior near equilibrium (measured:
+    ``sqrts**m`` for ``m > 0``, linear in ``s`` for ``m = 0`` with the axis
+    held fixed (``m0="linear"``), which lands the edge row exactly on the new
+    boundary (``facj(ns) = 1``) and keeps the interior near equilibrium (measured:
     initial ``fsqr ~ 4e-6`` for a 1% ``RBC(0,1)`` perturbation on cth).
+
+    ``m0="shift"`` moves every surface, the axis included, by the boundary's
+    m = 0 change instead.  A change of the m = 0 coefficients displaces the
+    cross-section; ramped linearly with the axis held, a major-radius change
+    comparable to the minor radius leaves the axis near the new edge and the
+    initial Jacobian changes sign.  Use it when a seed's boundary may differ from the
+    new one by a large m = 0 change.
     Lambda is carried over unchanged, except for the ``lasym`` polar rotation
     below.
 
@@ -939,6 +946,8 @@ def hot_restart_state(rt: SolverRuntime, state: SpectralState) -> SpectralState:
     wout, or any deck whose edge is already polar have ``delta = 0`` and pass
     through bit-for-bit.
     """
+    if m0 not in ("linear", "shift"):
+        raise ValueError(f"hot_restart_m0 must be 'linear' or 'shift', got {m0!r}")
     setup = rt.setup
     if setup.lasym:
         state = _polar_rotated_state(rt, state)
@@ -947,8 +956,9 @@ def hot_restart_state(rt: SolverRuntime, state: SpectralState) -> SpectralState:
     m = np.asarray(rt.modes.m, dtype=int)
     rho = jnp.sqrt(jnp.maximum(s, 0.0)).at[-1].set(jnp.asarray(1.0, dtype=dtype))
     m_j = jnp.asarray(m)[None, :]
-    facj = jnp.where(m_j > 0, rho[:, None] ** m_j,
-                     s[:, None] * jnp.ones((1, m.size), dtype=dtype))
+    # m = 0: linear in s from a fixed axis, or the same change on every surface ("shift")
+    ramp = jnp.ones((s.size, 1), dtype=dtype) if m0 == "shift" else s[:, None]
+    facj = jnp.where(m_j > 0, rho[:, None] ** m_j, ramp * jnp.ones((1, m.size), dtype=dtype))
 
     def shift(old, new_boundary):
         old = jnp.asarray(old, dtype=dtype)
@@ -2155,7 +2165,7 @@ class SolveResult:
     ``WMHD = (wb + wp/(gamma-1)) * (2 pi)^2``.  ``vacuum`` is ``None`` for
     fixed-boundary solves.  The five polish fields are ``None`` on the
     unchanged default path.
-    """
+        """
 
     converged: bool; iterations: int; ier_flag: int
     fsqr: float; fsqz: float; fsql: float
@@ -2871,8 +2881,12 @@ def solve(
     polish_config: Any = None,
     raise_on_max_iterations: bool = True,
     hold_m1: bool | None = None,
+    hot_restart_m0: str = "linear",
 ) -> SolveResult:
     """Single-grid fixed-boundary solve (VMEC2000 ``eqsolve.f``).
+
+    ``hot_restart_m0`` is how an ``initial_state`` is moved onto this
+    input's boundary (:func:`hot_restart_state`'s ``m0``).
 
     ``hold_m1=True`` never releases the m=1 constrained coordinate and keeps
     it on the ``profil3d.f`` guess, as the implicit lanes do, so the root is a
@@ -3038,7 +3052,7 @@ def solve(
                     f"expected ({ns}, {mnmax}); interpolate with "
                     "vmex.core.multigrid.interpolate_state first"
                 )
-            initial_state = hot_restart_state(rt, initial_state)
+            initial_state = hot_restart_state(rt, initial_state, hot_restart_m0)
             rt = runtime_with_baselines(
                 rt, initial_state, use_fft=use_fft_resolved
             )  # funct3d.f iter2==iter1

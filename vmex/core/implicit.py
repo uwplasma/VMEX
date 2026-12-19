@@ -360,6 +360,11 @@ class ImplicitConfig:
     #: unchanged, only the iteration count drops).  Makes the callback
     #: stateful across calls, so keep False for one-shot/diagnostic use.
     hot_restart: bool = False
+    #: how a hot-restart seed is moved onto the trial's boundary
+    #: (:func:`vmex.core.solver.hot_restart_state`'s ``m0``): ``"linear"``
+    #: ramps the m = 0 change in ``s`` from a fixed axis, ``"shift"`` moves
+    #: every surface and the axis by it.
+    hot_restart_m0: str = "linear"
     #: the RESOLVED placement device (a ``jax.Device``) or ``None``.  Carried
     #: in the static config so every stage of the operation — the
     #: ``pure_callback`` host solve (which runs on a runtime worker thread
@@ -417,6 +422,7 @@ def make_config(
     max_fsq_ratio: float = 1.0e2,
     hot_restart: bool = False,
     device: Any = None,
+    hot_restart_m0: str = "linear",
 ) -> ImplicitConfig:
     """Build the static config; ``resolution`` is the (final-stage) grid.
 
@@ -454,6 +460,7 @@ def make_config(
         refine_tol=refine_tol,
         max_fsq_ratio=float(max_fsq_ratio),
         hot_restart=bool(hot_restart), device=device,
+        hot_restart_m0=str(hot_restart_m0),
     ))
 
 
@@ -1559,6 +1566,7 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
         return next((d for d in homes if getattr(d, "platform", "cpu") == "gpu"),
                     jax.local_devices(backend="gpu")[0])
 
+    m0 = getattr(cfg, "hot_restart_m0", "linear")  # upstream tests pass stand-in configs without it
     if cfg.multigrid:
         # VmecInput gives NS_ARRAY, FTOL_ARRAY and NITER_ARRAY one length.
         ns_arr = np.asarray(inp2.ns_array)
@@ -1581,13 +1589,14 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
                 inp2, ns_array=ns_arr[first:], ftol_array=ftol_arr[first:],
                 niter_array=niter_arr[first:], mode=cfg.mode,
                 lconm1=cfg.lconm1, raise_on_max_iterations=False,
-                initial_state=init, use_fft=False, device=device)
+                initial_state=init, use_fft=False, device=device,
+                hot_restart_m0=m0)
     else:
         run = lambda init, device: solve(  # noqa: E731
             inp2, cfg.resolution, ftol=cfg.ftol,
             max_iterations=cfg.max_iterations, mode=cfg.mode,
             lconm1=cfg.lconm1, initial_state=init, use_fft=False,
-            device=device)
+            device=device, hot_restart_m0=m0)
 
     def placed(init):
         device = solver_device(init)

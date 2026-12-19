@@ -398,10 +398,13 @@ def solve_multigrid(
     polish_config: Any = None,
     lambda_m0_floor: float | None = None,
     hold_m1: bool | None = None,
+    hot_restart_m0: str = "linear",
 ) -> SolveResult:
     """Fixed-boundary multigrid solve over the ``NS_ARRAY`` ladder.
 
     ``hold_m1`` as in :func:`vmex.core.solver.solve`, for every stage.
+    ``hot_restart_m0`` as in :func:`vmex.core.solver.solve`: how an
+    ``initial_state`` is moved onto this input's boundary.
 
     VMEC2000 ``Sources/TimeStep/runvmec.f``: for each grid ``igrid`` the
     radial resolution ``nsval = ns_array(igrid)`` is solved with tolerance
@@ -580,7 +583,7 @@ def solve_multigrid(
             if state is not None:
                 if first_executed:
                     # user-provided hot-restart seed: adapt to this input's boundary
-                    state = hot_restart_state(rt, state)
+                    state = hot_restart_state(rt, state, hot_restart_m0)
                 # funct3d.f: rcon0/zcon0 are set from the state at iter2 == iter1,
                 # i.e. from THIS stage's starting state, not the interior guess.
                 rt = runtime_with_baselines(rt, state, use_fft=stage_use_fft)
