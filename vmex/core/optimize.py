@@ -1132,16 +1132,21 @@ def l_grad_b_excess_state(
 # ===========================================================================
 
 
-def _dof_modes(inp: VmecInput, max_mode: int) -> list[tuple[int, int]]:
+def _dof_modes(inp: VmecInput, max_mode: int | tuple[int, int]) -> list[tuple[int, int]]:
     """Canonical (m, n) list for the boundary dofs at ``max_mode``.
+
+    ``max_mode`` caps ``m`` and ``|n|`` alike, or as a pair ``(m_max, n_max)``
+    caps them apart (``(mpol - 1, ntor)`` is every mode of the deck); the
+    deck's ``mpol - 1`` and ``ntor`` cap both.
 
     ``m = 0`` keeps only ``n >= 1`` (negative-``n`` m=0 cosine modes are
     redundant, the m=0 sine modes are their sign flips, and ``RBC(0, 0)`` (the major radius)
     stays fixed to remove the trivial scale direction,
     exactly like the simsopt QS examples fix the major radius).
     """
-    m_max = min(int(max_mode), int(inp.mpol) - 1)
-    n_max = min(int(max_mode), int(inp.ntor))
+    m_cap, n_cap = max_mode if isinstance(max_mode, tuple) else (max_mode, max_mode)
+    m_max = min(int(m_cap), int(inp.mpol) - 1)
+    n_max = min(int(n_cap), int(inp.ntor))
     out: list[tuple[int, int]] = []
     for m in range(0, m_max + 1):
         for n in range(-n_max, n_max + 1):
@@ -1166,7 +1171,7 @@ def _n_boundary_families(inp: VmecInput) -> int:
 
 
 def boundary_dof_names(
-    inp: VmecInput, max_mode: int, *, vary_major_radius: bool = False,
+    inp: VmecInput, max_mode: int | tuple[int, int], *, vary_major_radius: bool = False,
 ) -> list[str]:
     """Human-readable labels ("RBC(n,m)" / "ZBS(n,m)", INDATA index order).
 
@@ -1183,7 +1188,7 @@ def boundary_dof_names(
 
 
 def pack_boundary(
-    inp: VmecInput, max_mode: int, *, vary_major_radius: bool = False,
+    inp: VmecInput, max_mode: int | tuple[int, int], *, vary_major_radius: bool = False,
 ) -> np.ndarray:
     """Flat boundary-dof vector (see :func:`_dof_modes`).
 
@@ -1207,7 +1212,7 @@ def pack_boundary(
 
 
 def boundary_arrays_from_x(
-    inp: VmecInput, x, max_mode: int, *, vary_major_radius: bool = False,
+    inp: VmecInput, x, max_mode: int | tuple[int, int], *, vary_major_radius: bool = False,
 ) -> tuple[Array, ...]:
     """Traceable boundary coefficient arrays reconstructed from ``x``.
 
@@ -1232,7 +1237,7 @@ def boundary_arrays_from_x(
 
 
 def unpack_boundary(
-    inp: VmecInput, x, max_mode: int, *, vary_major_radius: bool = False,
+    inp: VmecInput, x, max_mode: int | tuple[int, int], *, vary_major_radius: bool = False,
 ) -> VmecInput:
     """New :class:`VmecInput` with the boundary dofs ``x`` applied.
 
@@ -1417,7 +1422,7 @@ def _least_squares_weight(weight: Any, semantics: str) -> float | np.ndarray:
 
 
 def _ess_scale(
-    inp: VmecInput, max_mode: int, alpha: float, *, vary_major_radius: bool = False,
+    inp: VmecInput, max_mode: int | tuple[int, int], alpha: float, *, vary_major_radius: bool = False,
 ) -> np.ndarray:
     """Exponential Spectral Scaling (ESS) trust-region weights per dof.
 
@@ -1445,9 +1450,9 @@ class _Dofs:
     scales its vector through this one object.
     """
 
-    def __init__(self, inp: VmecInput, max_mode: int, vary_major_radius: bool,
+    def __init__(self, inp: VmecInput, max_mode: int | tuple[int, int], vary_major_radius: bool,
                  current_dofs: int | None):
-        self.inp, self.max_mode = inp, int(max_mode)
+        self.inp, self.max_mode = inp, _mode_cap(max_mode)
         self.vary_major_radius = bool(vary_major_radius)
         self.k, self.ac_scale = _current_dof_setup(inp, current_dofs)
         self.nboundary = (_n_boundary_families(inp) * len(_dof_modes(inp, max_mode))
@@ -1710,7 +1715,7 @@ def make_problem(
     *,
     objective_terms: Sequence[tuple[Callable, float, Any]] | None = None,
     loss: Callable | None = None,
-    max_mode: int = 1,
+    max_mode: int | tuple[int, int] = 1,
     vary_major_radius: bool = False,
     x0: np.ndarray | None = None,
     current_dofs: int | None = None,
@@ -1887,7 +1892,7 @@ def make_problem(
             f"implicit_jacobian_method must be one of {choices}; "
             f"got {implicit_jacobian_method!r}"
         ) from exc
-    max_mode = int(max_mode)
+    max_mode = _mode_cap(max_mode)
     dofs = _Dofs(inp, max_mode, vary_major_radius, current_dofs)
     scales = dofs.ess_scales(ess_alpha) if use_ess else None
     problem = _run_with_progress(
@@ -1940,6 +1945,11 @@ def make_problem(
     problem.metadata["max_fsq_ratio"] = float(max_fsq_ratio)
     problem.metadata["refine_tol"] = float(refine_tol)
     return problem
+
+
+def _mode_cap(max_mode: Any) -> int | tuple[int, int]:
+    """One stage's ``max_mode``: an int, or an ``(m_max, n_max)`` pair."""
+    return tuple(int(v) for v in max_mode) if np.ndim(max_mode) else int(max_mode)
 
 
 def _max_mode_schedule(max_mode: int | Sequence[int]) -> list[int]:
@@ -2415,7 +2425,7 @@ def _least_squares_implicit(
     objective_terms: Sequence[tuple[Callable, float, Any]],
     inp: VmecInput,
     *,
-    max_mode: int,
+    max_mode: int | tuple[int, int],
     vary_major_radius: bool = False,
     x0: np.ndarray | None,
     current_dofs: int | None = None,
@@ -2543,6 +2553,7 @@ def _least_squares_implicit(
         adjoint_maxiter=adjoint_maxiter,
         max_fsq_ratio=max_fsq_ratio,
         refine_tol=refine_tol,
+        hot_restart_m0=solve_kwargs.get("hot_restart_m0", "linear"),
     )
     # Pin the residual/Jacobian graphs to the fastest device for this path
     # (the GPU for the block Jacobian when it is the default backend, else the
@@ -2586,7 +2597,7 @@ def _least_squares_implicit(
               in zip(objective_terms, terms)),
         (None if scalar_objective is None
          else _problem_callable_token(scalar_objective)),
-        int(max_mode), bool(vary_major_radius),
+        _mode_cap(max_mode), bool(vary_major_radius),
         None if current_dofs is None else int(current_dofs),
         x0.shape,
         (jac_chunk_size if jac_chunk_size is None

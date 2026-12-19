@@ -148,6 +148,8 @@ _KNOWN_INDATA_NAMES = {
     # VMEX extension: free-boundary position control (see core/position_control.py).
     "LPOSITION_CONTROL", "POSITION_TARGET", "POSITION_INTERVAL",
     "POSITION_GAIN", "POSITION_NMAX",
+    # VMEX extension: three-term free boundary (see core/freeboundary_three_terms.py).
+    "LTHREE_TERMS",
 }
 
 def _strip_fortran_comments(line: str) -> str:
@@ -859,6 +861,7 @@ class VmecInput:
     fgiveup: float = 30.0        #: give-up factor on ftol (lgiveup)
     lambda_m0_floor: float | None = None  #: radial m=0 lambda preconditioner floor (None: diagonal)
     position_nmax: int = 0           #: highest helical harmonic controlled (0 = uniform B_Z only)
+    lthree_terms: bool = False       #: free boundary from the three interface conditions instead of NESTOR
     #: directory of the file this input was read from (relative MGRID_FILE lookup); not compared or written
     source_dir: Any = dataclass_field(default=None, compare=False, repr=False)
 
@@ -899,6 +902,7 @@ class VmecInput:
             raise ValueError("POSITION_GAIN must be positive")
         if not 0 <= self.position_nmax <= max(int(self.ntor), 0):
             raise ValueError("POSITION_NMAX must lie between 0 and NTOR")
+        set_(self, "lthree_terms", bool(self.lthree_terms))
 
         # readin.f stops at the first nonpositive or decreasing entry; later
         # values are outside multi_ns_grid and never reach runvmec.f.
@@ -1380,6 +1384,7 @@ class VmecInput:
             position_interval=int(get("POSITION_INTERVAL", 20)),
             position_gain=float(get("POSITION_GAIN", 4.0)),
             position_nmax=int(get("POSITION_NMAX", 0)),
+            lthree_terms=bool(get("LTHREE_TERMS", False)),
             lgiveup=bool(get("LGIVEUP", False)),
             fgiveup=float(get("FGIVEUP", 30.0)),
         )
@@ -1547,6 +1552,8 @@ class VmecInput:
             put("POSITION_INTERVAL", self.position_interval)
             put("POSITION_GAIN", self.position_gain)
             put("POSITION_NMAX", self.position_nmax)
+        if self.lthree_terms:
+            put("LTHREE_TERMS", True)
         put("RAXIS_CC", self.raxis_c)
         put("ZAXIS_CS", self.zaxis_s)
         if self.lasym or np.any(self.raxis_s) or np.any(self.zaxis_c):

@@ -1004,6 +1004,14 @@ def _solve_input_file(args, input_path: Path, outdir: Path | None, *, emit) -> i
         if ctl is not None:
             emit(f" POSITION CONTROL: B_Z^ctrl = {1e3 * ctl.vertical_field:.3f} mT, "
                  f"axis R = {ctl.measured[0]:.4f} m (target {ctl.target[0]:.4f} m)")
+        three = getattr(result, "three_terms", None)
+        if three is not None:
+            res = three.residuals
+            emit(f" THREE TERMS: RMS B.n {res.normal:.2e}, pressure balance {res.pressure:.2e}, "
+                 f"sheet current {res.sheet_current:.2e}"
+                 + ("" if three.converged else f"; not converged: {three.message}"))
+            # the result is the fitted boundary's fixed-boundary equilibrium at the interior's resolution
+            effective_inp, freeb_plan = three.input, None
     else:
         from .multigrid import solve_multigrid
 

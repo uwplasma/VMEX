@@ -78,6 +78,11 @@ the default.
   - `free_boundary_phiedge.py`, find the PHIEDGE whose free-boundary LCFS
     has a target volume, or passes through a target outboard radius
     (`vj.solve_phiedge`).
+  - `free_boundary_three_terms.py`, the LP QA plasma at 0.5% beta in its
+    fitted coils from `data/input.LandremanPaul2021_QA_three_terms`
+    (`LTHREE_TERMS = T`, all three plasma-vacuum interface conditions), and
+    with NESTOR at the same interior resolution: the interface residuals of
+    both, edge iota and the distance between the boundaries.
   - `vmex_essos_workflow.py`, both Python seams in one round trip: a solved
     equilibrium becomes an `essos.fields.Vmec` (`vj.essos_vmec_field`) that
     ESSOS traces field lines through, and an ESSOS coil set becomes the

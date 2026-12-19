@@ -2227,6 +2227,7 @@ def solve_free_boundary(
     jacobian_retries: int = 2,
     use_fft: bool | None = None,
     position_control: PositionControl | bool | None = None,
+    three_terms: Any = None,
 ) -> SolveResult:
     """Single-grid free-boundary solve (``eqsolve.f`` + ``funct3d.f`` IVAC0).
 
@@ -2249,7 +2250,28 @@ def solve_free_boundary(
     the external field so a current-carrying plasma stays at a target radius
     when the coil field is radially unstable; the converged correction is
     ``result.position_control``.
+
+    ``three_terms`` (a :class:`~vmex.core.freeboundary_three_terms.ThreeTermsConfig`
+    or ``True``; ``None`` follows the deck's ``LTHREE_TERMS``, ``False``
+    forces it off) replaces NESTOR as in
+    :func:`vmex.core.multigrid.solve_free_boundary_multigrid`, on this single
+    grid.
     """
+    from .freeboundary_three_terms import _on_ladder, resolve_three_terms
+    three_terms = resolve_three_terms(three_terms, inp)
+    if three_terms is not None:
+        if initial_state is not None:
+            raise NotImplementedError("three_terms starts from the deck boundary; set it on inp instead of "
+                                      "passing initial_state")
+        ns = int(np.ravel(inp.ns_array)[0]) if resolution is None else int(resolution.ns)
+        result = _on_ladder(
+            inp, three_terms, ns_array=[ns],
+            ftol_array=[float(np.ravel(inp.ftol_array)[0]) if ftol is None else float(ftol)],
+            niter_array=[int(np.ravel(inp.niter_array)[0]) if max_iterations is None else int(max_iterations)],
+            mgrid_path=mgrid_path, external_field=external_field, verbose=verbose, device=device)
+        if error_on_no_convergence and not bool(result.converged):
+            raise VmecConvergenceError(f"three-term free boundary did not converge: {result.three_terms.message}")
+        return result
     if resolution is None:
         if initial_state is None:
             warn_first_stage_only(inp, "solve_free_boundary", "solve_free_boundary_multigrid")

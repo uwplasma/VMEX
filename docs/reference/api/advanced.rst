@@ -148,6 +148,10 @@ Free boundary
 .. automodule:: vmex.core.position_control
    :members:
 
+.. automodule:: vmex.core.freeboundary_three_terms
+   :members: solve_free_boundary_three_terms, ThreeTermsConfig, ThreeTermsResult, InterfaceFit, normal_basis,
+      interior_input
+
 .. automodule:: vmex.core.extender
    :members:
 

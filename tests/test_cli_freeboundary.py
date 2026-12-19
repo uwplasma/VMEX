@@ -252,6 +252,45 @@ def test_free_boundary_keeps_the_state_on_iteration_exhaustion(monkeypatch, tmp_
     assert not (tmp_path / f"wout_{CASE}.nc").exists()
 
 
+def test_three_term_summary_is_printed(monkeypatch, tmp_path):
+    """A free-boundary result with a three-term fit prints its RMS interface residuals, and why it did not converge
+    when it did not; the wout is written from the fit's deck."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    import vmex.core.multigrid as multigrid
+    from vmex.core.input import VmecInput
+    from vmex.core.virtual_casing import InterfaceReport
+
+    deck = tmp_path / DECK.name
+    shutil.copyfile(DECK, deck)
+    shutil.copyfile(MGRID, tmp_path / MGRID.name)
+    solve = multigrid.solve_free_boundary_multigrid
+    fit = SimpleNamespace(converged=False, message="The maximum number of function evaluations is exceeded.",
+                          residuals=InterfaceReport(normal=1e-3, pressure=2e-3, sheet_current=3e-3, normal_max=4e-3),
+                          input=VmecInput.from_file(deck))
+    monkeypatch.setattr(multigrid, "solve_free_boundary_multigrid",
+                        lambda inp, **kwargs: replace(solve(inp, **kwargs), three_terms=fit))
+    _, stdout = run_cli([str(deck), "--max-iter", "80", "--outdir", str(tmp_path / "out")])
+    assert (" THREE TERMS: RMS B.n 1.00e-03, pressure balance 2.00e-03, sheet current 3.00e-03; "
+            "not converged: The maximum number of function evaluations is exceeded.") in stdout
+    assert (tmp_path / "out" / f"wout_{CASE}.nc").exists()
+
+
+@pytest.mark.full  # three-term free boundary: virtual casing and exact boundary Jacobians
+def test_three_term_deck_runs_from_the_command_line(tmp_path):
+    """``LTHREE_TERMS = T`` with ``--coils``: the CLI fits the boundary, prints the residuals and writes the wout of
+    the fitted boundary at the interior's resolution, two modes above the deck's."""
+    name = "input.LandremanPaul2021_QA_three_terms"
+    shutil.copyfile(DATA_DIR / name, tmp_path / name)
+    code, stdout = run_cli([str(tmp_path / name), "--coils",
+                            str(DATA_DIR / "ESSOS_biot_savart_LandremanPaulQA_beta0p5_bootstrap.json"),
+                            "--outdir", str(tmp_path / "out")])
+    assert code == 0 and " THREE TERMS: RMS B.n " in stdout and "not converged" not in stdout, stdout
+    wout = read_wout(tmp_path / "out" / "wout_LandremanPaul2021_QA_three_terms.nc")
+    assert (int(wout.mpol), int(wout.ntor)) == (5, 5)
+
+
 # ---------------------------------------------------------------------------
 # direct-coil conventions (typed input errors, no solve)
 # ---------------------------------------------------------------------------
