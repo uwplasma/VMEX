@@ -185,7 +185,7 @@ from .setup import (
     rescale_boundary_volume)
 from .solver import (
     HOLD_M1, STOP_HOOK, SolveResult, SolverRuntime, SpectralState, _constraint_baselines,
-    _force_to_state, _initial_state, _physical_coefficients,
+    _balance_m1, _force_to_state, _initial_state, _physical_coefficients, _radial_coefficients,
     _static_tables, evaluate_forces, prepare_runtime, resolution_from_input,
     solve,
 )
@@ -1191,6 +1191,9 @@ def _raw_force_state(
         forces, mpol=rt.resolution.mpol, ntor=rt.resolution.ntor,
         trig=rt.trig, include_edge=include_edge,
     )
+    if rt.lforbal:
+        _, _, factor_R, factor_Z = _radial_coefficients(rt, geometry, jacobian, fields)
+        spectral = _balance_m1(spectral, rt, fields, factor_R, factor_Z)
     released = zero_m1_z_force(
         m1_residue_rotation(spectral, lconm1=setup.lconm1),
         jnp.asarray(True),
@@ -3187,8 +3190,10 @@ def _raw_block_system(
     # probes of the full operator; callers that freeze part of the physics
     # (free boundary: NESTOR's edge pressure, the edge row) keep the per-row
     # local kernel, which is what defines their blocks.
+    # LFORBAL factors depend on global radial mesh indices. Probe the
+    # full frozen-vacuum operator too rather than renumbering a local slice.
     colored = (residual is None and runtime is None and physical_state is None
-               and not include_edge)
+               and not include_edge) or (runtime is not None and runtime.lforbal)
     residual = (residual_fn(cfg, frozen, dof_mask, formulation="raw")
                 if residual is None else residual)
 
@@ -4102,13 +4107,15 @@ def aspect_ratio(state: SpectralState, rt: SolverRuntime,
 def iota_profile(state: SpectralState, rt: SolverRuntime) -> Array:
     """Full-mesh ``iotaf`` (``add_fluxes.f90``), differentiable.
 
-    ``ncurr = 0``: the prescribed profile (p-dependent through ``ai``);
+    ``ncurr = 0``: the prescribed profile in solver poloidal orientation
+    (p-dependent through ``ai``);
     ``ncurr = 1``: reconstructed from the converged current-constrained
     ``chips`` exactly as in the solver's result assembly.
     """
     setup = rt.setup
     if int(setup.ncurr) != 1:
-        return jnp.asarray(setup.iotaf)
+        prescribed = jnp.asarray(setup.iotaf)
+        return jnp.where(setup.lflip, -prescribed, prescribed)
     _, _, _, fields, _ = _field_chain(state, rt)
     chips = fields.chips
     phips = jnp.asarray(setup.phips)

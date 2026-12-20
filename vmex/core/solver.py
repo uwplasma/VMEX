@@ -207,7 +207,7 @@ class SpectralState:
     """Evolved spectral state in the signed-(m, n) internal packing.
 
     VMEC2000 ``xc``: internal normalization (``mscale*nscale`` divided out),
-    m = 1-*constrained* basis (``residue.f90`` ``lconm1``), odd-m WITHOUT the
+    m = 1 basis constrained when enabled (``residue.f90`` ``lconm1``), odd-m WITHOUT the
     ``scalxc`` factor (``totzsps`` applies it during synthesis).  For
     stellarator-symmetric runs ``R_sin/Z_cos/L_cos`` are identically zero.
     All arrays have shape ``(ns, mnmax)``.
@@ -1127,6 +1127,64 @@ def _all_finite(value) -> Array:
     return finite
 
 
+def _radial_coefficients(rt, geometry_b, jacobian_b, fields_b):
+    """Fresh radial coefficients and the two full-mesh LFORBAL factors."""
+    setup, res = rt.setup, rt.resolution
+    s, hs = setup.s_full, setup.hs
+    ns = int(s.shape[0])
+    common = dict(
+        r12_half=jacobian_b.r12[1:], bsq_half=fields_b.total_pressure[1:],
+        bsupv_half=fields_b.bsupv[1:], sqrt_g_half=jacobian_b.sqrt_g[1:],
+        angular_weight=rt.weights, delta_s=hs, ns=ns,
+    )
+    coefficients_R = precondn(
+        dxds_half=jacobian_b.dZ_ds[1:], dxdu_half=jacobian_b.zu12[1:],
+        dxdu_even_full=geometry_b.dZ_dtheta_even,
+        dxdu_odd_full=geometry_b.dZ_dtheta_odd,
+        x_odd_full=geometry_b.Z_odd, **common,
+    )
+    coefficients_Z = precondn(
+        dxds_half=jacobian_b.dR_ds[1:], dxdu_half=jacobian_b.ru12[1:],
+        dxdu_even_full=geometry_b.dR_dtheta_even,
+        dxdu_odd_full=geometry_b.dR_dtheta_odd,
+        x_odd_full=geometry_b.R_odd, **common,
+    )
+    if rt.lforbal and res.mpol >= 2:
+        force_balance_R = force_balance_preconditioner_factor(
+            axd_odd=coefficients_R.axd[:, 1],
+            dxdu_half=jacobian_b.zu12,
+            trig_multiplier=np.asarray(rt.trig.cosmu)[:, 1],
+            jacobian=jacobian_b,
+            fields=fields_b,
+            trig=rt.trig,
+            s=s,
+            signgs=setup.signgs,
+        )
+        force_balance_Z = force_balance_preconditioner_factor(
+            axd_odd=coefficients_Z.axd[:, 1],
+            dxdu_half=jacobian_b.ru12,
+            trig_multiplier=-np.asarray(rt.trig.sinmu)[:, 1],
+            jacobian=jacobian_b,
+            fields=fields_b,
+            trig=rt.trig,
+            s=s,
+            signgs=setup.signgs,
+        )
+    else:
+        force_balance_R = jnp.zeros((ns,), dtype=s.dtype)
+        force_balance_Z = jnp.zeros((ns,), dtype=s.dtype)
+    return coefficients_R, coefficients_Z, force_balance_R, force_balance_Z
+
+
+def _balance_m1(spectral, rt, fields, factor_R, factor_Z):
+    """Replace the symmetric m=1, n=0 forces before residue rotation."""
+    equif = radial_force_balance_error(
+        fields=fields, phipf=rt.setup.phipf, trig=rt.trig,
+        s=rt.setup.s_full, signgs=rt.setup.signgs,
+    )
+    return apply_m1_force_balance(spectral, equif=equif, factor_R=factor_R, factor_Z=factor_Z)
+
+
 def _force_pipeline(
     *,
     geometry, jacobian, metrics, fields,
@@ -1185,19 +1243,7 @@ def _force_pipeline(
         include_edge=bool(rt.lfreeb),
     )
     if rt.lforbal:
-        equif = radial_force_balance_error(
-            fields=fields,
-            phipf=setup.phipf,
-            trig=rt.trig,
-            s=s,
-            signgs=setup.signgs,
-        )
-        spectral = apply_m1_force_balance(
-            spectral,
-            equif=equif,
-            factor_R=cache.force_balance_R,
-            factor_Z=cache.force_balance_Z,
-        )
+        spectral = _balance_m1(spectral, rt, fields, cache.force_balance_R, cache.force_balance_Z)
 
     # -- residue.f90 chain ---------------------------------------------------
     rotated = m1_residue_rotation(spectral, lconm1=setup.lconm1)
@@ -1431,47 +1477,8 @@ def _evaluate(
             tcon0=rt.tcon0, geometry=geometry_b, jacobian=jacobian_b,
             total_pressure=fields_b.total_pressure, trig=rt.trig, s=s,
         )
-        common = dict(
-            r12_half=jacobian_b.r12[1:], bsq_half=fields_b.total_pressure[1:],
-            bsupv_half=fields_b.bsupv[1:], sqrt_g_half=jacobian_b.sqrt_g[1:],
-            angular_weight=rt.weights, delta_s=hs, ns=ns,
-        )
-        coefficients_R = precondn(
-            dxds_half=jacobian_b.dZ_ds[1:], dxdu_half=jacobian_b.zu12[1:],
-            dxdu_even_full=geometry_b.dZ_dtheta_even,
-            dxdu_odd_full=geometry_b.dZ_dtheta_odd,
-            x_odd_full=geometry_b.Z_odd, **common,
-        )
-        coefficients_Z = precondn(
-            dxds_half=jacobian_b.dR_ds[1:], dxdu_half=jacobian_b.ru12[1:],
-            dxdu_even_full=geometry_b.dR_dtheta_even,
-            dxdu_odd_full=geometry_b.dR_dtheta_odd,
-            x_odd_full=geometry_b.R_odd, **common,
-        )
-        if rt.lforbal and res.mpol >= 2:
-            force_balance_R = force_balance_preconditioner_factor(
-                axd_odd=coefficients_R.axd[:, 1],
-                dxdu_half=jacobian_b.zu12,
-                trig_multiplier=np.asarray(rt.trig.cosmu)[:, 1],
-                jacobian=jacobian_b,
-                fields=fields_b,
-                trig=rt.trig,
-                s=s,
-                signgs=setup.signgs,
-            )
-            force_balance_Z = force_balance_preconditioner_factor(
-                axd_odd=coefficients_Z.axd[:, 1],
-                dxdu_half=jacobian_b.ru12,
-                trig_multiplier=-np.asarray(rt.trig.sinmu)[:, 1],
-                jacobian=jacobian_b,
-                fields=fields_b,
-                trig=rt.trig,
-                s=s,
-                signgs=setup.signgs,
-            )
-        else:
-            force_balance_R = jnp.zeros((ns,), dtype=s.dtype)
-            force_balance_Z = jnp.zeros((ns,), dtype=s.dtype)
+        coefficients_R, coefficients_Z, force_balance_R, force_balance_Z = _radial_coefficients(
+            rt, geometry_b, jacobian_b, fields_b)
         # jmax follows scalfor.f: ns-1 fixed boundary (rt.jmax default), ns
         # once the vacuum field is on (free-boundary lane) — activates the
         # EDGE_PEDESTAL / ZC(0,0) edge stiffening inside scalfor_matrices.
@@ -2165,6 +2172,7 @@ class SolveResult:
     strong_force: Any = None
     polish_report: Any = None
     position_control: Any = None
+    lconm1: bool = True
 
 
 def _result_from_carry(carry: _LoopCarry, rt: SolverRuntime) -> SolveResult:
@@ -2204,7 +2212,10 @@ def _result_from_carry(carry: _LoopCarry, rt: SolverRuntime) -> SolveResult:
         iotaf[1:-1] = 0.5 * (iotas[1:-1] + iotas[2:])
         iotaf[-1] = 1.5 * iotas[-1] - 0.5 * iotas[-2]
     else:
+        # The input full mesh retains its original orientation in profil1d.
         iotaf = np.asarray(setup.iotaf)
+        if setup.lflip:
+            iotaf = -iotaf
 
     iterations = int(carry.iteration)
     trajectory = np.asarray(carry.trajectory)[:iterations]
@@ -2222,7 +2233,7 @@ def _result_from_carry(carry: _LoopCarry, rt: SolverRuntime) -> SolveResult:
         r00=float(carry.r00),
         time_step=float(carry.time_step),
         jacobian_resets=int(carry.ijacob),
-        state=state, xm=xm, xn=xn,
+        state=state, xm=xm, xn=xn, lconm1=setup.lconm1,
         rmnc=rmnc, zmns=zmns, rmns=rmns, zmnc=zmnc, iotaf=iotaf,
         fsq_history=trajectory[:, 1:7].copy(),
     )

@@ -2291,6 +2291,14 @@ def test_min_boundary_curvature_radius_gradient_is_finite_at_an_inflection(monke
     assert np.isfinite(float(gradient))
 
 
+def test_stability_terms_include_the_surface_at_the_cutoff():
+    """Surface 111/120 belongs to the edge band starting at s = 0.925."""
+    inp = SimpleNamespace(phiedge=1.0, ns_array=[31, 121])
+    for cutoff, first in [(0.925, 111), (np.nextafter(0.925, 1.0), 112)]:
+        for _, _, weights in opt.stability_terms(inp, from_s=cutoff):
+            np.testing.assert_array_equal(np.flatnonzero(weights) + 2, np.arange(first, 120))
+
+
 @pytest.mark.parametrize("from_s, edge_factor", [(0.0, 1.0), (1.0, 5.0), (0.5, 1.0)])
 def test_stability_terms_weight_profile(solovev_eq, from_s, edge_factor):
     """from_s = 0 weights every interior surface, from_s = 1 none; edge_factor = 1 is flat."""

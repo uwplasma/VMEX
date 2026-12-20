@@ -273,7 +273,7 @@ class Equilibrium:
         """Full wout dataset of this state (``vmex.core.wout``, cached)."""
         r = self.result
         return wout_from_state(
-            inp=self.inp, state=self.state,
+            inp=self.inp, state=self.state, lconm1=self.runtime.setup.lconm1,
             fsqr=float(r.fsqr), fsqz=float(r.fsqz), fsql=float(r.fsql),
             niter=int(r.iterations), converged=bool(r.converged),
         )
@@ -897,8 +897,11 @@ def stability_terms(
     the list, so that every stage shares one compiled objective.
     """
     phi2 = float(inp.phiedge) ** 2
-    s = np.linspace(0.0, 1.0, int(np.asarray(inp.ns_array)[-1]))[2:-1]
-    weights = np.where(s >= from_s, weight * (1.0 + (edge_factor - 1.0) * s**4), 0.0)
+    intervals = int(np.asarray(inp.ns_array)[-1]) - 1
+    # Divide once so an inclusive cutoff at i / intervals retains surface i.
+    included = np.arange(2, intervals) / intervals >= from_s
+    s = np.linspace(0.0, 1.0, intervals + 1)[2:-1]
+    weights = np.where(included, weight * (1.0 + (edge_factor - 1.0) * s**4), 0.0)
 
     def mercier(state: SpectralState, rt: SolverRuntime) -> Array:
         return phi2 * d_merc_state(state, rt)[2:-1]

@@ -975,3 +975,42 @@ def test_bootstrap_finite_nu_residual_weights_rows_and_lazy_export(monkeypatch):
     out = term.compute_state(None, None)
     np.testing.assert_allclose(out["residuals1d"], np.sqrt([0.25, 0.75]) * np.asarray(out["spread"]))
     np.testing.assert_allclose(out["total"], np.sum(np.asarray(out["residuals1d"]) ** 2))
+
+
+def test_redl_wout_poloidal_orientation(eq):
+    """A poloidal relabeling of an axisymmetric WOUT leaves the physical current unchanged."""
+    w = eq.wout
+    surfaces = [0.25, 0.5, 0.75]
+    flipped = dataclasses.replace(
+        w, signgs=-w.signgs, gmnc=-w.gmnc, iotas=-w.iotas, buco=-w.buco,
+        phips=-w.phips, bsubumnc=-w.bsubumnc, bsupumnc=-w.bsupumnc)
+    reference = bs.redl_geometry_from_wout(w, surfaces)
+    current, _ = bs.j_dot_B_redl(PAPER_PROFILES, reference, 0)
+    assert np.all(np.abs(current) > 1)
+    for orientation in (w, flipped):
+        geom = bs.redl_geometry_from_wout(orientation, surfaces)
+        np.testing.assert_allclose(bs.j_dot_B_redl(PAPER_PROFILES, geom, 0)[0], current, rtol=1e-12)
+        negative = dataclasses.replace(orientation, phi=-orientation.phi)
+        # Probe the sign of the flux input alone, without interpreting this as a new equilibrium.
+        opposite = bs.redl_geometry_from_wout(negative, surfaces)
+        np.testing.assert_allclose(opposite.psi_edge, -geom.psi_edge, rtol=1e-14)
+
+
+def test_redl_state_poloidal_orientation(eq):
+    """Changing the half-mesh orientation preserves the current and its flux derivative."""
+    hm = bs._half_mesh_fields(eq.state, eq.runtime)
+    surfaces = jnp.asarray([0.25, 0.5, 0.75])
+
+    def current(scale, orientation):
+        fields = hm._replace(signgs=orientation * hm.signgs, I=orientation * hm.I,
+                             iota=orientation * hm.iota, phi_edge=scale * hm.phi_edge)
+        geom = bs._geometry_from_half(fields, surfaces, n_lambda=bs.N_LAMBDA)
+        return bs.j_dot_B_redl(PAPER_PROFILES, geom, 0)[0].sum()
+
+    value_grad = jax.jit(jax.value_and_grad(current))
+    value, grad = value_grad(1., 1.)
+    flipped, flipped_grad = value_grad(1., -1.)
+    np.testing.assert_allclose([flipped, flipped_grad], [value, grad], rtol=1e-12)
+    h = 1e-5
+    fd = (current(1 + h, -1.) - current(1 - h, -1.)) / (2 * h)
+    np.testing.assert_allclose(flipped_grad, fd, rtol=1e-8)

@@ -706,7 +706,9 @@ def evaluate_profile(kind: str, coefficients, aux_s, aux_f, s):
 
 def _bloated(s, bloat):
     """VMEC argument clamp ``x = min(|s * bloat|, 1)`` (profile_functions.f)."""
-    return jnp.minimum(jnp.abs(jnp.asarray(s) * bloat), 1.0)
+    # read_indata.f treats a zero expansion factor as the unit profile.
+    factor = jnp.where(jnp.asarray(bloat) == 0, 1.0, bloat)
+    return jnp.minimum(jnp.abs(jnp.asarray(s) * factor), 1.0)
 
 
 #: ``pmass_type`` strings VMEC2000 accepts (``profile_functions.f`` pmass;
@@ -746,7 +748,7 @@ def pressure(pmass_type: str, am, am_aux_s, am_aux_f, s, *,
     p = pres_scale * evaluate_profile(kind, am, am_aux_s, am_aux_f, x)
     spres_ped = abs(float(spres_ped))
     if spres_ped < 1.0:
-        x_ped = jnp.minimum(jnp.abs(jnp.asarray(spres_ped) * bloat), 1.0)
+        x_ped = _bloated(spres_ped, bloat)
         p_ped = pres_scale * evaluate_profile(kind, am, am_aux_s, am_aux_f, x_ped)
         p = jnp.where(jnp.asarray(s) > spres_ped, p_ped, p)
     return p
