@@ -45,6 +45,33 @@ GK = dict(s_index=7, ntheta=16)            # modest solver budget for the proxie
 # ---------------------------------------------------------------------------
 
 
+def test_radial_drifts_follow_the_same_shear_as_the_metric(shaped_tokamak_eq):
+    """Shift the shear origin while sampling the same physical points."""
+    def line(alpha, zeta0):
+        return turb.gk_fieldline_geometry(
+            shaped_tokamak_eq.state, shaped_tokamak_eq.runtime,
+            s_index=7, alpha=alpha, zeta0=zeta0, ntheta=32, equal_arc=False)
+
+    base = line(0.3, 0.0)
+    h = 2 * np.pi / 32
+    iota = float(base["vmex"]["iota"])
+    sign = float(base["vmex"]["sign_psi"])
+    assert np.max(np.abs(base["gbdrift0"])) > 1e-5
+    for step in (-1, 1):
+        # x -> x + dx, alpha -> alpha - dx, zeta0 -> zeta0 - dx/iota
+        # fixes both PEST angles. The normalized binormal basis gains u times
+        # the radial basis, so its norm squared and drift change together.
+        dx = step * h
+        u = sign * dx
+        moved = line(0.3 - dx, -dx / iota)
+        for key in ("gds2", "gbdrift", "cvdrift"):
+            delta = (2 * u * base["gds21"] + u**2 * base["gds22"]
+                     if key == "gds2" else u * base[key + "0"])
+            np.testing.assert_allclose(
+                moved[key][1 + step:31 + step], (base[key] + delta)[1:-1],
+                rtol=1e-10, atol=1e-12, err_msg=key)
+
+
 def test_geometry_matches_stability_conventions(shaped_tokamak_eq):
     """Adapter arrays == stability.py's field-line assembly (same deck/line)."""
     state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
@@ -491,7 +518,10 @@ def test_gk_geometry_matches_simsopt_vmec_fieldlines(deck, overrides, ns, tmp_pa
 
     def pair(name):
         got = np.asarray(geom["gradpar" if name == "gradpar_theta_pest" else name])
-        return got.ravel(), np.asarray(getattr(reference, name)).ravel()
+        # GX uses the same minus sign for both projections of B x grad B.
+        # SIMSOPT 1.11.1 has a plus sign on the radial projection only.
+        sign = -1 if name in ("gbdrift0", "cvdrift0") else 1
+        return got.ravel(), sign * np.asarray(getattr(reference, name)).ravel()
 
     for name in _SIMSOPT_GEOMETRY:
         got, ref = pair(name)

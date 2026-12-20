@@ -71,7 +71,7 @@ _DIM_MN = "mn_mode"
 _DIM_MN_NYQ = "mn_mode_nyq"
 _DIM_TIME = "time"
 _NDFMAX = 101   # spline aux-array length (vmec_input.f ndatafmax)
-_PRESET = 21    # am/ac/ai polynomial storage (0:20)
+_PRESET = 21    # pressure, current and transform polynomial storage (0:20)
 _NSTORE = 100   # fsqt/wdot history length (nstore_seq)
 
 # (netcdf_name, long_name, units) attribute table copied from VMEC2000 output.
@@ -367,7 +367,7 @@ def wout_from_result(inp, result, *, state=None, **overrides) -> WoutData:
         wout = vj.wout_from_result(inp, result)
 
         wout = vj.wout_from_state(
-            inp=inp, state=result.state,
+            inp=inp, state=result.state, lconm1=result.lconm1,
             fsqr=float(result.fsqr), fsqz=float(result.fsqz),
             fsql=float(result.fsql), niter=int(result.iterations),
             converged=bool(result.converged), vacuum_output=result.vacuum)
@@ -405,6 +405,7 @@ def wout_from_result(inp, result, *, state=None, **overrides) -> WoutData:
         niter=int(result.iterations),
         converged=bool(result.converged),
         vacuum_output=getattr(result, "vacuum", None),
+        lconm1=getattr(result, "lconm1", True),
     )
     fields.update(overrides)
     return wout_from_state(**fields)
@@ -641,9 +642,9 @@ def _ftolv_from_input(inp) -> float:
     return float(ftol_arr[min(idx, ftol_arr.size - 1)])
 
 
-@functools.partial(jax.jit, static_argnames=("res", "signgs", "gamma", "ncurr"))
+@functools.partial(jax.jit, static_argnames=("res", "signgs", "gamma", "ncurr", "lconm1"))
 def _wout_field_state_lane(state, s_full, phips, phipf, chips, mass, icurv,
-                           *, res, signgs: int, gamma: float, ncurr: int):
+                           *, res, signgs: int, gamma: float, ncurr: int, lconm1: bool):
     """The export's state -> field-state re-evaluation as ONE XLA program.
 
     Module-level ``jax.jit`` (the ``solver._while_lane`` idiom): eager, this
@@ -668,7 +669,7 @@ def _wout_field_state_lane(state, s_full, phips, phipf, chips, mass, icurv,
 
     R_cos_p, Z_sin_p, R_sin_p, Z_cos_p = m1_constrained_to_physical(
         state.R_cos, state.Z_sin, state.R_sin, state.Z_cos,
-        modes=modes, lthreed=bool(res.lthreed), lasym=lasym, lconm1=True,
+        modes=modes, lthreed=bool(res.lthreed), lasym=lasym, lconm1=lconm1,
     )
     lambda_sin = apply_lambda_axis_closure(state.L_sin, modes=modes, ntor=ntor)
     geometry = real_space_geometry(
@@ -734,12 +735,15 @@ def wout_from_state(
     mgrid_mode: str = "",
     curlabel=None,
     vacuum_output: VacuumOutput | None = None,
+    lconm1: bool = True,
 ) -> WoutData:
     """Build a complete :class:`WoutData` from a solved equilibrium state.
 
     ``inp`` is the parsed :class:`vmex.core.input.VmecInput` deck and
     ``state`` the converged :class:`vmex.core.solver.SpectralState`
-    (internal normalization, m = 1-constrained, odd-m without ``scalxc``).
+    (internal normalization, odd-m without ``scalxc``). Set ``lconm1=False``
+    for an unconstrained m = 1 state, or use :func:`wout_from_result`
+    to inherit the solver setting.
     This is the representation the core solver evolves. The geometry/field
     state is re-evaluated on the Nyquist-extended internal grid with the core
     pipeline (:mod:`~vmex.core.geometry` / :mod:`~vmex.core.fields`),
@@ -783,7 +787,7 @@ def wout_from_state(
     ncurr = int(inp.ncurr)
 
     # -- profil1d.f profiles: the solver's own setup lane (one program) -----
-    prof = run_setup(inp, res, infer_axis_if_missing=False)
+    prof = run_setup(inp, res, infer_axis_if_missing=False, lconm1=lconm1)
     s = np.asarray(prof.s_full, dtype=float)
     signgs = int(prof.signgs)
 
@@ -791,7 +795,7 @@ def wout_from_state(
     (geometry, jacobian, metrics, fields, norms, R_cos_p, Z_sin_p, R_sin_p,
      Z_cos_p, trapped_fraction) = jax.device_get(_wout_field_state_lane(
         state, prof.s_full, prof.phips, prof.phipf, prof.chips, prof.mass, prof.icurv,
-        res=res, signgs=signgs, gamma=gamma, ncurr=ncurr))
+        res=res, signgs=signgs, gamma=gamma, ncurr=ncurr, lconm1=lconm1))
 
     # -- 1D profiles in file conventions ------------------------------------
     vp = np.asarray(norms.vp, dtype=float).copy()
