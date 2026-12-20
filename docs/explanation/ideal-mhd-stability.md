@@ -95,6 +95,10 @@ vector gives the wrong sign in 3 of the 8 boundary directions. With the
 physical space held, the reverse-mode gradient of `F2` through the implicit
 solve agrees with central differences of re-solved equilibria to `1.7e-6` to
 `8.7e-6` relative (`F1` and `F2`, step `1e-4`) in three boundary directions.
+These derivatives are those of an eigenvalue only at a converged, isolated
+eigenpair. A vector from a truncated iteration, or one inside a cluster of
+near-zero eigenvalues (a stable case), has no such derivative, and central
+differences cannot resolve values that small either.
 
 **The current model.** With `force_balance=True` the current harmonic `(m, k)`
 is divided by `m iota + k`. On this deck the `(3, -4)` harmonic grows as
