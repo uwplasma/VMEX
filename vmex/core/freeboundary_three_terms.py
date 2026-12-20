@@ -344,7 +344,7 @@ class InterfaceFit:
         f = (dR * R_t + dZ * Z_t) / (R_t**2 + Z_t**2)
         R1, Z1 = np.asarray(self._points(b, jnp.asarray(f)))
         target = np.r_[R1 + dR - f * R_t - R0, Z1 + dZ - f * Z_t - Z0]
-        return b + np.linalg.lstsq(np.vstack(self._displacement), target, rcond=None)[0]
+        return b + np.linalg.lstsq(self._displacement.reshape(-1, b.size), target, rcond=None)[0]
 
     def root(self, b, x, *, verbose: bool = False):
         """The gauge-free root from the boundary ``b`` in the field of ``x``.
