@@ -242,7 +242,7 @@ python examples/optimization/QI_optimization_bootstrap_er.py
 | β (target 1.5 %) | 1.50 % | 1.50 % |
 | rms(`<j·B>` equilibrium − DKX) / rms(DKX) | 1.8 % | 1.7 % |
 
-The consistency error is taken on four kinetic surfaces, between which the profile is a monotone cubic through the DKX values; the script asserts it stays below 5 %. The final toroidal current is 269 kA ([figure script](docs/_static/figures/sources/make_qi_bootstrap_er_figure.py)).
+The consistency error is taken on four kinetic surfaces, between which the profile is a monotone cubic through the DKX values; the script asserts it stays below 5 % ([figure script](docs/_static/figures/sources/make_qi_bootstrap_er_figure.py)).
 
 ### Piecewise omnigenity
 
