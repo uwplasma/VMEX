@@ -48,6 +48,7 @@ ESSOS_COIL_EXAMPLES = (
     EXAMPLES / "optimization" / "single_stage_free_boundary_optimization_finite_beta.py",
     EXAMPLES / "optimization" / "QA_optimization_alpha_losses.py",
     EXAMPLES / "free_boundary_three_terms.py",
+    EXAMPLES / "optimization" / "single_stage_free_boundary_three_terms.py",
 )
 
 
@@ -182,6 +183,7 @@ EXECUTED_EXAMPLES = {
     "examples/optimization/optimize_bootstrap_current.py",
     "examples/optimization/single_stage_free_boundary_optimization.py",
     "examples/optimization/single_stage_free_boundary_optimization_finite_beta.py",
+    "examples/optimization/single_stage_free_boundary_three_terms.py",
     "examples/optimization/single_stage_optimization.py",
     "examples/optimization/single_stage_optimization_augmented_lagrangian.py",
     "examples/optimization/single_stage_optimization_finite_beta.py",
@@ -1014,6 +1016,16 @@ def test_free_boundary_three_terms(tmp_path):
     assert set(scores) == {"NESTOR", "three terms"} and "converged" in out, out
     assert scores["three terms"][0] < scores["NESTOR"][0] and scores["three terms"][1] < scores["NESTOR"][1], out
     assert (tmp_path / "wout_three_terms.nc").stat().st_size > 10_000
+
+
+@pytest.mark.full  # three-term free boundary: one L-BFGS-B iteration with the exact root gradient
+def test_single_stage_free_boundary_three_terms(tmp_path):
+    out = _run_example(EXAMPLES / "optimization" / "single_stage_free_boundary_three_terms.py", tmp_path,
+                       timeout=3600)
+    values = dict(re.findall(r"^(initial|optimized): objective (\S+),", out, re.M))
+    assert set(values) == {"initial", "optimized"}, out
+    assert float(values["optimized"]) <= float(values["initial"]), out
+    assert (tmp_path / "coils_single_stage_free_boundary_three_terms.json").exists()
 
 
 @pytest.mark.full  # nightly: PHIEDGE root solve on the ESSOS QA coils

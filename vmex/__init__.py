@@ -139,6 +139,9 @@ links to the module that documents it.
   minimizing the three plasma-vacuum interface conditions (no edge sheet
   current); also ``three_terms=`` of the free-boundary solvers and the deck's
   ``LTHREE_TERMS``
+- :class:`~vmex.core.freeboundary_three_terms_design.ThreeTermsDesign`, an
+  objective's value and exact gradient in coil parameters at the three-term
+  free boundary, for single-stage coil optimization
 - :class:`~vmex.core.extender.MagneticField`, base JAX field with explicit
   and stored-point evaluation;
   :class:`~vmex.core.extender.VmecInteriorField`, field inside the plasma;
@@ -303,6 +306,7 @@ _LAZY_ATTRS: dict[str, tuple[str, str | None]] = {
     "MgridField": (".core.mgrid", "MgridField"),
     "PositionControl": (".core.position_control", "PositionControl"),
     "ThreeTermsConfig": (".core.freeboundary_three_terms", "ThreeTermsConfig"),
+    "ThreeTermsDesign": (".core.freeboundary_three_terms_design", "ThreeTermsDesign"),
     "ThreeTermsResult": (".core.freeboundary_three_terms", "ThreeTermsResult"),
     "solve_free_boundary_three_terms": (".core.freeboundary_three_terms", "solve_free_boundary_three_terms"),
     "read_mgrid": (".core.mgrid", "read_mgrid"),

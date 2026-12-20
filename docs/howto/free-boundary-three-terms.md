@@ -72,6 +72,32 @@ another boundary. `result.converged` says the Newton steps reached that
 floor. At finite resolution the residuals stop at a floor set by the
 resolution, so check `result.residuals` too.
 
+## Optimize coils on the three-term free boundary
+
+`vj.ThreeTermsDesign` gives an objective's value and exact gradient in coil
+parameters `x`, through the gauge-free root of each trial:
+
+```python
+from scipy.optimize import minimize
+
+def field_from_parameters(x):  # traceable in x
+    return BiotSavart(coils.with_dofs(jnp.concatenate([x0 + scale * x, currents])))
+
+def objective(state, runtime, x):  # traceable in the root's equilibrium and in x
+    r = qs.residuals_state(state, runtime)
+    return 0.5 * jnp.vdot(r, r)
+
+design = vj.ThreeTermsDesign(inp, field_from_parameters, np.zeros(n), objective)
+result = minimize(design.value_and_grad, np.zeros(n), jac=True, method="L-BFGS-B")
+print(design.last.residuals)
+```
+
+The gradient keeps the fit's curvature, since the interface rows do not
+vanish at finite resolution and the poloidal-angle directions are weak: the
+Gauss-Newton gradient misses by percents. It reuses the Hessian measured at
+the root, and a new coil set needs no new compilation. `examples/optimization/single_stage_free_boundary_three_terms.py`
+runs it on the Landreman-Paul QA coils.
+
 ## Settings and limits
 
 `vj.ThreeTermsConfig` has three settings:
@@ -86,4 +112,4 @@ resolution, so check `result.residuals` too.
 The edge pressure must vanish, since a nonzero edge pressure needs a sheet
 current, and `lasym = T` decks are not supported. The free-boundary implicit
 differentiation (`vj.make_free_boundary_config`) covers NESTOR only and
-refuses an `LTHREE_TERMS` deck.
+refuses an `LTHREE_TERMS` deck; use `vj.ThreeTermsDesign` instead.

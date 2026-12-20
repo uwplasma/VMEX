@@ -213,7 +213,9 @@ the default.
   `single_stage_optimization_finite_beta.py` *(preview)* adds virtual
   casing and coil derivatives. The free-boundary single-stage previews leave
   the LCFS implicit and vary only the coil shapes, through the coupled NESTOR
-  adjoint.
+  adjoint. `single_stage_free_boundary_three_terms.py` varies the coil shapes of
+  the LP QA plasma at 0.5% beta on the three-term free boundary, with the
+  exact gradient of its gauge-free root (`vj.ThreeTermsDesign`).
   `QA_optimization_DMerc_vacuum.py` screens a vacuum candidate with the
   frozen-geometry pressure proxies before re-solving at finite pressure, and
   `QA_optimization_global.py` explores basins with SciPy basin hopping before

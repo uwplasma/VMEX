@@ -40,7 +40,8 @@ rows' noise floor, which the equilibrium solves' own tolerance sets.
 The rows come in two parts (:class:`InterfaceFit`): the equilibrium's data on
 the interface, differentiated by :func:`vmex.core.optimize.make_problem`, and
 explicit rows from that data and the external field.  The field is an argument
-of the second part, so a new coil set needs no new compilation.
+of the second part, so a new coil set needs no new compilation; the coil
+derivative of the root is :mod:`vmex.core.freeboundary_three_terms_design`'s.
 """
 
 from __future__ import annotations

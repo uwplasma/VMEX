@@ -2,7 +2,8 @@
 
 Fast: the configuration, the input checks, the solver options, the normal subspace and the net current.  One small
 vacuum case checks the rows' implicit Jacobian against central differences, that the fit lowers the interface
-residuals.  ``full``: Landreman-Paul QA in vacuum against NESTOR at the same interior
+residuals, and the design gradient of :class:`~vmex.core.freeboundary_three_terms_design.ThreeTermsDesign` against
+central differences of re-solved roots.  ``full``: Landreman-Paul QA in vacuum against NESTOR at the same interior
 resolution, and at 0.5% beta with its fitted coils, scored on a grid finer than the fit's.
 """
 
@@ -224,6 +225,46 @@ def test_small_vacuum_rows_jacobian_and_fit():
     m, n = np.meshgrid(np.arange(result.input.mpol), np.arange(-result.input.ntor, result.input.ntor + 1))
     outside = (m > inp.mpol - 1) | (np.abs(n) > inp.ntor)
     assert not np.any(np.asarray(result.input.rbc)[outside]) and not np.any(np.asarray(result.input.zbs)[outside])
+
+
+def test_small_vacuum_design_gradient():
+    """The design gradient at the gauge-free root matches central differences of the objective at re-solved roots,
+    along a direction of the coil currents and shapes; a repeated point is served from the cache, and a trial whose
+    fit fails gets the wall."""
+    from vmex.core.freeboundary_three_terms_design import WALL, ThreeTermsDesign
+
+    inp, _ = _small_vacuum()
+    coils = Coils.from_json(str(DATA / "ESSOS_biot_savart_LandremanPaulQA.json"))
+    dofs = jnp.concatenate([jnp.asarray(coils.dofs_curves).ravel(), jnp.asarray(coils.dofs_currents)])
+    rng = np.random.default_rng(0)
+    direction = rng.standard_normal(dofs.size) * np.abs(np.asarray(dofs)) * 1e-2
+
+    def field_from_parameters(t):
+        return BiotSavart(coils.with_dofs(dofs + t[0] * jnp.asarray(direction)))
+
+    def objective(state, runtime, t):
+        return opt.aspect_ratio(state, runtime) + 10.0 * opt.mean_iota(state, runtime)
+
+    design = ThreeTermsDesign(inp, field_from_parameters, np.zeros(1), objective, vj.ThreeTermsConfig(grid=12))
+    _, gradient = design.value_and_grad(np.zeros(1))
+    assert design.last.converged
+    start = design.start.copy()
+
+    def value(t):  # each root from the same start: a root is placed only to the rows' noise floor
+        design.start = start
+        return design.value_and_grad(np.array([t]))[0]
+
+    h = 1e-2
+    plus, minus = value(h), value(-h)
+    assert gradient[0] == pytest.approx((plus - minus) / (2.0 * h), rel=1e-5)
+
+    def fail(*args, **kwargs):
+        raise ValueError("no equilibrium")
+
+    design.fit.root = fail  # a repeated point needs no fit; a failed trial gets the wall, rising from the last root
+    assert design.value_and_grad(np.array([-h]))[0] == minus
+    wall, slope = design.value_and_grad(np.array([1.0]))
+    assert (wall, slope[0]) == pytest.approx((WALL * (1.0 + (1.0 + h) ** 2), 2.0 * WALL * (1.0 + h)))
 
 
 # ---------------------------------------------------------------------------
