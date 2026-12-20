@@ -1123,7 +1123,8 @@ def test_an_unanchored_solve_is_never_certified(monkeypatch):
                for leaf in jax.tree.leaves(cotangents))
 
 
-def test_anchor_linear_solve_is_a_newton_correction_of_the_coupled_residual():
+@pytest.mark.parametrize("lforbal", [False, True])
+def test_anchor_linear_solve_is_a_newton_correction_of_the_coupled_residual(lforbal):
     """The staged anchor solve inverts the exact coupled Jacobian at ``z``.
 
     Real lanes on a small deck: bulk block factors and NESTOR's dense edge
@@ -1133,6 +1134,7 @@ def test_anchor_linear_solve_is_a_newton_correction_of_the_coupled_residual():
     inp = dataclasses.replace(
         lasym_free_input(DATA).change_resolution(
             mpol=3, ntor=0, ntheta=10, nzeta=1),
+        lforbal=lforbal,
         ns_array=np.array([5]), ftol_array=np.array([1.0e-6]),
         niter_array=np.array([400]))
     field = lasym_free_field()

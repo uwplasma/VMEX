@@ -84,9 +84,8 @@ _FLOAT_TOL: dict[str, tuple[float, float, int, bool]] = {
     "bsupumnc": _NORMAL, "bsupumns": _NORMAL,
     "bsupvmnc": _NORMAL, "bsupvmns": _NORMAL,
     "bsubumnc": _NORMAL, "bsubumns": _NORMAL,
-    # near-zero covariant toroidal-field channels are sensitive to the
-    # wrout filtering conventions (legacy parity contract: atol 3e-3)
-    "bsubvmnc": (5e-5, 3e-3, 0, False), "bsubvmns": (5e-5, 3e-3, 0, False),
+    # Scale near-zero modes by the larger of the two parity channels.
+    "bsubvmnc": (0, 1e-9, 0, True), "bsubvmns": (0, 1e-9, 0, True),
     "bsubsmns": (5e-5, 1e-6, 2, False), "bsubsmnc": (5e-5, 1e-6, 2, False),
     # currents inherit the bsubv near-zero noise with a d/ds gain; bound
     # them relative to the dominant harmonic amplitude
@@ -102,14 +101,14 @@ _FLOAT_TOL: dict[str, tuple[float, float, int, bool]] = {
     "vp": _NORMAL, "bvco": _NORMAL, "bdotb": _NORMAL, "bdotgradv": _NORMAL,
     "buco": (1e-2, 1e-8, 0, False),
     "jcuru": (1e-2, 1e-4, 0, True), "jcurv": (1e-2, 1e-4, 0, True),
-    "jdotb": (1e-2, 1e-4, 0, True),
+    "jdotb": (0, 1e-7, 0, True),
     "beta_vol": (1e-3, 1e-11, 0, False),
     "over_r": (1e-4, 1e-8, 0, False),
     "specw": (5e-3, 1e-8, 0, False),
     "equif": (1e-2, 1e-8, 0, False),
-    "DMerc": (5e-2, 1e-3, 2, True), "DShear": (5e-2, 1e-3, 2, True),
-    "DWell": (5e-2, 1e-3, 2, True), "DCurr": (5e-2, 1e-3, 2, True),
-    "DGeod": (5e-2, 1e-3, 2, True),
+    "DMerc": (0, 1e-6, 2, True), "DShear": (5e-2, 1e-3, 2, True),
+    "DWell": (5e-2, 1e-3, 2, True), "DCurr": (0, 1e-6, 2, True),
+    "DGeod": (0, 1e-6, 2, True),
     "raxis_cc": _TIGHT, "zaxis_cs": _TIGHT, "raxis_cs": _TIGHT,
     "zaxis_cc": _TIGHT,
     # scalars
@@ -171,16 +170,11 @@ _DRIFT_TOL: dict[str, tuple[float, float, int, bool]] = {
     "wp": (1e-3, 1e-12, 0, False),
 }
 # Normalized force-balance/stability diagnostics of drifted states are
-# derivative-amplified beyond useful comparison: finite-only.  lasym is held
-# to the normal policy: the up_down golden matches its VMEC2000 D-profiles to
-# 2.1e-3 scale-relative.
+# derivative-amplified beyond useful comparison: finite-only.
 _DRIFT_FINITE_ONLY = {"DMerc", "DShear", "DWell", "DCurr", "DGeod", "equif"}
-# lasym channels that stay drift-relaxed although the lasym solve matches
-# golden tightly: writer-recomputed near-axis current/bsubv harmonics
-# (lasym writer recomputation parity is a tracked follow-up).
-_LASYM_DIAG_DRIFT = {
-    "bsubvmnc", "bsubvmns", "currumnc", "currumns", "currvmnc", "currvmns",
-}
+# The reconstructed covariant field and Mercier profiles use the same
+# tolerances for both symmetries. Only the current harmonics need drift bounds.
+_LASYM_DIAG_DRIFT = {"currumnc", "currumns", "currvmnc", "currvmns"}
 # The legacy VMEC2000/LIBSTELL Compute_Currents branch used shalf(js+1)
 # for both neighboring bsubumns coefficients.  VMEX follows the corrected
 # PARVMEC-calibrated C++ VMEC 0.7.1 formula, so the old golden's currvmns is

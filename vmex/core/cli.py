@@ -897,6 +897,7 @@ def _write_wout_from_result(inp, input_path: Path, result, wout_path: Path,
             nextcur=freeb_plan.nextcur, extcur=freeb_plan.extcur,
             mgrid_mode=freeb_plan.mgrid_mode, curlabel=freeb_plan.curlabel,
         )
+    lconm1 = getattr(result, "lconm1", True)
     state = (
         result.polished_state
         if result.polished_state is not None
@@ -919,9 +920,10 @@ def _write_wout_from_result(inp, input_path: Path, result, wout_path: Path,
             solve_ns=int(np.shape(np.asarray(result.state.R_cos))[0]),
         )
         inp = polished_wout_input(result.native_equilibrium, inp)
+        lconm1 = True  # polished_wout_state resamples in the default constrained basis.
     wout = wout_from_state(
         inp=inp,
-        state=state,
+        state=state, lconm1=lconm1,
         fsqr=float(result.fsqr), fsqz=float(result.fsqz), fsql=float(result.fsql),
         fsqt=fsqt,
         niter=int(result.iterations),

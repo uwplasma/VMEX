@@ -246,7 +246,7 @@ def faccon(mpol: int, signgs: int) -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 
-def lambda_force_kernels(
+def _lambda_bsubv_full(
     *,
     geometry: RealSpaceGeometry,
     jacobian: HalfMeshJacobian,
@@ -254,31 +254,8 @@ def lambda_force_kernels(
     fields: MagneticFields,
     s: Array,
     phipf: Array,
-) -> tuple[Array, Array, Array, Array]:
-    """Full-mesh covariant lambda force kernels (VMEC2000 ``bcovar.f``).
-
-    The lambda force needs ``bsubu/bsubv`` on the radial *full* mesh.
-    ``bsubu`` is the plain forward average of the half-mesh covariant
-    component; ``bsubv`` is reconstructed directly on the full mesh from the
-    lambda derivatives (``lvv = gvv/sqrt(g)``, ``bsubv = <lvv>*lu_even +
-    <lvv*shalf>*lu_odd + <guv*B^u>``) and then blended with the plain average
-    using the v8.49 damping ``bdamp = 2*0.05*(1 - s)``:
-
-        ``bsubv_full = bdamp*bsubv_reconstructed + (1 - bdamp)*<bsubv>``.
-
-    Both are scaled by ``-lamscale`` on ``js >= 2`` (the axis row is inactive,
-    ``jlam = 2``) and the odd planes carry the extra ``sqrt(s)`` factor:
-
-        ``clmn = -lamscale * bsubu_full``  (multiplies d(basis)/dzeta),
-        ``blmn = -lamscale * bsubv_full``  (multiplies d(basis)/dtheta).
-
-    Parameters mirror the pipeline objects; ``phipf`` is the full-mesh
-    VMEC-internal ``phip`` profile (the same one passed to
-    :func:`vmex.core.fields.magnetic_fields`).
-
-    Returns ``(blmn_even, blmn_odd, clmn_even, clmn_odd)``, the
-    ``force_lambda_du_even/odd`` and ``force_lambda_dv_even/odd`` kernels.
-    """
+) -> Array:
+    """Blended full-mesh B_v before the lambda force scaling in bcovar.f."""
     s = jnp.asarray(s)
     ns = int(s.shape[0])
     sqrt_g = jacobian.sqrt_g
@@ -319,12 +296,52 @@ def lambda_force_kernels(
     else:
         bsubv_full = jnp.zeros_like(fields.bsubv)
 
-    bsubu_full = _forward_average_half_or_zero(fields.bsubu)
-
     bdamp = (2.0 * _LAMBDA_FORCE_PDAMP * (1.0 - s)).astype(dtype)[:, None, None]
     if ns >= 2:
         bsubv_full = bdamp * bsubv_full + (1.0 - bdamp) * _forward_average_half_or_zero(fields.bsubv)
 
+    return bsubv_full
+
+
+def lambda_force_kernels(
+    *,
+    geometry: RealSpaceGeometry,
+    jacobian: HalfMeshJacobian,
+    metrics: MetricElements,
+    fields: MagneticFields,
+    s: Array,
+    phipf: Array,
+) -> tuple[Array, Array, Array, Array]:
+    """Full-mesh covariant lambda force kernels (VMEC2000 ``bcovar.f``).
+
+    The lambda force needs ``bsubu/bsubv`` on the radial *full* mesh.
+    ``bsubu`` is the plain forward average of the half-mesh covariant
+    component; ``bsubv`` is reconstructed directly on the full mesh from the
+    lambda derivatives (``lvv = gvv/sqrt(g)``, ``bsubv = <lvv>*lu_even +
+    <lvv*shalf>*lu_odd + <guv*B^u>``) and then blended with the plain average
+    using the v8.49 damping ``bdamp = 2*0.05*(1 - s)``:
+
+        ``bsubv_full = bdamp*bsubv_reconstructed + (1 - bdamp)*<bsubv>``.
+
+    Both are scaled by ``-lamscale`` on ``js >= 2`` (the axis row is inactive,
+    ``jlam = 2``) and the odd planes carry the extra ``sqrt(s)`` factor:
+
+        ``clmn = -lamscale * bsubu_full``  (multiplies d(basis)/dzeta),
+        ``blmn = -lamscale * bsubv_full``  (multiplies d(basis)/dtheta).
+
+    Parameters mirror the pipeline objects; ``phipf`` is the full-mesh
+    VMEC-internal ``phip`` profile (the same one passed to
+    :func:`vmex.core.fields.magnetic_fields`).
+
+    Returns ``(blmn_even, blmn_odd, clmn_even, clmn_odd)``, the
+    ``force_lambda_du_even/odd`` and ``force_lambda_dv_even/odd`` kernels.
+    """
+    s = jnp.asarray(s)
+    lamscale = jnp.asarray(fields.lamscale, dtype=jacobian.sqrt_g.dtype)
+    bsubu_full = _forward_average_half_or_zero(fields.bsubu)
+    bsubv_full = _lambda_bsubv_full(
+        geometry=geometry, jacobian=jacobian, metrics=metrics, fields=fields, s=s, phipf=phipf
+    )
     sqrt_s = jnp.sqrt(jnp.maximum(s, 0.0))[:, None, None]
     clmn_even = _scale_lambda_full_mesh(bsubu_full, lamscale)
     blmn_even = _scale_lambda_full_mesh(bsubv_full, lamscale)

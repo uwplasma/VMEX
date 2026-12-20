@@ -100,3 +100,48 @@ def test_lasym_runtime_is_rejected():
     rt = prepare_runtime(inp, resolution_from_input(inp, ns=5))
     with pytest.raises(NotImplementedError, match="lasym = False only"):
         wout_tables_from_state(None, rt)
+
+
+def test_equif_zero_lambda_scale_is_regular(qa):
+    """The unscaled reconstruction remains finite when the force scales to zero."""
+    from vmex.core.nyquist import apply_bsubv_equif_correction, bsubv_lambda_full_mesh
+    from vmex.core.statephysics import _equif_bsubv, _field_chain
+
+    _, eq = qa
+    rt = eq.runtime
+    geo, jac, metrics, fields, _ = _field_chain(eq.state, rt)
+
+    def corrected(scale):
+        f = dataclasses.replace(fields, lamscale=scale)
+        return _equif_bsubv(geo, jac, metrics, f, rt)
+
+    def reference(scale):
+        f = dataclasses.replace(fields, lamscale=scale)
+        full = bsubv_lambda_full_mesh(
+            geometry=geo, jacobian=jac, metrics=metrics, fields=f,
+            s=rt.setup.s_full, phipf=rt.setup.phipf,
+        )
+        return apply_bsubv_equif_correction(bsubv=f.bsubv, bsubv_e=full, trig=rt.trig)
+
+    value, tangent = jax.jvp(corrected, (0.0,), (1.0,))
+    np.testing.assert_allclose(value, reference(0.0), atol=1e-12, rtol=1e-12)
+    h = 1e-3
+    fd = (reference(h) - reference(-h)) / (2 * h)
+    assert np.linalg.norm(fd) > 0
+    np.testing.assert_allclose(tangent, fd, rtol=1e-7, atol=1e-10)
+    grad = jax.grad(lambda scale: jnp.vdot(corrected(scale), tangent))(0.0)
+    np.testing.assert_allclose(grad, np.vdot(fd, fd), rtol=1e-7)
+
+
+def test_mercier_terms_match_output(qa):
+    """Check the four separately assembled diagnostics on interior surfaces."""
+    from vmex.core.stability import _mercier_data_state
+
+    _, eq = qa
+    terms = _mercier_data_state(eq.state, eq.runtime, components=True)
+    assert len(terms) == 4
+    for term, name in zip(terms, ("DShear", "DCurr", "DWell", "DGeod")):
+        np.testing.assert_allclose(
+            term[2:-1], getattr(eq.wout, name)[2:-1], atol=1e-10, rtol=1e-9
+        )
+    np.testing.assert_allclose(sum(terms)[2:-1], eq.wout.DMerc[2:-1], atol=1e-10, rtol=1e-9)

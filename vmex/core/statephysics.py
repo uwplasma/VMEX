@@ -193,6 +193,27 @@ def _field_chain(state: SpectralState, rt: SolverRuntime):
     return _field_chain_lane(state, rt)
 
 
+def _equif_bsubv(geometry, jacobian, metrics, fields, rt):
+    """Reconstruct half-mesh B_v from the edge inward, preserving each mean."""
+    from .forces import _lambda_bsubv_full
+
+    source = jnp.asarray(fields.bsubv)
+    if source.shape[0] < 3:
+        return source
+    full = _lambda_bsubv_full(
+        geometry=geometry, jacobian=jacobian, metrics=metrics, fields=fields,
+        s=rt.setup.s_full, phipf=rt.setup.phipf,
+    )
+
+    def reconstruct(next_row, target):
+        row = 2 * target - next_row
+        return row, row
+
+    _, half = jax.lax.scan(reconstruct, source[-1], full[1:-1], reverse=True)
+    offset = jnp.einsum("sij,ij->s", source[1:-1] - half, rt.trig.wint)
+    return source.at[1:-1].set(half + offset[:, None, None])
+
+
 def _iotas_half_from_fields(setup, fields) -> jnp.ndarray:
     """Half-mesh iota from an already-evaluated field state (``add_fluxes.f90``).
 
@@ -212,13 +233,13 @@ def _half_mesh_profiles(rt: SolverRuntime, fields):
 
     ``iota`` follows ``add_fluxes.f``, the Boozer covariant averages ``G``/``I``
     (wout ``bvco``/``buco``) ``fbal.f``; ``phi_edge = phi(s=1)/(2 pi)`` carries
-    the wout sign convention, so ``d(psi)/ds = -phi_edge``.
+    the wout sign convention, while ``setup.phips`` gives the signed local derivative.
     """
     setup = rt.setup
     s = jnp.asarray(setup.s_full)
     cur = surface_currents(bsubu=fields.bsubu, bsubv=fields.bsubv,
                            trig=rt.trig, s=s, signgs=setup.signgs)
-    phi_edge = float(setup.signgs) * (s[1] - s[0]) * jnp.sum(jnp.asarray(setup.phipf)[1:])
+    phi_edge = float(setup.signgs) * jnp.asarray(setup.psi_edge)
     return (_iotas_half_from_fields(setup, fields)[1:],
             jnp.asarray(cur.bvco)[1:], jnp.asarray(cur.buco)[1:], phi_edge)
 
@@ -787,7 +808,8 @@ def wout_tables_from_state(state: SpectralState, rt: SolverRuntime) -> dict:
     :func:`~vmex.core.implicit.solve_implicit`.  The Nyquist tables come from
     the same code as the wout (:func:`vmex.core.nyquist.symmetric_wout_tables`:
     ``bss.f`` ``bsubs`` with the ``wrout.f`` full-mesh average and edge
-    extrapolation, the ``jxbforce.f`` band limit ``m <= mpol - 1``,
+    extrapolation, the ``bcovar.f`` equilibrium reconstruction of ``bsubv``,
+    the ``jxbforce.f`` band limit ``m <= mpol - 1``,
     ``|n| <= ntor`` on ``bsubu/bsubv``, the ``wrout.f`` Nyquist analysis), so
     every table equals the wout of the same state to round-off.
 
@@ -820,7 +842,7 @@ def wout_tables_from_state(state: SpectralState, rt: SolverRuntime) -> dict:
             "wout_tables_from_state supports lasym = False only; the "
             "asymmetric tables (rmns, zmnc, bmns, ...) are not built")
     out = _lgradb_state_tables(state, rt)
-    geometry, jac, _, fields, _ = _field_chain(state, rt)
+    geometry, jac, metrics, fields, _ = _field_chain(state, rt)
     res = rt.resolution
     trig_nyq, modes_nyq = _nyquist_trig(res)
     ns = int(np.shape(state.R_cos)[0])
@@ -836,7 +858,7 @@ def wout_tables_from_state(state: SpectralState, rt: SolverRuntime) -> dict:
         geometry=geometry, jacobian=jac, sqrtg=interior(jac.sqrt_g),
         bmag=interior(jnp.sqrt(jnp.where(axis, 1.0, b2))),
         bsupu=interior(fields.bsupu), bsupv=interior(fields.bsupv),
-        bsubu=interior(fields.bsubu), bsubv=interior(fields.bsubv),
+        bsubu=interior(fields.bsubu), bsubv=interior(_equif_bsubv(geometry, jac, metrics, fields, rt)),
         trig=trig_nyq, s=s_full,
         nyq_modes=modes_nyq, mmax_force=max(int(res.mpol) - 1, 0),
         nmax_force=int(res.ntor))

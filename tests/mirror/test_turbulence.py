@@ -138,3 +138,29 @@ def test_nonclosing_field_line_is_rejected(closed_mirror) -> None:
             ntheta=8,
             arc_oversample=2,
         )
+
+
+def test_radial_clebsch_relabeling_uses_one_drift_and_metric_basis(closed_mirror):
+    setup, state = closed_mirror
+    grid = setup.discretization.grid
+    j = grid.ns - 2
+    flux = 0.02
+
+    def geometry(c):
+        # alpha -> alpha + c (s - s_j) leaves the sampled line and B unchanged.
+        shift = c * flux * (jnp.asarray(grid.s) - grid.s[j])
+        relabeled = MirrorState(state.radius_scale, state.lambda_stream + shift[:, None, None])
+        return gk_closed_fieldline_geometry(
+            relabeled, setup.discretization, setup.axis, axial_flux_derivative=flux,
+            theta0=0.37, radial_index=j, mu0_dp_ds=0.001,
+        )
+
+    base = geometry(0.)
+    assert np.max(np.abs(base["gbdrift0"])) > 1e-6
+    for c in (-0.3, 0.3):
+        shifted = geometry(c)
+        # The normalized basis is sqrt(s) grad alpha and grad s / (2 sqrt(s)).
+        delta = 2 * c * grid.s[j]
+        np.testing.assert_allclose(shifted["bmag"], base["bmag"], atol=1e-12, rtol=1e-12)
+        for name, radial in (("gds21", "gds22"), ("gbdrift", "gbdrift0"), ("cvdrift", "cvdrift0")):
+            np.testing.assert_allclose(shifted[name], base[name] + delta * base[radial], atol=1e-11, rtol=1e-11)

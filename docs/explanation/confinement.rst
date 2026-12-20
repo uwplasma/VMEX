@@ -185,6 +185,14 @@ traceable ``residuals_state`` lane, so the *same* term optimizes under both
 ``jac=None`` and ``jac="implicit"`` (see :doc:`/reference/objectives`).
 
 
+The radial label in this objective is the VMEC mesh coordinate :math:`s`.
+For a nonuniform toroidal flux profile (``APHI``), the signed derivative
+:math:`d\psi/ds` varies with radius. Both evaluations use the half-mesh
+``phips`` in :math:`\nabla\psi=(d\psi/ds)\nabla s`. Using the edge flux
+instead can produce a spurious residual even in axisymmetry. Reversing
+the poloidal coordinate reverses both the Jacobian and ``phips``.
+
+
 Omnigenity and quasi-isodynamicity
 ----------------------------------
 
@@ -848,7 +856,14 @@ Redl *et al.* (2021) analytic closure
 (:func:`~vmex.core.bootstrap.j_dot_B_redl`), a fit in the effective trapped
 fraction :math:`f_t` and the Sauter collisionalities, with the quasisymmetry
 isomorphism :math:`\iota\to\iota-\mathrm{nfp}\,\mathrm{helicity\_n}` applied as
-in simsopt. The trapped fraction itself uses the singularity-removing
+in simsopt. The kinetic prefactor uses the signed flux
+``psi_edge = signgs * phi(1) / (2*pi)``, where ``phi`` is the WOUT toroidal
+flux. Reversing the poloidal coordinate reverses both ``signgs`` and
+:math:`\iota`, leaving the axisymmetric bootstrap current invariant.
+The edge-flux conversion of radial profile derivatives assumes a uniform
+flux mesh (identity ``APHI``).
+
+The trapped fraction itself uses the singularity-removing
 substitution :math:`y=\sqrt{1-\lambda B_{\max}}` in
 
 .. math::

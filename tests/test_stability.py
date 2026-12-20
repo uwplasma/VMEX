@@ -124,6 +124,29 @@ def test_traceable_dmerc_matches_wout_and_has_state_jvp(shaped_tokamak_eq):
     np.testing.assert_allclose(pressure_grad, pressure_fd, rtol=1e-7)
 
 
+def test_vacuum_qa_current_and_mercier_match_vmec2000():
+    """Compare the resolved interior of a current-free, nonaxisymmetric input.
+
+    Run VMEC2000 on this input and read jdotb and DMerc at wout rows
+    [2:-1]. The reference includes the finite-grid parallel current, so
+    the test checks output parity without assuming continuum stability.
+    """
+    seed = VmecInput.from_file(DATA_DIR / "input.LandremanPaul2021_QA_lowres")
+    inp = dataclasses.replace(
+        seed.change_resolution(mpol=4, ntor=4, ntheta=14, nzeta=12),
+        ns_array=np.array([11]), ftol_array=np.array([1e-12]), niter_array=np.array([4000]),
+    )
+    eq = opt.solve_equilibrium(inp)
+    assert eq.result.converged
+    current = [0.528432, -0.769428, 0.818984, -0.485725, 1.121943, -0.318654, 1.232824, -0.615097]
+    mercier = [-2.62847816, -0.60891298, -0.31601746, -0.22988976,
+               -0.19258114, -0.16750611, -0.14642228, -0.12855655]
+    for values in (eq.wout.jdotb[2:-1], stab.jdotb_residual(eq.state, eq.runtime)):
+        np.testing.assert_allclose(values, current, rtol=0, atol=1e-4)
+    for values in (eq.wout.DMerc, stab.d_merc_state(eq.state, eq.runtime)):
+        np.testing.assert_allclose(values[2:-1], mercier, rtol=0, atol=1e-6)
+
+
 def test_traceable_jdotb_and_glasser_profiles(shaped_tokamak_eq):
     """J.B matches WOUT and D_R follows the published GGJ relation."""
     state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
@@ -257,6 +280,8 @@ def test_mercier_data_is_zero_on_a_radially_degenerate_grid():
         setup=SimpleNamespace(s_full=np.linspace(0.0, 1.0, 2)))
     profiles = stab._mercier_data_state(object(), runtime)
     assert len(profiles) == 12
+    terms = stab._mercier_data_state(object(), runtime, components=True)
+    assert len(terms) == 4 and all(np.array_equal(t, np.zeros(2)) for t in terms)
     assert all(np.asarray(p).shape == (2,) and not np.any(np.asarray(p))
                for p in profiles)
 
@@ -1246,12 +1271,16 @@ def test_selected_two_well_cluster_is_finite_in_reverse_mode():
     np.testing.assert_allclose(grads[2],v[:,-1]**2,atol=1e-10)
 
 
-@pytest.mark.full  # one ns = 21 stellarator solve, its adjoint and two re-solves
-def test_ballooning_gradient_through_the_equilibrium_matches_finite_differences():
+@pytest.mark.full  # ns = 21 stellarator solve, adjoint and four re-solves per case
+@pytest.mark.parametrize("lines", [
+    pytest.param({}, id="default"),
+    pytest.param(dict(radial_order="spline", surfaces=(0.375, 0.625, 0.875)), id="spline-midpoints"),
+])
+def test_ballooning_gradient_through_the_equilibrium_matches_finite_differences(lines):
     """d(sum of squared ballooning residuals)/d(RBC(0,1), pres_scale) through the solve.
 
-    Default lines (three surfaces, eight field lines, 321 points over five
-    turns) on a reduced finite-beta QA stellarator.  Several of its stable
+    Compare the defaults and splines midway between full-mesh nodes on a
+    reduced finite-beta QA stellarator. Several of its stable
     lines carry a near-degenerate top pair, which is where a NaN vector
     derivative used to stop the adjoint solve.
     """
@@ -1264,13 +1293,14 @@ def test_ballooning_gradient_through_the_equilibrium_matches_finite_differences(
     cfg = im.make_config(inp, ftol=1e-14, max_iterations=6000)
 
     def objective(p):
-        r = stab.ballooning_residual(im.solve_implicit(p, cfg), im.runtime_from_params(p, cfg))
+        r = stab.ballooning_residual(im.solve_implicit(p, cfg), im.runtime_from_params(p, cfg), **lines)
         return jnp.sum(r * r)
 
     p0 = im.params_from_input(inp)
     grad = jax.grad(objective)(p0)
     rbc = np.array(p0.rbc, dtype=float)
     index = (int(inp.ntor), 1)
+    assert abs(float(grad.rbc[index])) > 0 and abs(float(grad.pres_scale)) > 0
     step = 1e-4 * abs(rbc[index])
     shifted = []
     for sign in (1.0, -1.0):
@@ -1304,3 +1334,55 @@ def test_lambda_tables_close_the_m0_axis_row_like_the_wout(finite_beta_3d_eq):
     np.testing.assert_allclose(live[1:], from_wout[1:], rtol=0, atol=1e-12 * scale)
     np.testing.assert_allclose(live[0, m != 1], from_wout[0, m != 1], rtol=0, atol=1e-12 * scale)
     assert np.abs(from_wout[0, m == 0]).max() > 0.1 * scale  # the closure is exercised
+
+
+@pytest.mark.parametrize("fixture", ["finite_beta_3d_eq", "lasym_finite_beta_eq"])
+def test_ballooning_spline_uses_wout_half_mesh(request, fixture):
+    eq = request.getfixturevalue(fixture)
+    ctx = stab._ballooning_context(eq.state, eq.runtime)
+    ns = int(ctx["ns"])
+    for i in (1, ns // 2, ns - 1):
+        s = (i - 0.5) / (ns - 1)
+        tabs = stab._surface_tables(ctx, None, s=s, order="spline")
+        np.testing.assert_allclose(tabs["ltab"][0], eq.wout.lmns[i], atol=1e-12)
+        if ctx["lasym"]:
+            np.testing.assert_allclose(tabs["ltab_cos"][0], eq.wout.lmnc[i], atol=1e-12)
+
+
+def test_ballooning_spline_crosses_stencil_switches(finite_beta_3d_eq):
+    eq = finite_beta_3d_eq
+    ctx = stab._ballooning_context(eq.state, eq.runtime)
+    # Both the geometry and the staggered profile stencils change at these cuts.
+    cuts = (np.array([2.5, 3.0]) / (int(ctx["ns"]) - 1))[:, None]
+    surfaces = (cuts + [-1e-10, 1e-10]).ravel()
+    line = dict(alphas=[0.0], radial_order="spline", richardson=False, **FAST)
+    values = stab.ballooning_lambda(eq.state, eq.runtime, surfaces=surfaces, **line)
+    np.testing.assert_allclose(values[::2], values[1::2], rtol=1e-6, atol=1e-8)
+    _, _, lam = stab.ballooning_eigenfunction(eq.state, eq.runtime, surface=surfaces[0],
+                                              radial_order="spline", **FAST)
+    np.testing.assert_allclose(lam, values[0, 0, 0], atol=1e-10)
+
+    def objective(scale):
+        scaled = dataclasses.replace(eq.state, **{name: scale * getattr(eq.state, name)})
+        return stab.ballooning_lambda(scaled, eq.runtime, surfaces=[surfaces[0]], **line).sum()
+
+    h = 1e-5
+    for name in ("L_sin", "Z_sin"):
+        fd = (objective(1 + h) - objective(1 - h)) / (2 * h)
+        assert abs(fd) > 1e-8
+        np.testing.assert_allclose(jax.grad(objective)(1.0), fd, rtol=1e-4, atol=1e-8)
+
+
+def test_ballooning_spline_needs_four_half_mesh_samples():
+    with pytest.raises(ValueError, match="needs ns >= 5"):
+        stab._surface_coefficients({"ns": 4}, 0.5, jnp.zeros(1), jnp.zeros(1), 81, 3., "spline")
+
+
+def test_ballooning_geometry_spline_curvature_at_knots_and_ends():
+    # R = rho^4 has R_ss / 2 = 1, including between the axis and the first
+    # mesh point. Cubic interpolation in rho fails even at interior knots.
+    nodes = np.linspace(0., 1., 9)
+    ctx = dict(m=jnp.array([0.]), rmnc=jnp.asarray(nodes[:, None] ** 2))
+    for s in (0.001, 0.25 - 1e-6, 0.25, 0.25 + 1e-6, 0.999):
+        tab = stab._spline_geometry(ctx, [("rtab", "rmnc")], nodes, s)["rtab"]
+        np.testing.assert_allclose(tab[:, 0], [s**2, 2*s, 1.], atol=1e-10)

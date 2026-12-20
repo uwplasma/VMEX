@@ -55,11 +55,14 @@ modes sit next to the axis. On the QI NFP 2 case DESC itself moves by 25 %
 between `M = 9` and `10` (edge `iota` 0.470 and 0.431, against 0.464 in VMEX) and
 gives `2.15e-4` at `M = 12`, within 3 % of the force-balance value at `MPOL = 9`.
 
-A harmonic whose `m iota + n` changes sign inside the plasma is resonant: its
-force-balance Pfirsch-Schlueter amplitude goes as `1/(m iota + n)`, and an
-equilibrium with nested surfaces cannot carry that singularity (Newcomb 1959;
-it would need a current sheet on the rational surface). VMEX keeps the
-equilibrium's own `curl B` value for those harmonics and solves the others. On
+VMEX checks the range of `m iota + n` over the sampled shells for each
+harmonic. A sign change or contact with zero selects the equilibrium's
+`curl B` coefficient on every shell for that harmonic. The contact tolerance
+is four times machine epsilon times `abs(n)`, so it vanishes for `n = 0`.
+For other represented harmonics the force-balance reconstruction divides
+by `m iota + n`. A small nonzero denominator can still produce a large
+current. Check the sampled detuning and repeat with more radial points
+before interpreting a growth rate near a rational surface. On
 the QI NFP 2 case at `MPOL = 9` the `(m, n) = (6, -2)` harmonic is resonant on the
 `iota = 1/3` surface; solving it there gives a current spike forty to two hundred times the
 `curl B` value and a family-1 growth rate of `7e-7` instead of `2.2e-4`.
@@ -226,6 +229,37 @@ degree-4 radial polynomials; with the three-point radial difference of
 COBRAVMEC (`radial_order=2`) it is 66 % and 15 % low. Away from the axis the
 two agree, and at `ns = 51` the equilibrium itself carries about 4 % at
 `s = 0.7`.
+
+For scans in normalized flux, try `ballooning_lambda(..., radial_order="spline")`.
+The local polynomials switch stencils halfway between adjacent nodes. Their
+radial derivatives can jump there, even changing the sign of the eigenvalue.
+The spline option uses cubic splines in flux for the profiles and quintic
+splines in its square root for geometry. The drive uses second derivatives
+of position, so cubic geometry would leave kinks at the knots. The spline
+extends each harmonic across the axis with parity
+$(-1)^m$ and converts the live lambda coefficients to the same half mesh as
+the wout. The spline weights depend only on the mesh and requested surface,
+so gradients with respect to the equilibrium still pass through the tables.
+
+**Checking near-axis scans.** For a grid with `ns` radial nodes the first
+half-mesh sample is at `s = 0.5/(ns - 1)`. Below it, lambda and the half-mesh
+profiles rely on extrapolation or reflection. A smooth curve there can still
+have the wrong sign. The field gradient uses second derivatives of the
+geometry, so sensitivity can extend beyond the first sample.
+
+1. Record the number of radial intervals from the axis, `s * (ns - 1)`.
+   Treat the first few intervals with particular caution.
+2. Refine the equilibrium at **fixed physical flux fraction** `s`. Comparing
+   the same row number across grids instead compares different surfaces.
+3. Increase field-line length at fixed points per turn, then increase the
+   points per turn separately. If the changes are comparable to the distance
+   from zero, report the sign as unresolved. No fixed row count guarantees
+   convergence.
+
+The sampled flux is a static input.
+Pass the same option to `ballooning_residual` or `ballooning_growth_rate`
+when using these objectives in a radial scan. The default stays at
+degree four for comparison with existing calculations.
 
 ## Checks
 

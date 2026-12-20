@@ -203,9 +203,12 @@ converged fixed point, requires traceable
 ``(equilibrium_state, solver_context)`` objectives, and
 normally costs far less than one equilibrium solve per decision variable.
 ``implicit_jacobian_method="auto"`` uses a reverse adjoint for one residual row
-and the block-tridiagonal forward response for a residual vector. Advanced
-choices are ``"block_tridiagonal"``, ``"forward_gmres"``, and
-``"reverse_adjoint"``.
+and normally uses the block-tridiagonal forward response for a residual
+vector. If any row needs a reverse-only JAX rule (``jax.custom_vjp``),
+VMEX uses the reverse adjoint for the whole Jacobian. Leave the method
+on ``"auto"`` or choose ``"reverse_adjoint"`` for these objectives. Forcing
+``"block_tridiagonal"`` or ``"forward_gmres"`` requires every row to support
+forward differentiation.
 
 VMEX checks each Jacobian response against the linearized residual:
 

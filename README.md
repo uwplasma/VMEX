@@ -186,6 +186,9 @@ when its largest eigenvalue `λ = (γ a_N/v_A)²` is positive. VMEX discretizes 
 differences, takes the largest eigenvalue of the resulting tridiagonal matrix with a Richardson
 step in the grid spacing, and differentiates it with Hellmann–Feynman, `dλ = vᵀ dA v`, so
 `ballooning_residual` works as an implicit least-squares target.
+For radial scans, try `ballooning_lambda(..., radial_order="spline")` and
+[check radial and field-line convergence](docs/explanation/ideal-mhd-stability.md#infinite-n-ballooning).
+The default polynomial stencil can change the sign near a stencil switch.
 
 ![Ballooning eigenvalue map, comparison with COBRAVMEC and field-line convergence for the finite-beta QA seed](docs/_static/figures/readme_ballooning.webp)
 

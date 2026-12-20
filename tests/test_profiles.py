@@ -297,6 +297,8 @@ def test_pressure_scale_bloat_and_pedestal_hold():
     am = [1.0, -1.0]  # p(x) = 1 - x
     p = np.asarray(profiles.pressure("power_series", am, None, None, S, pres_scale=2.5))
     np.testing.assert_allclose(p, 2.5 * (1.0 - S), rtol=1e-14)
+    zero = profiles.pressure("power_series", am, None, None, S, bloat=0.0, spres_ped=0.5)
+    np.testing.assert_allclose(zero, 1.0 - np.minimum(S, 0.5), rtol=1e-14)
     # bloat clamps x = min(|s*bloat|, 1): s >= 0.5 evaluates at x = 1
     p = np.asarray(profiles.pressure("power_series", am, None, None, S, bloat=2.0))
     np.testing.assert_allclose(p, np.clip(1.0 - 2.0 * S, 0.0, None), atol=1e-14)
