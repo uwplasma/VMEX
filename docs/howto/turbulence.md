@@ -39,6 +39,13 @@ physical surface across meshes, specify `s`. At a knot, differentiation
 with respect to `s` uses the interval to the right, except at the last
 interior row where it uses the interval to the left.
 
+When comparing diagnostics on a nonuniform flux grid, match the physical
+surface before comparing values. For example, the state residuals of
+`QuasisymmetryRatioResidual` interpolate on the radial mesh. In the example
+above, use mesh coordinate 0.5 for those residuals and flux 0.375 for the
+tube. Matching the surface alone does not convert radial derivatives
+between coordinates.
+
 ## Flags and defaults
 
 | Flag | Default | Meaning |

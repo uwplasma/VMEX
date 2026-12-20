@@ -545,6 +545,13 @@ def test_stretched_flux_tube_matches_uniform_radius():
         error = np.linalg.norm(live[name] - uniform[name])
         assert error < 0.01 * np.linalg.norm(uniform[name]), name
 
+    # The small pressure contribution can be wrong even when total drift agrees.
+    reference = uniform["cvdrift"] - uniform["gbdrift"]
+    for tube in (live, indexed, saved):
+        pressure_drift = tube["cvdrift"] - tube["gbdrift"]
+        assert np.linalg.norm(pressure_drift - reference) < 0.01 * np.linalg.norm(reference)
+        np.testing.assert_allclose(tube["vmex"]["dp_drho"], uniform["vmex"]["dp_drho"], rtol=0.01)
+
     def sample(flux):
         tube = turb.gk_fieldline_geometry(eq.state, eq.runtime, s=flux, **opts)
         return jnp.stack((tube["vmex"]["s"], tube["q"], tube["gds2"][3]))
