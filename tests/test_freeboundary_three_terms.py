@@ -221,7 +221,7 @@ def test_small_vacuum_stage_timing():
     assert counts["data"] == 1 + timed.nfev + timed.njev
     assert counts["probes"] == 2 * b.size * counts["fresh_S"] > 0
     assert counts["equilibria"] >= counts["probes"]
-    for stage in ("data", "data_jacobian", "rows", "jacobians", "fresh_S", "pullback", "probes"):
+    for stage in ("equilibria", "data", "data_jacobian", "rows", "jacobians", "fresh_S", "pullback", "probes"):
         assert 0 < timed.stage_seconds[stage] <= timed.stage_seconds["total"]
 
 

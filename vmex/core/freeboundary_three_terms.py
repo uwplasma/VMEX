@@ -138,8 +138,10 @@ class ThreeTermsResult:
     ``nfev`` and ``njev`` describe the fits.  With timing or verbose output,
     ``stage_counts`` and ``stage_seconds`` cover the root only.  Equilibria
     count host solves for this configuration, including probes and excluding cache hits.
-    The initial cost is separate from ``nfev``.  Timings include the total
-    wall time, so do not add it to the individual stages.
+    The initial cost is separate from ``nfev``.  The ``fresh_S`` timer covers
+    the curvature product alone.  The pullback and probes are timed separately.
+    Both ``total`` and ``equilibria`` overlap the stage times.  The latter
+    measures host solver time within stages that also evaluate virtual casing.
     """
 
     residuals: vc.InterfaceReport
@@ -389,11 +391,13 @@ class InterfaceFit:
         run._counts = dict(kept_S=0, residuals=0)
         run._seconds = {}
         cfg = self.problem.metadata["config"]
-        before = _SOLVE_STATS.get(cfg, {}).get("solves", 0)
+        before = _SOLVE_STATS.get(cfg, {}).copy()
         start = perf_counter()
         fit = run._root(b, x, verbose)
         run._seconds["total"] = perf_counter() - start
-        run._counts["equilibria"] = _SOLVE_STATS.get(cfg, {}).get("solves", 0) - before
+        after = _SOLVE_STATS.get(cfg, {})
+        run._counts["equilibria"] = after.get("solves", 0) - before.get("solves", 0)
+        run._seconds["equilibria"] = after.get("solve_seconds", 0.0) - before.get("solve_seconds", 0.0)
         fit.stage_counts, fit.stage_seconds = run._counts, run._seconds
         if verbose:
             print("[three_terms] counts", fit.stage_counts)
