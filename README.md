@@ -241,7 +241,7 @@ python examples/optimization/QI_optimization_bootstrap_er.py
 | min \|ι\| (floor 0.5) | 0.56 | 0.59 |
 | β (target 1.5 %) | 1.50 % | 1.50 % |
 
-The consistency error is taken on four kinetic surfaces, between which the profile is a monotone cubic through the DKX values; the script asserts it stays below 5 % ([figure script](docs/_static/figures/sources/make_qi_bootstrap_er_figure.py)).
+[Figure script](docs/_static/figures/sources/make_qi_bootstrap_er_figure.py)
 
 ### Piecewise omnigenity
 
