@@ -545,3 +545,66 @@ def test_gk_geometry_matches_simsopt_vmec_fieldlines(deck, overrides, ns, tmp_pa
     ref_p = pair("cvdrift")[1] - pair("gbdrift")[1]
     drift_scale = float(np.max(np.abs(pair("gbdrift")[1])))
     assert float(np.max(np.abs(got_p - ref_p))) < 1.0e-3 * drift_scale
+
+
+def test_stretched_flux_tube_matches_uniform_radius():
+    """x=1/4 maps to s=5/32 with ds/dx=3/4 and nonzero curvature."""
+    inp = VmecInput.from_file(DATA_DIR / "input.shaped_tokamak_pressure")
+
+    def solve(aphi):
+        eq = opt.solve_equilibrium(dataclasses.replace(
+            inp, aphi=np.array(aphi), ns_array=np.array([65]),
+            ftol_array=np.array([1e-12]), niter_array=np.array([3000])))
+        assert eq.result.converged
+        return eq
+
+    ref = solve([1.0])
+    eq = solve([0.5, 0.5])
+    opts = dict(ntheta=16, equal_arc=False)
+    s = 5 / 32
+    uniform = turb.gk_fieldline_geometry(ref.state, ref.runtime, s_index=10, **opts)
+    indexed = turb.gk_fieldline_geometry(eq.state, eq.runtime, s_index=16, **opts)
+    live = turb.gk_fieldline_geometry(eq.state, eq.runtime, s=s, **opts)
+    saved = turb.gk_fieldline_geometry_from_wout(eq.wout, s=s, **opts)
+    assert int(live["vmex"]["surface_index"]) == 16
+    assert float(indexed["vmex"]["s"]) == pytest.approx(s)
+    for name in ("bmag", "s_hat", "grho", "gds2", "gds21", "gds22",
+                 "gbdrift", "gbdrift0", "cvdrift"):
+        np.testing.assert_allclose(live[name], indexed[name], rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(live[name], saved[name], rtol=1e-10, atol=1e-11)
+        error = np.linalg.norm(live[name] - uniform[name])
+        assert error < 0.01 * np.linalg.norm(uniform[name]), name
+
+    # The small pressure contribution can be wrong even when total drift agrees.
+    reference = uniform["cvdrift"] - uniform["gbdrift"]
+    for tube in (live, indexed, saved):
+        pressure_drift = tube["cvdrift"] - tube["gbdrift"]
+        assert np.linalg.norm(pressure_drift - reference) < 0.01 * np.linalg.norm(reference)
+        np.testing.assert_allclose(tube["vmex"]["dp_drho"], uniform["vmex"]["dp_drho"], rtol=0.01)
+
+    def sample(flux):
+        tube = turb.gk_fieldline_geometry(eq.state, eq.runtime, s=flux, **opts)
+        return jnp.stack((tube["vmex"]["s"], tube["q"], tube["gds2"][3]))
+
+    # The linear interpolant has a right derivative at a knot and a left
+    # derivative at the last interior row.
+    for x, step in ((0.25, 1e-6), (63 / 64, -1e-6)):
+        knot = (x + x**2) / 2
+        tangent = jax.jacfwd(sample)(knot)
+        fd = (sample(knot + step) - sample(knot)) / step
+        np.testing.assert_allclose(tangent, fd, rtol=5e-5, atol=1e-8)
+
+    def drift(alpha, state, rt):
+        return turb.gk_fieldline_geometry(state, rt, s=0.16, alpha=alpha, **opts)["gbdrift"][2]
+
+    h = 1e-5
+    args = (eq.state, eq.runtime)
+    fd = (drift(0.2 + h, *args) - drift(0.2 - h, *args)) / (2 * h)
+    np.testing.assert_allclose(jax.jit(jax.grad(drift))(0.2, *args), fd, rtol=1e-6, atol=1e-9)
+
+    with pytest.raises(ValueError, match="increasing normalized flux"):
+        turb.gk_fieldline_geometry_from_wout(
+            dataclasses.replace(eq.wout, phi=np.ones_like(eq.wout.phi)), s=s)
+    with pytest.raises(ValueError, match="positive normalized flux slope"):
+        turb.gk_fieldline_geometry_from_wout(
+            dataclasses.replace(eq.wout, phipf=np.zeros_like(eq.wout.phipf)), s_index=16)

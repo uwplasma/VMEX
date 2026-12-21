@@ -179,58 +179,64 @@ def _make_gk_point_fn(m: Array, xn: Array, tabs: dict, iota: Array,
     return point
 
 
-def _resolve_surface(s_index, s, ns: int) -> tuple[int, float]:
-    """Full-mesh surface ``j`` and weight ``w`` of the tube at ``s_j + w hs``.
-
-    ``s_index`` is a grid surface (``w = 0``).  A normalized toroidal flux
-    ``s`` is bracketed by surfaces ``j`` and ``j + 1``, both inside
-    ``[2, ns - 2]``, so the tube stays at one physical radius when ``ns``
-    changes.
-    """
+def _resolve_surface(s_index, s, flux):
+    """Bracket a physical flux on the interior rows of a possibly stretched mesh."""
+    ns = len(flux)
     if s is None:
         if s_index is None:
             s_index = min(max(int(round(0.6 * (ns - 1))), 2), ns - 2)
-        return _validate_surface_index(s_index, ns), 0.0
+        return _validate_surface_index(s_index, ns), None
     if s_index is not None:
         raise ValueError("pass s or s_index, not both")
-    position = float(s) * (ns - 1)
-    j = int(np.floor(position))
-    w = position - j
-    if w < 1.0e-9 or w > 1.0 - 1.0e-9:     # on a grid surface
-        j, w = int(round(position)), 0.0
-    if not (2 <= j and j + (w > 0.0) <= ns - 2):
-        raise ValueError(
-            f"s = {float(s)} lies outside the interior surfaces "
-            f"[{2 / (ns - 1):.4g}, {(ns - 2) / (ns - 1):.4g}] of this ns = {ns} grid")
-    return j, w
+    target = jnp.asarray(s, dtype=flux.dtype)
+    tol = 8 * jnp.finfo(flux.dtype).eps
+    valid = (target >= flux[2] - tol) & (target <= flux[-2] + tol)
+    if not isinstance(valid, jax.core.Tracer) and not bool(valid):
+        raise ValueError(f"s = {s} lies outside the interior surfaces of this ns = {ns} grid")
+    j = jnp.clip(jnp.searchsorted(flux, target + tol, side="right") - 1, 2, ns - 2)
+    # Take the right derivative at a knot, or the left at the last interior
+    # row. With only one interior row the interpolant is constant.
+    k = jnp.where(j == ns - 2, jnp.maximum(j - 1, 2), j + 1)
+    delta = target - flux[j]
+    # Snap roundoff to the indexed value without erasing its flux tangent.
+    delta -= jax.lax.stop_gradient(jnp.where(jnp.abs(delta) <= tol, delta, 0.))
+    weight = delta / jnp.where(k == j, 1., flux[k] - flux[j])
+    return j, (k, jnp.where(valid, weight, jnp.nan))
 
 
-def _surface(ctx: dict, j: int, w: float) -> dict:
-    """Radial tables and profiles at ``s_j + w hs``.
-
-    Each full-mesh surface quantity (the radial parabola tables and the
-    ``iota``, ``d iota/ds``, ``dp/ds`` and ``phi'`` of that surface) is
-    interpolated linearly between the two bracketing surfaces.  Evaluating
-    one surface's parabola off-centre instead amplifies VMEC's odd-even
-    radial noise through its second-difference term: on a shaped tokamak
-    it moved ``gbdrift`` by 20 % at a fixed ``s``.
-    """
+def _surface(ctx: dict, j, bracket) -> dict:
+    """Convert each local Taylor expansion to normalized flux before interpolation."""
     hs, iotas, pres = ctx["hs"], ctx["iotas"], ctx["pres"]
+    slope = ctx["phipf"] / ctx["psi_edge"]
 
-    def at(k: int) -> dict:
+    def at(k):
+        # For mesh coordinate x and flux s(x), f_ss = (f_xx - f_s s_xx) / s_x².
+        # Row two of each table stores half the second derivative.
+        d = slope[k]
+        if not isinstance(d, jax.core.Tracer) and not float(d) > 0.:
+            raise ValueError("Field-line geometry requires positive normalized flux slope")
+        d = jnp.where(d > 0., d, jnp.nan)
+        curvature = (slope[k + 1] - slope[k - 1]) / (2 * hs)
+
+        def transform(tab):
+            first = tab[1] / d
+            return jnp.stack([tab[0], first, (tab[2] - 0.5 * first * curvature) / d**2])
+
         return {
-            "tabs": _surface_tables(ctx, k),
+            "tabs": jax.tree.map(transform, _surface_tables(ctx, k)),
             "iota": 0.5 * (iotas[k] + iotas[k + 1]),
-            "diota": (iotas[k + 1] - iotas[k]) / hs,
-            "dpres": (pres[k + 1] - pres[k]) / hs,   # internal units: mu0 dp/ds
-            "phipf": ctx["phipf"][k],
-            "s": ctx["s"][k],
+            "diota": (iotas[k + 1] - iotas[k]) / (hs * d),
+            "dpres": (pres[k + 1] - pres[k]) / (hs * d),
+            "phipf": ctx["psi_edge"],
+            "s": ctx["flux"][k],
         }
 
     surface = at(j)
-    if w == 0.0:
+    if bracket is None:
         return surface
-    return jax.tree.map(lambda a, b: (1.0 - w) * a + w * b, surface, at(j + 1))
+    k, w = bracket
+    other = at(k)
+    return jax.tree.map(lambda a, b: (1.0 - w) * a + w * b, surface, other)
 
 
 def _line_arrays(ctx: dict, surface: dict, alpha: float, zeta0: float, x: Array):
@@ -301,8 +307,8 @@ def _gk_fieldline_geometry_from_context(
     Parameters
     ----------
     s_index:
-        Full-mesh surface index in ``[2, ns - 2]``; default ~60 % of the
-        radius (a typical core gradient region).
+        Full-mesh surface index in ``[2, ns - 2]``; default near 60 % of the
+        mesh interval, independent of the flux remap.
     s:
         Normalized toroidal flux of the tube, instead of ``s_index``: the
         surface data are interpolated linearly between the two bracketing
@@ -328,11 +334,15 @@ def _gk_fieldline_geometry_from_context(
     """
     if int(ntheta) < 8:
         raise ValueError("ntheta must be >= 8")
-    j, w = _resolve_surface(s_index, s, ctx["ns"])
+    flux = ctx["flux"]
+    increasing = jnp.all(jnp.diff(flux) > 0.)
+    if not isinstance(increasing, jax.core.Tracer) and not bool(increasing):
+        raise ValueError("Field-line geometry requires increasing normalized flux")
+    j, bracket = _resolve_surface(s_index, s, flux)
     dtype = ctx["s"].dtype
 
-    surface = _surface(ctx, j, w)
-    s_j = surface["s"]
+    surface = _surface(ctx, j, bracket)
+    s_j = jnp.where(increasing, surface["s"], jnp.nan)
     sqrt_s = jnp.sqrt(s_j)
     iota, diota, dpres = surface["iota"], surface["diota"], surface["dpres"]
     shat = -2.0 * s_j * diota / iota                # (r/q) dq/dr, r = L_ref sqrt(s)
@@ -397,7 +407,7 @@ def _gk_fieldline_geometry_from_context(
         "epsilon": b_modulation_depth(bmag),
         "R0": R_major,
         "B0": B_ref,
-        "alpha": float(alpha),
+        "alpha": alpha_c,
         "nfp": int(nfp),
         "vmex": {
             "surface_index": j,
@@ -439,8 +449,11 @@ def gk_fieldline_geometry(
     existing VMEC-compatible WOUT without reconstructing or solving an
     equilibrium.
     """
+    ctx = _ballooning_context(state, rt)
+    phi = jnp.cumsum(jnp.asarray(rt.setup.phips).at[0].set(0.))
+    ctx["flux"] = phi / phi[-1]
     return _gk_fieldline_geometry_from_context(
-        _ballooning_context(state, rt),
+        ctx,
         nfp=int(rt.resolution.nfp),
         s_index=s_index,
         s=s,
@@ -494,6 +507,7 @@ def _wout_ballooning_context(wout: Any) -> dict:
         raise ValueError(f"WOUT edge toroidal flux must be finite and nonzero, got {psi_edge}")
     return {
         "s": jnp.asarray(s),
+        "flux": jnp.asarray(wout.phi) / wout.phi[-1],
         "hs": jnp.asarray(hs),
         "ns": ns,
         "m": jnp.asarray(m, dtype=float),
@@ -531,8 +545,11 @@ def gk_fieldline_geometry_from_wout(
 
     ``wout`` may be a :class:`~vmex.core.wout.WoutData` or a filesystem path
     accepted by :func:`vmex.read_wout`.  The returned mapping has the same
-    keys, normalization, field-line policy, and spectral evaluation as
-    :func:`gk_fieldline_geometry`.  This read-only route does not reconstruct
+    keys, field-line policy, and spectral evaluation as
+    :func:`gk_fieldline_geometry`. This route uses the saved ``phi[-1]``
+    for both edge flux and reference field. For cubic and higher APHI
+    profiles, quadrature can shift both scales relative to the live state.
+    This read-only route does not reconstruct
     a solver state and does not re-converge the equilibrium.
     """
     from pathlib import Path

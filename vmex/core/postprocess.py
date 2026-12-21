@@ -522,13 +522,141 @@ def toroidal_flux_profile(*, phips, signgs):
     """``phi`` [Wb] on the full mesh (``fileout.f``).
 
     ``phi(js) = signgs*twopi*hs*sum(phips(2:js))`` with ``phi(axis) = 0``:
-    the midpoint sum of the half-mesh internal ``phips``, so ``phi[-1]`` is
-    ``PHIEDGE`` for any APHI.
+    the midpoint sum of the half-mesh internal ``phips``. For cubic and
+    higher APHI polynomials this can differ from the input edge flux.
+    The profile normalization uses a separate 100-interval trapezoid rule.
     """
     phips = np.asarray(phips, dtype=float)
     out = np.zeros_like(phips)
     out[1:] = (2.0 * np.pi * float(signgs) / (phips.shape[0] - 1)) * np.cumsum(phips[1:])
     return out
+
+
+def flux_midpoints(full, slope, *, xp=np, eps=None, rates=None, cummax=np.maximum.accumulate):
+    """Limit Hermite slopes per interval and return midpoints and a consistency flag."""
+    n = full.size - 1
+    if eps is None:
+        eps = xp.finfo(full.dtype).eps
+    # Expanded edge powers lose digits by cancellation. Only correct tiny
+    # negative rates near unit flux, checking the raw data before clamping.
+    tol = max(1.e-9, 8 * eps)
+    edge = xp.abs(full - 1) <= tol
+    if rates is None:
+        rates = n * xp.diff(full)
+    valid = (xp.all((rates >= 0) | (edge[:-1] & edge[1:] & (rates >= -tol)))
+             & xp.all((slope >= 0) | (edge & (slope >= -tol))))
+    full = xp.minimum(cummax(full), 1.)
+    slope = xp.where(slope < 0, 0., slope)
+    secant = n * xp.diff(full)
+    total = slope[1:] + slope[:-1]
+    # For a smooth derivative the cell-average error of the trapezoid rule
+    # scales with its second difference. Compare locally before summing so
+    # opposite errors cannot cancel. This cannot certify unresolved profiles.
+    curvature = xp.sum(xp.abs(xp.diff(slope, n=2)))
+    error = xp.sum(xp.abs(total / 2 - secant))
+    valid = (valid & xp.all(xp.isfinite(slope))
+             & (error <= curvature / 2 + n * max(1e-10, min(8 * n * eps, 0.01))))
+    # Ordered cubic Bezier controls suffice for monotonicity. Scale both
+    # endpoint slopes together if their controls cross inside this cell.
+    limited = (total > 0) & (total > 3 * secant)
+    scale = xp.where(limited, 3 * secant / xp.where(limited, total, 1.), 1.)
+    half = full[:-1] + (secant / 2 - scale * (slope[1:] - slope[:-1]) / 8) / n
+    # Edge-packed cells can collapse to one representable flux value.
+    bracketed = xp.all((full[:-1] <= half) & (half <= full[1:]))
+    return full, half, valid & bracketed
+
+
+def nearest_flux_rows(half, requested, *, xp=np, boozer_grid=False):
+    """Choose the lower row at ties and the last row at unit flux.
+
+    On native uniform Boozer grids preserve NumPy argmin on the stored
+    coordinates. Rounding can put the upper row closer by one ulp.
+    """
+    tol = 8 * half.size * xp.finfo(half.dtype).eps
+    mesh = (xp.arange(half.size, dtype=half.dtype) + 0.5) / half.size
+    uniform = xp.all(xp.abs(half - mesh) <= tol)
+    if boozer_grid and uniform:
+        return np.asarray([np.argmin(np.abs(half - v)) for v in requested], dtype=int)
+    half = xp.where(uniform, mesh, half)
+    right = xp.searchsorted(half, requested).clip(0, half.size - 1)
+    left = xp.maximum(right - 1, 0)
+    width = half[right] - half[left]
+    # Bound accumulated rounding without swallowing distinct packed nodes.
+    tol = xp.minimum(tol, width / 4)
+    rows = xp.where(2 * (requested - half[left]) <= width + tol, left, right)
+    return xp.where(requested == 1, half.size - 1, rows)
+
+
+def normalized_flux_nodes(phi, phipf):
+    """Full and half normalized toroidal flux nodes in WOUT conventions.
+
+    Half nodes exclude the dummy axis slot. Evaluate the cubic Hermite
+    interpolant with monotone cell controls using phipf = d(phi)/dx on the full grid.
+    On coarse meshes, unresolved curvature can mask a derivative scale error
+    (for example, a factor of two on a five-node power-law grid).
+    Within 1e-9 of unit flux, negative normalized rates no larger than
+    1e-9 in magnitude are clamped (eight storage epsilons if larger).
+    """
+    if phi is None or phipf is None:
+        raise ValueError("WOUT flux profile missing: " + ("phi" if phi is None else "phipf"))
+    if np.ma.is_masked(phi) or np.ma.is_masked(phipf):
+        raise ValueError("Missing entries in flux profiles")
+    # Account for storage precision before evaluating the interpolant in float64.
+    eps = max(np.finfo(np.result_type(np.asarray(a).dtype, np.float32)).eps
+              for a in (phi, phipf))
+    phi = np.asarray(phi, dtype=float)
+    slope = np.asarray(phipf, dtype=float)
+    if phi.ndim != 1 or phi.size < 2 or phi.shape != slope.shape:
+        raise ValueError("Expected matching full-mesh flux and phipf profiles")
+    if not (np.isfinite(phi).all() and np.isfinite(slope).all() and phi[0] == 0 and phi[-1] != 0):
+        raise ValueError("Expected finite flux profiles, zero axis flux and nonzero edge flux")
+    full = phi / phi[-1]
+    slope = slope / phi[-1]
+    full, half, valid = flux_midpoints(full, slope, eps=eps)
+    if not valid:
+        raise ValueError("Expected increasing normalized flux and consistent WOUT phipf")
+    if eps > np.finfo(float).eps and np.all(np.abs(slope - 1) <= 4 * eps):
+        mesh = np.linspace(0., 1., full.size)
+        if np.all(np.abs(full - mesh) <= 4 * eps):
+            return mesh, (mesh[:-1] + mesh[1:]) / 2
+    return full, half
+
+
+def set_boozer_flux_nodes(bx, phi, phipf):
+    """Use physical half-mesh flux for selection and the output s_b labels."""
+    _, half = normalized_flux_nodes(phi, phipf)
+    if half.size != bx.ns_in:
+        raise ValueError("Flux grid does not match Boozer input")
+    # Keep the native tie-breaking at exact midpoints of a uniform grid.
+    if not np.allclose(half, bx.s_in, rtol=0, atol=8 * half.size * np.finfo(float).eps):
+        bx.s_in = half
+
+
+def convert_radial_label(values, *, source, target, phi, phipf):
+    """Convert WOUT mesh x, normalized toroidal flux s and rho = sqrt(s).
+
+    Interpolate linearly between alternating full and half nodes in (x, s).
+    This discrete map is for surface locations, not profile derivatives.
+    """
+    if source not in ("x", "s", "rho") or target not in ("x", "s", "rho"):
+        raise ValueError("Radial labels must be x, s or rho")
+    values = np.asarray(values, dtype=float)
+    if not np.all((0 <= values) & (values <= 1)):
+        raise ValueError("Radial coordinates must lie in [0, 1]")
+    if source == target:
+        return values
+    flux = values**2 if source == "rho" else values
+    if "x" in (source, target):
+        full, half = normalized_flux_nodes(phi, phipf)
+        nodes = np.empty(full.size + half.size)
+        nodes[::2], nodes[1::2] = full, half
+        x = np.linspace(0., 1., nodes.size)
+        if np.allclose(nodes, x, rtol=0, atol=8 * half.size * np.finfo(float).eps):
+            return np.sqrt(flux) if target == "rho" else flux
+        if target == "x":
+            return np.interp(flux, nodes, x)
+        flux = np.interp(values, x, nodes)
+    return np.sqrt(flux) if target == "rho" else flux
 
 
 def _lambda_half_mesh_weights(s):

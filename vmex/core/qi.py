@@ -11,6 +11,7 @@ import jax.numpy as jnp
 
 from .bounce import bounce_action_from_boozer
 from .omnigenity import _ResidualTerm, boozer_spectrum_state
+from .postprocess import nearest_flux_rows, set_boozer_flux_nodes
 from .statephysics import _as_1d
 
 Array = Any
@@ -343,9 +344,10 @@ def boozer_modes_from_wout(
         wout = wout.wout
     bx = Booz_xform(verbose=0, mboz=int(mboz), nboz=int(nboz))
     bx.read_wout_data(wout)
+    set_boozer_flux_nodes(bx, getattr(wout, "phi", None), getattr(wout, "phipf", None))
     s_in = np.asarray(bx.s_in, dtype=float)
     values = np.atleast_1d(np.asarray(list(np.ravel(surfaces)), dtype=float))
-    indices = sorted({int(np.argmin(np.abs(s_in - v))) for v in values})
+    indices = np.unique(nearest_flux_rows(s_in, values, boozer_grid=True)).tolist()
     bx.compute_surfs = indices
     bx.run()
     bmnc_b = np.asarray(bx.bmnc_b, dtype=float)
