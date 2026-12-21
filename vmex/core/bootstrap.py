@@ -45,7 +45,7 @@ Buller & Drevlak, Phys. Plasmas 29, 082501 (2022).
 
 Units follow simsopt/the spec: ``ne`` [1/m^3], ``Te/Ti`` [eV], ``G/I/R``
 [T*m], ``psi_edge`` [Wb/rad], output ``<J.B>`` [A*T/m^2].  The shared
-half-mesh helpers (``_field_chain``/``_iotas_half``/``_half_grid``/
+half-mesh helpers (``_field_chain``/``_iotas_half``/
 ``_interp_half_grid``) live in :mod:`vmex.core.statephysics`; ``optimize``
 re-exports them for backward compatibility.
 """
@@ -71,7 +71,6 @@ from .statephysics import (
     _as_1d,
     _field_chain,
     _full_surface_values,
-    _half_grid,
     _half_mesh_profiles,
     _interp_half_grid,
     _mode_matrix,
@@ -267,6 +266,20 @@ def _redl_geometry(surfaces, iota, G, I, modB, sqrtg, psi_edge, nfp, n_lambda) -
         Bmin=Bmin, Bmax=Bmax, psi_edge=psi_edge, nfp=nfp)
 
 
+def _wout_flux_grid(wout):
+    """Normalized toroidal flux on full and half meshes, excluding the dummy half slot."""
+    phi = np.asarray(wout.phi, dtype=float)
+    if not np.isfinite(phi[-1]) or phi[-1] == 0:
+        raise ValueError("Bootstrap geometry requires nonzero finite edge flux")
+    full = phi / phi[-1]
+    # Cubic Hermite interpolation at mesh midpoints. phipf is d(phi)/d(mesh label).
+    slope = np.asarray(wout.phipf, dtype=float) / phi[-1]
+    half = (full[1:] + full[:-1]) / 2 - np.diff(slope) / (8 * (phi.size - 1))
+    if not np.all((full[:-1] < half) & (half < full[1:])):
+        raise ValueError("Bootstrap geometry requires increasing normalized toroidal flux")
+    return full, half
+
+
 def redl_geometry_from_wout(
     wout,
     surfaces,
@@ -296,7 +309,7 @@ def redl_geometry_from_wout(
     nfp = int(wout.nfp)
     iotas = _as_1d(np.asarray(wout.iotas, dtype=float))
     ns = int(iotas.shape[0])
-    s_half = _half_grid(ns, iotas.dtype)
+    s_half = jnp.asarray(_wout_flux_grid(wout)[1])
 
     def half(values):
         return _interp_half_grid(values[1:], surfaces, s_half)
@@ -374,12 +387,14 @@ def _trapped_fraction_from_fields(
     lasym: bool,
     n_lambda: int,
     serial_surfaces: bool = False,
+    s_half=None,
 ):
     """Evaluate trapped-fraction quantities from an existing field pass."""
     modB = _half_mesh_modb(total_pressure, pressure, lasym=lasym)
     sqrtg = jnp.abs(_full_surface_values(sqrt_g, lasym=lasym))
     s_full = jnp.asarray(s_full)
-    s_half = 0.5 * (s_full[:-1] + s_full[1:])
+    if s_half is None:
+        s_half = 0.5 * (s_full[:-1] + s_full[1:])
 
     def interpolate(values):
         result = _interp_half_grid(values, surfaces, s_half)
@@ -433,7 +448,6 @@ def _half_mesh_fields(state: SpectralState, rt: SolverRuntime) -> _HalfMeshField
     :func:`~vmex.core.fields.surface_currents` (``bvco``/``buco``).
     """
     setup = rt.setup
-    s = jnp.asarray(setup.s_full)
     nfp = int(rt.resolution.nfp)
     _, jacobian, _, fields, _ = _field_chain(state, rt)
 
@@ -446,7 +460,7 @@ def _half_mesh_fields(state: SpectralState, rt: SolverRuntime) -> _HalfMeshField
     p_int = jnp.asarray(fields.pressure)[1:]           # mu0*Pa, half mesh
 
     return _HalfMeshFields(
-        s_half=0.5 * (s[:-1] + s[1:]), bmag=bmag, w=w, iota=iota_h, G=G_h,
+        s_half=jnp.asarray(setup.psi_half)[1:] / setup.psi_edge, bmag=bmag, w=w, iota=iota_h, G=G_h,
         I=I_h, p_int=p_int, phi_edge=phi_edge, signgs=float(setup.signgs),
         nfp=nfp)
 
@@ -499,8 +513,11 @@ def trapped_fraction_from_state(
     poloidal ``m=0`` limit; the boundary uses linear half-mesh extrapolation.
     LASYM uses the full poloidal grid; symmetric runs restore it by parity.
     """
+    s_half = None
     if surfaces is None:
         surfaces = jnp.asarray(rt.setup.s_full)
+    else:
+        s_half = jnp.asarray(rt.setup.psi_half)[1:] / rt.setup.psi_edge
     surfaces = _as_1d(surfaces)
     _, jacobian, _, fields, _ = _field_chain(state, rt)
     return _trapped_fraction_from_fields(
@@ -508,6 +525,7 @@ def trapped_fraction_from_state(
         pressure=fields.pressure,
         sqrt_g=jacobian.sqrt_g,
         s_full=rt.setup.s_full,
+        s_half=s_half,
         surfaces=surfaces,
         lasym=bool(rt.setup.lasym),
         n_lambda=n_lambda,
@@ -716,27 +734,12 @@ class BootstrapFiniteNuResidual(_ResidualTerm):
 # ===========================================================================
 
 
-def _dds_half(f: Array, hs) -> Array:
-    """d/ds of half-mesh radial samples on the half mesh itself.
-
-    Central differences in the interior, one-sided two-point stencils at the
-    ends (the spec's "half -> full central differences, ends extrapolated"
-    evaluated back on the half mesh, identical values, no regridding).
-    Works on 1D per-surface arrays (leading radial axis).
-    """
-    f = jnp.asarray(f)
-    d0 = (f[1] - f[0]) / hs
-    dn = (f[-1] - f[-2]) / hs
-    return jnp.concatenate([d0[None], (f[2:] - f[:-2]) / (2.0 * hs), dn[None]])
-
-
 def _jv_from_half(hm: _HalfMeshFields, surfaces) -> Array:
     """``<J.B>_vmec`` at ``surfaces`` from half-mesh fields (see :func:`vmec_j_dot_B`)."""
     Vp = jnp.mean(hm.w, axis=(1, 2))
     fsa_B2 = jnp.mean(hm.bmag * hm.bmag * hm.w, axis=(1, 2)) / Vp
-    hs = hm.s_half[1] - hm.s_half[0]
-    jv_half = hm.signgs * (fsa_B2 * _dds_half(hm.I, hs)
-                           + hm.I * _dds_half(hm.p_int, hs)) / (MU0 * hm.phi_edge)
+    jv_half = hm.signgs * (fsa_B2 * jnp.gradient(hm.I, hm.s_half)
+                           + hm.I * jnp.gradient(hm.p_int, hm.s_half)) / (MU0 * hm.phi_edge)
     return _interp_half_grid(jv_half, surfaces, hm.s_half)
 
 
@@ -851,7 +854,7 @@ class RedlBootstrapMismatch:
         geom = redl_geometry_from_wout(wout, surfaces, ntheta=self.ntheta,
                                        nphi=self.nphi, n_lambda=self.n_lambda)
         jr, _ = j_dot_B_redl(self.profiles, geom, self.helicity_n)
-        s_full = jnp.linspace(0.0, 1.0, int(wout.ns))
+        s_full = jnp.asarray(_wout_flux_grid(wout)[0])
         jv = jnp.interp(surfaces, s_full,
                         _as_1d(np.asarray(wout.jdotb, dtype=float)))
         return surfaces, jv, jr
@@ -1033,7 +1036,7 @@ def self_consistent_bootstrap(
             raise ValueError("self_consistent_bootstrap requires ns >= 5")
         s_full = np.linspace(0.0, 1.0, ns)
         ds = s_full[1] - s_full[0]
-        s_half = s_full[1:] - 0.5 * ds
+        s_half = _wout_flux_grid(w)[1]
 
         geom = redl_geometry_from_wout(w, s_eval)
         jr, _ = j_dot_B_redl(profiles, geom, helicity_n)
@@ -1044,10 +1047,8 @@ def self_consistent_bootstrap(
         fsa_B2_full = np.interp(s_full, s_eval, np.asarray(geom.fsa_B2))
 
         pres = np.asarray(w.pres, dtype=float)[1:]                # Pa, half mesh
-        dp_half = np.empty_like(pres)
-        dp_half[1:-1] = (pres[2:] - pres[:-2]) / (2 * ds)
-        dp_half[0] = (pres[1] - pres[0]) / ds
-        dp_half[-1] = (pres[-1] - pres[-2]) / ds
+        # The Picard matrix and AC fit use a uniform flux grid, unlike the VMEC mesh.
+        dp_half = np.gradient(pres, s_half)
         dpds = np.interp(s_full, s_half, dp_half)
         psi_a = float(np.asarray(w.phi)[-1]) / (2.0 * np.pi)
 

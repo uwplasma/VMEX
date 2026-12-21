@@ -860,8 +860,24 @@ in simsopt. The kinetic prefactor uses the signed flux
 ``psi_edge = signgs * phi(1) / (2*pi)``, where ``phi`` is the WOUT toroidal
 flux. Reversing the poloidal coordinate reverses both ``signgs`` and
 :math:`\iota`, leaving the axisymmetric bootstrap current invariant.
-The edge-flux conversion of radial profile derivatives assumes a uniform
-flux mesh (identity ``APHI``).
+Here :math:`s=\Phi/\Phi_{\rm edge}` is normalized toroidal flux. For a
+nonuniform ``APHI`` profile it differs from the uniform VMEC mesh label.
+The state calculation uses the stored half-mesh flux. The WOUT calculation
+uses ``phi`` on the full mesh and cubic Hermite interpolation with ``phipf``
+at the midpoints. These flux labels can differ at finite resolution since
+WOUT integrates the half-mesh flux derivative by the midpoint rule.
+
+The equilibrium current uses nonuniform three-point derivatives in flux
+with one-sided differences at the endpoints. The Picard iteration interpolates
+the pressure derivative onto a uniform flux grid before fitting the current
+profile. Explicit trapped-fraction surfaces use normalized flux, while the
+default output retains the native full mesh for WOUT export.
+For example, with ``APHI = 0.5, 0.5``, the row at mesh label :math:`x=0.5`
+lies at flux :math:`s=(x+x^2)/2=0.375`. Request ``surfaces=[0.375]`` to
+sample that location. Passing ``setup.s_full`` explicitly instead requests
+uniformly spaced fluxes. Even at matched locations the native and explicit
+values can differ at finite resolution because one interpolates in the mesh
+label and the other in flux.
 
 The trapped fraction itself uses the singularity-removing
 substitution :math:`y=\sqrt{1-\lambda B_{\max}}` in
