@@ -36,9 +36,11 @@ print(result.three_terms.residuals)
 A deck with `LTHREE_TERMS = T` needs no argument, so `vmex input.case` runs
 it and prints the residuals. The result, and the CLI's wout, is the
 equilibrium of the fitted boundary as a fixed-boundary deck at the interior's
-resolution (`result.three_terms.input`). `examples/free_boundary_three_terms.py`
+resolution (`result.three_terms.input`). An mgrid table is interpolated
+tricubically, whatever its `order`. `examples/free_boundary_three_terms.py`
 runs it on the Landreman-Paul QA plasma in its ESSOS coils
-(`examples/data/input.LandremanPaul2021_QA_three_terms`).
+(`examples/data/input.LandremanPaul2021_QA_three_terms`). The solve takes about
+160 s on an RTX 5090, and about 300 s the first time, when it also compiles.
 
 ## What the solve does
 
@@ -52,25 +54,33 @@ of the coils around the magnetic axis, the one direction the normal condition
 alone leaves open.
 
 The conditions fix the boundary's shape but hardly its poloidal angle: about
-half of the Fourier coefficients slide points along the surface. No rows hold
-the angle. The fit runs first in the normal subspace of the boundary, the
-coefficient changes that move the surface along its normal
-(`vmex.core.freeboundary_three_terms.normal_basis`), re-centred on each fit,
-and then in every coefficient from there to a stationary point: the
-gauge-free root, which depends on the coils and the deck and not on a choice
-of poloidal angle. The cost is nearly flat along the relabelling directions,
-so the fit ends with trust-region Newton steps on its full Hessian, each with
-its relabelling part applied exactly as a shift of the poloidal angle, until no
-step in a shrinking trust region lowers the cost: the noise floor that the
-equilibrium solves' tolerance sets. The Hessian's curvature part costs two
-equilibrium solves and adjoints per boundary coefficient, so it is kept for
-the next step while it predicts the step's decrease, and measured again
-otherwise and before the steps stop.
+half of the steps in the Fourier coefficients only slide points along the
+surface. No extra rows fix the angle. The fit goes to a stationary point of the
+squared residual (the cost) in every coefficient near its start. This is the
+gauge-free root: no choice of poloidal angle enters it.
 
-The fit finds the root nearest its start; `initial_boundary=` starts it from
-another boundary. `result.converged` says the Newton steps reached that
-floor. At finite resolution the residuals stop at a floor set by the
-resolution, so check `result.residuals` too.
+The search is one loop of Newton steps:
+
+1. Each step uses the exact Jacobian and stays in a trust region. It is tried
+   straight and with its sliding part applied as an exact shift of the poloidal
+   angle; the better one is taken if it lowers the cost, and the region shrinks
+   if neither does.
+2. The curvature of the residuals is left out at first and measured when the
+   steps no longer lower the cost as predicted. One measurement costs two
+   equilibrium solves and adjoints per boundary coefficient, as much as 10 to 16
+   Jacobians, so an outdated one is used for at least ten steps first.
+3. Close to the root a step changes the cost by less than its rounding noise.
+   The curvature is measured there, unless it was measured next to it, and the
+   last steps go on until the next one is negligible, so the boundary follows a
+   coil change of any size.
+
+The fit finds a root near its start; `initial_boundary=` starts it from
+another boundary. The cost can have several minima along the poloidal-angle
+directions, with nearly the same surface: on the Landreman-Paul QA with a
+boundary of `m <= 3`, `|n| <= 4`, those found from different starts lie within
+0.5 mm of each other, with residuals within 3 %. `result.converged` says the
+fit reached a stationary point. At finite resolution the residuals stop at a
+floor set by the resolution, so check `result.residuals` too.
 
 ## Optimize coils on the three-term free boundary
 
@@ -87,7 +97,7 @@ def objective(state, runtime, x):  # traceable in the root's equilibrium and in 
     r = qs.residuals_state(state, runtime)
     return 0.5 * jnp.vdot(r, r)
 
-design = vj.ThreeTermsDesign(inp, field_from_parameters, np.zeros(n), objective)
+design = vj.ThreeTermsDesign(inp, field_from_parameters, objective)
 result = minimize(design.value_and_grad, np.zeros(n), jac=True, method="L-BFGS-B")
 print(design.last.residuals)
 ```
@@ -95,22 +105,23 @@ print(design.last.residuals)
 The gradient keeps the fit's curvature, since the interface rows do not
 vanish at finite resolution and the poloidal-angle directions are weak: the
 Gauss-Newton gradient misses by percents. It reuses the Hessian measured at
-the root, and a new coil set needs no new compilation. A trial whose fit fails or
-runs out of Newton steps, or whose gradient is not finite, returns a smooth wall
-that rises from the last good trial; if the first trial fails, `value_and_grad`
-raises. `examples/optimization/single_stage_free_boundary_three_terms.py`
+the root, which also starts the next trial's fit, and a new coil set needs no
+new compilation. A trial whose fit fails or runs out of steps, or whose
+gradient is not finite, warns and returns a smooth penalty: a value above every
+one so far that grows with the distance from the last good trial. If the first
+trial fails, `value_and_grad` raises. `examples/optimization/single_stage_free_boundary_three_terms.py`
 runs it on the Landreman-Paul QA coils.
 
 ## Settings and limits
 
-`vj.ThreeTermsConfig` has three settings:
+`vj.ThreeTermsConfig` has two settings:
 
 - `grid` (48): interface points per direction over one field period. The
   virtual-casing quadrature is `(4 nfp grid, 2 grid)`.
-- `ftol` (`1e-4`): the relative cost change that ends each least-squares fit,
-  in the normal subspace and in every coefficient; the Newton steps (at most
-  40) finish the root.
-- `max_nfev` (60): evaluations per fit at most.
+- `max_steps` (100): passes of the search at most. If a fit needs more,
+  `solve_free_boundary_three_terms` returns `converged` false, the free-boundary
+  solvers raise as NESTOR does, and the command line ends with `MORE ITERATIONS
+  REQUIRED` and exit code 2.
 
 The edge pressure must vanish, since a nonzero edge pressure needs a sheet
 current, and `lasym = T` decks are not supported. The free-boundary implicit

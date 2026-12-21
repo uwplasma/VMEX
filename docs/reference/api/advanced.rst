@@ -149,8 +149,7 @@ Free boundary
    :members:
 
 .. automodule:: vmex.core.freeboundary_three_terms
-   :members: solve_free_boundary_three_terms, ThreeTermsConfig, ThreeTermsResult, InterfaceFit, normal_basis,
-      interior_input
+   :members: solve_free_boundary_three_terms, ThreeTermsConfig, ThreeTermsResult, InterfaceFit, interior_input
 
 .. automodule:: vmex.core.freeboundary_three_terms_design
    :members: ThreeTermsDesign

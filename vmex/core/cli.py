@@ -883,6 +883,9 @@ def _write_wout_from_result(inp, input_path: Path, result, wout_path: Path,
 
     from .wout import wout_from_state, write_wout
 
+    if getattr(result, "three_terms", None) is not None:  # the fitted boundary's fixed-boundary equilibrium
+        inp, freeb_plan = result.three_terms.input, None
+
     # fsqt history (wrout.f nstore_seq subsampling of fsqr + fsqz).
     history = np.asarray(result.fsq_history, dtype=float)
     fsqt = None
@@ -1010,8 +1013,6 @@ def _solve_input_file(args, input_path: Path, outdir: Path | None, *, emit) -> i
             emit(f" THREE TERMS: RMS B.n {res.normal:.2e}, pressure balance {res.pressure:.2e}, "
                  f"sheet current {res.sheet_current:.2e}"
                  + ("" if three.converged else f"; not converged: {three.message}"))
-            # the result is the fitted boundary's fixed-boundary equilibrium at the interior's resolution
-            effective_inp, freeb_plan = three.input, None
     else:
         from .multigrid import solve_multigrid
 
@@ -1065,7 +1066,7 @@ def _solve_input_file(args, input_path: Path, outdir: Path | None, *, emit) -> i
         )
         emit(_timing_block(read_s, solve_s, wout_s), end="")
         emit(f"\n Wrote WOUT file: {wout_path}")
-        if not bool(result.converged):
+        if not bool(result.converged) and result.three_terms is None:  # NITER does not limit the three-term fit
             emit("\n HINT : increase NITER or loosen FTOL")
     elif not bool(result.converged):
         # The typed termination message used to reach --quiet runs through

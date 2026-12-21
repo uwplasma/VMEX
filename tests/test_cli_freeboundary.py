@@ -254,27 +254,40 @@ def test_free_boundary_keeps_the_state_on_iteration_exhaustion(monkeypatch, tmp_
 
 def test_three_term_summary_is_printed(monkeypatch, tmp_path):
     """A free-boundary result with a three-term fit prints its RMS interface residuals, and why it did not converge
-    when it did not; the wout is written from the fit's deck."""
+    when it did not.  The run then ends as VMEC does when it needs more iterations, although the fitted boundary's own
+    equilibrium converged.  The command line and ``solve_file`` write the wout from the fit's finer deck."""
     from dataclasses import replace
     from types import SimpleNamespace
 
-    import vmex.core.multigrid as multigrid
+    import vmex.core.freeboundary_three_terms as ftt
+    from vmex.core.errors import MORE_ITER_FLAG, SUCCESSFUL_TERM_FLAG, WERROR_MESSAGES
     from vmex.core.input import VmecInput
+    from vmex.core.multigrid import solve_file, solve_free_boundary_multigrid
     from vmex.core.virtual_casing import InterfaceReport
 
     deck = tmp_path / DECK.name
-    shutil.copyfile(DECK, deck)
+    deck.write_text(DECK.read_text().replace("&INDATA", "&INDATA\n  LTHREE_TERMS = T"))
     shutil.copyfile(MGRID, tmp_path / MGRID.name)
-    solve = multigrid.solve_free_boundary_multigrid
-    fit = SimpleNamespace(converged=False, message="The maximum number of function evaluations is exceeded.",
-                          residuals=InterfaceReport(normal=1e-3, pressure=2e-3, sheet_current=3e-3, normal_max=4e-3),
-                          input=VmecInput.from_file(deck))
-    monkeypatch.setattr(multigrid, "solve_free_boundary_multigrid",
-                        lambda inp, **kwargs: replace(solve(inp, **kwargs), three_terms=fit))
-    _, stdout = run_cli([str(deck), "--max-iter", "80", "--outdir", str(tmp_path / "out")])
+
+    def fit(inp, config, **kwargs):  # NESTOR's state after 80 iterations stands in for a converged interior
+        finer = replace(ftt.interior_input(inp), lthree_terms=False)
+        state = solve_free_boundary_multigrid(finer, raise_on_max_iterations=False, **kwargs)
+        return SimpleNamespace(
+            input=finer, converged=False,
+            message="The three-term fit did not converge in 60 steps.",
+            residuals=InterfaceReport(normal=1e-3, pressure=2e-3, sheet_current=3e-3),
+            equilibrium=SimpleNamespace(result=replace(state, converged=True, ier_flag=SUCCESSFUL_TERM_FLAG)))
+
+    monkeypatch.setattr(ftt, "solve_free_boundary_three_terms", fit)
+    code, stdout = run_cli([str(deck), "--max-iter", "80", "--outdir", str(tmp_path / "out")])
     assert (" THREE TERMS: RMS B.n 1.00e-03, pressure balance 2.00e-03, sheet current 3.00e-03; "
-            "not converged: The maximum number of function evaluations is exceeded.") in stdout
-    assert (tmp_path / "out" / f"wout_{CASE}.nc").exists()
+            "not converged: The three-term fit did not converge in 60 steps.") in stdout
+    assert code == MORE_ITER_FLAG and WERROR_MESSAGES[MORE_ITER_FLAG] in stdout
+    assert WERROR_MESSAGES[SUCCESSFUL_TERM_FLAG] not in stdout and "increase NITER" not in stdout
+    mpol = VmecInput.from_file(DECK).mpol + 2
+    assert int(read_wout(tmp_path / "out" / f"wout_{CASE}.nc").mpol) == mpol
+    solve_file(deck, outdir=tmp_path / "file", niter_array=[80], raise_on_max_iterations=False)
+    assert int(read_wout(tmp_path / "file" / f"wout_{CASE}.nc").mpol) == mpol
 
 
 @pytest.mark.full  # three-term free boundary: virtual casing and exact boundary Jacobians

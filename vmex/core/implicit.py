@@ -1566,7 +1566,7 @@ def _host_solve(cfg: ImplicitConfig, params: ImplicitParams) -> SolveResult:
         return next((d for d in homes if getattr(d, "platform", "cpu") == "gpu"),
                     jax.local_devices(backend="gpu")[0])
 
-    m0 = getattr(cfg, "hot_restart_m0", "linear")  # upstream tests pass stand-in configs without it
+    m0 = getattr(cfg, "hot_restart_m0", "linear")
     if cfg.multigrid:
         # VmecInput gives NS_ARRAY, FTOL_ARRAY and NITER_ARRAY one length.
         ns_arr = np.asarray(inp2.ns_array)

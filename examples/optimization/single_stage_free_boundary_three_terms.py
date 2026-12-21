@@ -96,7 +96,7 @@ def summary(name, value, result):
 
 
 x0 = np.zeros(x_coils.size)
-design = vj.ThreeTermsDesign(inp, field_from_parameters, x0, objective, verbose=not ci_smoke)
+design = vj.ThreeTermsDesign(inp, field_from_parameters, objective, verbose=not ci_smoke)
 value0, _ = design.value_and_grad(x0)
 print(summary("initial", value0, design.last))
 result = minimize(design.value_and_grad, x0, jac=True, method="L-BFGS-B", options={"maxiter": MAXITER})

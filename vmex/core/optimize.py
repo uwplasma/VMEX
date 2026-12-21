@@ -1846,7 +1846,7 @@ def make_problem(
             inp,
             objective_terms=list(objective_terms or ()),
             loss=loss,
-            max_mode=int(max_mode),
+            max_mode=_mode_cap(max_mode),
             vary_major_radius=bool(vary_major_radius),
             x0=x0,
             current_dofs=current_dofs,
@@ -3740,6 +3740,7 @@ def _least_squares_implicit(
                 "input": inp,
                 "jax_state_runtime": jax_state_runtime,
                 "jax_state_runtime_status": jax_state_runtime_status,
+                "certified_trial": certified_trial,
                 "host_state_runtime": host_state_runtime,
                 "jax_residual_from_state": functools.partial(
                     term_rows, data=problem_data),

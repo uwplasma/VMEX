@@ -524,27 +524,30 @@ class _Result:
     state: object
     three_terms: object = None
     converged: bool = True
+    ier_flag: int = 11  # SUCCESSFUL_TERM_FLAG
 
 
 def test_three_terms_dispatches_to_the_fit(monkeypatch) -> None:
-    """``three_terms=`` runs the fit on this ladder and returns its equilibrium's result with ``three_terms`` set,
-    converged only if the fit converged too; ``None`` follows the deck's ``LTHREE_TERMS``."""
+    """``three_terms=`` runs the fit on this ladder and returns its equilibrium's result with ``three_terms`` set.  A
+    fit that did not converge raises, or without ``raise_on_max_iterations`` has VMEC's ``more_iter_flag``; ``None``
+    follows the deck's ``LTHREE_TERMS``."""
     from vmex.core import freeboundary_three_terms as ftt
+    from vmex.core.errors import VmecConvergenceError
     from vmex.core.virtual_casing import InterfaceReport
 
     inp = VmecInput.from_file(DECK)
     with pytest.raises(NotImplementedError, match="deck boundary"):
         solve_free_boundary_multigrid(inp, external_field=object(), three_terms=True, initial_state=_state(3, 1, 0.0))
     calls, solution = [], _state(9, 1, 2.0)
-    report = InterfaceReport(normal=1e-3, pressure=1e-3, sheet_current=1e-3, normal_max=1e-3)
+    report = InterfaceReport(normal=1e-3, pressure=1e-3, sheet_current=1e-3)
 
     def fake_fit(ladder, config, **kwargs):
         calls.append((ladder, config, kwargs))
-        return ftt.ThreeTermsResult(residuals=report, converged=len(calls) == 1, message="", cost=1.0, nfev=1,
+        return ftt.ThreeTermsResult(residuals=report, converged=len(calls) == 1, message="no root", cost=1.0, nfev=1,
                                     njev=1, input=ladder, equilibrium=SimpleNamespace(result=_Result(solution)))
 
     monkeypatch.setattr(ftt, "solve_free_boundary_three_terms", fake_fit)
-    field, config = object(), ftt.ThreeTermsConfig(max_nfev=3)
+    field, config = object(), ftt.ThreeTermsConfig(max_steps=3)
     result = solve_free_boundary_multigrid(inp, ns_array=[5, 9], ftol_array=[1e-9, 1e-11], external_field=field,
                                            three_terms=config, device="cpu")
     ladder, got, kwargs = calls[0]
@@ -552,6 +555,10 @@ def test_three_terms_dispatches_to_the_fit(monkeypatch) -> None:
     np.testing.assert_array_equal(ladder.ftol_array, [1e-9, 1e-11])
     assert got is config and kwargs == dict(external_field=field, mgrid_path=None, device="cpu", verbose=False)
     assert result.state is solution and result.converged and result.three_terms.residuals is report
+    assert result.ier_flag == 11
     deck = replace(inp, lthree_terms=True)
-    result = solve_free_boundary_multigrid(deck, external_field=field)  # None follows the deck's key
-    assert calls[-1][1] == ftt.ThreeTermsConfig() and not result.converged  # the fit did not converge
+    with pytest.raises(VmecConvergenceError, match="no root"):
+        solve_free_boundary_multigrid(deck, external_field=field)  # None follows the deck's key
+    result = solve_free_boundary_multigrid(deck, external_field=field, raise_on_max_iterations=False)
+    assert calls[-1][1] == ftt.ThreeTermsConfig() and not result.converged
+    assert result.ier_flag == 2  # MORE_ITER_FLAG

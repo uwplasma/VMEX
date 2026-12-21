@@ -1,4 +1,4 @@
-"""Free-boundary equilibria from the three plasma-vacuum interface conditions, with no labelling gauge.
+"""Free-boundary equilibria from the three plasma-vacuum interface conditions.
 
 At a free boundary three conditions hold together (Conlin et al. 2024,
 arXiv:2412.05680, Section 3, Eqs. 2-4):
@@ -17,25 +17,14 @@ Jacobians.  The edge pressure must vanish, since a nonzero edge pressure needs
 a sheet current.
 
 The conditions fix the boundary's shape but hardly its poloidal angle: about
-half of the boundary's Fourier coordinates slide points along the surface and
-change the rows only through the finite Fourier resolution, so a fit in every
-mode crawls along them.  The fit therefore runs first in the normal subspace of
-the boundary, ``b = b_ref + T d``, where ``T`` spans the coordinate changes that
-move the surface along its normal (:func:`normal_basis`), with ``b_ref`` moved
-to each fit and the fit repeated.  It then goes on in every mode from there to
-a stationary point of the rows in every coordinate: the gauge-free root, set by
-the coils and the deck and not by a choice of poloidal angle.  No rows hold the
-angle, so none bias the interface conditions.  Along the relabelling directions
-the cost is nearly flat, and a straight step in the coefficients along a
-relabelling leaves the surface's relabellings at second order, a shape change
-costed at the stiff normal scale; least squares then only creeps.  So the
-least squares stops at ``ftol`` and the fit ends with trust-region Newton steps
-on the cost's full Hessian (:meth:`InterfaceFit.hessian`), each applied with
-its relabelling part exact (:meth:`InterfaceFit.retract`).  The Hessian's
-second-order part is kept while it predicts the steps' decrease and measured
-afresh otherwise, when a step is refused and before the steps stop, once no
-step in a shrinking trust region lowers the cost.  The root is then at the
-rows' noise floor, which the equilibrium solves' own tolerance sets.
+half of the steps in the boundary's Fourier coefficients only slide points
+along the surface, and change the rows through the finite Fourier resolution
+alone.  No extra rows fix the angle, so none bias the interface conditions.
+The fit goes to a stationary point of the cost ``1/2 |r|^2`` in every
+coefficient near its start, the *gauge-free root*: no choice of poloidal angle
+enters it.  The cost is nearly flat along the sliding steps, where ``J^T J``
+misjudges it, so the search needs the full Hessian ``J^T J + S`` at the end
+(:meth:`InterfaceFit.root`).
 
 The rows come in two parts (:class:`InterfaceFit`): the equilibrium's data on
 the interface, differentiated by :func:`vmex.core.optimize.make_problem`, and
@@ -47,12 +36,14 @@ derivative of the root is :mod:`vmex.core.freeboundary_three_terms_design`'s.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 
 import jax
 import jax.numpy as jnp
+from jax.flatten_util import ravel_pytree
 
 from . import virtual_casing as vc
 from .device import AUTO
@@ -62,24 +53,23 @@ from .input import VmecInput
 INTERIOR_EXTRA = 2
 #: Accuracy target, in digits, of the virtual-casing plan's singular patch.
 VC_DIGITS = 4
-#: A boundary direction is in the normal subspace when its RMS normal displacement is at least this share of its
-#: RMS displacement; the directions below it relabel the same surface.
-NORMAL_SHARE = 0.1
-#: Fits in the normal subspace, each about the last one's boundary, at most; they stop once one lowers the cost by
-#: less than ``GAUGE_GAIN`` of it.
-GAUGE_FITS, GAUGE_GAIN = 3, 0.01
-#: Trust-region Newton steps after the fit in every mode, at most, and the first radius (ESS-scaled coordinates).  A
-#: trial whose actual decrease is below ``NEWTON_ACCEPT`` of the predicted one shrinks the radius fourfold; when
-#: ``NEWTON_REFUSALS`` trials in a row are refused, or the full Newton step would lower the cost by less than
-#: ``NEWTON_NOISE`` of it, the root is at the rows' noise floor and converged.
-NEWTON_STEPS, NEWTON_RADIUS, NEWTON_ACCEPT, NEWTON_REFUSALS, NEWTON_NOISE = 40, 1e-3, 0.1, 8, 1e-11
-#: The Hessian's second-order part is kept for the next step while a step's actual decrease matches the predicted one
-#: to this fraction, and measured afresh otherwise.
-NEWTON_MODEL = 0.5
+#: First radius of the trust region.  This and the distances below are in the boundary's ESS-scaled coordinates.
+RADIUS = 0.1
+#: A step is taken when it lowers the cost by at least this share of the predicted decrease.
+ACCEPT = 0.1
+#: The curvature ``S`` is out of date when a step's actual decrease misses the predicted one by more than this fraction.
+MODEL_ERROR = 0.5
+#: Measuring ``S`` costs 10 to 16 Jacobians, so an out-of-date one is used for at least this many passes first.
+S_PASSES = 10
+#: The last Newton steps need an ``S`` measured within this distance of the boundary.
+S_RANGE = 1e-5
+#: The cost's noise hides a decrease below this share of it.
+COST_NOISE = 1e-9
+#: The root is converged once the full Newton step is below this size, or below ``S_RANGE`` and more than half the last
+#: one, which is the gradient's own noise.
+STEP_TOL = 1e-10
 #: Central-difference step of the curvature probes, relative to each boundary coordinate's ESS scale.
 PROBE_STEP = 1e-4
-#: Every row of a trial whose equilibrium fails, so that the least squares rejects the trial.
-FAILED_ROW = 1.0
 #: Boundary directions pushed through the rows at once by the Jacobians, which bounds their memory.
 COLUMN_BATCH = 16
 
@@ -89,15 +79,12 @@ class ThreeTermsConfig:
     """Configuration of the three-term free boundary.
 
     ``grid`` is the number of interface points per direction over one field
-    period; the virtual-casing quadrature is ``(4 nfp grid, 2 grid)``.  The
-    least-squares fits, in the normal subspace and in every mode, stop at a
-    relative cost change of ``ftol`` or after ``max_nfev`` evaluations; the
-    Newton steps finish the root.
+    period; the virtual-casing quadrature is ``(4 nfp grid, 2 grid)``.
+    ``max_steps`` bounds the passes of the search (:meth:`InterfaceFit.root`).
     """
 
     grid: int = 48
-    ftol: float = 1e-4
-    max_nfev: int = 60
+    max_steps: int = 100
 
     @classmethod
     def from_input(cls, inp: Any) -> "ThreeTermsConfig | None":
@@ -107,10 +94,8 @@ class ThreeTermsConfig:
     def __post_init__(self) -> None:
         if int(self.grid) < 4:
             raise ValueError("grid must be at least 4")
-        if int(self.max_nfev) < 1:
-            raise ValueError("max_nfev must be a positive evaluation count")
-        if not float(self.ftol) > 0.0:
-            raise ValueError("ftol must be positive")
+        if int(self.max_steps) < 1:
+            raise ValueError("max_steps must be at least 1")
 
 
 def resolve_three_terms(requested: Any, inp: Any) -> "ThreeTermsConfig | None":
@@ -127,11 +112,12 @@ class ThreeTermsResult:
     """A three-term solve.
 
     ``residuals`` is the :class:`~vmex.core.virtual_casing.InterfaceReport` of
-    the solution.  ``converged`` says the Newton steps reached the rows'
-    noise floor (:data:`NEWTON_REFUSALS`); a stationary point need not be the
-    free boundary, so check ``residuals`` too.  ``input`` is the free boundary as a fixed-boundary deck at the
-    interior's resolution and ``equilibrium`` its equilibrium; ``cost``,
-    ``nfev`` and ``njev`` describe the fits.
+    the solution.  ``converged`` says the Newton steps reached a stationary
+    point of the cost (:data:`STEP_TOL`); it need not be the free boundary, so check
+    ``residuals`` too.  ``input`` is the free boundary as a fixed-boundary deck
+    at the interior's resolution and ``equilibrium`` its equilibrium; ``cost``
+    is ``1/2 |r|^2`` there, after ``nfev`` trial boundaries and ``njev``
+    Jacobians.
     """
 
     residuals: vc.InterfaceReport
@@ -161,8 +147,10 @@ def solve_free_boundary_three_terms(
     ``external_field`` is anything
     :func:`~vmex.core.virtual_casing.external_B_cartesian` accepts (an
     :class:`~vmex.core.mgrid.MgridField`, an ESSOS Biot-Savart field, a
-    ``xyz -> B`` callable); without it the deck's mgrid is read.  ``device``
-    places the implicit Jacobians; ``verbose`` prints the fits' steps.
+    ``xyz -> B`` callable); without it the deck's mgrid is read.  An mgrid
+    table is always interpolated tricubically, since virtual casing samples
+    the field between its planes.  ``device`` places the implicit Jacobians;
+    ``verbose`` prints the steps.
     """
     from .._compat import require_x64
     from .freeboundary import _resolve_mgrid
@@ -170,8 +158,10 @@ def solve_free_boundary_three_terms(
 
     require_x64()
     config = ThreeTermsConfig() if config is None else config
-    if external_field is None:  # tricubic: virtual casing samples the field between the mgrid planes
-        external_field = MgridField.from_input(inp, _resolve_mgrid(inp, mgrid_path), order=3)
+    if external_field is None:
+        external_field = MgridField.from_input(inp, _resolve_mgrid(inp, mgrid_path))
+    if isinstance(external_field, MgridField):
+        external_field = replace(external_field, order=3)
     fit = InterfaceFit(inp, lambda _: external_field, config, initial_boundary=initial_boundary, device=device)
     x = jnp.zeros(0)
     return fit.result(fit.root(fit.x0, x, verbose=verbose), x)
@@ -192,64 +182,47 @@ class InterfaceFit:
 
     ``x0`` is the start's boundary, ``scales`` the boundary's ESS scales,
     ``problem`` the implicit :class:`~vmex.core.problem.VmecProblem` of the
-    interface data, ``rows(q, x)`` the rows from that data ``q`` and
-    ``row_jacobian(q, Q, x)`` their Jacobian from the data's Jacobian ``Q``
-    (both compiled, with ``x`` an argument), and ``state_runtime(b)`` the
-    traceable equilibrium of a boundary.
+    interface data ``q(b)``, ``rows(q, x)`` the rows from that data (compiled,
+    with ``x`` an argument) and ``state_runtime(b)`` the traceable equilibrium
+    of a boundary.
     """
 
     def __init__(self, inp: VmecInput, field_from_parameters, config: ThreeTermsConfig, *,
                  initial_boundary: VmecInput | None = None, device: Any = AUTO):
-        from .errors import VmecConvergenceError
         from .freeboundary import _vacuum_scalars
-        from .optimize import make_problem, solve_equilibrium
+        from .optimize import make_problem
 
-        if bool(inp.lasym):
-            raise NotImplementedError("the three-term free boundary supports lasym = False only")
-        error = _edge_pressure_error(inp)
-        if error:
-            raise ValueError(error)
-        start = inp
-        if initial_boundary is not None:
-            if (int(initial_boundary.mpol), int(initial_boundary.ntor)) != (int(inp.mpol), int(inp.ntor)):
-                initial_boundary = initial_boundary.change_resolution(mpol=int(inp.mpol), ntor=int(inp.ntor))
-            start = replace(inp, rbc=initial_boundary.rbc, zbs=initial_boundary.zbs,
-                            raxis_c=initial_boundary.raxis_c, zaxis_s=initial_boundary.zaxis_s)
-        deck = replace(interior_input(start), lfreeb=False, mgrid_file="NONE")
-        first = solve_equilibrium(deck)  # the start's equilibrium on the deck's ladder; the trials restart from it
-        if not bool(first.result.converged):
-            raise VmecConvergenceError("the initial boundary has no converged fixed-boundary equilibrium")
-        last = lambda a: np.atleast_1d(np.asarray(a))[-1:]  # noqa: E731
-        deck = replace(deck, ns_array=last(deck.ns_array), ftol_array=last(deck.ftol_array),
-                       niter_array=last(deck.niter_array))
-        grid, nfp, n = int(config.grid), int(deck.nfp), int(config.grid) ** 2
+        deck, first = _starting_equilibrium(inp, initial_boundary)
+        grid, nfp = int(config.grid), int(deck.nfp)
         surface = vc.surface_field_data_from_state(deck, first.state, runtime=first.runtime, nphi=grid, ntheta=grid)
         precision = vc.plan_vc_precision(surface, digits=VC_DIGITS, quad_nt=4 * nfp * grid, quad_np=2 * grid)
         phi, axis = jnp.asarray(surface.phi), _axis_loop(first.wout)
+        vector, scalar = (3, grid, grid), (grid, grid)
+        shapes = dict(gamma=vector, normal=vector, B_plasma=vector, B_in=vector, weights=scalar, G=())
+        _, unpack = ravel_pytree({name: jnp.zeros(shape) for name, shape in shapes.items()})
 
-        def data(state, runtime):  # the equilibrium's interface data, which the field does not enter
+        def data(state, runtime):  # the equilibrium's interface data as one vector; the field does not enter it
             s = vc.surface_field_data_from_state(deck, state, runtime=runtime, nphi=grid, ntheta=grid)
             i = vc.PlasmaVacuumInterface.from_surface_data(s, digits=VC_DIGITS, precision=precision)
             G = jnp.abs(_vacuum_scalars(state, runtime)[1])
-            return jnp.concatenate([i.gamma.ravel(), i.normal.ravel(), i.B_plasma.ravel(), i.B_in.ravel(),
-                                    i.weights.ravel(), G[None]])
+            return ravel_pytree(dict(gamma=i.gamma, normal=i.normal, B_plasma=i.B_plasma, B_in=i.B_in,
+                                     weights=i.weights, G=G))[0]
 
         def interface(q):
-            gamma, normal, B_plasma, B_in = (q[3 * n * k:3 * n * (k + 1)].reshape(3, grid, grid) for k in range(4))
+            d = unpack(q)
             return vc.PlasmaVacuumInterface(
-                gamma=gamma, normal=normal, weights=q[12 * n:13 * n].reshape(grid, grid), phi_grid=phi,
-                Bn_plasma=jnp.sum(B_plasma * normal, axis=0), B_plasma=B_plasma, Bin_mag2=jnp.sum(B_in**2, axis=0),
-                p_edge=0.0, nfp=nfp, B_in=B_in)
+                gamma=d["gamma"], normal=d["normal"], weights=d["weights"], phi_grid=phi,
+                Bn_plasma=jnp.sum(d["B_plasma"] * d["normal"], axis=0), B_plasma=d["B_plasma"],
+                Bin_mag2=jnp.sum(d["B_in"]**2, axis=0), p_edge=0.0, nfp=nfp, B_in=d["B_in"])
 
         def rows(q, x):
             external_field, surface = field_from_parameters(x), interface(q)
-            G_coil = jnp.abs(_net_current(external_field, *axis))
+            G, G_coil = unpack(q)["G"], jnp.abs(_net_current(external_field, *axis))
             return jnp.concatenate([(jnp.sqrt(surface.weights)[None] * surface.residual_rows(external_field)).ravel(),
-                                    ((q[-1] - G_coil) / G_coil)[None]])
+                                    ((G - G_coil) / G_coil)[None]])
 
-        def jacobian(q, Q, x):
-            return jax.lax.map(lambda dq: jax.jvp(lambda z: rows(z, x), (q,), (dq,))[1], Q.T,
-                               batch_size=COLUMN_BATCH).T
+        def columns(function, q, Q):  # the derivative of function(q) along every column of Q
+            return jax.lax.map(lambda dq: jax.jvp(function, (q,), (dq,))[1], Q.T, batch_size=COLUMN_BATCH).T
 
         self.config, self.deck, self.max_mode = config, deck, (int(inp.mpol) - 1, int(inp.ntor))
         self.field_from_parameters, self.interface = field_from_parameters, interface
@@ -257,85 +230,80 @@ class InterfaceFit:
                                     vary_major_radius=True, solve_kwargs=dict(hot_restart_m0="shift"),
                                     restart_from=first, device=device)
         self.x0, self.scales = self.problem.x0.copy(), self.problem.scales.copy()
-        self.rows, self.row_jacobian, self._size = jax.jit(rows), jax.jit(jacobian), 5 * n + 1
         self.state_runtime = self.problem.metadata["jax_state_runtime"]
+        state_runtime_status = self.problem.metadata["jax_state_runtime_status"]
         data_of = self.problem.metadata["jax_residual_from_state"]
-        grad_q = jax.grad(lambda q, x, rbar: jnp.vdot(rbar, rows(q, x)))
+        grad_q = jax.grad(lambda q, x, r: jnp.vdot(r, rows(q, x)))
 
-        def curvature(q, Q, x, rbar):  # Q^T Hess_q (rbar . rows) Q
-            return Q.T @ jax.lax.map(lambda dq: jax.jvp(lambda z: grad_q(z, x, rbar), (q,), (dq,))[1], Q.T,
-                                     batch_size=COLUMN_BATCH).T
+        def probe(b, c):  # c . q(b), and the equilibrium's status: 0 when its derivative is certified
+            state, runtime, status = state_runtime_status(b)
+            return jnp.vdot(c, data_of(state, runtime)), status
 
-        self._grad_q, self._curvature = jax.jit(grad_q), jax.jit(curvature)
-        self._probe = jax.jit(jax.grad(lambda b, c: jnp.vdot(c, data_of(*self.state_runtime(b)))))
-        u = 2.0 * np.pi * np.arange(8 * int(deck.mpol) + 8) / (8 * int(deck.mpol) + 8)
-        v = 2.0 * np.pi * np.arange(8 * int(deck.ntor) + 8) / ((8 * int(deck.ntor) + 8) * nfp)
-        v, u = (jnp.asarray(a.ravel()) for a in np.meshgrid(v, u, indexing="ij"))  # toroidal, poloidal labels
-
-        def points(b, shift):  # (R, Z) of the boundary b at the grid's labels (u + shift, v)
-            from .optimize import boundary_arrays_from_x
-
-            rc, zs = boundary_arrays_from_x(deck, b, self.max_mode, vary_major_radius=True)[:2]
-            m, k = jnp.arange(rc.shape[1]), (jnp.arange(rc.shape[0]) - (rc.shape[0] - 1) // 2) * nfp
-            angle = m * (u + shift)[:, None, None] - k[:, None] * v[:, None, None]
-            return jnp.stack([jnp.sum(rc * jnp.cos(angle), axis=(1, 2)), jnp.sum(zs * jnp.sin(angle), axis=(1, 2))])
-
-        self._points = jax.jit(points)
-        self._displacement = np.asarray(jax.jacfwd(points)(jnp.asarray(self.x0), 0.0))  # (2, points, b.size)
+        self.rows = jax.jit(rows)
+        self._row_jacobian = jax.jit(lambda q, Q, x: columns(lambda z: rows(z, x), q, Q))
+        self._row_curvature = jax.jit(lambda q, Q, x, r: Q.T @ columns(lambda z: grad_q(z, x, r), q, Q))
+        self._grad_q, self._probe = jax.jit(grad_q), jax.jit(jax.grad(probe, has_aux=True))
+        self._points = jax.jit(_boundary_points(deck, self.max_mode))
+        self._displacement = np.asarray(jax.jacfwd(self._points)(jnp.asarray(self.x0), 0.0))  # (2, points, b.size)
 
     def data(self, b):
-        """The interface data at the boundary ``b``, or ``None`` where its equilibrium fails."""
-        failed = int(self.problem.metadata["holder"]["failed_trials"])
-        q = self.problem.residual(np.asarray(b, dtype=float))
-        return None if int(self.problem.metadata["holder"]["failed_trials"]) > failed else jnp.asarray(q)
+        """The interface data at the boundary ``b``, or ``None`` where it has no certified equilibrium."""
+        b = np.asarray(b, dtype=float)
+        q = self.problem.residual(b)
+        return jnp.asarray(q) if self.problem.metadata["certified_trial"](b) else None
 
-    def residuals(self, b, x) -> np.ndarray:
-        """The rows at the boundary ``b`` in the field of ``x``; :data:`FAILED_ROW` everywhere if the trial fails."""
+    def cost(self, b, x) -> float:
+        """The cost ``1/2 |r|^2`` at the boundary ``b``, infinite where its equilibrium or its rows fail."""
         q = self.data(b)
-        return np.full(self._size, FAILED_ROW) if q is None else np.asarray(self.rows(q, x))
+        cost = np.inf if q is None else 0.5 * float(np.sum(np.asarray(self.rows(q, x)) ** 2))
+        return cost if np.isfinite(cost) else np.inf
 
-    def jacobian(self, b, x) -> np.ndarray:
-        """The rows' exact Jacobian in ``b`` at a boundary whose equilibrium converged."""
+    def linearize(self, b, x) -> SimpleNamespace:
+        """The rows ``r`` at the boundary ``b`` to first order: ``b``, the interface data ``q``, ``Q = dq/db``, ``r``,
+        ``J = dr/db``, the ``cost`` and its ``gradient`` ``J^T r``."""
+        from .errors import VmecConvergenceError
+
         b = np.asarray(b, dtype=float)
-        q, Q = self.data(b), self.problem.residual_jac(b)
-        return np.asarray(self.row_jacobian(q, jnp.asarray(Q), x))
+        q = self.data(b)
+        if q is None:
+            raise VmecConvergenceError("the boundary has no converged fixed-boundary equilibrium")
+        Q, r = jnp.asarray(self.problem.residual_jac(b)), self.rows(q, x)
+        J, r_host = np.asarray(self._row_jacobian(q, Q, x)), np.asarray(r)
+        return SimpleNamespace(b=b, q=q, Q=Q, r=r, J=J, cost=0.5 * float(r_host @ r_host), gradient=J.T @ r_host)
 
-    def hessian(self, b, x, S=None) -> dict:
-        """The rows and the full Hessian ``H = J^T J + S`` of ``1/2 |r|^2`` in ``b``, at a converged boundary.
+    def measure_curvature(self, point, x) -> np.ndarray:
+        """``S = sum_i r_i Hess_b r_i`` at a :meth:`linearize` point, which makes ``J^T J + S`` the cost's Hessian.
 
-        With ``r = rows(q(b), x)``, ``Q = dq/db`` and ``rbar = r`` held fixed,
-        ``S = sum_i r_i Hess_b r_i = Q^T Hess_q (rbar . rows) Q + sum_k c_k Hess_b q_k``,
-        ``c = grad_q (rbar . rows)``.  The first part is exact; the second, the
-        curvature of the interface data, is a central difference of one reverse
-        pass of ``c . q`` per coordinate at the equilibria of ``b +- h e_k``
-        (``h`` is :data:`PROBE_STEP` of the coordinate's ESS scale).  The two
-        parts are large along the relabellings and nearly cancel there, so an
-        ``S`` measured at a nearby boundary is taken whole when given.  Returns
-        ``b``, ``q``, ``Q``, ``rbar``, ``J``, ``gradient`` (``J^T r``), ``S`` and ``H``.
+        With ``r`` held fixed and ``c = grad_q (r . rows)``,
+        ``S = Q^T Hess_q (r . rows) Q + sum_k c_k Hess_b q_k``.  The first part,
+        the curvature of the explicit rows, is exact.  The second, that of the
+        interface data, is a central difference of ``grad_b (c . q)``: two
+        equilibria and their adjoints for each boundary coordinate, at
+        :data:`PROBE_STEP` of its ESS scale.  The two parts are large along the
+        sliding steps and nearly cancel there, so ``S`` is kept whole.
         """
-        b = np.asarray(b, dtype=float)
-        q, Q = self.data(b), jnp.asarray(self.problem.residual_jac(b))
-        rbar = self.rows(q, x)
-        J = np.asarray(self.row_jacobian(q, Q, x))
-        if S is None:
-            S, c = np.array(self._curvature(q, Q, x, rbar)), self._grad_q(q, x, rbar)  # writable: the probes add
-            for k, h in enumerate(PROBE_STEP * self.scales):
-                step = np.zeros_like(b)
-                step[k] = h
-                plus, minus = self._probe(jnp.asarray(b + step), c), self._probe(jnp.asarray(b - step), c)
-                S[:, k] += (np.asarray(plus) - np.asarray(minus)) / (2.0 * h)
-            S = 0.5 * (S + S.T)
-        return dict(b=b, q=q, Q=Q, rbar=rbar, J=J, gradient=J.T @ np.asarray(rbar), S=S, H=J.T @ J + S)
+        from .errors import VmecConvergenceError
+
+        S, c = np.array(self._row_curvature(point.q, point.Q, x, point.r)), self._grad_q(point.q, x, point.r)
+        for k, h in enumerate(PROBE_STEP * self.scales):
+            step = np.zeros_like(point.b)
+            step[k] = h
+            plus, plus_status = self._probe(jnp.asarray(point.b + step), c)
+            minus, minus_status = self._probe(jnp.asarray(point.b - step), c)
+            S[:, k] += (np.asarray(plus) - np.asarray(minus)) / (2.0 * h)
+            if int(plus_status) or int(minus_status) or not np.all(np.isfinite(S[:, k])):
+                raise VmecConvergenceError("the curvature needs the equilibria next to the boundary, and one failed")
+        return 0.5 * (S + S.T)
 
     def retract(self, b, p) -> np.ndarray:
-        """The boundary ``b`` moved by the coordinate step ``p``, its relabelling part applied exactly.
+        """The boundary ``b`` moved by the step ``p``, whose sliding part is applied as an exact shift of the angle.
 
         On a grid of one field period the step's displacement splits into
         ``f X_theta``, its part along the poloidal tangent, and the rest.  The
-        tangent part is applied as the relabelling ``theta -> theta + f``, the
-        rest is added at the old labels, and the result is fitted on the
-        coordinates.  For ``f = 0`` this is ``b + p``; otherwise it differs at
-        second order, by the straight step's departure from the relabellings.
+        tangent part is applied as the shift ``theta -> theta + f``, the rest is
+        added at the old angles, and the result is fitted on the coordinates.
+        For ``f = 0`` this is ``b + p``; otherwise it differs at second order,
+        since a straight step along the tangent leaves the surface.
         """
         b, p = np.asarray(b, dtype=float), np.asarray(p, dtype=float)
         position, tangent = jax.jvp(lambda shift: self._points(b, shift), (0.0,), (1.0,))
@@ -346,90 +314,139 @@ class InterfaceFit:
         target = np.r_[R1 + dR - f * R_t - R0, Z1 + dZ - f * Z_t - Z0]
         return b + np.linalg.lstsq(self._displacement.reshape(-1, b.size), target, rcond=None)[0]
 
-    def root(self, b, x, *, verbose: bool = False):
+    def root(self, b, x, S=0.0, *, verbose: bool = False) -> SimpleNamespace:
         """The gauge-free root from the boundary ``b`` in the field of ``x``.
 
-        Fits in the normal subspace (at most :data:`GAUGE_FITS`, each about the
-        last one's boundary), then in every mode, then Newton steps (module
-        docstring).  Returns SciPy's result of the fit in every mode with ``x``,
-        ``cost``, ``nfev`` and ``njev`` those of the root, ``converged`` and
-        ``hessian`` (:meth:`hessian` at the root).
-        """
-        import scipy.optimize
+        Newton steps on ``H = J^T J + S``, starting with the ``S`` given, that
+        of a nearby root or 0.  Each pass does one of four things:
 
-        fun, jac = (lambda z: self.residuals(z, x)), (lambda z: self.jacobian(z, x))
-        options = dict(max_nfev=int(self.config.max_nfev), verbose=2 if verbose else 0)
-        b, nfev, njev = np.asarray(b, dtype=float), 0, 0
-        cost = 0.5 * float(np.sum(fun(b) ** 2))
-        for _ in range(GAUGE_FITS):
-            T = normal_basis(self.deck, b, self.max_mode, self.scales)
-            fit = scipy.optimize.least_squares(lambda d, b=b, T=T: fun(b + T @ d), np.zeros(T.shape[1]),
-                                               jac=lambda d, b=b, T=T: jac(b + T @ d) @ T,
-                                               ftol=float(self.config.ftol), **options)
-            b, nfev, njev = b + T @ fit.x, nfev + fit.nfev, njev + int(fit.njev or 0)
-            gained, cost = cost - fit.cost, fit.cost
-            if gained < GAUGE_GAIN * (cost + gained):
-                break
-        fit = scipy.optimize.least_squares(fun, b, jac=jac, x_scale=self.scales, ftol=float(self.config.ftol),
-                                           **options)
-        b, cost, nfev, njev, converged = fit.x, fit.cost, nfev + fit.nfev, njev + int(fit.njev or 0), False
-        radius, hessian, fresh, njev = NEWTON_RADIUS, self.hessian(b, x), True, njev + 1
-        for newton in range(NEWTON_STEPS):
-            curvature, U = np.linalg.eigh(self.scales[:, None] * hessian["H"] * self.scales[None, :])
-            gradient = U.T @ (self.scales * hessian["gradient"])
-            stop = 0.5 * np.sum(gradient**2 / np.maximum(np.abs(curvature), 1e-300)) <= NEWTON_NOISE * cost
-            for _ in range(0 if stop else NEWTON_REFUSALS):
-                c, predicted = _trust_region_step(curvature, gradient, radius)
-                moved = self.retract(b, self.scales * (U @ c))
-                trial, nfev = 0.5 * float(np.sum(fun(moved) ** 2)), nfev + 1
-                ratio = (cost - trial) / predicted if predicted > 0.0 else -1.0
-                if ratio > NEWTON_ACCEPT or not fresh:
-                    break
-                radius = 0.25 * min(radius, float(np.linalg.norm(c)))
-            else:  # no step in a shrinking trust region lowers the cost: the noise floor
-                stop = True
-            if stop or ratio <= NEWTON_ACCEPT:
-                if fresh:
-                    converged = True
-                    break
-                # judged with a kept S: measure it at this boundary and look again
-                hessian, fresh, njev = self.hessian(b, x), True, njev + 1
-                if verbose:
-                    print(f"[three_terms] Newton step {newton + 1}: S measured afresh")
-                continue
-            if ratio > 0.75 and np.linalg.norm(c) > 0.99 * radius:
-                radius = 2.0 * radius
-            b, cost, keep = moved, trial, abs(ratio - 1.0) <= NEWTON_MODEL
-            hessian, fresh, njev = self.hessian(b, x, hessian["S"] if keep else None), not keep, njev + 1
+        1. While the cost can judge a step (:data:`COST_NOISE`), it takes a
+           trust-region step.  The step is tried straight and by
+           :meth:`retract`, and the better one is taken if it lowers the cost.
+           ``S`` is measured when it no longer predicts the decrease.
+        2. A step's decrease is second order in its size, so it drowns in the
+           cost's noise well before the root, where the gradient still resolves
+           the step.  From there on it needs ``S`` measured nearby
+           (:data:`S_RANGE`), and measures it if it is not.
+        3. It stops if the next full Newton step is negligible
+           (:data:`STEP_TOL`).
+        4. Otherwise it takes that step.
+
+        Returns ``converged``, ``stop`` (why it ended), ``nfev``, ``njev``, the
+        :meth:`linearize` ``point`` it ended at and its ``S``.
+        """
+        point, nfev, njev = self.linearize(b, x), 1, 1
+        converged, stop = False, f"did not converge in {self.config.max_steps} steps (max_steps)"
+        radius = RADIUS
+        last_size = np.inf
+        S_age, S_distance = 0, np.inf  # passes and distance since S was measured
+        for step in range(int(self.config.max_steps)):
+            curvature, U = np.linalg.eigh(self.scales[:, None] * (point.J.T @ point.J + S) * self.scales)
+            gradient = U.T @ (self.scales * point.gradient)
+            newton = -gradient / curvature
+            size = float(np.linalg.norm(newton))
+            newton_decrease = 0.5 * float(np.sum(np.abs(gradient * newton)))
+            c, decrease = _trust_region_step(curvature, gradient, radius)
+            length = float(np.linalg.norm(c))
+            S_age += 1
             if verbose:
-                print(f"[three_terms] Newton step {newton + 1}: cost {cost:.6e}, predicted {predicted:.2e}, "
-                      f"ratio {ratio:.2f}, step {np.linalg.norm(c):.2e}, radius {radius:.2e}")
-        if not fresh:  # out of steps: the returned Hessian is measured at the root
-            hessian, njev = self.hessian(b, x), njev + 1
-        fit.x, fit.cost, fit.nfev, fit.njev, fit.converged, fit.hessian = b, cost, nfev, njev, converged, hessian
-        return fit
+                print(f"[three_terms] {step:3d}: cost {point.cost:.6e}, full Newton step {size:.1e}, "
+                      f"trust region {radius:.1e}, {S_distance:.1e} from the last measured S")
+            if max(newton_decrease, decrease) > COST_NOISE * point.cost:  # 1. a trust-region step
+                p = self.scales * (U @ c)
+                trials = [point.b + p, self.retract(point.b, p)]
+                costs = [self.cost(trial, x) for trial in trials]
+                nfev += 2
+                best = int(np.argmin(costs))
+                ratio = (point.cost - costs[best]) / decrease
+                taken = ratio >= ACCEPT
+                if taken:
+                    point = self.linearize(trials[best], x)
+                    njev += 1
+                    S_distance += length
+                outdated = np.isfinite(ratio) and abs(ratio - 1.0) > MODEL_ERROR and S_distance > 0.0
+                if outdated and S_age >= S_PASSES:
+                    S = self.measure_curvature(point, x)
+                    S_age, S_distance = 0, 0.0
+                elif not taken:
+                    radius = 0.25 * length
+                    if radius < STEP_TOL:
+                        stop = "did not converge: no step from its last boundary lowers the cost"
+                        break
+                if ratio > 0.75 and length > 0.99 * radius:
+                    radius *= 2.0
+            elif S_distance > S_RANGE:  # 2. measure S
+                S = self.measure_curvature(point, x)
+                S_age, S_distance = 0, 0.0
+            elif size <= STEP_TOL or 0.5 * last_size < size <= S_RANGE:  # 3. stop
+                converged, stop = True, "converged"
+                break
+            else:  # 4. a full Newton step
+                point = self.linearize(point.b + self.scales * (U @ newton), x)
+                nfev, njev = nfev + 1, njev + 1
+                S_distance += size
+                last_size = size
+        return SimpleNamespace(converged=converged, stop=stop, nfev=nfev, njev=njev, point=point, S=S)
 
     def result(self, fit, x) -> ThreeTermsResult:
         """The :class:`ThreeTermsResult` of a :meth:`root` fit in the field of ``x``."""
-        from .errors import VmecConvergenceError
-
-        b = np.asarray(fit.x, dtype=float)
-        q = self.data(b)
-        eq = None if q is None else self.problem.equilibrium_from_x(b)
-        if eq is None or not bool(eq.result.converged):
-            raise VmecConvergenceError("the fitted boundary has no converged fixed-boundary equilibrium "
-                                       f"({fit.message})")
-        residuals = self.interface(q).report(self.field_from_parameters(x))
-        stop = "converged" if fit.converged else f"not converged in {NEWTON_STEPS} Newton steps"
-        message = (f"{fit.message} The root {stop}. Interface residuals: B.n {residuals.normal:.2e}, "
+        b = fit.point.b
+        eq = self.problem.equilibrium_from_x(b)
+        residuals = self.interface(fit.point.q).report(self.field_from_parameters(x))
+        message = (f"The three-term fit {fit.stop}. Interface residuals: B.n {residuals.normal:.2e}, "
                    f"pressure {residuals.pressure:.2e}, sheet current {residuals.sheet_current:.2e}.")
-        return ThreeTermsResult(residuals=residuals, converged=bool(fit.converged), message=message,
-                                cost=float(fit.cost), nfev=int(fit.nfev), njev=int(fit.njev),
+        return ThreeTermsResult(residuals=residuals, converged=fit.converged, message=message,
+                                cost=fit.point.cost, nfev=fit.nfev, njev=fit.njev,
                                 input=self.problem.input_from_x(b), equilibrium=eq)
 
 
+def _starting_equilibrium(inp: VmecInput, initial_boundary: VmecInput | None):
+    """``(deck, equilibrium)``: the fixed-boundary deck of the trials, on ``inp``'s last grid with the interior's
+    modes, and the equilibrium of the start's boundary, solved on ``inp``'s ladder, that the trials restart from."""
+    from .errors import VmecConvergenceError
+    from .optimize import solve_equilibrium
+
+    if bool(inp.lasym):
+        raise NotImplementedError("the three-term free boundary supports lasym = False only")
+    error = _edge_pressure_error(inp)
+    if error:
+        raise ValueError(error)
+    start = inp
+    if initial_boundary is not None:
+        if (int(initial_boundary.mpol), int(initial_boundary.ntor)) != (int(inp.mpol), int(inp.ntor)):
+            initial_boundary = initial_boundary.change_resolution(mpol=int(inp.mpol), ntor=int(inp.ntor))
+        start = replace(inp, rbc=initial_boundary.rbc, zbs=initial_boundary.zbs,
+                        raxis_c=initial_boundary.raxis_c, zaxis_s=initial_boundary.zaxis_s)
+    deck = replace(interior_input(start), lfreeb=False, mgrid_file="NONE")
+    first = solve_equilibrium(deck)
+    if not bool(first.result.converged):
+        raise VmecConvergenceError("the initial boundary has no converged fixed-boundary equilibrium")
+    last = {name: np.atleast_1d(np.asarray(getattr(deck, name)))[-1:]
+            for name in ("ns_array", "ftol_array", "niter_array")}
+    return replace(deck, **last), first
+
+
+def _boundary_points(deck: VmecInput, max_mode):
+    """``points(b, shift)``: ``(R, Z)`` of the boundary ``b`` on a grid of one field period, at the poloidal angles
+    ``theta + shift``."""
+    from .optimize import boundary_arrays_from_x
+
+    n_theta, n_phi = 8 * int(deck.mpol) + 8, 8 * int(deck.ntor) + 8
+    phi, theta = np.meshgrid(2.0 * np.pi * np.arange(n_phi) / (n_phi * int(deck.nfp)),
+                             2.0 * np.pi * np.arange(n_theta) / n_theta, indexing="ij")
+    phi, theta = jnp.asarray(phi.ravel()), jnp.asarray(theta.ravel())
+
+    def points(b, shift):
+        rc, zs = boundary_arrays_from_x(deck, b, max_mode, vary_major_radius=True)[:2]
+        m, n = jnp.arange(rc.shape[1]), (jnp.arange(rc.shape[0]) - (rc.shape[0] - 1) // 2) * int(deck.nfp)
+        angle = m * (theta + shift)[:, None, None] - n[:, None] * phi[:, None, None]
+        return jnp.stack([jnp.sum(rc * jnp.cos(angle), axis=(1, 2)), jnp.sum(zs * jnp.sin(angle), axis=(1, 2))])
+
+    return points
+
+
 def _trust_region_step(curvature, gradient, radius):
-    """``(c, predicted)``: the minimizer ``c`` of ``gradient . c + c . diag(curvature) . c / 2`` with
+    """``(c, decrease)``: the minimizer ``c`` of ``gradient . c + c . diag(curvature) . c / 2`` with
     ``|c| <= radius``, in the Hessian's eigenbasis, and the decrease it predicts (Moré and Sorensen 1983: the shift
     ``mu`` of ``c = -gradient / (curvature + mu)`` found by bisection)."""
     def step(shift):
@@ -448,66 +465,21 @@ def _trust_region_step(curvature, gradient, radius):
     return c, -float(gradient @ c + 0.5 * c @ (curvature * c))
 
 
-def normal_basis(inp: VmecInput, b, max_mode, scales) -> np.ndarray:
-    """The normal subspace at the boundary ``b``: a basis ``T`` of boundary coordinate changes, ``(b.size, k)``.
+def _on_ladder(inp: VmecInput, config: ThreeTermsConfig, *, ns_array, ftol_array, niter_array, raise_unconverged,
+               **solve_kwargs):
+    """``three_terms=`` of the free-boundary solvers: the fit on their ladder, returned as the fitted boundary's
+    :class:`~vmex.core.solver.SolveResult` with ``three_terms`` set.  A fit that did not converge raises, or with
+    ``raise_unconverged`` false has ``converged`` False and VMEC's ``more_iter_flag``, whatever its interior's."""
+    from .errors import MORE_ITER_FLAG, VmecConvergenceError
 
-    A change ``u`` of the coordinates moves the surface; the RMS of the move's
-    normal part over its RMS size, area weighted over one field period, is its
-    normal share ``sqrt(u A u / u B u)`` (:func:`_displacement_metrics`).  ``T``
-    spans the generalized eigenvectors of ``A u = s^2 B u`` with
-    ``s >= NORMAL_SHARE``: every change of the surface's shape, without the
-    relabellings of the same surface.  Its columns are orthonormal in the
-    coordinates divided by ``scales``, then multiplied by them.
-    """
-    A, B = _displacement_metrics(inp, b, max_mode)
-    L_inv = np.linalg.inv(np.linalg.cholesky(B))
-    share2, V = np.linalg.eigh(L_inv @ A @ L_inv.T)
-    kept = V[:, share2 >= NORMAL_SHARE**2]
-    if kept.shape[1] == 0:
-        raise ValueError("the boundary has no direction of normal share NORMAL_SHARE")
-    Q = np.linalg.qr((L_inv.T @ kept) / scales[:, None])[0]
-    return scales[:, None] * Q
-
-
-def _displacement_metrics(inp: VmecInput, b, max_mode):
-    """``(A, B)``: the quadratic forms of a change of the boundary coordinates ``b`` in the surface's normal and total
-    displacement, area weighted over one field period on a ``(4 ntor + 4) x (4 mpol + 4)`` grid."""
-    from .optimize import boundary_arrays_from_x
-
-    mpol, ntor, nfp = int(inp.mpol), int(inp.ntor), int(inp.nfp)
-    theta = 2.0 * np.pi * np.arange(4 * mpol + 4) / (4 * mpol + 4)
-    phi = 2.0 * np.pi * np.arange(4 * ntor + 4) / ((4 * ntor + 4) * nfp)
-    m, n = np.arange(mpol), np.arange(-ntor, ntor + 1) * nfp
-    angle = m * theta[:, None, None] - n[:, None] * phi[:, None, None, None]  # (phi, theta, n, m)
-    cos, sin = np.cos(angle), np.sin(angle)
-
-    def surface(z):  # R, Z and their theta and phi derivatives (VMEC's cos(m theta - n nfp phi))
-        rc, zs = boundary_arrays_from_x(inp, z, max_mode, vary_major_radius=True)[:2]
-        R, Z = jnp.sum(rc * cos, axis=(-2, -1)), jnp.sum(zs * sin, axis=(-2, -1))
-        dR, dZ = -rc * sin, zs * cos
-        return (R, Z, jnp.sum(m * dR, axis=(-2, -1)), jnp.sum(m * dZ, axis=(-2, -1)),
-                jnp.sum(-n[:, None] * dR, axis=(-2, -1)), jnp.sum(-n[:, None] * dZ, axis=(-2, -1)))
-
-    b = jnp.asarray(b, dtype=float)
-    R, Z, R_t, Z_t, R_p, Z_p = (np.asarray(a).ravel() for a in surface(b))
-    D_R, D_Z = (np.asarray(jax.jacfwd(lambda z, i=i: surface(z)[i])(b)).reshape(-1, b.size) for i in (0, 1))
-    # The normal e_theta x e_phi in (R, phi, Z) is (-R Z_t, Z_t R_p - R_t Z_p, R R_t); dA is its length.
-    area = np.sqrt((R * Z_t) ** 2 + (Z_t * R_p - R_t * Z_p) ** 2 + (R * R_t) ** 2)
-    D_n = (-(R * Z_t)[:, None] * D_R + (R * R_t)[:, None] * D_Z) / area[:, None]
-    return D_n.T @ (area[:, None] * D_n), D_R.T @ (area[:, None] * D_R) + D_Z.T @ (area[:, None] * D_Z)
-
-
-def _on_ladder(inp: VmecInput, config: ThreeTermsConfig, *, ns_array, ftol_array, niter_array, mgrid_path,
-               external_field, verbose, device):
-    """``three_terms=`` of :func:`~vmex.core.multigrid.solve_free_boundary_multigrid`: the fit on the solver's
-    ladder, returned as the fitted boundary's :class:`~vmex.core.solver.SolveResult` with ``three_terms`` set."""
     ladder = replace(inp, ns_array=np.asarray(inp.ns_array if ns_array is None else ns_array),
                      ftol_array=np.asarray(inp.ftol_array if ftol_array is None else ftol_array),
                      niter_array=np.asarray(inp.niter_array if niter_array is None else niter_array))
-    fit = solve_free_boundary_three_terms(ladder, config, external_field=external_field, mgrid_path=mgrid_path,
-                                          device=device, verbose=verbose)
-    result = fit.equilibrium.result
-    return replace(result, converged=bool(result.converged) and fit.converged, three_terms=fit)
+    fit = solve_free_boundary_three_terms(ladder, config, **solve_kwargs)
+    if raise_unconverged and not fit.converged:
+        raise VmecConvergenceError(fit.message, hint="raise ThreeTermsConfig.max_steps or start from a closer boundary")
+    status = {} if fit.converged else dict(converged=False, ier_flag=MORE_ITER_FLAG)
+    return replace(fit.equilibrium.result, three_terms=fit, **status)
 
 
 def interior_input(inp: VmecInput) -> VmecInput:

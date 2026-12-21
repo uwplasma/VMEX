@@ -2264,14 +2264,12 @@ def solve_free_boundary(
             raise NotImplementedError("three_terms starts from the deck boundary; set it on inp instead of "
                                       "passing initial_state")
         ns = int(np.ravel(inp.ns_array)[0]) if resolution is None else int(resolution.ns)
-        result = _on_ladder(
+        return _on_ladder(
             inp, three_terms, ns_array=[ns],
             ftol_array=[float(np.ravel(inp.ftol_array)[0]) if ftol is None else float(ftol)],
             niter_array=[int(np.ravel(inp.niter_array)[0]) if max_iterations is None else int(max_iterations)],
-            mgrid_path=mgrid_path, external_field=external_field, verbose=verbose, device=device)
-        if error_on_no_convergence and not bool(result.converged):
-            raise VmecConvergenceError(f"three-term free boundary did not converge: {result.three_terms.message}")
-        return result
+            raise_unconverged=error_on_no_convergence, mgrid_path=mgrid_path, external_field=external_field,
+            verbose=verbose, device=device)
     if resolution is None:
         if initial_state is None:
             warn_first_stage_only(inp, "solve_free_boundary", "solve_free_boundary_multigrid")
@@ -2416,6 +2414,9 @@ def solve_phiedge(
     """
     if solve_kwargs.get("resolution") is None:  # said once for this call, not for each trial solve
         warn_first_stage_only(inp, "solve_phiedge", "solve_free_boundary_multigrid")
+    from .freeboundary_three_terms import resolve_three_terms
+    if resolve_three_terms(solve_kwargs.get("three_terms"), inp) is not None:
+        raise NotImplementedError("solve_phiedge warm-starts NESTOR; pass three_terms=False or set LTHREE_TERMS = F")
     evaluate = _phiedge_metric(metric)
     x = float(inp.phiedge if phiedge0 is None else phiedge0)
     if x == 0.0:

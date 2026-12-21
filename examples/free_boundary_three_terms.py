@@ -73,18 +73,11 @@ def summary(name, wout):
 
 nestor_inp = replace(inp, lthree_terms=False)
 nestor_free = vj.wout_from_result(nestor_inp, vj.solve_free_boundary_multigrid(nestor_inp, external_field=field))
-rbc, zbs = np.zeros_like(inp.rbc), np.zeros_like(inp.zbs)  # NESTOR's last surface as the deck's boundary
-for m, n, r, z in zip(np.asarray(nestor_free.xm, int), np.asarray(nestor_free.xn, int) // int(inp.nfp),
-                      np.asarray(nestor_free.rmnc)[-1], np.asarray(nestor_free.zmns)[-1]):
-    rbc[n + inp.ntor, m], zbs[n + inp.ntor, m] = r, z
-nestor = solve_equilibrium(interior_input(replace(nestor_inp, lfreeb=False, rbc=rbc, zbs=zbs))).wout
+lcfs = vj.VmecInput.from_wout(nestor_free)  # NESTOR's last closed surface as a deck's boundary
+nestor = solve_equilibrium(interior_input(replace(nestor_inp, lfreeb=False, rbc=lcfs.rbc, zbs=lcfs.zbs))).wout
 print(summary("NESTOR", nestor))
 
 result = vj.solve_free_boundary_multigrid(inp, external_field=field)  # follows the deck's LTHREE_TERMS
-fit = result.three_terms
-wout = vj.wout_from_result(fit.input, result)  # on the interior's resolution, two modes finer than inp
+wout = vj.wout_from_result(result.three_terms.input, result)  # on the interior's resolution, two modes finer than inp
 vj.write_wout(f"wout_{OUTPUT_NAME}.nc", wout)
-print(summary("three terms", wout) + f"; {lcfs_distance_mm(wout, nestor):.2f} mm from NESTOR; "
-      + ("converged" if fit.converged else "not converged: " + fit.message))
-if not fit.converged:
-    raise SystemExit(1)
+print(summary("three terms", wout) + f"; {lcfs_distance_mm(wout, nestor):.2f} mm from NESTOR")

@@ -741,6 +741,7 @@ def probe_input(
             ftol_array=np.asarray([ftol]),
             niter_array=np.asarray([niter]),
             lfull3d1out=False,
+            lthree_terms=False,
         )
         common = dict(
             initial_state=initial_state,

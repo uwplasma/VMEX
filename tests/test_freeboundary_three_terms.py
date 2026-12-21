@@ -1,10 +1,10 @@
 """Free boundary from the three plasma-vacuum interface conditions (:mod:`vmex.core.freeboundary_three_terms`).
 
-Fast: the configuration, the input checks, the solver options, the normal subspace and the net current.  One small
-vacuum case checks the rows' implicit Jacobian against central differences, that the fit lowers the interface
-residuals, and the design gradient of :class:`~vmex.core.freeboundary_three_terms_design.ThreeTermsDesign` against
-central differences of re-solved roots.  ``full``: Landreman-Paul QA in vacuum against NESTOR at the same interior
-resolution, and at 0.5% beta with its fitted coils, scored on a grid finer than the fit's.
+Fast: the configuration, the input checks, the solver options and the net current.  One small vacuum case checks the
+rows' implicit Jacobian against central differences, that the fit lowers the interface residuals, and the design
+gradient of :class:`~vmex.core.freeboundary_three_terms_design.ThreeTermsDesign` against central differences of
+re-solved roots at a large and a small coil step.  The search itself runs on a two-variable cost.  ``full``: Landreman-Paul QA in vacuum against NESTOR at the same
+interior resolution, and at 0.5% beta with its fitted coils, scored on a grid finer than the fit's.
 """
 
 from __future__ import annotations
@@ -66,10 +66,10 @@ def _report(inp, eq, field, grid=96):
 
 
 def test_config_checks_its_settings():
-    for bad, match in ((dict(grid=2), "grid"), (dict(max_nfev=0), "max_nfev"), (dict(ftol=0.0), "positive")):
+    for bad, match in ((dict(grid=2), "grid"), (dict(max_steps=0), "max_steps")):
         with pytest.raises(ValueError, match=match):
             vj.ThreeTermsConfig(**bad)
-    assert vj.ThreeTermsConfig() == vj.ThreeTermsConfig(grid=48, ftol=1e-4, max_nfev=60)
+    assert vj.ThreeTermsConfig() == vj.ThreeTermsConfig(grid=48, max_steps=100)
 
 
 def test_edge_pressure_and_asymmetric_decks_are_refused():
@@ -117,10 +117,12 @@ def test_solver_option_follows_the_deck(tmp_path):
     assert not vj.VmecInput.from_file(inp.to_indata(tmp_path / "input.nestor")).lthree_terms
     with pytest.raises(NotImplementedError, match="LTHREE_TERMS"):
         make_free_boundary_config(deck, external_field=None)
+    with pytest.raises(NotImplementedError, match="LTHREE_TERMS"):
+        vj.solve_phiedge(deck, None, 1.0)
 
 
 def test_single_grid_solve_dispatches_to_the_three_term_fit(monkeypatch):
-    """``solve_free_boundary(three_terms=...)`` fits on its one grid, raises on a fit that did not converge, and
+    """``solve_free_boundary(three_terms=...)`` fits on its one grid, passes on whether an unconverged fit raises, and
     refuses an ``initial_state``."""
     from vmex.core import freeboundary, solver
 
@@ -128,21 +130,85 @@ def test_single_grid_solve_dispatches_to_the_three_term_fit(monkeypatch):
 
     def fake(inp, config, **kwargs):
         seen.update(config=config, **kwargs)
-        return SimpleNamespace(converged=seen.get("converged", True), three_terms=SimpleNamespace(message="m"))
+        return "result"
 
     monkeypatch.setattr(ftt, "_on_ladder", fake)
     inp = _deck("input.LandremanPaul2021_QA_lowres", 3, 11)
     resolution = solver.resolution_from_input(inp, ns=9)
     assert freeboundary.solve_free_boundary(inp, resolution=resolution, external_field="field", three_terms=True,
-                                            ftol=1e-9, max_iterations=77).converged
+                                            ftol=1e-9, max_iterations=77) == "result"
     assert (seen["ns_array"], seen["ftol_array"], seen["niter_array"]) == ([9], [1e-9], [77])
-    freeboundary.solve_free_boundary(inp, external_field="field", three_terms=True)
+    assert seen["raise_unconverged"] is True
+    freeboundary.solve_free_boundary(inp, external_field="field", three_terms=True, error_on_no_convergence=False)
     assert (seen["ns_array"], seen["ftol_array"], seen["niter_array"]) == ([11], [1e-10], [5000])
-    seen["converged"] = False
-    with pytest.raises(VmecConvergenceError, match="three-term free boundary did not converge"):
-        freeboundary.solve_free_boundary(inp, resolution=resolution, external_field="field", three_terms=True)
+    assert seen["raise_unconverged"] is False
     with pytest.raises(NotImplementedError, match="deck boundary"):
         freeboundary.solve_free_boundary(inp, external_field="field", three_terms=True, initial_state=object())
+
+
+def test_an_mgrid_table_is_read_tricubically(monkeypatch):
+    """Virtual casing samples the field between the table's planes, so the fit never reads one trilinearly."""
+    table = np.zeros((1, 4, 4, 4))
+    field = vj.MgridField(br=table, bp=table, bz=table, extcur=np.ones(1), rmin=0.5, rmax=1.5, zmin=-0.5, zmax=0.5,
+                          nfp=2)
+    seen = []
+
+    def fake(inp, field_from_parameters, config, **kwargs):
+        seen.append(field_from_parameters(None))
+        raise InterruptedError
+
+    monkeypatch.setattr(ftt, "InterfaceFit", fake)
+    with pytest.raises(InterruptedError):
+        ftt.solve_free_boundary_three_terms(_deck("input.LandremanPaul2021_QA_lowres", 3, 11), external_field=field)
+    assert (field.order, seen[0].order) == (1, 3)
+
+
+# ---------------------------------------------------------------------------
+# the search, on the rows r(b) = (b_0, b_1^2 - 1, 0.1): minima at b = (0, +-1), a saddle at (0, 0)
+# ---------------------------------------------------------------------------
+
+
+class _TwoVariableFit(ftt.InterfaceFit):
+    """:meth:`InterfaceFit.root` on two variables."""
+
+    def __init__(self, max_steps=100):
+        self.config, self.scales, self.measured = vj.ThreeTermsConfig(max_steps=max_steps), np.ones(2), []
+
+    def cost(self, b, x):
+        return self.linearize(b, x).cost
+
+    def linearize(self, b, x):
+        r, J = np.array([b[0], b[1]**2 - 1.0, 0.1]), np.array([[1.0, 0.0], [0.0, 2.0 * b[1]], [0.0, 0.0]])
+        return SimpleNamespace(b=np.array(b), r=r, J=J, cost=0.5 * float(r @ r), gradient=J.T @ r)
+
+    def measure_curvature(self, point, x):
+        self.measured.append(point.b)
+        return np.diag([0.0, 2.0 * point.r[1]])
+
+    def retract(self, b, p):
+        return b + p
+
+
+def test_search_ends_at_a_minimum_and_leaves_a_saddle():
+    """From a far start, and from next to the saddle with the exact curvature there, where the Newton step is tiny."""
+    for start in ([0.5, 3.0], [0.0, 1e-7]):
+        fit = _TwoVariableFit()
+        S = 0.0 if start[0] else fit.measure_curvature(fit.linearize(start, None), None)
+        root = fit.root(np.array(start), None, S)
+        assert root.converged
+        np.testing.assert_allclose(np.abs(root.point.b), [0.0, 1.0], atol=1e-9)
+        np.testing.assert_allclose(root.S, 0.0, atol=1e-4)
+    assert not _TwoVariableFit(max_steps=2).root(np.array([0.5, 3.0]), None).converged
+
+
+def test_search_stops_when_every_step_fails():
+    """No boundary but the start has an equilibrium: the region shrinks to nothing, long before ``max_steps``, and the
+    failures cost no curvature."""
+    fit = _TwoVariableFit()
+    fit.cost = lambda b, x: np.inf
+    root = fit.root(np.array([0.0, 0.5]), None)
+    assert not root.converged and "no step" in root.stop
+    assert root.nfev < 50 and root.njev == 1 and not fit.measured
 
 
 # ---------------------------------------------------------------------------
@@ -150,42 +216,9 @@ def test_single_grid_solve_dispatches_to_the_three_term_fit(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def _circle_deck():
-    """A circular torus (R0 = 1, a = 0.3) as a boundary of the modes m <= 2, |n| <= 2."""
-    inp = vj.VmecInput.from_file(DATA / "input.LandremanPaul2021_QA_lowres").change_resolution(mpol=3, ntor=2)
-    rbc, zbs = np.zeros_like(inp.rbc), np.zeros_like(inp.zbs)
-    rbc[2, 0], rbc[2, 1], zbs[2, 1] = 1.0, 0.3, 0.3
-    return replace(inp, rbc=rbc, zbs=zbs)
-
-
-def test_normal_basis_and_net_current():
-    """On a circular torus a first-order relabelling (``theta -> theta + e sin theta``) moves no point off the surface
-    and is outside the normal subspace, a change of the minor radius is inside it, and every kept direction has a
-    normal share of at least ``NORMAL_SHARE``.  ``G`` of a purely toroidal 1/R field is its ``R B_phi`` around any
-    axis loop, to rounding with the exact tangent."""
-    inp, mode = _circle_deck(), (2, 2)
-    pack = lambda deck: opt.pack_boundary(deck, mode, vary_major_radius=True)  # noqa: E731
-    b, scales = pack(inp), opt._ess_scale(inp, mode, 1.2, vary_major_radius=True)
-
-    def change(entries):  # the coordinates of a boundary change {(n, m): (dRBC, dZBS)}
-        rbc, zbs = np.array(inp.rbc), np.array(inp.zbs)
-        for (n, m), (dr, dz) in entries.items():
-            rbc[n + inp.ntor, m] += dr
-            zbs[n + inp.ntor, m] += dz
-        return pack(replace(inp, rbc=rbc, zbs=zbs)) - b
-
-    # theta -> theta + e sin theta: dR = -0.3 e sin^2 theta, dZ = 0.3 e sin theta cos theta, along the circle
-    relabel = change({(0, 0): (-0.15, 0.0), (0, 2): (0.15, 0.15)})
-    radius = change({(0, 1): (1.0, 1.0)})  # dR = cos theta, dZ = sin theta, along the normal
-    T = ftt.normal_basis(inp, b, mode, scales)
-    A, B = ftt._displacement_metrics(inp, b, mode)
-    shares = np.sqrt(np.einsum("ik,ij,jk->k", T, A, T) / np.einsum("ik,ij,jk->k", T, B, T))
-    assert np.all(shares >= ftt.NORMAL_SHARE - 1e-12) and 0 < T.shape[1] < b.size
-    assert abs(relabel @ A @ relabel) < 1e-12 * (relabel @ B @ relabel)
-    assert np.max(np.abs(relabel @ B @ T)) < 1e-10 * np.sqrt(relabel @ B @ relabel) * np.max(np.abs(T))
-    coefficients = np.linalg.lstsq(T, radius, rcond=None)[0]
-    assert np.linalg.norm(T @ coefficients - radius) < 1e-10 * np.linalg.norm(radius)
-
+def test_net_current():
+    """``G`` of a purely toroidal 1/R field is its ``R B_phi`` around any axis loop, to rounding with the exact
+    tangent."""
     class Toroidal:
         def b_cyl(self, r, phi, z):
             return 0.0 * r, 0.7 / r, 0.0 * z
@@ -204,17 +237,25 @@ def test_small_vacuum_rows_jacobian_and_fit():
     lowers B.n and the sheet current of the deck's own equilibrium, at the interior's resolution with the deck's
     boundary modes only."""
     inp, field = _small_vacuum()
-    config, x = vj.ThreeTermsConfig(grid=12, max_nfev=8), jnp.zeros(0)
+    config, x = vj.ThreeTermsConfig(grid=12), jnp.zeros(0)
     fit = ftt.InterfaceFit(inp, lambda _: field, config)
     b = fit.x0
-    J = fit.jacobian(b, x)
+    J = fit.linearize(b, x).J
+    rows = lambda b: np.asarray(fit.rows(fit.data(b), x))  # noqa: E731
     for j, h in ((0, 1e-5), (b.size - 1, 1e-6)):
         e = np.zeros_like(b)
         e[j] = h
-        fd = (fit.residuals(b + e, x) - fit.residuals(b - e, x)) / (2.0 * h)
+        fd = (rows(b + e) - rows(b - e)) / (2.0 * h)
         # the columns are certified to jacobian_adjoint_tol = 1e-4, the trials solved to ftol 1e-10
         error = np.linalg.norm(J[:, j] - fd) / np.linalg.norm(fd)
         assert error <= 1e-3, (j, error)
+
+    # a boundary without an equilibrium has no data, and its cost is never the lower one
+    flat = b.copy()
+    flat[-4:] = 0.0  # every ZBS
+    assert fit.data(flat) is None and fit.cost(flat, x) == np.inf and np.isfinite(fit.cost(b, x))
+    with pytest.raises(VmecConvergenceError, match="no converged"):
+        fit.linearize(flat, x)
 
     deck = fit.deck
     start = _report(deck, opt.solve_equilibrium(deck), field)
@@ -244,61 +285,71 @@ def coil_design():
     def objective(state, runtime, t):
         return opt.aspect_ratio(state, runtime) + 10.0 * opt.mean_iota(state, runtime)
 
-    return ThreeTermsDesign(inp, field_from_parameters, np.zeros(1), objective, vj.ThreeTermsConfig(grid=12))
+    return ThreeTermsDesign(inp, field_from_parameters, objective, vj.ThreeTermsConfig(grid=12))
 
 
 def test_small_vacuum_design_gradient(coil_design, monkeypatch):
-    """The design gradient at the gauge-free root matches central differences of the objective at re-solved roots,
-    and a repeated point is served from the cache."""
+    """The design gradient at the gauge-free root matches central differences of the objective at re-solved roots, at a
+    small coil step too, where the cost barely changes, and a repeated point is served from the cache."""
     design = coil_design
     _, gradient = design.value_and_grad(np.zeros(1))
     assert design.last.converged
     start = design.start.copy()
 
-    def value(t):  # each root from the same start: a root is placed only to the rows' noise floor
+    def value(t):  # every root from the same start
         design.start = start
         return design.value_and_grad(np.array([t]))[0]
 
-    h = 1e-2
-    plus, minus = value(h), value(-h)
-    assert gradient[0] == pytest.approx((plus - minus) / (2.0 * h), rel=1e-5)
+    for h in (1e-3, 1e-2):
+        plus, minus = value(h), value(-h)
+        assert gradient[0] == pytest.approx((plus - minus) / (2.0 * h), rel=1e-4), h
 
     monkeypatch.setattr(design.fit, "root", None)  # a repeated point needs no fit
     assert design.value_and_grad(np.array([-h]))[0] == minus
 
 
-def test_failed_coil_trials_get_the_wall(coil_design, monkeypatch):
-    """A coil fit that runs out of Newton steps raises on the first trial.  Later, it and a gradient that is not
-    finite get the wall rising from the last root, and neither is cached or moves that root."""
-    from vmex.core.freeboundary_three_terms_design import WALL
+def test_failed_coil_trials_get_the_penalty(coil_design, monkeypatch):
+    """A coil fit that runs out of steps raises on the first trial.  Later, it, a failed JAX callback and a gradient
+    that is not finite warn and get the penalty that rises from the last root, above every value so far, and none is
+    cached or moves that root.  The objective here is larger than the penalty's own height."""
+    from vmex.core.freeboundary_three_terms_design import PENALTY
 
-    design, h, steps = coil_design, 1e-2, ftt.NEWTON_STEPS
-    design.start, design.last, design._cache = design.fit.x0.copy(), None, None
-    monkeypatch.setattr(ftt, "NEWTON_STEPS", 1)
+    design, h = coil_design, 1e-2
+    config, short, base = design.fit.config, replace(design.fit.config, max_steps=1), design._objective
+    monkeypatch.setattr(design, "_objective", lambda b, x: jax.tree.map(lambda a: 300.0 * a, base(b, x)))
+    design.start, design.last, design._cache, design._highest = design.fit.x0.copy(), None, None, -np.inf
+    monkeypatch.setattr(design.fit, "config", short)
     assert not design.fit.root(design.start, jnp.zeros(1)).converged  # a real fit at its limit
-    with pytest.raises(VmecConvergenceError, match="did not converge in 1 Newton steps"):
+    with pytest.raises(VmecConvergenceError, match="did not converge in 1 steps"):
         design.value_and_grad(np.zeros(1))
 
-    monkeypatch.setattr(ftt, "NEWTON_STEPS", steps)
+    monkeypatch.setattr(design.fit, "config", config)
     value, _ = design.value_and_grad(np.zeros(1))
     last, root = design.last, design.start
-    assert last.converged and value < WALL
+    assert last.converged and value > PENALTY
 
-    def assert_wall():
-        wall, slope = design.value_and_grad(np.array([h]))
-        assert (wall, slope[0]) == pytest.approx((WALL * (1.0 + h**2), 2.0 * WALL * h))
+    def assert_penalty():
+        with pytest.warns(RuntimeWarning, match="coil trial failed"):
+            penalty, slope = design.value_and_grad(np.array([h]))
+        assert penalty > value
+        assert (penalty, slope[0]) == pytest.approx((value + PENALTY * (1.0 + h**2), 2.0 * PENALTY * h))
         assert design.last is last
 
     design.start = design.fit.x0.copy()  # far enough from the root for one step to fall short
-    monkeypatch.setattr(ftt, "NEWTON_STEPS", 1)
-    assert_wall()
-    monkeypatch.setattr(ftt, "NEWTON_STEPS", steps)
+    monkeypatch.setattr(design.fit, "config", short)
+    assert_penalty()
+    monkeypatch.setattr(design.fit, "config", config)
     design.start = root
-    with monkeypatch.context() as patch:
-        patch.setattr(design, "_pullback", lambda *args: jnp.full(1, jnp.nan))
-        assert_wall()
-    value, gradient = design.value_and_grad(np.array([h]))
-    assert value < WALL and np.all(np.isfinite(gradient)) and design.last is not last
+
+    def failed_callback(*args):
+        raise RuntimeError("a host callback failed")
+
+    for pullback in (lambda *args: jnp.full(1, jnp.nan), failed_callback):
+        with monkeypatch.context() as patch:
+            patch.setattr(design, "_pullback", pullback)
+            assert_penalty()
+    trial, gradient = design.value_and_grad(np.array([h]))
+    assert trial == pytest.approx(value, rel=1e-3) and np.all(np.isfinite(gradient)) and design.last is not last
 
 
 # ---------------------------------------------------------------------------
@@ -310,24 +361,20 @@ def _nestor(inp, field):
     """NESTOR's free boundary of ``inp`` as a fixed-boundary deck at the interior's resolution, and its
     equilibrium."""
     free = vj.solve_free_boundary_multigrid(inp, external_field=field)
-    wout = vj.wout_from_result(inp, free)
-    rbc, zbs = np.zeros_like(inp.rbc), np.zeros_like(inp.zbs)
-    for m, n, r, z in zip(np.asarray(wout.xm, int), np.asarray(wout.xn, int) // int(wout.nfp),
-                          np.asarray(wout.rmnc)[-1], np.asarray(wout.zmns)[-1]):
-        rbc[n + inp.ntor, m], zbs[n + inp.ntor, m] = r, z
-    axis = dict(raxis_c=np.asarray(wout.raxis_cc)[:inp.ntor + 1], zaxis_s=np.asarray(wout.zaxis_cs)[:inp.ntor + 1])
-    deck = ftt.interior_input(replace(inp, rbc=rbc, zbs=zbs, lfreeb=False, **axis))
+    lcfs = vj.VmecInput.from_wout(vj.wout_from_result(inp, free))
+    deck = ftt.interior_input(replace(inp, lfreeb=False, rbc=lcfs.rbc, zbs=lcfs.zbs, raxis_c=lcfs.raxis_c,
+                                      zaxis_s=lcfs.zaxis_s))
     return deck, opt.solve_equilibrium(deck)
 
 
 def _lcfs_distance(w, w0, nphi=5, ntheta=361):
     """Largest distance from ``w``'s last closed surface to ``w0``'s over a few toroidal planes, in metres."""
-    theta, worst = np.linspace(0, 2 * np.pi, ntheta), 0.0
+    theta, fine, worst = np.linspace(0, 2 * np.pi, ntheta), np.linspace(0, 2 * np.pi, 20 * ntheta), 0.0
     for phi in np.linspace(0, np.pi / int(w.nfp), nphi):
-        def rz(x):
+        def rz(x, theta):
             angle = np.outer(theta, np.asarray(x.xm)) - np.asarray(x.xn) * phi
             return np.cos(angle) @ np.asarray(x.rmnc)[-1], np.sin(angle) @ np.asarray(x.zmns)[-1]
-        (R, Z), (R0, Z0) = rz(w), rz(w0)
+        (R, Z), (R0, Z0) = rz(w, theta), rz(w0, fine)
         worst = max(worst, float(np.max(np.min(np.hypot(R[:, None] - R0[None], Z[:, None] - Z0[None]), axis=1))))
     return worst
 
@@ -366,7 +413,7 @@ def test_solver_option_writes_a_wout_at_the_interior_resolution():
     interior = replace(ftt.interior_input(inp), lfreeb=False)
     design = _report(interior, opt.solve_equilibrium(interior), field)
     result = vj.solve_free_boundary_multigrid(inp, external_field=field,
-                                              three_terms=vj.ThreeTermsConfig(grid=12, max_nfev=20))
+                                              three_terms=vj.ThreeTermsConfig(grid=12))
     fit = result.three_terms
     assert result.vacuum is None and result.converged == fit.converged
     wout = vj.wout_from_result(fit.input, result)

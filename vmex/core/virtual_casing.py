@@ -58,8 +58,6 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
-from .mgrid import MgridField
-
 if TYPE_CHECKING:
     from virtual_casing_jax import VmecSurfaceFieldData
 
@@ -868,7 +866,7 @@ def external_B_cartesian(
 
     x, y, z = gamma[0], gamma[1], gamma[2]
 
-    if isinstance(external_field, MgridField) or hasattr(external_field, "b_cyl"):
+    if hasattr(external_field, "b_cyl"):
         r = jnp.sqrt(x * x + y * y)
         phi = jnp.arctan2(y, x) if phi_grid is None else phi_grid[:, None]
         Br, Bphi, Bz = external_field.b_cyl(r, phi, z)
@@ -897,27 +895,13 @@ class InterfaceReport:
     """Area-weighted RMS of the three interface conditions, each relative to ``|B_in|``.
 
     ``normal`` is ``B_out . n``, ``pressure`` is ``(|B_out|^2 - |B_in|^2 - 2 mu0 p) / 2`` and
-    ``sheet_current`` is ``|n x (B_out - B_in)| = mu0 |K|``; ``normal_max`` is the largest
-    ``|B_out . n| / |B_in|`` on the grid.  All three vanish on a free boundary without a sheet
-    current (Conlin et al. 2024, arXiv:2412.05680, Section 3, Eqs. 2-4).
+    ``sheet_current`` is ``|n x (B_out - B_in)| = mu0 |K|``.  All three vanish on a free boundary
+    without a sheet current (Conlin et al. 2024, arXiv:2412.05680, Section 3, Eqs. 2-4).
     """
 
     normal: float
     pressure: float
     sheet_current: float
-    normal_max: float
-
-    @classmethod
-    def from_rows(cls, rows: Any, weights: Any) -> "InterfaceReport":
-        """The report of :meth:`PlasmaVacuumInterface.residual_rows` with area weights ``weights``."""
-
-        rows, weights = np.asarray(rows), np.asarray(weights)
-
-        def rms(value):
-            return float(np.sqrt(np.sum(weights * value**2)))
-
-        return cls(normal=rms(rows[0]), pressure=rms(rows[1]), sheet_current=rms(np.linalg.norm(rows[2:], axis=0)),
-                   normal_max=float(np.max(np.abs(rows[0]))))
 
 
 @dataclass(frozen=True)
@@ -1107,7 +1091,10 @@ class PlasmaVacuumInterface:
     def report(self, external_field: Any) -> InterfaceReport:
         """RMS of the three conditions relative to ``|B_in|`` (an :class:`InterfaceReport`)."""
 
-        return InterfaceReport.from_rows(self.residual_rows(external_field), self.weights)
+        normal, pressure, *sheet = np.asarray(self.residual_rows(external_field))
+        rms = [float(np.sqrt(np.sum(np.asarray(self.weights) * square)))
+               for square in (normal**2, pressure**2, np.sum(np.square(sheet), axis=0))]
+        return InterfaceReport(*rms)
 
     # -- scalar objectives (weighted mean squares) ----------------------------
 
@@ -1122,12 +1109,6 @@ class PlasmaVacuumInterface:
 
         r = self.pressure_balance_residual(external_field)
         return jnp.sum(self.weights * r * r)
-
-    def sheet_current_objective(self, external_field: Any) -> jax.Array:
-        """Area-weighted mean square of :meth:`sheet_current_residual` (a scalar)."""
-
-        r = self.sheet_current_residual(external_field)
-        return jnp.sum(self.weights * jnp.sum(r * r, axis=0))
 
     def objective(self, external_field: Any, *, pressure_weight: float = 0.0) -> jax.Array:
         """Combined residual ``J_bn + pressure_weight * J_pressure`` (a scalar)."""
