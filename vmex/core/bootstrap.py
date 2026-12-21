@@ -725,9 +725,13 @@ def _jv_from_half(hm: _HalfMeshFields, surfaces) -> Array:
     """``<J.B>_vmec`` at ``surfaces`` from half-mesh fields (see :func:`vmec_j_dot_B`)."""
     Vp = jnp.mean(hm.w, axis=(1, 2))
     fsa_B2 = jnp.mean(hm.bmag * hm.bmag * hm.w, axis=(1, 2)) / Vp
-    jv_half = hm.signgs * (fsa_B2 * jnp.gradient(hm.I, hm.s_half)
-                           + hm.I * jnp.gradient(hm.p_int, hm.s_half)) / (MU0 * hm.phi_edge)
-    return _interp_half_grid(jv_half, surfaces, hm.s_half)
+    valid = jnp.all(jnp.diff(hm.s_half) > 0)
+    if not isinstance(valid, jax.core.Tracer) and not bool(valid):
+        raise ValueError("Current gradients require distinct increasing half-mesh flux labels")
+    s = jnp.where(valid, hm.s_half, jnp.arange(hm.s_half.size, dtype=hm.s_half.dtype))
+    jv_half = hm.signgs * (fsa_B2 * jnp.gradient(hm.I, s)
+                           + hm.I * jnp.gradient(hm.p_int, s)) / (MU0 * hm.phi_edge)
+    return jnp.where(valid, _interp_half_grid(jv_half, surfaces, s), jnp.nan)
 
 
 def vmec_j_dot_B(
@@ -754,6 +758,8 @@ def vmec_j_dot_B(
     half-mesh profile is linearly interpolated onto ``surfaces`` (default:
     ``linspace(0.05, 0.95, 16)``, matching
     :func:`redl_geometry_from_state`).
+
+    Repeated half-mesh flux labels raise before differentiation or return NaN under JIT.
 
     Agrees with the wout-engine ``jdotb`` (jxbforce.f) to a few 1e-4
     relative on the Zenodo finite-beta optima, no ``bsubs`` port needed.
@@ -1024,6 +1030,8 @@ def self_consistent_bootstrap(
         s_full = np.linspace(0.0, 1.0, ns)
         ds = s_full[1] - s_full[0]
         s_half = normalized_flux_nodes(w.phi, w.phipf)[1]
+        if not np.all(np.diff(s_half) > 0):
+            raise ValueError("Pressure gradients require distinct increasing half-mesh flux labels")
 
         geom = redl_geometry_from_wout(w, s_eval)
         jr, _ = j_dot_B_redl(profiles, geom, helicity_n)

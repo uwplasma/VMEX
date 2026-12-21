@@ -557,7 +557,7 @@ def flux_midpoints(full, slope, *, xp=np, eps=None):
 
 
 def nearest_flux_rows(half, requested, *, xp=np):
-    """Zero-based nearest rows with lower-row ties on a nondecreasing grid."""
+    """Choose the lower row at ties, except that unit flux selects the last row."""
     tol = 8 * half.size * xp.finfo(half.dtype).eps
     mesh = (xp.arange(half.size, dtype=half.dtype) + 0.5) / half.size
     half = xp.where(xp.all(xp.abs(half - mesh) <= tol), mesh, half)
@@ -566,7 +566,8 @@ def nearest_flux_rows(half, requested, *, xp=np):
     width = half[right] - half[left]
     # Bound accumulated rounding without swallowing distinct packed nodes.
     tol = xp.minimum(tol, width / 4)
-    return xp.where(2 * (requested - half[left]) <= width + tol, left, right)
+    rows = xp.where(2 * (requested - half[left]) <= width + tol, left, right)
+    return xp.where(requested == 1, half.size - 1, rows)
 
 
 def normalized_flux_nodes(phi, phipf):
@@ -574,7 +575,8 @@ def normalized_flux_nodes(phi, phipf):
 
     Half nodes exclude the dummy axis slot. Evaluate the cubic Hermite
     interpolant with monotone cell controls using phipf = d(phi)/dx on the full grid.
-    On coarse meshes, unresolved curvature can mask a derivative scale error.
+    On coarse meshes, unresolved curvature can mask a derivative scale error
+    (for example, a factor of two on a five-node power-law grid).
     """
     if phi is None or phipf is None:
         raise ValueError("WOUT flux profile missing: " + ("phi" if phi is None else "phipf"))

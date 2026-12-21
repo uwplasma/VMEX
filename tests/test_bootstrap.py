@@ -1106,3 +1106,28 @@ def test_picard_pressure_derivative_uses_flux(eq, monkeypatch):
         current_model=lambda *_: jr)
     np.testing.assert_allclose(result.input.ac[:2], [0., 2.], atol=1e-11, rtol=0.)
     np.testing.assert_allclose(result.input.curtor, 1., atol=1e-11, rtol=0.)
+
+
+def test_bootstrap_derivatives_require_distinct_half_flux(monkeypatch):
+    from types import SimpleNamespace
+
+    x = np.linspace(0., 1., 101)
+    mid = (x[:-1] + x[1:]) / 2
+    phi = np.r_[0., np.cumsum(10 * (1 - mid)**9) / mid.size]
+    w = SimpleNamespace(ns=x.size, phi=phi, phipf=10 * (1 - x)**9, pres=1 - x)
+    half = bs.normalized_flux_nodes(phi, w.phipf)[1]
+    assert half[-2] == half[-1]
+    monkeypatch.setattr(opt, "solve_equilibrium", lambda *a, **kw: SimpleNamespace(state=None, wout=w))
+    monkeypatch.setattr(bs, "redl_geometry_from_wout", lambda w, s: SimpleNamespace(fsa_B2=np.ones_like(s)))
+    monkeypatch.setattr(bs, "j_dot_B_redl", lambda *args: (np.ones(3), None))
+    with np.errstate(all="raise"), pytest.raises(ValueError, match="distinct"):
+        bs.self_consistent_bootstrap(_tokamak_ncurr1(), PAPER_PROFILES, 0, s_eval=[.2, .5, .8])
+
+    def current(s):
+        ones = jnp.ones((s.size, 1, 1))
+        hm = SimpleNamespace(s_half=s, I=s, p_int=s, w=ones, bmag=ones, signgs=1, phi_edge=1.)
+        return bs._jv_from_half(hm, jnp.array([0.5]))
+
+    with pytest.raises(ValueError, match="distinct"):
+        current(jnp.asarray(half))
+    assert np.isnan(jax.jit(current)(half)).all()

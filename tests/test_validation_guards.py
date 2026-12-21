@@ -229,6 +229,7 @@ def test_packed_flux_rows(power):
     np.testing.assert_array_equal(nearest_flux_rows(half, half), np.arange(m.size))
     packed, reverse = normalized_flux_nodes(phi[-1]-phi[::-1], power*x[::-1]**(power-1))
     assert np.all((packed[:-1] <= reverse) & (reverse <= packed[1:]))
+    assert nearest_flux_rows(reverse, np.array([1.]))[0] == m.size - 1
     np.testing.assert_allclose(reverse, 1-half[::-1], atol=2e-15, rtol=0)
 
 
