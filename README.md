@@ -227,22 +227,6 @@ maximum-`J` variants, with scalar-adjoint, SciPy, JAXopt and Optax drivers.
 
 ![Boundary and Boozer |B| before and after the QI optimization](docs/_static/figures/readme_qi_bootstrap_er_shape.webp) ![Ambipolar E_r, bootstrap current and objective history of the QI optimization](docs/_static/figures/readme_qi_bootstrap_er_current.webp)
 
-`QI_optimization_bootstrap_er.py` alternates a Picard update of the applied current profile to the [DKX](https://github.com/uwplasma/DKX) `<j·B>` at each surface's ambipolar ion-root `E_r` with QI shape stages at that fixed current (`max_mode` 1 then 3). It starts from the vacuum QI boundary `input.QI_nfp2_initial` at `β = 1.5 %` (needs `vmex[neoclassical]`; see the [neoclassical guide](docs/howto/neoclassical-transport.md)):
-
-```console
-python examples/optimization/QI_optimization_bootstrap_er.py
-```
-
-| | seed (consistent current) | optimized |
-|---|---|---|
-| constructed-QI residual | 5.6e-3 | 2.0e-3 |
-| mirror ratio (limit 0.21) | 0.240 | 0.208 |
-| aspect ratio (limit 10) | 10.0 | 9.9 |
-| min \|ι\| (floor 0.5) | 0.56 | 0.59 |
-| β (target 1.5 %) | 1.50 % | 1.50 % |
-
-[Figure script](docs/_static/figures/sources/make_qi_bootstrap_er_figure.py)
-
 ### Piecewise omnigenity
 
 [`pwO_optimization.py`](examples/optimization/pwO_optimization.py) minimizes the mapped pwO residual, the variance of |B| along contours of a squeezed coordinate map ([Liu et al.](https://arxiv.org/abs/2603.12139v1)) whose parameters a, b, c and eta_min are optimized together with the boundary, under shared one-sided limits on aspect ratio, rotational transform, mirror ratio, axis excursion, elongation and edge Jacobian.
