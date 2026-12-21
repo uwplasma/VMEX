@@ -246,11 +246,12 @@ def test_pure_scale_aphi_leaves_flux_arrays_bit_identical() -> None:
         (1.0, -2.0, 4.0 / 3.0),       # Phi' = (1 - 2s)^2: tangential interior zero
         (0.0, 0.5),                   # Phi' = s: zero exactly at s = 0
         (1.0, -0.5),                  # Phi' = 1 - s: zero exactly at s = 1
+        (4., -6., 4., -1.),           # Phi = 1 - (1-s)^4
         (0.0, 0.5, -1.0 / 3.0),       # Phi' = s(1 - s): zeros at both endpoints
     ],
     ids=[
         "empty", "identity", "scale", "multi", "negative", "tangential",
-        "zero_at_axis", "zero_at_edge", "zero_both_ends",
+        "zero_at_axis", "zero_at_edge", "triple_edge_zero", "zero_both_ends",
     ],
 )
 def test_monotone_and_tangential_flux_maps_are_valid(aphi) -> None:
@@ -267,13 +268,14 @@ def test_monotone_and_tangential_flux_maps_are_valid(aphi) -> None:
     "aphi, interval",
     [
         (APHI_REVERSING, (0.202283, 0.686605)),
+        ((-6., 12., -10., 3.), (0., .5)),  # Phi' = 12(s - .5)(1 - s)^2
         ((-1.0, 1.0), (0.0, 0.5)),           # Phi' = -1 + 2s
         ((-1.0, 0.0, 1.0), (0.0, 0.577350)),  # Phi' = -1 + 3s^2
         # Phi' = (s - 0.8)(s - 0.3)^2: the reversed window spans the interior
         # even-multiplicity touch at 0.3, merged into one reported interval.
         ((-0.072, 0.285, -1.4 / 3.0, 0.25), (0.0, 0.8)),
     ],
-    ids=["reversing", "linear", "quadratic", "merged_window"],
+    ids=["reversing", "interior_and_edge", "linear", "quadratic", "merged_window"],
 )
 def test_sign_reversing_flux_map_raises_with_exact_interval(aphi, interval) -> None:
     """flux_profiles raises VmecInputError naming the offending interval.
@@ -295,6 +297,41 @@ def test_sign_reversing_flux_map_raises_with_exact_interval(aphi, interval) -> N
         f"Phi'(s) reverses sign on s in ({lo:.6f}, {hi:.6f})"
     ) in err.message
     assert "one-signed on [0, 1]" in err.hint
+
+
+@pytest.mark.parametrize("axis_power, edge_power", [(0, 3), (1, 3), (1, 7)])
+def test_rounded_repeated_edge_root_keeps_one_sign(axis_power, edge_power):
+    # Phi' = 0.1 s^axis_power (1 - s)^edge_power is positive in the interior.
+    edge = np.polynomial.polynomial.polypow([1., -1.], edge_power)
+    derivative = 0.1 * np.r_[np.zeros(axis_power), edge]
+    aphi = derivative / np.arange(1, derivative.size + 1)
+    assert _torflux_sign_reversal(aphi) is None
+
+
+def test_uncertain_edge_sign_cannot_hide_an_interior_reversal():
+    # Phi' = (s - .5)(s - .8)(1 - s)^2. Both sides of the negative interval
+    # have positive derivative even if the last midpoint rounds to zero.
+    aphi = np.array([0.4, -1.05, 4/3, -0.825, 0.2])
+    assert _torflux_sign_reversal(aphi) == pytest.approx((0.5, 0.8), abs=1e-10)
+
+
+def test_split_tangency_does_not_hide_a_reversed_interval():
+    # The double root at 0.738746 lies near the midpoint of the negative
+    # interval. Its computed pair can have imaginary parts above 1e-6.
+    aphi = np.array([
+        0.9056642554025457, -4.795526312959693, 15.009574672677099,
+        -30.752467883512978, 43.09730529410345, -41.83888949240609,
+        27.783345607592256, -12.07813397182727, 3.1040227824203708,
+        -0.35812061498542486,
+    ])
+    assert _torflux_sign_reversal(aphi) == pytest.approx((0.69802649, 0.77913083), abs=1e-5)
+
+
+def test_small_edge_derivative_preserves_an_interior_reversal():
+    # Phi'(s) = 2^-20 (root - s). Its edge value is nonzero even at -2^-44.
+    root = 1.0 - 2.0**-24
+    aphi = 2.0**-20 * np.array([root, -0.5])
+    assert _torflux_sign_reversal(aphi) == pytest.approx((0., root), rel=0, abs=1e-14)
 
 
 def test_sign_reversing_deck_fails_lawfully_through_the_cli(tmp_path: Path) -> None:
