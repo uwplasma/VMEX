@@ -990,7 +990,7 @@ def test_redl_wout_poloidal_orientation(eq):
     for orientation in (w, flipped):
         geom = bs.redl_geometry_from_wout(orientation, surfaces)
         np.testing.assert_allclose(bs.j_dot_B_redl(PAPER_PROFILES, geom, 0)[0], current, rtol=1e-12)
-        negative = dataclasses.replace(orientation, phi=-orientation.phi)
+        negative = dataclasses.replace(orientation, phi=-orientation.phi, phipf=-orientation.phipf)
         # Probe the sign of the flux input alone, without interpreting this as a new equilibrium.
         opposite = bs.redl_geometry_from_wout(negative, surfaces)
         np.testing.assert_allclose(opposite.psi_edge, -geom.psi_edge, rtol=1e-14)
@@ -1049,7 +1049,7 @@ def test_wout_flux_labels_and_invalid_grids(eq):
     x = np.linspace(0., 1., w.ns)
     mid = (x[1:] + x[:-1]) / 2
     grid = dataclasses.replace(w, phi=-(x + x**2), phipf=-(1 + 2*x))
-    full, half = bs._wout_flux_grid(grid)
+    full, half = bs.normalized_flux_nodes(grid.phi, grid.phipf)
     np.testing.assert_allclose(full, (x + x**2) / 2)
     np.testing.assert_allclose(half, (mid + mid**2) / 2, atol=1e-15)
     for invalid in (np.zeros_like(x), x[::-1] + 1):
@@ -1106,3 +1106,33 @@ def test_picard_pressure_derivative_uses_flux(eq, monkeypatch):
         current_model=lambda *_: jr)
     np.testing.assert_allclose(result.input.ac[:2], [0., 2.], atol=1e-11, rtol=0.)
     np.testing.assert_allclose(result.input.curtor, 1., atol=1e-11, rtol=0.)
+
+
+def test_bootstrap_derivatives_group_repeated_half_flux(monkeypatch):
+    from types import SimpleNamespace
+
+    x = np.linspace(0., 1., 101)
+    mid = (x[:-1] + x[1:]) / 2
+    phi = np.r_[0., np.cumsum(10 * (1 - mid)**9) / mid.size]
+    w = SimpleNamespace(ns=x.size, phi=phi, phipf=10 * (1 - x)**9, pres=1 - x)
+    half = bs.normalized_flux_nodes(phi, w.phipf)[1]
+    assert half[-2] == half[-1]
+    monkeypatch.setattr(opt, "solve_equilibrium", lambda *a, **kw: SimpleNamespace(state=None, wout=w))
+    monkeypatch.setattr(bs, "redl_geometry_from_wout", lambda w, s: SimpleNamespace(fsa_B2=np.ones_like(s)))
+    monkeypatch.setattr(bs, "j_dot_B_redl", lambda *args: (np.ones(3), None))
+    monkeypatch.setattr(bs.RedlBootstrapMismatch, "total", lambda self, w: 0.)
+    with np.errstate(all="raise"):
+        result = bs.self_consistent_bootstrap(
+            _tokamak_ncurr1(), PAPER_PROFILES, 0, n_iter=2, s_eval=[.2, .5, .8])
+    assert np.isfinite(result.input.curtor) and np.isfinite(result.input.ac).all()
+
+    def current(s):
+        ones = jnp.ones((s.size, 1, 1))
+        hm = SimpleNamespace(s_half=s, I=s, p_int=s, w=ones, bmag=ones, signgs=1, phi_edge=1.)
+        return bs._jv_from_half(hm, jnp.array([0.5]))
+
+    for evaluate in (current, jax.jit(current)):
+        np.testing.assert_allclose(evaluate(jnp.asarray(half)) * bs.MU0, [1.5], rtol=1e-12)
+    with pytest.raises(ValueError, match="distinct"):
+        current(jnp.ones_like(half))
+    assert np.isnan(jax.jit(current)(np.ones_like(half))).all()

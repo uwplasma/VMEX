@@ -75,6 +75,7 @@ from .statephysics import (
     _interp_half_grid,
     _mode_matrix,
 )
+from .postprocess import normalized_flux_nodes
 from .wout import read_wout
 
 __all__ = [
@@ -266,20 +267,6 @@ def _redl_geometry(surfaces, iota, G, I, modB, sqrtg, psi_edge, nfp, n_lambda) -
         Bmin=Bmin, Bmax=Bmax, psi_edge=psi_edge, nfp=nfp)
 
 
-def _wout_flux_grid(wout):
-    """Normalized toroidal flux on full and half meshes, excluding the dummy half slot."""
-    phi = np.asarray(wout.phi, dtype=float)
-    if not np.isfinite(phi[-1]) or phi[-1] == 0:
-        raise ValueError("Bootstrap geometry requires nonzero finite edge flux")
-    full = phi / phi[-1]
-    # Cubic Hermite interpolation at mesh midpoints. phipf is d(phi)/d(mesh label).
-    slope = np.asarray(wout.phipf, dtype=float) / phi[-1]
-    half = (full[1:] + full[:-1]) / 2 - np.diff(slope) / (8 * (phi.size - 1))
-    if not np.all((full[:-1] < half) & (half < full[1:])):
-        raise ValueError("Bootstrap geometry requires increasing normalized toroidal flux")
-    return full, half
-
-
 def redl_geometry_from_wout(
     wout,
     surfaces,
@@ -309,7 +296,7 @@ def redl_geometry_from_wout(
     nfp = int(wout.nfp)
     iotas = _as_1d(np.asarray(wout.iotas, dtype=float))
     ns = int(iotas.shape[0])
-    s_half = jnp.asarray(_wout_flux_grid(wout)[1])
+    s_half = jnp.asarray(normalized_flux_nodes(wout.phi, wout.phipf)[1])
 
     def half(values):
         return _interp_half_grid(values[1:], surfaces, s_half)
@@ -738,9 +725,31 @@ def _jv_from_half(hm: _HalfMeshFields, surfaces) -> Array:
     """``<J.B>_vmec`` at ``surfaces`` from half-mesh fields (see :func:`vmec_j_dot_B`)."""
     Vp = jnp.mean(hm.w, axis=(1, 2))
     fsa_B2 = jnp.mean(hm.bmag * hm.bmag * hm.w, axis=(1, 2)) / Vp
-    jv_half = hm.signgs * (fsa_B2 * jnp.gradient(hm.I, hm.s_half)
-                           + hm.I * jnp.gradient(hm.p_int, hm.s_half)) / (MU0 * hm.phi_edge)
-    return _interp_half_grid(jv_half, surfaces, hm.s_half)
+    s = hm.s_half
+    delta = jnp.diff(s)
+    valid = jnp.all(delta >= 0) & (s[-1] > s[0])
+    if not isinstance(valid, jax.core.Tracer) and not bool(valid):
+        raise ValueError("Current gradients require increasing flux with two distinct labels")
+
+    def gradients(x, i, p):
+        return jnp.gradient(i, x), jnp.gradient(p, x)
+
+    def grouped():
+        # Keep the last sample at each label. Pad to static size for JIT
+        # and use a one-sided difference at the last real sample.
+        group = jnp.cumsum(jnp.r_[0, delta > 0])
+        last = jnp.maximum(group[-1], 1)
+        idx = jnp.nonzero(jnp.r_[delta > 0, True], size=s.size, fill_value=s.size-1)[0]
+        x = s[idx] + jnp.maximum(jnp.arange(s.size) - group[-1], 0)
+        def derivative(y):
+            y = y[idx]
+            end = (y[last] - y[last-1]) / (x[last] - x[last-1])
+            return jnp.where(group == last, end, jnp.gradient(y, x)[group])
+        return derivative(hm.I), derivative(hm.p_int)
+
+    di, dp = jax.lax.cond(jnp.all(delta > 0), lambda: gradients(s, hm.I, hm.p_int), grouped)
+    jv_half = hm.signgs * (fsa_B2 * di + hm.I * dp) / (MU0 * hm.phi_edge)
+    return _interp_half_grid(jv_half, surfaces, s) * jnp.where(valid, 1., jnp.nan)
 
 
 def vmec_j_dot_B(
@@ -767,6 +776,8 @@ def vmec_j_dot_B(
     half-mesh profile is linearly interpolated onto ``surfaces`` (default:
     ``linspace(0.05, 0.95, 16)``, matching
     :func:`redl_geometry_from_state`).
+
+    Derivatives use the last sample at each distinct half-mesh flux label.
 
     Agrees with the wout-engine ``jdotb`` (jxbforce.f) to a few 1e-4
     relative on the Zenodo finite-beta optima, no ``bsubs`` port needed.
@@ -854,7 +865,7 @@ class RedlBootstrapMismatch:
         geom = redl_geometry_from_wout(wout, surfaces, ntheta=self.ntheta,
                                        nphi=self.nphi, n_lambda=self.n_lambda)
         jr, _ = j_dot_B_redl(self.profiles, geom, self.helicity_n)
-        s_full = jnp.asarray(_wout_flux_grid(wout)[0])
+        s_full = jnp.asarray(normalized_flux_nodes(wout.phi, wout.phipf)[0])
         jv = jnp.interp(surfaces, s_full,
                         _as_1d(np.asarray(wout.jdotb, dtype=float)))
         return surfaces, jv, jr
@@ -1036,7 +1047,11 @@ def self_consistent_bootstrap(
             raise ValueError("self_consistent_bootstrap requires ns >= 5")
         s_full = np.linspace(0.0, 1.0, ns)
         ds = s_full[1] - s_full[0]
-        s_half = _wout_flux_grid(w)[1]
+        s_half = normalized_flux_nodes(w.phi, w.phipf)[1]
+        keep = np.r_[np.diff(s_half) > 0, True]
+        s_half = s_half[keep]
+        if s_half.size < 2:
+            raise ValueError("Pressure gradients require two distinct half-mesh flux labels")
 
         geom = redl_geometry_from_wout(w, s_eval)
         jr, _ = j_dot_B_redl(profiles, geom, helicity_n)
@@ -1048,7 +1063,7 @@ def self_consistent_bootstrap(
 
         pres = np.asarray(w.pres, dtype=float)[1:]                # Pa, half mesh
         # The Picard matrix and AC fit use a uniform flux grid, unlike the VMEC mesh.
-        dp_half = np.gradient(pres, s_half)
+        dp_half = np.gradient(pres[keep], s_half)
         dpds = np.interp(s_full, s_half, dp_half)
         psi_a = float(np.asarray(w.phi)[-1]) / (2.0 * np.pi)
 
