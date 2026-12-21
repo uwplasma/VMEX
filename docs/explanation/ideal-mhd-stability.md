@@ -73,16 +73,19 @@ angular nodes alias the equilibrium coefficients, and DESC itself moves from
 
 ## Optimizing against AGNI's spectrum
 
-`examples/optimization/QI_optimization_agni_stability.py` lowers
-`F2 = sum_i max(gamma_i^2 - tau, 0)^2` over the lowest eigenvalues of family
-0, with `tau = 1e-6`, by L-BFGS-B on the eight `m, |n| <= 1` boundary
-coefficients of `input.nfp4_QI_finite_beta`. `F2` stays differentiable when
-unstable modes cross or cluster, where the largest `gamma^2` alone does not.
+`examples/optimization/QI_optimization_agni_stability.py` moves the eight
+`m, |n| <= 1` boundary coefficients of `input.nfp4_QI_finite_beta` by bounded
+least squares. Its stability rows are the 16 largest `gamma^2` of family 0,
+each entering as its excess over `5e-7`; a mode counts as unstable above
+`1e-6`. The sum of squared excesses stays differentiable when unstable modes
+cross or cluster, where the largest `gamma^2` alone does not, and the
+near-zero stable modes never enter it. The other rows are the QI residual, the
+aspect ratio, a mirror-ratio limit and a band on mean iota; the volume is
+fixed. The optimizer works on AGNI `(8, 4, 3)` and then on `(10, 5, 4)`, at
+`ns = 31`, `MPOL = NTOR = 5`, with the constrained `m = 1` combinations held.
 It demonstrates the derivative and the optimization on a discrete objective;
 it is not a stability design. The numbers below are for `ns = 31`,
-`MPOL = NTOR = 5` and AGNI `(8, 4, 3)` unless stated. Every compared
-evaluation holds the constrained `m = 1` combinations, so all states come
-from one solve route; this does not establish that the equilibrium is unique.
+`MPOL = NTOR = 5` and AGNI `(8, 4, 3)` unless stated.
 
 **The derivative.** AGNI restricts the displacement to a fixed physical space
 whose whitened image `U` moves with the mass. Holding that physical space
@@ -92,9 +95,10 @@ residual of the restricted eigenpair in the full space, which is not zero.
 Their difference equals that term to within `5e-12` to `4e-11` (relative) for
 both current models. With the force-balance current, holding the whitened
 vector gives the wrong sign in 3 of the 8 boundary directions. With the
-physical space held, the reverse-mode gradient of `F2` through the implicit
-solve agrees with central differences of re-solved equilibria to `1.7e-6` to
-`8.7e-6` relative (`F1` and `F2`, step `1e-4`) in three boundary directions.
+physical space held, the derivative of each unstable `gamma^2` through the
+implicit solve agrees with central differences of re-solved equilibria to
+`4e-7` relative at a step of `1e-4` and to `5e-9` at `1e-5`, on both of the
+example's bases at the seed and for the one mode left at its final boundary.
 These derivatives are those of an eigenvalue only at a converged, isolated
 eigenpair. A vector from a truncated iteration, or one inside a cluster of
 near-zero eigenvalues (a stable case), has no such derivative, and central
@@ -126,21 +130,28 @@ At matched resolution (`ns = 51, M = 6`, AGNI `(12, 8, 5)`) both models find
 six unstable modes; with `curl B` the largest `gamma^2` is 3.3 times and `F2`
 10.8 times larger. "None" in the table holds on that coarse basis only.
 
-**The demonstration.** With the force-balance current, the example's ten
-L-BFGS-B iterations lower `F2` by 98.7 % at AGNI `(8, 4, 3)` while aspect
-ratio, mean iota and volume move by less than 1 %. The optimizer stops at its
-iteration limit, not at a minimum, and the run moves away from the 4/3 surface:
-the soft margin (an experimental restriction, not a stability criterion, and
-no guarantee that the surface stays outside) never becomes active. On the same current model the reduction is 96.3 % at AGNI
-`(10, 5, 4)`, which the example re-evaluates, and 94.8 % at `(12, 8, 5)`
-(largest `gamma^2` down 69.6 %, modes above `tau` from 7 to 2); the final
-boundary keeps unstable modes. With the `curl B` current neither boundary has
-a mode above `1e-9` at AGNI `(8, 4, 3)`, while at `(10, 5, 4)` the starting
-boundary has one (`7.8e-4`) and the final boundary none. At `(12, 8, 5)` the
-same two boundaries give `curl B` values up to `0.346` (7 modes above `tau`)
-and `0.2255` (5), about a thousand times the force-balance values; those runs
-are not certified and are not interpreted. The `curl B` numbers are therefore
-not settled at finer bases, and no verdict follows for either model.
+**The demonstration.** With the force-balance current, the example ends with
+no mode above `1e-6` on either of its bases. The largest `gamma^2` falls from
+`2.56e-4` (two modes) to a stable value at AGNI `(8, 4, 3)` and from `2.84e-4`
+(three modes) to `5.0e-7` at `(10, 5, 4)`. The QI residual goes from `2.57e-3`
+to `2.55e-3`, the aspect ratio stays at 6.01, the mirror ratio at 0.280, and
+mean iota moves from -1.290 to -1.265, away from the 4/3 surface. Both stages
+stop at their evaluation budgets (20 and 8), after the stability rows have
+reached their limit. The example then re-solves both boundaries at `ns = 51`,
+`MPOL = NTOR = 6` and reads them on AGNI `(12, 8, 5)`: the largest `gamma^2`
+falls from `2.87e-4` (seven modes above `1e-6`) to `1.4e-5` (one mode), a
+factor of 20 and not a stable result. Separate runs with the `m = 1`
+combinations held give `3.31e-4` to `1.6e-5` on that basis, `3.45e-4` to
+`2.1e-5` at AGNI `(14, 10, 5)`, and `3.07e-4` to `2.3e-5` at `ns = 71`,
+`MPOL = NTOR = 7` on `(12, 8, 5)`; one mode remains each time. The seed is
+Mercier-unstable on almost every surface, so finer bases are expected to keep
+finding modes. With the `curl B` current neither boundary has a mode above
+`1e-9` at AGNI `(8, 4, 3)`; at `(10, 5, 4)` the seed has one (`7.8e-4`) and the
+final boundary one (`1.4e-4`). At `(12, 8, 5)` the same two boundaries give
+`curl B` values up to `0.346` and `0.319` (seven modes each), about a thousand
+times the force-balance values; those runs are not certified and are not
+interpreted. The `curl B` numbers are therefore not settled at finer bases,
+and no verdict follows for either model.
 
 Open questions for review:
 

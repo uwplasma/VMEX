@@ -1,19 +1,15 @@
-"""AGNI's eigenvalue derivatives and the guards of the AGNI optimization example.
+"""AGNI's eigenvalue derivative and the AGNI stability optimization example.
 
 On a small finite-beta QI case, the derivative of an eigenvalue with AGNI's represented physical space held fixed
 equals the derivative with the whitened vector held fixed plus the moving-basis term ``-2 (U'y)^T r``. The
-example's own functions keep an inactive eigenvalue past the active ones (a cut through an active pair makes the
-truncated ``F2`` non-smooth) and stop on non-finite data; its smoke pass checks its gradient against a central
-difference and lowers its objective at every iteration, and a start with no active mode ends cleanly.
+example's smoke pass lowers its cost and its largest growth rate, and at its seed the Jacobian it gives the
+optimizer matches a central difference of its residuals; a spectrum cut through the unstable modes stops the run.
 Everything skips without agnimhd.
 """
 
 from __future__ import annotations
 
-import os
 import re
-import subprocess
-import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -42,19 +38,16 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "optimization" / "QI_optimization_agni_stability.py"
 
 
-def _run_example(tmp_path, source):
-    env = dict(os.environ, VMEX_EXAMPLES_CI="1", JAX_ENABLE_X64="1")
-    script = tmp_path / EXAMPLE.name
-    script.write_text(source.replace("__file__", repr(str(EXAMPLE))))
-    return subprocess.run([sys.executable, str(script)], cwd=tmp_path, env=env, capture_output=True, text=True)
-
-
-@pytest.fixture(scope="module")
-def example():
-    """The example's inputs and its two guard functions, without running it."""
-    source, namespace = EXAMPLE.read_text(), {"__file__": str(EXAMPLE)}
-    exec(source.split("# End of input parameters.")[0], namespace)
-    exec("def lowest_eigenpairs" + source.split("def lowest_eigenpairs")[1].split("def evaluate")[0], namespace)
+def _run_example(tmp_path, monkeypatch, **inputs):
+    """Run the example's smoke pass in ``tmp_path`` with some inputs replaced; return its namespace."""
+    monkeypatch.setenv("VMEX_EXAMPLES_CI", "1")
+    monkeypatch.chdir(tmp_path)
+    source = EXAMPLE.read_text()
+    for name, value in inputs.items():
+        source, count = re.subn(rf"^{name} = .*$", f"{name} = {value}", source, flags=re.MULTILINE)
+        assert count == 1, name
+    namespace = {"__file__": str(EXAMPLE), "__name__": "__main__"}
+    exec(compile(source, str(EXAMPLE), "exec"), namespace)
     return namespace
 
 
@@ -96,40 +89,20 @@ def test_live_minus_frozen_is_the_moving_basis_term():
     assert abs(live - frozen - term) <= 1e-8 * abs(term)
 
 
-def test_f2_keeps_an_inactive_eigenvalue_past_a_cut_pair(example):
-    """15 modes at 3e-4 and a pair at 2e-4 +- q: cutting at 16 makes F2's one-sided slopes in q opposite."""
-    def F2(q):
-        g2 = np.r_[np.full(15, 3e-4), 2e-4 + q, 2e-4 - q, -np.linspace(1e-6, 1e-3, 40)]
-        lam = example["lowest_eigenpairs"](np.diag(-g2))[0]
-        return np.sum(np.maximum(-lam - example["TAU"], 0) ** 2), -lam[-1]
-
-    h = 1e-9
-    assert (F2(h)[0] - F2(0)[0]) / h == pytest.approx((F2(0)[0] - F2(-h)[0]) / h, abs=1e-8)
-    assert F2(0)[1] < 0.5 * example["TAU"]  # the last retained eigenvalue is inactive
-    with pytest.raises(RuntimeError, match="no inactive eigenvalue"):
-        example["lowest_eigenpairs"](-np.eye(20))
-
-
-def test_non_finite_points_are_rejected(example):
-    valid = {"valid": jnp.array(True), "chart_margin": 0.2, "root_residual": jnp.zeros(3)}
-    with pytest.raises(FloatingPointError, match="non-finite"):
-        example["require_finite"](np.array([[1.0, np.nan], [np.nan, 1.0]]), valid)
-    with pytest.raises(FloatingPointError, match="not certified"):
-        example["require_finite"](np.eye(2), dict(valid, valid=jnp.array(False)))
+def test_example_smoke_pass_lowers_the_growth_rate_with_a_checked_jacobian(tmp_path, monkeypatch):
+    run = _run_example(tmp_path, monkeypatch)
+    problem, x0 = run["problem"], np.asarray(run["problem"].x0, float)
+    residual = np.asarray(problem.residual(x0))
+    gradient = np.asarray(problem.residual_jac(x0)).T @ residual
+    direction, h = gradient / np.linalg.norm(gradient), 1e-5
+    cost = [0.5 * np.sum(np.asarray(problem.residual(x0 + sign * h * direction)) ** 2) for sign in (1, -1)]
+    assert gradient @ direction == pytest.approx((cost[0] - cost[1]) / (2 * h), rel=1e-4)
+    assert run["result"].cost < 0.5 * residual @ residual
+    assert run["seed"]["unstable modes"] >= 1 and run["final"]["max gamma^2"] < 0.5 * run["seed"]["max gamma^2"]
+    assert (tmp_path / "input.QI_agni_stability_optimized").exists()
 
 
-def test_example_smoke_pass_checks_its_gradient_and_lowers_the_objective(tmp_path):
-    run = _run_example(tmp_path, EXAMPLE.read_text())
-    assert run.returncode == 0, run.stderr[-3000:]
-    assert float(re.search(r"relative difference (\S+)", run.stdout).group(1)) < 1e-4, run.stdout[-3000:]
-    J = [float(v) for v in re.findall(r"^accepted: J (\S+),", run.stdout, re.MULTILINE)]
-    assert len(J) == 3 and 1.0 > J[0] > J[1] > J[2], run.stdout[-3000:]
-    assert (tmp_path / "input.QI_agni_stability").exists()
-
-
-def test_example_ends_cleanly_when_nothing_is_active(tmp_path):
-    """Under the curl B current the smoke basis has no mode above TAU at the start: diagnostics only."""
-    run = _run_example(tmp_path, EXAMPLE.read_text().replace("FORCE_BALANCE = True", "FORCE_BALANCE = False"))
-    assert run.returncode == 0, run.stderr[-3000:]
-    assert "0 active" in run.stdout and "nothing to optimize" in run.stdout
-    assert not (tmp_path / "input.QI_agni_stability").exists()
+def test_example_stops_when_the_unstable_modes_are_cut_off(tmp_path, monkeypatch):
+    """The smoke seed has two unstable modes: with one row the truncated cost would not be smooth."""
+    with pytest.raises(SystemExit, match="raise N_MODES"):
+        _run_example(tmp_path, monkeypatch, N_MODES=1)
