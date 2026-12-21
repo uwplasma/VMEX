@@ -20,6 +20,8 @@ from typing import Iterable, Sequence
 
 import numpy as np
 
+from .postprocess import nearest_flux_rows, set_boozer_flux_nodes
+
 __all__ = ["run_booz_xform", "resolve_boozmn_path"]
 
 
@@ -83,7 +85,7 @@ def _surface_indices(bx, surfaces: Sequence[float] | None) -> list[int] | None:
         if s_in.size != ns_in:
             full = np.linspace(0.0, 1.0, ns_in + 1)
             s_in = 0.5 * (full[:-1] + full[1:])
-        return [int(np.argmin(np.abs(s_in - v))) for v in values]
+        return nearest_flux_rows(s_in, values).tolist()
     indices = [int(round(v)) for v in values]
     for index in indices:
         if index < 0 or index >= ns_in:
@@ -140,6 +142,13 @@ def run_booz_xform(
     )
     bx = Booz_xform(verbose=1 if verbose else 0, mboz=int(mbooz), nboz=int(nbooz))
     bx.read_wout(str(wout), flux=False)
+    if tuple_surfaces and all(0 <= v <= 1 for v in tuple_surfaces):
+        import netCDF4
+
+        with netCDF4.Dataset(wout) as ds:
+            if not {"phi", "phipf"}.issubset(ds.variables):
+                raise ValueError("Boozer surfaces require WOUT phi and phipf")
+            set_boozer_flux_nodes(bx, ds["phi"][:], ds["phipf"][:])
     bx.compute_surfs = _surface_indices(bx, tuple_surfaces)
     bx.run()
     bx.write_boozmn(str(out))

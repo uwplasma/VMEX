@@ -990,7 +990,7 @@ def test_redl_wout_poloidal_orientation(eq):
     for orientation in (w, flipped):
         geom = bs.redl_geometry_from_wout(orientation, surfaces)
         np.testing.assert_allclose(bs.j_dot_B_redl(PAPER_PROFILES, geom, 0)[0], current, rtol=1e-12)
-        negative = dataclasses.replace(orientation, phi=-orientation.phi)
+        negative = dataclasses.replace(orientation, phi=-orientation.phi, phipf=-orientation.phipf)
         # Probe the sign of the flux input alone, without interpreting this as a new equilibrium.
         opposite = bs.redl_geometry_from_wout(negative, surfaces)
         np.testing.assert_allclose(opposite.psi_edge, -geom.psi_edge, rtol=1e-14)
@@ -1049,7 +1049,7 @@ def test_wout_flux_labels_and_invalid_grids(eq):
     x = np.linspace(0., 1., w.ns)
     mid = (x[1:] + x[:-1]) / 2
     grid = dataclasses.replace(w, phi=-(x + x**2), phipf=-(1 + 2*x))
-    full, half = bs._wout_flux_grid(grid)
+    full, half = bs.normalized_flux_nodes(grid.phi, grid.phipf)
     np.testing.assert_allclose(full, (x + x**2) / 2)
     np.testing.assert_allclose(half, (mid + mid**2) / 2, atol=1e-15)
     for invalid in (np.zeros_like(x), x[::-1] + 1):
