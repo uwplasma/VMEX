@@ -223,9 +223,11 @@ Quasi-isodynamic designs at four field-period counts: the `|B|` contours close p
 rises. The QI scripts in `examples/optimization/` cover vacuum, finite-beta, bootstrap-consistent and
 maximum-`J` variants, with scalar-adjoint, SciPy, JAXopt and Optax drivers.
 
-### Quasi-isodynamic design with a self-consistent bootstrap current
+### Quasi-isodynamic design at finite beta
 
-![Boundary and Boozer |B| before and after the QI optimization](docs/_static/figures/readme_qi_bootstrap_er_shape.webp) ![Ambipolar E_r, bootstrap current and objective history of the QI optimization](docs/_static/figures/readme_qi_bootstrap_er_current.webp)
+![Boundary and Boozer |B| before and after the QI optimization](docs/_static/figures/readme_qi_bootstrap_er_shape.webp)
+
+Boundary and `|B|` before and after a quasi-isodynamic shape optimization at two field periods and β = 1.5 % ([example](examples/optimization/QI_optimization_bootstrap_er.py)).
 
 ### Piecewise omnigenity
 

@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""Regenerate the two README figures of the QI bootstrap-at-ambipolar-E_r example.
+"""Regenerate the README figure of the QI bootstrap-at-ambipolar-E_r example.
 
 Runs ``examples/optimization/QI_optimization_bootstrap_er.py`` at its default
 settings in a scratch directory, then draws from the objects it leaves behind:
 
 * ``readme_qi_bootstrap_er_shape.webp``: the plasma boundary coloured by |B| and
   the Boozer |B| contours of the outermost surface, before (the seed with its
-  DKX-consistent current) and after the optimization;
-* ``readme_qi_bootstrap_er_current.webp``: the ambipolar E_r, the equilibrium,
-  DKX and Redl <j.B>, and the objective history.
+  DKX-consistent current) and after the optimization.
 
 Output is lossy WebP (quality 50). Needs ``pip install "vmex[optimizers,neoclassical]"``.
 
@@ -88,34 +86,6 @@ def shape_figure(wouts: dict, tmp: Path) -> None:
     save_webp(fig, "readme_qi_bootstrap_er_shape.webp", 900)
 
 
-def current_figure(rows: dict, monitor) -> None:
-    """E_r, <j.B> of the equilibrium, DKX and Redl, and the objective history.
-
-    ``rows[label]`` is the ``(s, VMEX, Redl, DKX, E_r)`` of ``kinetic_rows``.
-    """
-    fig, ax = plt.subplots(1, 4, figsize=(15, 3.6), layout="constrained")
-    for label, (s, j_vmex, j_redl, j_dkx, e_r) in rows.items():
-        after = label == "after"
-        line, hollow = ("-" if after else "--"), (None if after else "none")
-        ax[0].plot(s, e_r, "o" + line, color="C0", mfc=hollow, label=label)
-        ax[1].plot(s, j_vmex, "s" + line, color="C0", mfc=hollow, label=f"equilibrium, {label}")
-        ax[1].plot(s, j_dkx, "o" + line, color="C3", mfc=hollow, label=f"DKX at $E_r$, {label}")
-        ax[2].semilogy(s, np.abs(j_dkx), "o" + line, color="C3", mfc=hollow, label=f"DKX, {label}")
-        ax[2].semilogy(s, np.abs(j_redl), "^" + line, color="C2", mfc=hollow, label=f"Redl, {label}")
-    ax[0].set(xlabel=r"$s$", ylabel=r"$E_r$ [kV/m]", title=r"ambipolar ion root $E_r$")
-    ax[1].set(xlabel=r"$s$", ylabel=r"$\langle j\cdot B\rangle$ [MA T/m$^2$]",
-              title=r"equilibrium vs DKX $\langle j\cdot B\rangle$")
-    ax[2].set(xlabel=r"$s$", ylabel=r"$|\langle j\cdot B\rangle|$ [MA T/m$^2$]",
-              title="DKX vs Redl (quasi-axisymmetric formula)")
-    iteration = np.asarray([r.iteration for r in monitor.records])
-    ax[3].plot(iteration, np.asarray(monitor.history["total"]), "o-")
-    ax[3].set(xlabel="accepted evaluation", ylabel="objective (monitor total)", yscale="log",
-              title="objective history")
-    for a in ax[:3]:
-        a.legend(fontsize=8)
-    save_webp(fig, "readme_qi_bootstrap_er_current.webp", 1300)
-
-
 def main() -> None:
     os.environ.pop("VMEX_EXAMPLES_CI", None)
     cwd = Path.cwd()
@@ -128,7 +98,6 @@ def main() -> None:
             os.chdir(cwd)
         equilibria = {"before": ns["seed_equilibrium"], "after": ns["final_equilibrium"]}
         shape_figure({k: eq.wout for k, eq in equilibria.items()}, tmp)
-        current_figure({k: ns["kinetic_rows"](eq) for k, eq in equilibria.items()}, ns["monitor"])
 
 
 if __name__ == "__main__":
