@@ -543,12 +543,10 @@ def _torflux_sign_reversal(aphi: np.ndarray) -> tuple[float, float] | None:
     but must never change sign inside ``[0, 1]``.  Returns ``None`` when the
     map is valid (including the identically-zero derivative. That is the
     separate zero-effective-flux diagnosis), otherwise ``(lo, hi)``: the
-    first maximal subinterval whose sign is opposite to the sign of ``Phi'``
-    on the edge-adjacent subinterval (the edge side orients ``PHIEDGE``).
-
-    Host NumPy on the concrete ``APHI`` coefficients; exact root isolation
-    via the derivative-polynomial companion matrix (degree <= 19), not a
-    sampling grid, so even-multiplicity touches are never misreported.
+    first run of intervals with sign opposite to the last reliably
+    signed interval. Repeated roots may split under rounding, so ignore
+    midpoint signs within the evaluation error of the polynomial. A reversal
+    is missed if all its sampled values fall within that rounding bound.
     """
     aphi = np.asarray(aphi, dtype=float).ravel()
     if aphi.size == 0:
@@ -560,30 +558,30 @@ def _torflux_sign_reversal(aphi: np.ndarray) -> tuple[float, float] | None:
     trimmed = np.trim_zeros(dcoef[::-1], "f")
     if trimmed.size <= 1:
         return None  # constant Phi' never changes sign
-    # Near-real tolerance 1e-6: an even-multiplicity (tangential) root
-    # perturbs into a conjugate pair with imag ~ sqrt(eps) under the
-    # companion-matrix solve; admitting it merely adds breakpoints, and the
-    # midpoint sign evaluation below keeps the classification exact.
-    roots = np.roots(trimmed)
-    interior = np.sort(
-        roots[(np.abs(roots.imag) < 1e-6) & (roots.real > 1e-12)
-              & (roots.real < 1.0 - 1e-12)].real
-    )
+    # Repeated roots can split into complex pairs. Keep their real parts
+    # as breakpoints so a tangency cannot hide a wider reversal at its midpoint.
+    roots = np.roots(trimmed).real
+    interior = np.unique(roots[(roots > 1e-12) & (roots < 1.0 - 1e-12)])
     if interior.size == 0:
         return None
     # Evaluate Phi' at midpoints of the breakpoint partition {0, roots, 1}:
     # even-multiplicity roots keep the same sign on both sides.
     breakpoints = np.concatenate(([0.0], interior, [1.0]))
     mids = 0.5 * (breakpoints[:-1] + breakpoints[1:])
-    signs = np.sign(np.polyval(trimmed, mids))
-    edge_sign = signs[-1]
-    offending = np.nonzero((signs != 0) & (signs != edge_sign))[0]
-    if edge_sign == 0 or offending.size == 0:
+    values = np.polyval(trimmed, mids)
+    # Horner uses at most 38 rounded operations for the degree-19 derivative.
+    # Scale the error with the absolute polynomial to allow for cancellation.
+    bound = 64 * np.finfo(float).eps * np.polyval(np.abs(trimmed), mids)
+    reliable = np.flatnonzero(np.abs(values) > bound)
+    if reliable.size < 2:
         return None
-    first = int(offending[0])
-    last = first
-    while last + 1 < signs.size - 1 and signs[last + 1] != edge_sign:
-        last += 1
+    signs = np.signbit(values[reliable])
+    opposite = signs != signs[-1]
+    if not opposite.any():
+        return None
+    start = int(np.argmax(opposite))
+    stop = start + int(np.argmin(opposite[start:]))
+    first, last = reliable[start], reliable[stop - 1]
     return float(breakpoints[first]), float(breakpoints[last + 1])
 
 
