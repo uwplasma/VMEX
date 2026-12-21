@@ -46,7 +46,9 @@ derivative of the root is :mod:`vmex.core.freeboundary_three_terms_design`'s.
 
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import dataclass, field, replace
+from time import perf_counter
 from typing import Any
 
 import numpy as np
@@ -92,12 +94,14 @@ class ThreeTermsConfig:
     period; the virtual-casing quadrature is ``(4 nfp grid, 2 grid)``.  The
     least-squares fits, in the normal subspace and in every mode, stop at a
     relative cost change of ``ftol`` or after ``max_nfev`` evaluations; the
-    Newton steps finish the root.
+    Newton steps finish the root.  Set ``timing=True`` to time each stage
+    of the root, including compilation and device synchronization.
     """
 
     grid: int = 48
     ftol: float = 1e-4
     max_nfev: int = 60
+    timing: bool = False
 
     @classmethod
     def from_input(cls, inp: Any) -> "ThreeTermsConfig | None":
@@ -131,7 +135,13 @@ class ThreeTermsResult:
     noise floor (:data:`NEWTON_REFUSALS`); a stationary point need not be the
     free boundary, so check ``residuals`` too.  ``input`` is the free boundary as a fixed-boundary deck at the
     interior's resolution and ``equilibrium`` its equilibrium; ``cost``,
-    ``nfev`` and ``njev`` describe the fits.
+    ``nfev`` and ``njev`` describe the fits.  With timing or verbose output,
+    ``stage_counts`` and ``stage_seconds`` cover the root only.  Equilibria
+    count host solves for this configuration, including probes and excluding cache hits.
+    The initial cost is separate from ``nfev``.  The ``fresh_S`` timer covers
+    the curvature product alone.  The pullback and probes are timed separately.
+    Both ``total`` and ``equilibria`` overlap the stage times.  The latter
+    measures host solver time within stages that also evaluate virtual casing.
     """
 
     residuals: vc.InterfaceReport
@@ -142,6 +152,8 @@ class ThreeTermsResult:
     njev: int
     input: Any = field(repr=False, default=None)
     equilibrium: Any = field(repr=False, default=None)
+    stage_counts: dict[str, int] = field(default_factory=dict, compare=False)
+    stage_seconds: dict[str, float] = field(default_factory=dict, compare=False)
 
 
 def solve_free_boundary_three_terms(
@@ -283,22 +295,34 @@ class InterfaceFit:
         self._points = jax.jit(points)
         self._displacement = np.asarray(jax.jacfwd(points)(jnp.asarray(self.x0), 0.0))  # (2, points, b.size)
 
+    _counts = None
+
+    def _stage(self, name, fn, *args):
+        if self._counts is None:
+            return fn(*args)
+        start = perf_counter()
+        value = fn(*args)
+        jax.block_until_ready(value)
+        self._seconds[name] = self._seconds.get(name, 0.0) + (perf_counter() - start)
+        self._counts[name] = self._counts.get(name, 0) + 1
+        return value
+
     def data(self, b):
         """The interface data at the boundary ``b``, or ``None`` where its equilibrium fails."""
         failed = int(self.problem.metadata["holder"]["failed_trials"])
-        q = self.problem.residual(np.asarray(b, dtype=float))
+        q = self._stage("data", self.problem.residual, np.asarray(b, dtype=float))
         return None if int(self.problem.metadata["holder"]["failed_trials"]) > failed else jnp.asarray(q)
 
     def residuals(self, b, x) -> np.ndarray:
         """The rows at the boundary ``b`` in the field of ``x``; :data:`FAILED_ROW` everywhere if the trial fails."""
         q = self.data(b)
-        return np.full(self._size, FAILED_ROW) if q is None else np.asarray(self.rows(q, x))
+        return np.full(self._size, FAILED_ROW) if q is None else np.asarray(self._stage("rows", self.rows, q, x))
 
     def jacobian(self, b, x) -> np.ndarray:
         """The rows' exact Jacobian in ``b`` at a boundary whose equilibrium converged."""
         b = np.asarray(b, dtype=float)
-        q, Q = self.data(b), self.problem.residual_jac(b)
-        return np.asarray(self.row_jacobian(q, jnp.asarray(Q), x))
+        q, Q = self.data(b), self._stage("data_jacobian", self.problem.residual_jac, b)
+        return np.asarray(self._stage("jacobians", self.row_jacobian, q, jnp.asarray(Q), x))
 
     def hessian(self, b, x, S=None) -> dict:
         """The rows and the full Hessian ``H = J^T J + S`` of ``1/2 |r|^2`` in ``b``, at a converged boundary.
@@ -314,17 +338,21 @@ class InterfaceFit:
         ``b``, ``q``, ``Q``, ``rbar``, ``J``, ``gradient`` (``J^T r``), ``S`` and ``H``.
         """
         b = np.asarray(b, dtype=float)
-        q, Q = self.data(b), jnp.asarray(self.problem.residual_jac(b))
-        rbar = self.rows(q, x)
-        J = np.asarray(self.row_jacobian(q, Q, x))
+        q, Q = self.data(b), jnp.asarray(self._stage("data_jacobian", self.problem.residual_jac, b))
+        rbar = self._stage("rows", self.rows, q, x)
+        J = np.asarray(self._stage("jacobians", self.row_jacobian, q, Q, x))
         if S is None:
-            S, c = np.array(self._curvature(q, Q, x, rbar)), self._grad_q(q, x, rbar)  # writable: the probes add
+            S = np.array(self._stage("fresh_S", self._curvature, q, Q, x, rbar))  # writable: the probes add
+            c = self._stage("pullback", self._grad_q, q, x, rbar)
             for k, h in enumerate(PROBE_STEP * self.scales):
                 step = np.zeros_like(b)
                 step[k] = h
-                plus, minus = self._probe(jnp.asarray(b + step), c), self._probe(jnp.asarray(b - step), c)
+                plus = self._stage("probes", self._probe, jnp.asarray(b + step), c)
+                minus = self._stage("probes", self._probe, jnp.asarray(b - step), c)
                 S[:, k] += (np.asarray(plus) - np.asarray(minus)) / (2.0 * h)
             S = 0.5 * (S + S.T)
+        elif self._counts is not None:
+            self._counts["kept_S"] += 1
         return dict(b=b, q=q, Q=Q, rbar=rbar, J=J, gradient=J.T @ np.asarray(rbar), S=S, H=J.T @ J + S)
 
     def retract(self, b, p) -> np.ndarray:
@@ -355,12 +383,41 @@ class InterfaceFit:
         ``cost``, ``nfev`` and ``njev`` those of the root, ``converged`` and
         ``hessian`` (:meth:`hessian` at the root).
         """
+        if not (self.config.timing or verbose):
+            return self._root(b, x, verbose)
+        from .implicit import _SOLVE_STATS
+
+        run = copy(self)  # isolate each root's measurements from later fits
+        run._counts = dict(kept_S=0, residuals=0)
+        run._seconds = {}
+        cfg = self.problem.metadata["config"]
+        before = _SOLVE_STATS.get(cfg, {}).copy()
+        start = perf_counter()
+        fit = run._root(b, x, verbose)
+        run._seconds["total"] = perf_counter() - start
+        after = _SOLVE_STATS.get(cfg, {})
+        run._counts["equilibria"] = after.get("solves", 0) - before.get("solves", 0)
+        run._seconds["equilibria"] = after.get("solve_seconds", 0.0) - before.get("solve_seconds", 0.0)
+        fit.stage_counts, fit.stage_seconds = run._counts, run._seconds
+        if verbose:
+            print("[three_terms] counts", fit.stage_counts)
+            print("[three_terms] seconds", " ".join(f"{k}={v:.4g}" for k, v in fit.stage_seconds.items()))
+        return fit
+
+    def _root(self, b, x, verbose):
         import scipy.optimize
 
-        fun, jac = (lambda z: self.residuals(z, x)), (lambda z: self.jacobian(z, x))
+        def fun(z):
+            if self._counts is not None:
+                self._counts["residuals"] += 1
+            return self.residuals(z, x)
+
+        def jac(z):
+            return self.jacobian(z, x)
+
         options = dict(max_nfev=int(self.config.max_nfev), verbose=2 if verbose else 0)
         b, nfev, njev = np.asarray(b, dtype=float), 0, 0
-        cost = 0.5 * float(np.sum(fun(b) ** 2))
+        cost = 0.5 * float(np.sum(self.residuals(b, x) ** 2))
         for _ in range(GAUGE_FITS):
             T = normal_basis(self.deck, b, self.max_mode, self.scales)
             fit = scipy.optimize.least_squares(lambda d, b=b, T=T: fun(b + T @ d), np.zeros(T.shape[1]),
@@ -425,7 +482,9 @@ class InterfaceFit:
                    f"pressure {residuals.pressure:.2e}, sheet current {residuals.sheet_current:.2e}.")
         return ThreeTermsResult(residuals=residuals, converged=bool(fit.converged), message=message,
                                 cost=float(fit.cost), nfev=int(fit.nfev), njev=int(fit.njev),
-                                input=self.problem.input_from_x(b), equilibrium=eq)
+                                input=self.problem.input_from_x(b), equilibrium=eq,
+                                stage_counts=getattr(fit, "stage_counts", {}),
+                                stage_seconds=getattr(fit, "stage_seconds", {}))
 
 
 def _trust_region_step(curvature, gradient, radius):

@@ -199,6 +199,32 @@ def test_normal_basis_and_net_current():
 # ---------------------------------------------------------------------------
 
 
+def test_small_vacuum_stage_timing():
+    """Timing preserves the root bit for bit and separates the initial cost from SciPy evaluations."""
+    inp, field = _small_vacuum()
+    x = jnp.zeros(0)
+
+    def solve(timing):
+        config = vj.ThreeTermsConfig(grid=12, max_nfev=8, timing=timing)
+        model = ftt.InterfaceFit(inp, lambda _: field, config)
+        fit = model.root(model.x0, x)
+        return fit.x, model.result(fit, x)
+
+    b, plain = solve(False)
+    timed_b, timed = solve(True)
+    assert b.tobytes() == timed_b.tobytes() and plain.cost.hex() == timed.cost.hex()
+    assert (plain.nfev, plain.njev) == (timed.nfev, timed.njev)
+    assert not plain.stage_counts and not plain.stage_seconds
+    counts = timed.stage_counts
+    assert counts["residuals"] == timed.nfev
+    assert counts["jacobians"] == counts["data_jacobian"] == timed.njev
+    assert counts["data"] == 1 + timed.nfev + timed.njev
+    assert counts["probes"] == 2 * b.size * counts["fresh_S"] > 0
+    assert counts["equilibria"] >= counts["probes"]
+    for stage in ("equilibria", "data", "data_jacobian", "rows", "jacobians", "fresh_S", "pullback", "probes"):
+        assert 0 < timed.stage_seconds[stage] <= timed.stage_seconds["total"]
+
+
 def test_small_vacuum_rows_jacobian_and_fit():
     """The rows' implicit Jacobian matches central differences of the rows through full equilibrium solves; the fit
     lowers B.n and the sheet current of the deck's own equilibrium, at the interior's resolution with the deck's
