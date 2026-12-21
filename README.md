@@ -223,25 +223,11 @@ Quasi-isodynamic designs at four field-period counts: the `|B|` contours close p
 rises. The QI scripts in `examples/optimization/` cover vacuum, finite-beta, bootstrap-consistent and
 maximum-`J` variants, with scalar-adjoint, SciPy, JAXopt and Optax drivers.
 
-### Quasi-isodynamic design with a self-consistent bootstrap current
+### Quasi-isodynamic design at finite beta
 
-![Boundary and Boozer |B| before and after the QI optimization](docs/_static/figures/readme_qi_bootstrap_er_shape.webp) ![Ambipolar E_r, bootstrap current and objective history of the QI optimization](docs/_static/figures/readme_qi_bootstrap_er_current.webp)
+![Boundary and Boozer |B| before and after the QI optimization](docs/_static/figures/readme_qi_bootstrap_er_shape.webp)
 
-`QI_optimization_bootstrap_er.py` alternates a Picard update of the applied current profile to the [DKX](https://github.com/uwplasma/DKX) `<j·B>` at each surface's ambipolar ion-root `E_r` with QI shape stages at that fixed current (`max_mode` 1 then 3). It starts from the vacuum QI boundary `input.QI_nfp2_initial` at `β = 1.5 %` (needs `vmex[neoclassical]`; see the [neoclassical guide](docs/howto/neoclassical-transport.md)):
-
-```console
-python examples/optimization/QI_optimization_bootstrap_er.py
-```
-
-| | seed (consistent current) | optimized |
-|---|---|---|
-| constructed-QI residual | 5.6e-3 | 2.0e-3 |
-| mirror ratio (limit 0.21) | 0.240 | 0.208 |
-| aspect ratio (limit 10) | 10.0 | 9.9 |
-| min \|ι\| (floor 0.5) | 0.56 | 0.59 |
-| β (target 1.5 %) | 1.50 % | 1.50 % |
-
-[Figure script](docs/_static/figures/sources/make_qi_bootstrap_er_figure.py)
+Boundary and `|B|` before and after a quasi-isodynamic shape optimization at two field periods and β = 1.5 % ([example](examples/optimization/QI_optimization_bootstrap_er.py)).
 
 ### Piecewise omnigenity
 
