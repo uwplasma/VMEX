@@ -31,7 +31,7 @@ import jax.numpy as jnp
 from . import freeboundary_three_terms as tt
 from .device import AUTO
 
-#: A trial whose free boundary fails is worth ``WALL (1 + |x - x_last|^2)``, above every accepted value.
+#: A failed trial is worth ``WALL (1 + |x - x_last|^2)``, above every accepted value.
 WALL = 1e3
 
 
@@ -40,16 +40,20 @@ class ThreeTermsDesign:
 
     ``inp`` is the free-boundary deck; its boundary, or that of
     ``initial_boundary``, starts the first fit, and every later fit starts from
-    ``start``, the last trial's root (set it to start the next fit elsewhere).  ``field_from_parameters(x)`` is the external field,
-    traceable in ``x``.  ``objective(state, runtime, x)`` is a scalar, traceable
+    ``start``, the last trial's root (set it to start the next fit elsewhere).
+    ``field_from_parameters(x)`` is the external field, traceable in ``x``.
+    ``objective(state, runtime, x)`` is a scalar, traceable
     in the fixed-boundary equilibrium of the root (its state and runtime, as
     :func:`vmex.core.optimize.make_problem` objectives take them) and in ``x``.
 
     Pass :meth:`value_and_grad` to :func:`scipy.optimize.minimize` with
     ``jac=True``.  ``last`` is the
     :class:`~vmex.core.freeboundary_three_terms.ThreeTermsResult` of the last
-    trial whose fit succeeded.  A trial whose fit fails is worth the smooth wall
-    ``WALL (1 + |x - x_last|^2)``, with its gradient.
+    trial that succeeded, at ``x_last``.  A trial fails when its fit fails or runs
+    out of Newton steps, where the implicit gradient does not hold, or when its
+    value or gradient is not finite.  It is worth the smooth wall
+    ``WALL (1 + |x - x_last|^2)``, with its gradient, and is not cached; before
+    any trial has succeeded it raises instead.
     """
 
     def __init__(self, inp, field_from_parameters, x0, objective, config: tt.ThreeTermsConfig | None = None, *,
@@ -74,7 +78,7 @@ class ThreeTermsDesign:
 
     def value_and_grad(self, x) -> tuple[float, np.ndarray]:
         """The objective and its exact gradient at the free boundary of ``x`` (module docstring)."""
-        from .errors import VmecError
+        from .errors import VmecConvergenceError, VmecError
 
         x = np.asarray(x, dtype=float)
         if self._cache is not None and self._cache[0] == x.tobytes():
@@ -82,15 +86,20 @@ class ThreeTermsDesign:
         xj = jnp.asarray(x)
         try:
             fit = self.fit.root(self.start, xj, verbose=self.verbose)
-            result = self.fit.result(fit, xj)
+            if not fit.converged:
+                raise VmecConvergenceError(f"the three-term fit did not converge in {tt.NEWTON_STEPS} Newton steps")
+            result, hessian = self.fit.result(fit, xj), fit.hessian
+            value, (h_b, h_x) = self._objective(jnp.asarray(hessian["b"]), xj)
+            mu = np.linalg.solve(hessian["H"], np.asarray(h_b))
+            pulled = self._pullback(hessian["q"], hessian["Q"], xj, hessian["rbar"], jnp.asarray(mu))
+            value, gradient = float(value), np.asarray(h_x) - np.asarray(pulled)
+            if not (np.isfinite(value) and np.all(np.isfinite(gradient))):
+                raise ValueError("the objective or its coil gradient is not finite")
         except (VmecError, ValueError, np.linalg.LinAlgError):
+            if self.last is None:  # no root to rise from: a wall here would be flat, and end a minimizer at once
+                raise
             d = x - self._x
             return WALL * (1.0 + float(d @ d)), 2.0 * WALL * d
-        hessian = fit.hessian
-        value, (h_b, h_x) = self._objective(jnp.asarray(hessian["b"]), xj)
-        mu = np.linalg.solve(hessian["H"], np.asarray(h_b))
-        pulled = self._pullback(hessian["q"], hessian["Q"], xj, hessian["rbar"], jnp.asarray(mu))
-        value, gradient = float(value), np.asarray(h_x) - np.asarray(pulled)
         self.start, self._x, self.last = hessian["b"].copy(), x.copy(), result
         self._cache = (x.tobytes(), value, gradient)
         return value, gradient.copy()

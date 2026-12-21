@@ -95,7 +95,10 @@ print(design.last.residuals)
 The gradient keeps the fit's curvature, since the interface rows do not
 vanish at finite resolution and the poloidal-angle directions are weak: the
 Gauss-Newton gradient misses by percents. It reuses the Hessian measured at
-the root, and a new coil set needs no new compilation. `examples/optimization/single_stage_free_boundary_three_terms.py`
+the root, and a new coil set needs no new compilation. A trial whose fit fails or
+runs out of Newton steps, or whose gradient is not finite, returns a smooth wall
+that rises from the last good trial; if the first trial fails, `value_and_grad`
+raises. `examples/optimization/single_stage_free_boundary_three_terms.py`
 runs it on the Landreman-Paul QA coils.
 
 ## Settings and limits

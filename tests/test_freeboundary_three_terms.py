@@ -227,11 +227,10 @@ def test_small_vacuum_rows_jacobian_and_fit():
     assert not np.any(np.asarray(result.input.rbc)[outside]) and not np.any(np.asarray(result.input.zbs)[outside])
 
 
-def test_small_vacuum_design_gradient():
-    """The design gradient at the gauge-free root matches central differences of the objective at re-solved roots,
-    along a direction of the coil currents and shapes; a repeated point is served from the cache, and a trial whose
-    fit fails gets the wall."""
-    from vmex.core.freeboundary_three_terms_design import WALL, ThreeTermsDesign
+@pytest.fixture(scope="module")
+def coil_design():
+    """A design on the small vacuum case, along one direction of the coil currents and shapes."""
+    from vmex.core.freeboundary_three_terms_design import ThreeTermsDesign
 
     inp, _ = _small_vacuum()
     coils = Coils.from_json(str(DATA / "ESSOS_biot_savart_LandremanPaulQA.json"))
@@ -245,7 +244,13 @@ def test_small_vacuum_design_gradient():
     def objective(state, runtime, t):
         return opt.aspect_ratio(state, runtime) + 10.0 * opt.mean_iota(state, runtime)
 
-    design = ThreeTermsDesign(inp, field_from_parameters, np.zeros(1), objective, vj.ThreeTermsConfig(grid=12))
+    return ThreeTermsDesign(inp, field_from_parameters, np.zeros(1), objective, vj.ThreeTermsConfig(grid=12))
+
+
+def test_small_vacuum_design_gradient(coil_design, monkeypatch):
+    """The design gradient at the gauge-free root matches central differences of the objective at re-solved roots,
+    and a repeated point is served from the cache."""
+    design = coil_design
     _, gradient = design.value_and_grad(np.zeros(1))
     assert design.last.converged
     start = design.start.copy()
@@ -258,13 +263,42 @@ def test_small_vacuum_design_gradient():
     plus, minus = value(h), value(-h)
     assert gradient[0] == pytest.approx((plus - minus) / (2.0 * h), rel=1e-5)
 
-    def fail(*args, **kwargs):
-        raise ValueError("no equilibrium")
-
-    design.fit.root = fail  # a repeated point needs no fit; a failed trial gets the wall, rising from the last root
+    monkeypatch.setattr(design.fit, "root", None)  # a repeated point needs no fit
     assert design.value_and_grad(np.array([-h]))[0] == minus
-    wall, slope = design.value_and_grad(np.array([1.0]))
-    assert (wall, slope[0]) == pytest.approx((WALL * (1.0 + (1.0 + h) ** 2), 2.0 * WALL * (1.0 + h)))
+
+
+def test_failed_coil_trials_get_the_wall(coil_design, monkeypatch):
+    """A coil fit that runs out of Newton steps raises on the first trial.  Later, it and a gradient that is not
+    finite get the wall rising from the last root, and neither is cached or moves that root."""
+    from vmex.core.freeboundary_three_terms_design import WALL
+
+    design, h, steps = coil_design, 1e-2, ftt.NEWTON_STEPS
+    design.start, design.last, design._cache = design.fit.x0.copy(), None, None
+    monkeypatch.setattr(ftt, "NEWTON_STEPS", 1)
+    assert not design.fit.root(design.start, jnp.zeros(1)).converged  # a real fit at its limit
+    with pytest.raises(VmecConvergenceError, match="did not converge in 1 Newton steps"):
+        design.value_and_grad(np.zeros(1))
+
+    monkeypatch.setattr(ftt, "NEWTON_STEPS", steps)
+    value, _ = design.value_and_grad(np.zeros(1))
+    last, root = design.last, design.start
+    assert last.converged and value < WALL
+
+    def assert_wall():
+        wall, slope = design.value_and_grad(np.array([h]))
+        assert (wall, slope[0]) == pytest.approx((WALL * (1.0 + h**2), 2.0 * WALL * h))
+        assert design.last is last
+
+    design.start = design.fit.x0.copy()  # far enough from the root for one step to fall short
+    monkeypatch.setattr(ftt, "NEWTON_STEPS", 1)
+    assert_wall()
+    monkeypatch.setattr(ftt, "NEWTON_STEPS", steps)
+    design.start = root
+    with monkeypatch.context() as patch:
+        patch.setattr(design, "_pullback", lambda *args: jnp.full(1, jnp.nan))
+        assert_wall()
+    value, gradient = design.value_and_grad(np.array([h]))
+    assert value < WALL and np.all(np.isfinite(gradient)) and design.last is not last
 
 
 # ---------------------------------------------------------------------------
