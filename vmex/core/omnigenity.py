@@ -75,6 +75,7 @@ import jax
 import jax.numpy as jnp
 
 from .boozer_tables import _grid_modes, boozer_input_tables, high_order_boozer_input_tables
+from .postprocess import flux_midpoints, nearest_flux_rows
 from .solver import SolverRuntime, SpectralState
 from .statephysics import _as_1d
 
@@ -93,25 +94,24 @@ Array = Any
 # ---------------------------------------------------------------------------
 
 
-def _nearest_half_mesh_rows(ns: int, surfaces) -> tuple[np.ndarray, np.ndarray]:
-    """Return half-mesh coordinates and one-based nearest row indices.
-
-    Exact midpoint ties select the lower-flux surface, matching booz_xform's
-    ``s_in`` lookup independently of round-off in the two grid constructions.
-    """
-    s_half = (np.arange(ns - 1) + 0.5) / (ns - 1)
-    requested = np.atleast_1d(
-        np.asarray(list(np.ravel(surfaces)), dtype=float)
-    )
+def _nearest_half_mesh_rows(setup, surfaces):
+    """Return WOUT flux labels, one-based nearest rows and signed edge flux."""
+    phips = jnp.asarray(setup.phips)
+    psi = jnp.cumsum(phips.at[0].set(0.)) / (phips.size - 1)
+    edge = psi[-1]
+    # Parallel prefix sums can step back by an ulp in packed edge cells.
+    # Check the actual increments before correcting the cumulative labels.
+    _, half, slopes_valid = flux_midpoints(
+        psi / edge, jnp.asarray(setup.phipf) / edge, xp=jnp,
+        rates=phips[1:] / edge, cummax=jax.lax.cummax)
+    requested = jnp.asarray(surfaces, dtype=half.dtype).ravel()
     if requested.size == 0:
         raise ValueError("surfaces must be non-empty")
-    rows = []
-    for surface in requested:
-        distance = np.abs(s_half - surface)
-        tolerance = 8.0 * np.finfo(float).eps * max(1.0, abs(float(surface)))
-        nearest = np.flatnonzero(distance <= distance.min() + tolerance)[0]
-        rows.append(int(nearest) + 1)
-    return s_half, np.asarray(rows, dtype=int)
+    valid = slopes_valid & jnp.all((requested >= 0) & (requested <= 1))
+    if not isinstance(valid, jax.core.Tracer) and not bool(valid):
+        raise ValueError("Expected increasing flux and surfaces in [0, 1]")
+    rows = nearest_flux_rows(half, requested, xp=jnp)
+    return half[rows], rows + 1, edge * jnp.where(valid, 1., jnp.nan)
 
 
 def _refine_booz_grids(constants, grids, oversample, nfp):
@@ -161,7 +161,7 @@ def _spectrum_tables(state, rt, rows):
     return jax.vmap(row_tables)(rows)
 
 
-def _boozer_kernel_state(state, rt, *, rows, s_half, mboz, nboz, oversample,
+def _boozer_kernel_state(state, rt, *, rows, selected, edge, mboz, nboz, oversample,
                          geometry=False):
     """State tables through booz_xform_jax's validated full transform.
 
@@ -210,17 +210,17 @@ def _boozer_kernel_state(state, rt, *, rows, s_half, mboz, nboz, oversample,
                 bmns=stack("bmns"), bsubumns=stack("bsubumns"),
                 bsubvmns=stack("bsubvmns")) if lasym else {}),
     )
-    setup = rt.setup
     extra = {key: out[key] for key in _BOOZER_GEOMETRY} if geometry else {}
-    return extra | {
+    result = extra | {
         "bmnc_b": out["bmnc_b"], "bmns_b": out["bmns_b"],
         "xm_b": xm_b, "xn_b": xn_b,
         "iota_b": stack("iota"), "G_b": stack("G"), "I_b": stack("I"),
         "nfp": int(rt.resolution.nfp),
-        "s_b": jnp.asarray(s_half, dtype=jnp.asarray(setup.s_full).dtype)[rows - 1],
-        "psi_b": jnp.asarray(setup.psi_half)[rows],
-        "psi_edge": jnp.asarray(setup.psi_edge),
+        "s_b": selected, "psi_b": selected * edge, "psi_edge": edge,
     }
+    # A traced invalid grid must not silently return a plausible first row.
+    return {k: v if k in ("xm_b", "xn_b", "nfp") else jnp.where(jnp.isfinite(edge), v, jnp.nan)
+            for k, v in result.items()}
 
 
 def boozer_spectrum_high_order(
@@ -392,7 +392,11 @@ def boozer_spectrum_state(
 
     ``surfaces`` are normalized-flux values snapped to the nearest half-mesh
     surfaces (one Boozer construction per requested value, duplicates kept so
-    outputs align with ``surfaces``).  ``oversample`` refines booz_xform's
+    outputs align with ``surfaces``). Derivatives hold the selected rows fixed.
+    Flux labels and signed edge flux use the WOUT midpoint sum of ``phips``.
+    Unit flux selects the last row even when edge labels coincide. Invalid
+    flux grids raise in eager execution and yield nonfinite values under JIT.
+    ``oversample`` refines booz_xform's
     pinned ``(theta, zeta)`` quadrature grid by an integer factor before the
     angle transform to reduce aliasing in ``cos(m theta_B - n zeta_B)``
     products.
@@ -419,10 +423,9 @@ def boozer_spectrum_state(
     if ns < 3:
         raise ValueError(f"boozer_spectrum_state needs ns >= 3, got ns = {ns}")
 
-    # -- surface selection: nearest half-mesh rows (static, shape-only) -----
-    s_half_np, rows = _nearest_half_mesh_rows(ns, surfaces)
+    selected, rows, edge = _nearest_half_mesh_rows(setup, surfaces)
     return _boozer_kernel_state(
-        state, rt, rows=rows, s_half=s_half_np, mboz=mboz, nboz=nboz,
+        state, rt, rows=rows, selected=selected, edge=edge, mboz=mboz, nboz=nboz,
         oversample=oversample, geometry=geometry)
 
 
