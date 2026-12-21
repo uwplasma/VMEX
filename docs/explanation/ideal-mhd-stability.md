@@ -97,8 +97,9 @@ both current models. With the force-balance current, holding the whitened
 vector gives the wrong sign in 3 of the 8 boundary directions. With the
 physical space held, the derivative of each unstable `gamma^2` through the
 implicit solve agrees with central differences of re-solved equilibria to
-`4e-7` relative at a step of `1e-4` and to `5e-9` at `1e-5`, on both of the
-example's bases at the seed and for the one mode left at its final boundary.
+`6e-6` relative or better at a step of `1e-4` and `6e-8` or better at
+`1e-5` for every unstable mode of the seed on both of the example's bases,
+and to `2e-6` at `1e-5` for the mode at the limit on its final boundary.
 These derivatives are those of an eigenvalue only at a converged, isolated
 eigenpair. A vector from a truncated iteration, or one inside a cluster of
 near-zero eigenvalues (a stable case), has no such derivative, and central
