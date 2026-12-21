@@ -532,19 +532,29 @@ def toroidal_flux_profile(*, phips, signgs):
     return out
 
 
-def flux_midpoints(full, slope, *, xp=np, eps=None):
+def flux_midpoints(full, slope, *, xp=np, eps=None, rates=None, cummax=np.maximum.accumulate):
     """Limit Hermite slopes per interval and return midpoints and a consistency flag."""
     n = full.size - 1
     if eps is None:
         eps = xp.finfo(full.dtype).eps
-    secant = n * (full[1:] - full[:-1])
+    # Expanded edge powers lose digits by cancellation. Only correct tiny
+    # negative rates near unit flux, checking the raw data before clamping.
+    tol = max(1.e-9, 8 * eps)
+    edge = xp.abs(full - 1) <= tol
+    if rates is None:
+        rates = n * xp.diff(full)
+    valid = (xp.all((rates >= 0) | (edge[:-1] & edge[1:] & (rates >= -tol)))
+             & xp.all((slope >= 0) | (edge & (slope >= -tol))))
+    full = xp.minimum(cummax(full), 1.)
+    slope = xp.where(slope < 0, 0., slope)
+    secant = n * xp.diff(full)
     total = slope[1:] + slope[:-1]
     # For a smooth derivative the cell-average error of the trapezoid rule
     # scales with its second difference. Compare locally before summing so
     # opposite errors cannot cancel. This cannot certify unresolved profiles.
     curvature = xp.sum(xp.abs(xp.diff(slope, n=2)))
     error = xp.sum(xp.abs(total / 2 - secant))
-    valid = (xp.all(xp.isfinite(slope)) & xp.all(slope >= -64 * eps)
+    valid = (valid & xp.all(xp.isfinite(slope))
              & (error <= curvature / 2 + n * max(1e-10, min(8 * n * eps, 0.01))))
     # Ordered cubic Bezier controls suffice for monotonicity. Scale both
     # endpoint slopes together if their controls cross inside this cell.
@@ -553,7 +563,7 @@ def flux_midpoints(full, slope, *, xp=np, eps=None):
     half = full[:-1] + (secant / 2 - scale * (slope[1:] - slope[:-1]) / 8) / n
     # Edge-packed cells can collapse to one representable flux value.
     bracketed = xp.all((full[:-1] <= half) & (half <= full[1:]))
-    return half, valid & bracketed
+    return full, half, valid & bracketed
 
 
 def nearest_flux_rows(half, requested, *, xp=np):
@@ -577,6 +587,8 @@ def normalized_flux_nodes(phi, phipf):
     interpolant with monotone cell controls using phipf = d(phi)/dx on the full grid.
     On coarse meshes, unresolved curvature can mask a derivative scale error
     (for example, a factor of two on a five-node power-law grid).
+    Within 1e-9 of unit flux, negative normalized rates no larger than
+    1e-9 in magnitude are clamped (eight storage epsilons if larger).
     """
     if phi is None or phipf is None:
         raise ValueError("WOUT flux profile missing: " + ("phi" if phi is None else "phipf"))
@@ -593,7 +605,7 @@ def normalized_flux_nodes(phi, phipf):
         raise ValueError("Expected finite flux profiles, zero axis flux and nonzero edge flux")
     full = phi / phi[-1]
     slope = slope / phi[-1]
-    half, valid = flux_midpoints(full, slope, eps=eps)
+    full, half, valid = flux_midpoints(full, slope, eps=eps)
     if not valid:
         raise ValueError("Expected increasing normalized flux and consistent WOUT phipf")
     if eps > np.finfo(float).eps and np.all(np.abs(slope - 1) <= 4 * eps):

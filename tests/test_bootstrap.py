@@ -1108,7 +1108,7 @@ def test_picard_pressure_derivative_uses_flux(eq, monkeypatch):
     np.testing.assert_allclose(result.input.curtor, 1., atol=1e-11, rtol=0.)
 
 
-def test_bootstrap_derivatives_require_distinct_half_flux(monkeypatch):
+def test_bootstrap_derivatives_group_repeated_half_flux(monkeypatch):
     from types import SimpleNamespace
 
     x = np.linspace(0., 1., 101)
@@ -1120,14 +1120,19 @@ def test_bootstrap_derivatives_require_distinct_half_flux(monkeypatch):
     monkeypatch.setattr(opt, "solve_equilibrium", lambda *a, **kw: SimpleNamespace(state=None, wout=w))
     monkeypatch.setattr(bs, "redl_geometry_from_wout", lambda w, s: SimpleNamespace(fsa_B2=np.ones_like(s)))
     monkeypatch.setattr(bs, "j_dot_B_redl", lambda *args: (np.ones(3), None))
-    with np.errstate(all="raise"), pytest.raises(ValueError, match="distinct"):
-        bs.self_consistent_bootstrap(_tokamak_ncurr1(), PAPER_PROFILES, 0, s_eval=[.2, .5, .8])
+    monkeypatch.setattr(bs.RedlBootstrapMismatch, "total", lambda self, w: 0.)
+    with np.errstate(all="raise"):
+        result = bs.self_consistent_bootstrap(
+            _tokamak_ncurr1(), PAPER_PROFILES, 0, n_iter=2, s_eval=[.2, .5, .8])
+    assert np.isfinite(result.input.curtor) and np.isfinite(result.input.ac).all()
 
     def current(s):
         ones = jnp.ones((s.size, 1, 1))
         hm = SimpleNamespace(s_half=s, I=s, p_int=s, w=ones, bmag=ones, signgs=1, phi_edge=1.)
         return bs._jv_from_half(hm, jnp.array([0.5]))
 
+    for evaluate in (current, jax.jit(current)):
+        np.testing.assert_allclose(evaluate(jnp.asarray(half)) * bs.MU0, [1.5], rtol=1e-12)
     with pytest.raises(ValueError, match="distinct"):
-        current(jnp.asarray(half))
-    assert np.isnan(jax.jit(current)(half)).all()
+        current(jnp.ones_like(half))
+    assert np.isnan(jax.jit(current)(np.ones_like(half))).all()

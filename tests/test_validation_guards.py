@@ -289,3 +289,20 @@ def test_boozer_file_and_qi_use_physical_half_flux(tmp_path, monkeypatch):
     modes = boozer_modes_from_wout(w, surfaces=[target])
     np.testing.assert_array_equal(modes["iota_b"], [5])
     np.testing.assert_allclose(modes["s_b"], [target])
+
+
+def test_flux_clamps_only_roundoff_at_the_outer_edge():
+    from vmex.core.postprocess import normalized_flux_nodes
+
+    x = np.linspace(0., 1., 101)
+    phi = 1 - (1 - x)**10
+    slope = 10 * (1 - x)**9
+    phi[-2] += 1e-13
+    slope[-1] = -1e-11
+    full, half = normalized_flux_nodes(phi, slope)
+    assert full[-2] == half[-1] == 1
+    for index, value in ((-1, -1e-6), (30, -1e-11)):
+        bad = slope.copy()
+        bad[index] = value
+        with pytest.raises(ValueError, match="phipf"):
+            normalized_flux_nodes(phi, bad)

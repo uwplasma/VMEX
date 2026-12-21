@@ -725,13 +725,31 @@ def _jv_from_half(hm: _HalfMeshFields, surfaces) -> Array:
     """``<J.B>_vmec`` at ``surfaces`` from half-mesh fields (see :func:`vmec_j_dot_B`)."""
     Vp = jnp.mean(hm.w, axis=(1, 2))
     fsa_B2 = jnp.mean(hm.bmag * hm.bmag * hm.w, axis=(1, 2)) / Vp
-    valid = jnp.all(jnp.diff(hm.s_half) > 0)
+    s = hm.s_half
+    delta = jnp.diff(s)
+    valid = jnp.all(delta >= 0) & (s[-1] > s[0])
     if not isinstance(valid, jax.core.Tracer) and not bool(valid):
-        raise ValueError("Current gradients require distinct increasing half-mesh flux labels")
-    s = jnp.where(valid, hm.s_half, jnp.arange(hm.s_half.size, dtype=hm.s_half.dtype))
-    jv_half = hm.signgs * (fsa_B2 * jnp.gradient(hm.I, s)
-                           + hm.I * jnp.gradient(hm.p_int, s)) / (MU0 * hm.phi_edge)
-    return jnp.where(valid, _interp_half_grid(jv_half, surfaces, s), jnp.nan)
+        raise ValueError("Current gradients require increasing flux with two distinct labels")
+
+    def gradients(x, i, p):
+        return jnp.gradient(i, x), jnp.gradient(p, x)
+
+    def grouped():
+        # Keep the last sample at each label. Pad to static size for JIT
+        # and use a one-sided difference at the last real sample.
+        group = jnp.cumsum(jnp.r_[0, delta > 0])
+        last = jnp.maximum(group[-1], 1)
+        idx = jnp.nonzero(jnp.r_[delta > 0, True], size=s.size, fill_value=s.size-1)[0]
+        x = s[idx] + jnp.maximum(jnp.arange(s.size) - group[-1], 0)
+        def derivative(y):
+            y = y[idx]
+            end = (y[last] - y[last-1]) / (x[last] - x[last-1])
+            return jnp.where(group == last, end, jnp.gradient(y, x)[group])
+        return derivative(hm.I), derivative(hm.p_int)
+
+    di, dp = jax.lax.cond(jnp.all(delta > 0), lambda: gradients(s, hm.I, hm.p_int), grouped)
+    jv_half = hm.signgs * (fsa_B2 * di + hm.I * dp) / (MU0 * hm.phi_edge)
+    return _interp_half_grid(jv_half, surfaces, s) * jnp.where(valid, 1., jnp.nan)
 
 
 def vmec_j_dot_B(
@@ -759,7 +777,7 @@ def vmec_j_dot_B(
     ``linspace(0.05, 0.95, 16)``, matching
     :func:`redl_geometry_from_state`).
 
-    Repeated half-mesh flux labels raise before differentiation or return NaN under JIT.
+    Derivatives use the last sample at each distinct half-mesh flux label.
 
     Agrees with the wout-engine ``jdotb`` (jxbforce.f) to a few 1e-4
     relative on the Zenodo finite-beta optima, no ``bsubs`` port needed.
@@ -1030,8 +1048,10 @@ def self_consistent_bootstrap(
         s_full = np.linspace(0.0, 1.0, ns)
         ds = s_full[1] - s_full[0]
         s_half = normalized_flux_nodes(w.phi, w.phipf)[1]
-        if not np.all(np.diff(s_half) > 0):
-            raise ValueError("Pressure gradients require distinct increasing half-mesh flux labels")
+        keep = np.r_[np.diff(s_half) > 0, True]
+        s_half = s_half[keep]
+        if s_half.size < 2:
+            raise ValueError("Pressure gradients require two distinct half-mesh flux labels")
 
         geom = redl_geometry_from_wout(w, s_eval)
         jr, _ = j_dot_B_redl(profiles, geom, helicity_n)
@@ -1043,7 +1063,7 @@ def self_consistent_bootstrap(
 
         pres = np.asarray(w.pres, dtype=float)[1:]                # Pa, half mesh
         # The Picard matrix and AC fit use a uniform flux grid, unlike the VMEC mesh.
-        dp_half = np.gradient(pres, s_half)
+        dp_half = np.gradient(pres[keep], s_half)
         dpds = np.interp(s_full, s_half, dp_half)
         psi_a = float(np.asarray(w.phi)[-1]) / (2.0 * np.pi)
 
