@@ -486,8 +486,6 @@ def test_prefetch_serves_second_rung_and_legend_prints_once(monkeypatch):
     run (runvmec.f) while every rung keeps its banner and column header,
     and a no-prefetch ladder must be bit-identical (cache warming only)."""
     inp = _load_input("solovev")
-    # unique NITER values make the compile notices deterministic (no other
-    # test can have compiled these lane structures)
     ladder = dict(ns_array=[5, 9], ftol_array=[1e-8, 1e-10],
                   niter_array=[731, 733])
 
@@ -502,6 +500,8 @@ def test_prefetch_serves_second_rung_and_legend_prints_once(monkeypatch):
                 return result
             super().__setitem__(key, recorded)
 
+    # Compile notices and prefetch both consult this process-wide history.
+    monkeypatch.setattr(solver, "_USED_LANE_KEYS", set())
     monkeypatch.setattr(solver, "_LANE_EXECUTABLES", Executables())
 
     def collect(text: str = "", end: str = "\n") -> None:
