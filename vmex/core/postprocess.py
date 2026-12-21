@@ -566,11 +566,18 @@ def flux_midpoints(full, slope, *, xp=np, eps=None, rates=None, cummax=np.maximu
     return full, half, valid & bracketed
 
 
-def nearest_flux_rows(half, requested, *, xp=np):
-    """Choose the lower row at ties, except that unit flux selects the last row."""
+def nearest_flux_rows(half, requested, *, xp=np, boozer_grid=False):
+    """Choose the lower row at ties and the last row at unit flux.
+
+    On native uniform Boozer grids preserve NumPy argmin on the stored
+    coordinates. Rounding can put the upper row closer by one ulp.
+    """
     tol = 8 * half.size * xp.finfo(half.dtype).eps
     mesh = (xp.arange(half.size, dtype=half.dtype) + 0.5) / half.size
-    half = xp.where(xp.all(xp.abs(half - mesh) <= tol), mesh, half)
+    uniform = xp.all(xp.abs(half - mesh) <= tol)
+    if boozer_grid and uniform:
+        return np.asarray([np.argmin(np.abs(half - v)) for v in requested], dtype=int)
+    half = xp.where(uniform, mesh, half)
     right = xp.searchsorted(half, requested).clip(0, half.size - 1)
     left = xp.maximum(right - 1, 0)
     width = half[right] - half[left]

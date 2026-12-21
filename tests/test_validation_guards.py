@@ -159,7 +159,11 @@ def test_surface_indices_conventions():
     assert boozer._surface_indices(bx, ()) is None
     # normalized s values map to the nearest half-mesh surface
     assert boozer._surface_indices(bx, [0.05, 0.95]) == [0, 9]
-    assert boozer._surface_indices(bx, 0.5) == [4]
+    assert boozer._surface_indices(bx, 0.5) == [np.argmin(np.abs(bx.s_in - 0.5))]
+    # At 0.5 the upper Boozer row is one rounding step closer on this grid.
+    grid = np.linspace(0., 1., 35)
+    native = SimpleNamespace(ns_in=34, s_in=(grid[1:] + grid[:-1]) / 2)
+    assert boozer._surface_indices(native, [0.5, 1.0]) == [17, 33]
     # integer indices pass through with bounds checking
     assert boozer._surface_indices(bx, [3.0, 7.0]) == [3, 7]
     with pytest.raises(ValueError, match="outside"):

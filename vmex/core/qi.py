@@ -347,7 +347,7 @@ def boozer_modes_from_wout(
     set_boozer_flux_nodes(bx, getattr(wout, "phi", None), getattr(wout, "phipf", None))
     s_in = np.asarray(bx.s_in, dtype=float)
     values = np.atleast_1d(np.asarray(list(np.ravel(surfaces)), dtype=float))
-    indices = np.unique(nearest_flux_rows(s_in, values)).tolist()
+    indices = np.unique(nearest_flux_rows(s_in, values, boozer_grid=True)).tolist()
     bx.compute_surfs = indices
     bx.run()
     bmnc_b = np.asarray(bx.bmnc_b, dtype=float)

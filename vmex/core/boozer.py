@@ -85,7 +85,7 @@ def _surface_indices(bx, surfaces: Sequence[float] | None) -> list[int] | None:
         if s_in.size != ns_in:
             full = np.linspace(0.0, 1.0, ns_in + 1)
             s_in = 0.5 * (full[:-1] + full[1:])
-        return nearest_flux_rows(s_in, values).tolist()
+        return nearest_flux_rows(s_in, values, boozer_grid=True).tolist()
     indices = [int(round(v)) for v in values]
     for index in indices:
         if index < 0 or index >= ns_in:
