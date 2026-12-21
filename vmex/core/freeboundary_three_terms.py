@@ -275,8 +275,7 @@ class InterfaceFit:
         grad_q = jax.grad(lambda q, x, rbar: jnp.vdot(rbar, rows(q, x)))
 
         def curvature(q, Q, x, rbar):  # Q^T Hess_q (rbar . rows) Q
-            return Q.T @ jax.lax.map(lambda dq: jax.jvp(lambda z: grad_q(z, x, rbar), (q,), (dq,))[1], Q.T,
-                                     batch_size=COLUMN_BATCH).T
+            return Q.T @ jax.lax.map(lambda dq: jax.jvp(lambda z: grad_q(z, x, rbar), (q,), (dq,))[1], Q.T).T
 
         self._grad_q, self._curvature = jax.jit(grad_q), jax.jit(curvature)
         self._probe = jax.jit(jax.grad(lambda b, c: jnp.vdot(c, data_of(*self.state_runtime(b)))))
