@@ -293,7 +293,7 @@ def test_small_vacuum_design_gradient(coil_design, monkeypatch):
     small coil step too, where the cost barely changes, and a repeated point is served from the cache."""
     design = coil_design
     _, gradient = design.value_and_grad(np.zeros(1))
-    assert design.last.converged
+    assert design.best.result.converged
     start = design.start.copy()
 
     def value(t):  # every root from the same start
@@ -309,15 +309,21 @@ def test_small_vacuum_design_gradient(coil_design, monkeypatch):
 
 
 def test_failed_coil_trials_get_the_penalty(coil_design, monkeypatch):
-    """A coil fit that runs out of steps raises on the first trial.  Later, it, a failed JAX callback and a gradient
-    that is not finite warn and get the penalty that rises from the last root, above every value so far, and none is
-    cached or moves that root.  The objective here is larger than the penalty's own height."""
+    """A coil fit that runs out of steps raises on the first trial.  Later, it, an equilibrium without a certified
+    derivative and a gradient that is not finite warn and get the penalty that rises from the best root, above every
+    value so far, and none is cached or replaces the best trial.  Any other error, such as the GPU running out of
+    memory, is raised.  The objective here is larger than the penalty's own height."""
     from vmex.core.freeboundary_three_terms_design import PENALTY
 
     design, h = coil_design, 1e-2
     config, short, base = design.fit.config, replace(design.fit.config, max_steps=1), design._objective
-    monkeypatch.setattr(design, "_objective", lambda b, x: jax.tree.map(lambda a: 300.0 * a, base(b, x)))
-    design.start, design.last, design._cache, design._highest = design.fit.x0.copy(), None, None, -np.inf
+
+    def scaled(b, x):
+        (value, status), gradient = base(b, x)
+        return (300.0 * value, status), jax.tree.map(lambda g: 300.0 * g, gradient)
+
+    monkeypatch.setattr(design, "_objective", scaled)
+    design.start, design.best, design._cache, design._highest = design.fit.x0.copy(), None, None, -np.inf
     monkeypatch.setattr(design.fit, "config", short)
     assert not design.fit.root(design.start, jnp.zeros(1)).converged  # a real fit at its limit
     with pytest.raises(VmecConvergenceError, match="did not converge in 1 steps"):
@@ -325,15 +331,15 @@ def test_failed_coil_trials_get_the_penalty(coil_design, monkeypatch):
 
     monkeypatch.setattr(design.fit, "config", config)
     value, _ = design.value_and_grad(np.zeros(1))
-    last, root = design.last, design.start
-    assert last.converged and value > PENALTY
+    best, root = design.best, design.start
+    assert best.result.converged and best.value == value > PENALTY
 
     def assert_penalty():
         with pytest.warns(RuntimeWarning, match="coil trial failed"):
             penalty, slope = design.value_and_grad(np.array([h]))
         assert penalty > value
         assert (penalty, slope[0]) == pytest.approx((value + PENALTY * (1.0 + h**2), 2.0 * PENALTY * h))
-        assert design.last is last
+        assert design.best is best
 
     design.start = design.fit.x0.copy()  # far enough from the root for one step to fall short
     monkeypatch.setattr(design.fit, "config", short)
@@ -341,15 +347,24 @@ def test_failed_coil_trials_get_the_penalty(coil_design, monkeypatch):
     monkeypatch.setattr(design.fit, "config", config)
     design.start = root
 
-    def failed_callback(*args):
-        raise RuntimeError("a host callback failed")
+    def uncertified(b, x):
+        (value, _), gradient = scaled(b, x)
+        return (value, jnp.int32(1)), gradient
 
-    for pullback in (lambda *args: jnp.full(1, jnp.nan), failed_callback):
+    def out_of_memory(*args):
+        raise RuntimeError("RESOURCE_EXHAUSTED: Out of memory while trying to allocate")
+
+    for name, failure in (("_objective", uncertified), ("_pullback", lambda *args: jnp.full(1, jnp.nan))):
         with monkeypatch.context() as patch:
-            patch.setattr(design, "_pullback", pullback)
+            patch.setattr(design, name, failure)
             assert_penalty()
+    with monkeypatch.context() as patch:
+        patch.setattr(design, "_pullback", out_of_memory)
+        with pytest.raises(RuntimeError, match="Out of memory"):
+            design.value_and_grad(np.array([h]))
     trial, gradient = design.value_and_grad(np.array([h]))
-    assert trial == pytest.approx(value, rel=1e-3) and np.all(np.isfinite(gradient)) and design.last is not last
+    assert trial == pytest.approx(value, rel=1e-3) and np.all(np.isfinite(gradient))
+    assert design.best.value == min(value, trial)
 
 
 # ---------------------------------------------------------------------------

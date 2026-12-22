@@ -99,7 +99,7 @@ def objective(state, runtime, x):  # traceable in the root's equilibrium and in 
 
 design = vj.ThreeTermsDesign(inp, field_from_parameters, objective)
 result = minimize(design.value_and_grad, np.zeros(n), jac=True, method="L-BFGS-B")
-print(design.last.residuals)
+print(design.best.result.residuals)
 ```
 
 The gradient keeps the fit's curvature, since the interface rows do not
@@ -108,8 +108,11 @@ Gauss-Newton gradient misses by percents. It reuses the Hessian measured at
 the root, which also starts the next trial's fit, and a new coil set needs no
 new compilation. A trial whose fit fails or runs out of steps, or whose
 gradient is not finite, warns and returns a smooth penalty: a value above every
-one so far that grows with the distance from the last good trial. If the first
-trial fails, `value_and_grad` raises. `examples/optimization/single_stage_free_boundary_three_terms.py`
+one so far that grows with the distance from the best trial. If the first
+trial fails, `value_and_grad` raises, and so does any other error, such as the
+GPU running out of memory. `design.best` holds the best trial's coil
+parameters `x`, its `value` and its `result`, so its coils and wout can be saved
+together. `examples/optimization/single_stage_free_boundary_three_terms.py`
 runs it on the Landreman-Paul QA coils.
 
 ## Settings and limits

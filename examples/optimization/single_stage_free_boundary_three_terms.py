@@ -98,13 +98,13 @@ def summary(name, value, result):
 x0 = np.zeros(x_coils.size)
 design = vj.ThreeTermsDesign(inp, field_from_parameters, objective, verbose=not ci_smoke)
 value0, _ = design.value_and_grad(x0)
-print(summary("initial", value0, design.last))
+print(summary("initial", value0, design.best.result))
 result = minimize(design.value_and_grad, x0, jac=True, method="L-BFGS-B", options={"maxiter": MAXITER})
-value, _ = design.value_and_grad(result.x)
-print(summary("optimized", value, design.last))
+best = design.best  # the lowest trial that succeeded: its coils and equilibrium are saved together
+print(summary("optimized", best.value, best.result))
 print(f"{result.nit} L-BFGS-B iterations, {result.nfev} trials, {time.perf_counter() - started:.0f} s: "
       f"{result.message}")
-coils_from(result.x).to_json(f"coils_{OUTPUT_NAME}.json")
-vj.write_wout(f"wout_{OUTPUT_NAME}.nc", design.last.equilibrium.wout)
-if not ci_smoke and not value < value0:
+coils_from(best.x).to_json(f"coils_{OUTPUT_NAME}.json")
+vj.write_wout(f"wout_{OUTPUT_NAME}.nc", best.result.equilibrium.wout)
+if not ci_smoke and not best.value < value0:
     raise SystemExit(1)

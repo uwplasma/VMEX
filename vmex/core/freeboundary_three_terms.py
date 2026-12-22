@@ -183,8 +183,9 @@ class InterfaceFit:
     ``x0`` is the start's boundary, ``scales`` the boundary's ESS scales,
     ``problem`` the implicit :class:`~vmex.core.problem.VmecProblem` of the
     interface data ``q(b)``, ``rows(q, x)`` the rows from that data (compiled,
-    with ``x`` an argument) and ``state_runtime(b)`` the traceable equilibrium
-    of a boundary.
+    with ``x`` an argument) and ``state_runtime_status(b)`` the traceable
+    equilibrium of a boundary and its status, 0 when its derivative is
+    certified.
     """
 
     def __init__(self, inp: VmecInput, field_from_parameters, config: ThreeTermsConfig, *,
@@ -230,8 +231,7 @@ class InterfaceFit:
                                     vary_major_radius=True, solve_kwargs=dict(hot_restart_m0="shift"),
                                     restart_from=first, device=device)
         self.x0, self.scales = self.problem.x0.copy(), self.problem.scales.copy()
-        self.state_runtime = self.problem.metadata["jax_state_runtime"]
-        state_runtime_status = self.problem.metadata["jax_state_runtime_status"]
+        self.state_runtime_status = state_runtime_status = self.problem.metadata["jax_state_runtime_status"]
         data_of = self.problem.metadata["jax_residual_from_state"]
         grad_q = jax.grad(lambda q, x, r: jnp.vdot(r, rows(q, x)))
 
