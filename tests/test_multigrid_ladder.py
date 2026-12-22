@@ -771,11 +771,11 @@ def test_single_grid_entry_and_untoleranced_stages_are_named(monkeypatch):
         warnings.simplefilter("error")
         quiet = solver.solve(inp, solver.resolution_from_input(inp), max_iterations=5, raise_on_max_iterations=False)
     assert float(warned.fsqr) == float(quiet.fsqr)
-    monkeypatch.setattr(freeboundary, "_external_field_from_input", lambda *a: (_ for _ in ()).throw(StopIteration))
-    with pytest.warns(RuntimeWarning, match="solve_free_boundary_multigrid"), pytest.raises(StopIteration):
+    monkeypatch.setattr(freeboundary, "_external_field_from_input", lambda *a: (_ for _ in ()).throw(LookupError))
+    with pytest.warns(RuntimeWarning, match="solve_free_boundary_multigrid"), pytest.raises(LookupError):
         freeboundary.solve_free_boundary(inp)
-    monkeypatch.setattr(freeboundary, "solve_free_boundary", lambda *a, **k: (_ for _ in ()).throw(StopIteration))
-    with pytest.warns(RuntimeWarning, match=r"solve_phiedge\(\) solves the first"), pytest.raises(StopIteration):
+    monkeypatch.setattr(freeboundary, "solve_free_boundary", lambda *a, **k: (_ for _ in ()).throw(LookupError))
+    with pytest.warns(RuntimeWarning, match=r"solve_phiedge\(\) solves the first"), pytest.raises(LookupError):
         freeboundary.solve_phiedge(inp, phiedge0=1.0)
     scalar = VmecInput.from_indata_text("&INDATA\n NS_ARRAY = 9 17 33\n FTOL = 1e-12\n/\n")
     with pytest.warns(RuntimeWarning, match=r"the stage\(s\) ns = 17, 33 have no tolerance .*FTOL_ARRAY one value"):
