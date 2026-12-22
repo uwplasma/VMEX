@@ -202,14 +202,19 @@ is computed: released, once the previous `fsqz` is below 1e-6; held, always. On
 2.2e-6 when held.
 
 For quantities that depend on the magnetic shear (turbulence, ballooning), use
-`ftol = 1e-14` with `hold_m1=True` (a Python keyword; the `vmex` command has only
-`--ftol`). Held, the shear of the two solves differed by up to 2.2 % at
+`ftol = 1e-14` with `hold_m1=True` (a Python keyword; the `vmex` command has
+`--ftol` but no such option). Held, the shear of the two solves differed by up to 2.2 % at
 `ftol = 1e-12`, 0.45 % at `1e-13` and 0.17 % at `1e-14` (this input and one
 optimized from it, at `s` = 0.3, 0.5 and 0.7). Released, it was 2.3 % at `1e-12`
 and 0.48 % at `1e-14`, so the tighter `ftol` brings most of the gain. This is
 repeatability between two routes to one input, not accuracy or agreement with
 VMEC2000, which releases; check `ns` and `mpol` as well.
 
+A plain solve can depend on its starting state: on `li383_low_res` with 51
+surfaces, two converged solves differ by 13 % in DMerc. `hold_m1=True` reduces
+this to 0.7 % there; on other decks it may not help. The result then depends on
+the first guess made from the input. Check DMerc at a second resolution before
+using it.
 The lasym `n = 0` entry is held too: at finite `mpol` it moves the surfaces (by
 1e-3 m on `up_down_asymmetric_tokamak` at every `ns` from 9 to 65), and holding it
 makes the 2-D asymmetric gradient equal re-solved differences to 1e-10
