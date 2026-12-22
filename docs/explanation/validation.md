@@ -282,6 +282,28 @@ behind these numbers and the README figure is `benchmarks/exact_equilibria.json`
 - **Not validated.** The sheared families (symmetric or not) do not converge in VMEX or VMEC2000,
   from a cold start or from the exact geometry (VMEX stalls at 1e-7); DESC solves them.
 
+### Choosing the modes and the radial mesh
+
+The boundary of `input.nfp4_QH_finite_beta`, solved with zero pressure and current, is compared with a
+vacuum field that uses no equilibrium solver: point sources outside the boundary, fitted to zero
+normal field on it (2e-5 of `|B|` on average). Field lines give its surfaces and iota. Two source
+layouts agree to 5e-5 minor radii in the surfaces at the fluxes below. The table gives the rms normal
+distance of the VMEX surfaces from it, in units of 1e-3 minor radii, at two toroidal angles, for a uniform
+mesh and for `APHI = 0.5, 0.5`:
+
+| `MPOL = NTOR`, `ns` | `s = 0.2`, uniform | `s = 0.2`, `APHI` | `s = 0.5`, uniform | `s = 0.5`, `APHI` |
+|---|---|---|---|---|
+| 5, 61 | 5.5 | 5.7 | 9.7 | 9.8 |
+| 8, 61 | 1.2 | 4.1 | 1.1 | 3.3 |
+| 8, 121 | 1.3 | 3.0 | 1.1 | 2.4 |
+
+In this case 5 modes leave the surfaces 0.5 to 1 % of the minor radius off, and 8 about 0.1 % on the
+uniform mesh; 6 and 7 were not run. With 8 modes the nonuniform mesh is about 3 times as far off at
+`ns = 61` and 2.2 to 2.3 times at `ns = 121`. With its pressure and current the same boundary still
+changes at 8 modes between 61 and 121 surfaces, by up to 0.3 % of the minor radius, and there is no such
+reference, so these numbers do not carry over. Compare the quantity you need at two mode counts and
+two values of `ns`: a large change rules the result out, a small one is no proof.
+
 ## Derivative certificates
 
 Implicit gradients describe a converged discrete equilibrium. Their validity
