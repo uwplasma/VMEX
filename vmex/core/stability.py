@@ -76,6 +76,7 @@ import jax.numpy as jnp
 
 from solvax import tridiagonal_solve
 from .geometry import apply_lambda_axis_closure, apply_lambda_cos_axis_closure
+from .postprocess import flux_nodes
 from .solver import SolverRuntime, SpectralState, _physical_coefficients
 from .statephysics import _equif_bsubv, _field_chain, _iotas_half_from_fields
 from .transforms import physical_to_internal_scale
@@ -498,7 +499,7 @@ def _trial_pressure_stability_state(
     data = _mercier_data_state(state, rt)
     dmerc, _, _, shear, h_glasser, dwell, vpp, tpp, tbb, phip, wb, vp = data
     ns = int(dmerc.shape[0]); hs = jnp.asarray(1.0 / (ns - 1), dtype=dmerc.dtype)
-    s_half = (jnp.arange(1, ns, dtype=dmerc.dtype) - 0.5) / (ns - 1)
+    s_half = jnp.asarray(flux_nodes(rt.setup.aphi, ns)[1], dtype=dmerc.dtype)
     shape = 1.0 - s_half if pressure_shape is None else (
         pressure_shape(s_half) if callable(pressure_shape) else jnp.asarray(pressure_shape))
     shape = jnp.asarray(shape, dtype=dmerc.dtype).ravel()
@@ -728,7 +729,7 @@ def _ballooning_context(state: SpectralState, rt: SolverRuntime) -> dict:
     sign_psi = jnp.sign(psi_edge)
 
     return dict(
-        s=s, hs=hs, ns=ns,
+        s=s, hs=hs, ns=ns, aphi=setup.aphi,
         m=jnp.asarray(np.asarray(rt.modes.m, dtype=float)),
         xn=jnp.asarray(np.asarray(rt.modes.n, dtype=float) * float(rt.resolution.nfp)),
         rmnc=rmnc, zmns=zmns, lmns=lmns,
@@ -750,15 +751,16 @@ def _spline_weights(nodes, x, degree=3):
     return np.stack([spline(x, nu) for nu in range(3)])
 
 
-def _spline_geometry(ctx, names, nodes, s):
+def _spline_geometry(ctx, names, s):
     """Mirror Fourier modes through the axis in rho, then differentiate in s."""
     rho = np.sqrt(s)
     odd = (ctx["m"] % 2) != 0
     parity = jnp.where(odd, -1., 1.)
-    full = np.sqrt(nodes)
-    half = np.sqrt((nodes[1:] + nodes[:-1]) / 2)
+    # Positions in flux; wrout.f's lambda average below has its weights on the uniform mesh.
+    flux = [np.sqrt(nodes) for nodes in flux_nodes(ctx["aphi"], ctx["ns"])]
+    full, half = [np.sqrt(nodes) for nodes in flux_nodes((1.0,), ctx["ns"])]
     tabs = {}
-    for is_lambda, grid in ((False, full), (True, half)):
+    for is_lambda, grid in ((False, flux[0]), (True, flux[1])):
         start = 0 if is_lambda else 1
         # The drive uses second derivatives of position. Cubic geometry
         # leaves kinks in that drive at the knots.
@@ -825,9 +827,9 @@ def _surface_tables(ctx: dict, j: int | None, *, s: float | None = None,
             ctx[name][j], (ctx[name][j + 1] - ctx[name][j - 1]) / (2.0 * hs),
             (ctx[name][j + 1] - 2.0 * ctx[name][j] + ctx[name][j - 1]) / (2.0 * hs * hs)])
             for key, name in names}
-    nodes = np.linspace(0.0, 1.0, int(ctx["ns"]))
+    nodes = flux_nodes(ctx["aphi"], int(ctx["ns"]))[0]
     if order == "spline":
-        return _spline_geometry(ctx, names, nodes, s)
+        return _spline_geometry(ctx, names, s)
     return {key: _local_taylor(ctx[name], nodes, float(s), order) for key, name in names}
 
 
@@ -1113,17 +1115,15 @@ def _surface_coefficients(ctx: dict, s: float, alphas: Array, zeta0s: Array,
     ns = int(ctx["ns"])
     if radial_order == "spline" and ns < 5:
         raise ValueError("spline interpolation needs ns >= 5")
-    nodes = np.linspace(0.0, 1.0, ns)
-    half = nodes[1:] - 0.5 / (ns - 1)
+    _, half = flux_nodes(ctx["aphi"], ns)
     sqrt_s = jnp.sqrt(jnp.asarray(s, dtype=ctx["s"].dtype))
     # iota and the pressure live on the half mesh; their local polynomials
     # give the value and radial derivative at s (internal units: mu0 dp/ds).
     iota, diota = _local_taylor(ctx["iotas"][1:], half, s, radial_order)[:2]
     dpres = _local_taylor(ctx["pres"][1:], half, s, radial_order)[1]
-    phipf_s = _local_taylor(ctx["phipf"], nodes, s, radial_order)[0]
 
     tabs = _surface_tables(ctx, None, s=s, order=radial_order)
-    point = _make_point_fn(ctx["m"], ctx["xn"], tabs, iota, diota, phipf_s)
+    point = _make_point_fn(ctx["m"], ctx["xn"], tabs, iota, diota, ctx["psi_edge"])
 
     theta_b = jnp.pi * float(nturns)
     x = jnp.linspace(-theta_b, theta_b, int(npoints))
@@ -1179,12 +1179,13 @@ def _validate_surface_index(s_index, ns: int) -> int:
     return j
 
 
-def _resolve_surfaces(surfaces, s_indices, ns: int) -> tuple[float, ...]:
+def _resolve_surfaces(surfaces, s_indices, ctx: dict) -> tuple[float, ...]:
     """Normalized flux of every requested surface."""
     if s_indices is not None:
         if surfaces is not None:
             raise ValueError("pass surfaces or s_indices, not both")
-        return tuple(_validate_surface_index(j, ns) / (ns - 1) for j in s_indices)
+        full, _ = flux_nodes(ctx["aphi"], ctx["ns"])
+        return tuple(float(full[_validate_surface_index(j, ctx["ns"])]) for j in s_indices)
     values = tuple(float(v) for v in np.atleast_1d(
         (0.35, 0.6, 0.85) if surfaces is None else surfaces))
     if not all(0.0 < v < 1.0 for v in values):
@@ -1262,7 +1263,7 @@ def ballooning_lambda(
     """
     ctx = _ballooning_context(state, rt)
     ns = int(ctx["ns"])
-    values = _resolve_surfaces(surfaces, s_indices, ns)
+    values = _resolve_surfaces(surfaces, s_indices, ctx)
     if radial_order != "spline" and ns < int(radial_order) + 2:
         raise ValueError(f"radial_order {radial_order} needs ns >= {int(radial_order) + 2}")
     dtype = ctx["s"].dtype
@@ -1377,7 +1378,7 @@ def ballooning_eigenfunction(
     from scipy.linalg import eigh_tridiagonal
 
     ctx = _ballooning_context(state, rt)
-    (s,) = _resolve_surfaces([surface], None, int(ctx["ns"]))
+    (s,) = _resolve_surfaces([surface], None, ctx)
     if int(npoints) < 7 or int(npoints) % 2 == 0:
         raise ValueError("npoints must be odd and >= 7")
     dtype = ctx["s"].dtype

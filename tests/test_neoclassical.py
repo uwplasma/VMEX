@@ -16,6 +16,9 @@ from vmex.core import neoclassical
 DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
 
 
+_WOUT = SimpleNamespace(phi=None, phipf=None)
+
+
 @pytest.fixture
 def transport_screen_backend(monkeypatch):
     """Exercise the screening adapter without a Boozer solve or a NEO run."""
@@ -48,6 +51,7 @@ def transport_screen_backend(monkeypatch):
         calls["neo_data"], calls["neo_options"] = booz, kwargs
         return calls["results"]
 
+    monkeypatch.setattr(neoclassical, "set_boozer_flux_nodes", lambda bx, phi, phipf: None)
     monkeypatch.setitem(sys.modules, "booz_xform_jax", SimpleNamespace(Booz_xform=Boozer))
     monkeypatch.setattr(neoclassical, "_neo_imports", lambda: (config, run_neo))
     monkeypatch.setattr(neoclassical, "_neo_boozer_data",
@@ -61,7 +65,7 @@ def test_transport_screen_preserves_order_and_uses_strict_forward_settings(
 ):
     calls = transport_screen_backend
     config = object() if custom_config else None
-    wout = object()
+    wout = _WOUT
     values = neoclassical.screen_transport(wout, [.75, .25], mboz=8, nboz=6, config=config)
     assert calls["wout"] is wout
     assert calls["booz_options"] == dict(verbose=0, mboz=8, nboz=6)
@@ -81,7 +85,7 @@ def test_transport_screen_preserves_order_and_uses_strict_forward_settings(
 def test_transport_screen_rejects_snapping_before_running_either_backend(transport_screen_backend):
     calls = transport_screen_backend
     with pytest.raises(ValueError, match="requested half-mesh radii"):
-        neoclassical.screen_transport(object(), [.251, .75])
+        neoclassical.screen_transport(_WOUT, [.251, .75])
     assert calls["runs"] == calls["neo_calls"] == 0
 
 
@@ -98,7 +102,7 @@ def test_transport_screen_rejects_an_invalid_surface_instead_of_a_partial_profil
     calls["results"][1].epsilon_effective = value
     calls["results"][1].diagnostics.update(diagnostic_update)
     with pytest.raises(ValueError, match="Invalid NEO screen at s=0.25.*keep the incumbent"):
-        neoclassical.screen_transport(object(), [.75, .25])
+        neoclassical.screen_transport(_WOUT, [.75, .25])
     assert calls["runs"] == calls["neo_calls"] == 1
 
 

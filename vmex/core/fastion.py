@@ -24,6 +24,7 @@ import jax.numpy as jnp
 
 from .neoclassical import _half_mesh, _neo_boozer_data, _neo_imports, _state_boozer
 from .omnigenity import _ResidualTerm
+from .postprocess import normalized_flux_nodes, set_boozer_flux_nodes
 
 __all__ = ["GammaAlpha", "GammaC", "fast_ion_from_state", "fast_ion_from_wout"]
 
@@ -127,11 +128,12 @@ def fast_ion_from_wout(wout, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, b
     wout = wout if hasattr(wout, "nfp") else read_wout(wout)
 
     out, used = [], []
-    s_half = (np.arange(int(wout.ns) - 1) + 0.5) / (int(wout.ns) - 1)
+    s_half = normalized_flux_nodes(wout.phi, wout.phipf)[1]
     for rows in _rows(s_half, surfaces):
         used.append(s_half[rows[2]])
         bx = Booz_xform(verbose=0, mboz=int(mboz), nboz=int(nboz))
         bx.read_wout_data(wout)
+        set_boozer_flux_nodes(bx, wout.phi, wout.phipf)
         bx.compute_surfs = [int(r) for r in rows]
         bx.run()
         out.append(_proxies(booz_xform_to_boozerdata_jax(_neo_boozer_data(bx, rows)), budget, s_half[rows[2]]))
