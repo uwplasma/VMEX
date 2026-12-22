@@ -1,15 +1,20 @@
 """Reconstruct an INDATA deck from saved VMEC geometry and profiles."""
 
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from vmex.core.cli import main
 from vmex.core import profiles
+from vmex.core.errors import VmecInputError
 from vmex.core.input import VmecInput
+from vmex.core.optimize import solve_equilibrium
 from vmex.core.wout import read_wout, write_wout
 from tests.conftest import resolve_golden_dir
+
+DATA_DIR = Path(__file__).resolve().parents[1] / "examples" / "data"
 
 
 def _golden(case):
@@ -60,6 +65,39 @@ def test_cli_writes_input_without_solving(tmp_path):
     assert main([str(source), "--to-input", "--outdir", str(tmp_path)]) == 0
     assert (tmp_path / "input.solovev_from_wout").exists()
     assert main([str(source), "--to-input", "--outdir", str(tmp_path)]) != 0
+
+
+@pytest.mark.parametrize("aphi", [(1.0,), (0.5, 0.5), (1.2, -0.5, 0.3)])
+def test_rebuilt_deck_solves_the_same_equilibrium(aphi):
+    """``APHI`` places the mesh, so the deck needs it to keep pressure, iota and beta."""
+    inp = VmecInput.from_file(DATA_DIR / "input.solovev")
+    inp = replace(inp, aphi=np.array(aphi), pres_scale=3e4, ai=np.array([1.0, -0.4]),
+                  ns_array=np.array([17]), ftol_array=np.array([1e-13]), niter_array=np.array([6000]))
+    first = solve_equilibrium(inp).wout
+    deck = VmecInput.from_wout(first)
+    np.testing.assert_allclose(deck.aphi[:len(aphi)], aphi, atol=1e-8)
+    assert deck.phiedge == pytest.approx(inp.phiedge, rel=1e-9)
+    assert (deck.pmass_type, deck.piota_type, deck.ncurr) == ("power_series", "power_series", 0)
+    second = solve_equilibrium(deck).wout
+    for name in ("phi", "pres", "iotas", "betatotal"):
+        np.testing.assert_allclose(getattr(second, name), getattr(first, name), rtol=1e-7, err_msg=name)
+
+
+def test_single_precision_flux_keeps_the_deck():
+    wout = read_wout(_golden("DSHAPE"))
+    deck = VmecInput.from_wout(replace(wout, phi=np.asarray(wout.phi, dtype=np.float32)))
+    np.testing.assert_array_equal(deck.aphi, VmecInput.from_wout(wout).aphi)
+    assert deck.phiedge == pytest.approx(wout.phi[-1], rel=1e-7)
+
+
+def test_reject_flux_profile_without_an_aphi_polynomial():
+    wout = read_wout(_golden("DSHAPE"))
+    phi = wout.phi[-1] * np.r_[0.0, np.cumsum(1 + 0.5 * (np.arange(1, wout.ns) > wout.ns // 2))]
+    with pytest.raises(ValueError, match="APHI polynomial"):
+        VmecInput.from_wout(replace(wout, phi=phi))
+    x = np.linspace(0, 1, wout.ns)
+    with pytest.raises(VmecInputError, match="APHI"):  # a flux that reverses inside the plasma
+        VmecInput.from_wout(replace(wout, phi=wout.phi[-1] * (3 * x - 2 * x**2)))
 
 
 def test_reject_unrecoverable_adiabatic_pressure():
