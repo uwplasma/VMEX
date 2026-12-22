@@ -181,7 +181,8 @@
       "tests/test_implicit_grad_fd.py::test_cotangent_on_another_device_than_the_parameters",
       "tests/test_freeboundary_multigrid.py::test_stage_transfer_carries_vacuum_and_interpolates_final_xc",
       "tests/test_gpu_ci.py::test_device_scope_second_host_device_gradient_equality",
-      "tests/test_gpu_ci.py::test_second_host_device_unconverged_adjoint_raises_typed_error"
+      "tests/test_gpu_ci.py::test_second_host_device_unconverged_adjoint_raises_typed_error",
+      "tests/test_host_callback.py"
     ],
     "weekly-hmfb-fixed": [
       "tests/test_high_mode_free_boundary_parity.py::test_all_reported_features_parse_together",
