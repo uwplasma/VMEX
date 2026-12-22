@@ -233,3 +233,45 @@ def test_implicit_lane_status_penalty_and_diagnostic_resolve(monkeypatch, capsys
     assert np.isfinite(res.cost)
     assert res.equilibrium is not None  # cold-solve fallback delivered it
     assert res.equilibrium.result.converged
+
+
+@pytest.mark.parametrize("error", [RuntimeError("RESOURCE_EXHAUSTED: Out of memory while trying to allocate"),
+                                   MemoryError()], ids=["gpu", "host"])
+@pytest.mark.parametrize("lane", ["least_squares", "finite_difference", "implicit"])
+def test_out_of_memory_reaches_the_user(lane, error, monkeypatch):
+    """A trial that runs out of memory is not a failed solve: every penalty lane raises it."""
+    inp = VmecInput.from_file(DATA_DIR / "input.solovev")
+    name, owner = ("_host_solve", im) if lane == "implicit" else ("solve_equilibrium", opt)
+    real, calls, healthy = getattr(owner, name), [], [np.inf]
+
+    def exhausted(*args, **kwargs):
+        calls.append(1)
+        if len(calls) > healthy[0]:
+            raise error
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, exhausted)
+    if lane == "least_squares":
+        healthy[0] = 1  # the seed
+        with pytest.raises(type(error)):
+            opt.least_squares(OBJECTIVE, inp, max_mode=1, max_nfev=4, diff_step=1e-4, verbose=0)
+        return
+    kwargs = {"derivative_method": lane, "max_mode": 1}
+    if lane == "implicit":
+        loss = lambda state, runtime: opt.aspect_ratio(state, runtime)  # noqa: E731
+    else:
+        loss, kwargs["workers"] = (lambda eq: eq.wout.aspect), 1
+    rows = opt.make_problem(inp, objective_terms=OBJECTIVE, **kwargs)
+    scalar = opt.make_problem(inp, loss=loss, **kwargs)
+    rows.residual_jac(rows.x0), scalar.value_and_grad(scalar.x0)
+    trial = rows.x0 * 1.001
+    healthy[0] = len(calls)
+    for evaluate in (rows.residual, rows.residual_jac, scalar.fun, scalar.value_and_grad):
+        with pytest.raises(type(error)):
+            evaluate(trial)
+    if lane == "implicit":  # the trial solves, then its compiled gradient runs out inside the host callback
+        healthy[0] = len(calls) + 1
+        with pytest.raises(Exception, match="RESOURCE_EXHAUSTED|MemoryError"):
+            scalar.value_and_grad(trial)
+    healthy[0] = np.inf
+    assert np.isfinite(scalar.value_and_grad(trial)[0])  # the same point, once there is memory
