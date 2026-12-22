@@ -13,6 +13,8 @@ from typing import Sequence
 
 import numpy as np
 
+from .postprocess import flux_nodes, set_boozer_flux_nodes
+
 __all__ = [
     "epsilon_effective_3_2_from_boozer",
     "epsilon_effective_3_2_from_state",
@@ -56,8 +58,8 @@ def _ripple(booz, lo, hi, w, budget, mode_first):
 
 
 def _half_mesh(rt):
-    ns = int(np.shape(rt.setup.s_full)[0])
-    return (np.arange(ns - 1) + 0.5) / (ns - 1)
+    """Normalized toroidal flux of the half mesh."""
+    return flux_nodes(rt.setup.aphi, int(np.shape(rt.setup.s_full)[0]))[1]
 
 
 def _state_boozer(state, rt, surfaces, mboz, nboz):
@@ -97,6 +99,7 @@ def epsilon_effective_3_2_from_wout(wout, surfaces: Sequence[float] = (0.2, 0.4,
     wout = wout if hasattr(wout, "nfp") else read_wout(wout)
     bx = Booz_xform(verbose=0, mboz=int(mboz), nboz=int(nboz))
     bx.read_wout_data(wout)
+    set_boozer_flux_nodes(bx, wout.phi, wout.phipf)
     rows, lo, hi, w = _bracket(np.asarray(bx.s_in, float), surfaces)
     bx.compute_surfs = [int(r) for r in rows]
     bx.run()
@@ -128,6 +131,7 @@ def screen_transport(wout, surfaces, *, mboz=24, nboz=24, config=None):
 
     bx = Booz_xform(verbose=0, mboz=mboz, nboz=nboz)
     bx.read_wout_data(wout)
+    set_boozer_flux_nodes(bx, wout.phi, wout.phipf)
     indices = [int(np.argmin(abs(np.asarray(bx.s_in)-s))) for s in surfaces]
     if not np.allclose(np.asarray(bx.s_in)[indices], surfaces, rtol=0, atol=1e-12):
         raise ValueError("The NEO screen requires the requested half-mesh radii")

@@ -194,6 +194,11 @@ interior `Z_sin` objective, where the released family left 1-3 % and 140x
 (`tests/test_implicit_grad_fd.py::test_li383_resolve_fd_matches_the_implicit_derivative`).
 A plain `vmex` run still releases it, as VMEC2000 does; `solve(..., hold_m1=True)`
 (also `solve_multigrid` and `solve_equilibrium`) holds it as the implicit solves do.
+A plain solve can depend on its starting state: on `li383_low_res` with 51
+surfaces, two converged solves differ by 13 % in DMerc. `hold_m1=True` reduces
+this to 0.7 % there; on other decks it may not help. The result then depends on
+the first guess made from the input. Check DMerc at a second resolution before
+using it.
 The lasym `n = 0` entry is held too: at finite `mpol` it moves the surfaces (by
 1e-3 m on `up_down_asymmetric_tokamak` at every `ns` from 9 to 65), and holding it
 makes the 2-D asymmetric gradient equal re-solved differences to 1e-10
