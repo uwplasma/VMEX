@@ -173,7 +173,7 @@ def test_wsl2_gpu_reports_known_jaxlib_fixes(monkeypatch):
     joined = "\n".join(report.warnings)
     assert report.wsl2
     assert report.nvidia_smi == "NVIDIA GeForce RTX 4090, 566.36"
-    assert "0.10.1 or newer" in joined
+    assert "0.12.1 or newer" in joined
     assert "PJRT" in joined
     assert "two-component Windows NVIDIA driver versions" in joined
     text = doctor.format_report(report)
@@ -311,7 +311,7 @@ def test_current_wsl2_gpu_does_not_warn_about_fixed_jaxlib(monkeypatch):
     )
     report = doctor.collect_report()
     joined = "\n".join(report.warnings)
-    assert "0.10.1 or newer" not in joined
+    assert "0.12.1 or newer" not in joined
     assert "driver query failed" in joined
 
 

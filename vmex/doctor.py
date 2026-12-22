@@ -358,8 +358,8 @@ def collect_report() -> DoctorReport:
         if not _version_at_least(versions["jaxlib"], "0.10.1"):
             warnings.append(
                 f"WSL2 GPU is using jaxlib {versions['jaxlib']}. Upgrade JAX and "
-                "jaxlib together to 0.10.1 or newer: this is the first verified "
-                "release containing the upstream fixes for the spurious PJRT "
+                "jaxlib together to 0.12.1 or newer (needs Python 3.12 or newer), "
+                "which contains the upstream fixes for the spurious PJRT "
                 "cache-hit warning and two-component Windows NVIDIA driver versions."
             )
         if nvidia_error is not None:

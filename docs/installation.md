@@ -146,19 +146,20 @@ The solver refuses to run in float32 (`vmex.configure(x64=False)` or
 ## GPU support
 
 VMEX does not pick the GPU wheel, which depends on the platform and the
-CUDA/ROCm version. Install the CPU package, then JAX for your accelerator from
-the [JAX installation matrix](https://docs.jax.dev/en/latest/installation.html),
-for example:
+CUDA/ROCm version. Install VMEX and JAX for your accelerator, from the
+[JAX installation matrix](https://docs.jax.dev/en/latest/installation.html), in
+one command. Keep the excluded versions in it, because an installer can otherwise
+pick an older VMEX release together with a JAX that can hang on a CPU:
 
 ```console
-pip install -U "jax[cuda13]"
+pip install -U vmex "jax[cuda13]!=0.10.*,!=0.11.0.*"
 ```
 
 CUDA 13 wheels need NVIDIA driver 580 or newer. On an older Python, pip may
 resolve an older JAX whose accelerator extras differ; confirm with
 `vmex --doctor`. CUDA 12, ROCm and TPU are in the same matrix.
 
-On a GPU use JAX 0.12.1 or newer: JAX 0.11 returns wrong `jax.linearize` values
+On a GPU use JAX 0.12.1 or newer, which needs Python 3.12 or newer: JAX 0.11 returns wrong `jax.linearize` values
 for jitted programs and, on GPUs older than Hopper, stops the free-boundary
 gradient with a Pallas kernel error. Upgrade with
 `pip install -U "jax[cuda13]>=0.12.1"`, or `"jax[rocm7-local]>=0.12.1"` on a
@@ -187,10 +188,10 @@ rejects a valid two-component Windows driver version such as `566.36`; it does
 not by itself mean CUDA failed ([OpenXLA PR
 41380](https://github.com/openxla/xla/pull/41380)). Both upstream fixes are
 present in JAX/jaxlib 0.10.1 and newer. Upgrade the matching accelerator
-installation, then rerun the doctor:
+installation, which needs Python 3.12 or newer, then rerun the doctor:
 
 ```console
-python -m pip install --upgrade "jax[cuda13]>=0.10.1"
+python -m pip install --upgrade "jax[cuda13]>=0.12.1"
 vmex --doctor
 ```
 
