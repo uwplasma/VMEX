@@ -304,6 +304,14 @@ changes at 8 modes between 61 and 121 surfaces, by up to 0.3 % of the minor radi
 reference, so these numbers do not carry over. Compare the quantity you need at two mode counts and
 two values of `ns`: a large change rules the result out, a small one is no proof.
 
+VMEX reads and solves decks with a nonuniform `APHI` mesh. In the vacuum case above with 8 modes the
+uniform mesh is nearer to the reference field at the same `ns`, and it does not need clearly more
+iterations (default solver, `FTOL = 1e-13`): 2874 against 7415 at `ns = 61`, 4192 against 3955 at
+`ns = 121`. With the pressure and current of the deck there is no such reference and neither mesh was
+shown to be nearer, but at `ns = 121` the uniform mesh needed 3996 iterations and the nonuniform one
+19839. So start a new deck like this one with `APHI = 1`, unless you have checked that a nonuniform mesh
+serves your case better.
+
 ## Derivative certificates
 
 Implicit gradients describe a converged discrete equilibrium. Their validity
