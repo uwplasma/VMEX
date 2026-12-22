@@ -783,6 +783,38 @@ def test_single_grid_entry_and_untoleranced_stages_are_named(monkeypatch):
     assert ftol.tolist() == [1e-12, 0.0, 0.0]
 
 
+def test_fixed_angular_grid_too_coarse_for_the_modes_warns_once():
+    """Raising the modes keeps the deck's NTHETA and NZETA; every entry then says once that they are too few."""
+    import warnings
+    from dataclasses import replace
+
+    from vmex.core import implicit
+
+    def said(call):
+        solver._warn_coarse_angles.cache_clear()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            call()
+        found = [w for w in caught if "cannot tell all Fourier modes apart" in str(w.message)]
+        assert all(w.filename == __file__ for w in found)  # the message points at the caller, not into vmex
+        return [str(w.message) for w in found]
+
+    run = dict(max_iterations=2, raise_on_max_iterations=False)
+    ladder = dict(ns_array=[5, 7], ftol_array=[1e-30] * 2, niter_array=[2, 2], raise_on_max_iterations=False)
+    deck = _load_input("nfp4_QH_finite_beta")  # 5 x 5 modes, NTHETA = 16, NZETA = 14
+    raised = deck.change_resolution(mpol=9, ntor=7)
+    for call in (lambda: solver.solve(raised, **run), lambda: multigrid.solve_multigrid(raised, **ladder),
+                 lambda: implicit.make_config(raised), lambda: [solver.resolution_from_input(raised) for _ in range(2)]):
+        message, = said(call)
+        assert "NTHETA = 16 is below 2*MPOL = 18 and NZETA = 14 is below 2*NTOR + 1 = 15" in message
+        assert "default grid (at least 24 by 18)" in message
+    default = deck.change_resolution(mpol=9, ntor=7, ntheta=0, nzeta=0)
+    enough = deck.change_resolution(mpol=8, ntor=6)  # 2*MPOL = 16 points tell m = 0 .. 7 apart
+    plane = replace(_load_input("circular_tokamak"), nzeta=1)
+    for quiet in (deck, default, enough, plane):
+        assert said(lambda: solver.resolution_from_input(quiet)) == []
+
+
 @pytest.mark.parametrize("cpus, on", [(4, False), (8, True)])
 def test_prefetch_default_follows_the_cpu_count_quietly(monkeypatch, recwarn, capsys, cpus, on):
     import threading

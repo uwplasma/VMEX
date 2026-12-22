@@ -571,13 +571,27 @@ def _force_to_state(force: SpectralForce, rt: SolverRuntime) -> SpectralState:
 # -- Runtime construction --------------------------------------------------------------------------------------------
 
 
+@functools.lru_cache(maxsize=None)
+def _warn_coarse_angles(mpol: int, ntor: int, ntheta: int, nzeta: int) -> None:
+    """Say, once per process for each grid, that a fixed ``NTHETA`` or ``NZETA`` cannot tell the Fourier modes apart."""
+    few = [f"{name} = {points} is below {rule} = {least}" for name, points, rule, least in (
+        ("NTHETA", ntheta, "2*MPOL", 2 * mpol), ("NZETA", nzeta, "2*NTOR + 1", 2 * ntor + 1)) if 0 < points < least]
+    if few:
+        warnings.warn(
+            f"{' and '.join(few)}: the angular grid cannot tell all Fourier modes apart, so the solve can stall and "
+            f"its results lose accuracy. Set NTHETA = 0 and NZETA = 0 for the default grid (at least {2 * mpol + 6} by "
+            f"{2 * ntor + 4 if ntor else 1})", RuntimeWarning, stacklevel=caller_level())
+
+
 def resolution_from_input(inp: VmecInput, *, ns: int | None = None) -> Resolution:
     """Resolve the internal grid sizes from an input (``read_indata.f``).
 
     ``ntheta <= 0 -> 2*mpol + 6``; ``nzeta = 1`` for axisymmetric inputs with
     ``nzeta = 0``, else ``nzeta <= 0 -> 2*ntor + 4``.  ``ns`` defaults to the
-    first ``ns_array`` stage (single-grid solve).
+    first ``ns_array`` stage (single-grid solve).  A fixed grid too coarse
+    for the modes warns once.
     """
+    _warn_coarse_angles(int(inp.mpol), int(inp.ntor), int(inp.ntheta), int(inp.nzeta))
     ntheta = int(inp.ntheta) if int(inp.ntheta) > 0 else 2 * int(inp.mpol) + 6
     nzeta = int(inp.nzeta)
     if int(inp.ntor) == 0 and nzeta == 0:

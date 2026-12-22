@@ -994,7 +994,8 @@ class VmecInput:
         Fourier and axis coefficients present at both resolutions are copied;
         newly added modes are zero.  ``ntheta`` and ``nzeta`` keep their
         current values when omitted, including ``0`` for VMEC's automatic
-        grid choice.  This method applies no optimization policy: callers
+        grid choice; a fixed grid can be too coarse for added modes, so pass
+        ``ntheta=0, nzeta=0`` with them.  This method applies no optimization policy: callers
         choose every resolution explicitly.
         """
         mpol = int(mpol)
