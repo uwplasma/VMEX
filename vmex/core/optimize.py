@@ -83,6 +83,7 @@ from .errors import (
 )
 from .input import VmecInput
 from .multigrid import solve_multigrid
+from .postprocess import flux_nodes
 from .solver import (
     SolveResult,
     SolverRuntime,
@@ -898,9 +899,9 @@ def stability_terms(
     """
     phi2 = float(inp.phiedge) ** 2
     intervals = int(np.asarray(inp.ns_array)[-1]) - 1
-    # Divide once so an inclusive cutoff at i / intervals retains surface i.
-    included = np.arange(2, intervals) / intervals >= from_s
-    s = np.linspace(0.0, 1.0, intervals + 1)[2:-1]
+    s = flux_nodes(inp.aphi, intervals + 1)[0][2:-1]
+    # Round so an inclusive cutoff at i / intervals retains surface i.
+    included = np.round(s, 12) >= from_s
     weights = np.where(included, weight * (1.0 + (edge_factor - 1.0) * s**4), 0.0)
 
     def mercier(state: SpectralState, rt: SolverRuntime) -> Array:
@@ -994,14 +995,15 @@ def mirror_ratio(state: SpectralState, rt: SolverRuntime, *, s_index: int = -1) 
 def magnetic_well(state: SpectralState, rt: SolverRuntime) -> Array:
     """simsopt's ``Vmec.vacuum_well`` proxy ``(V'(0) - V'(1)) / V'(0)``.
 
-    ``V' = dV/ds`` endpoints are linear extrapolations of the half-mesh
-    differential volume ``vp`` (``bcovar.f``); positive values mean a
-    favorable well.
+    ``V' = dV/ds``, with ``s`` the normalized toroidal flux, is the half-mesh
+    ``vp / phips`` (``bcovar.f``) up to a constant. Its endpoints are linear
+    extrapolations in ``s``; positive values mean a favorable well.
     """
     _, _, _, _, energies = _field_chain(state, rt)
-    dvol = jnp.abs(jnp.asarray(energies.vp))[1:]
-    v0 = 1.5 * dvol[0] - 0.5 * dvol[1]
-    v1 = 1.5 * dvol[-1] - 0.5 * dvol[-2]
+    dvol = jnp.abs(jnp.asarray(energies.vp)[1:] / jnp.asarray(rt.setup.phips)[1:])
+    s = flux_nodes(rt.setup.aphi, dvol.size + 1)[1]
+    v0 = dvol[0] - s[0] * (dvol[1] - dvol[0]) / (s[1] - s[0])
+    v1 = dvol[-1] + (1.0 - s[-1]) * (dvol[-1] - dvol[-2]) / (s[-1] - s[-2])
     v0_safe = jnp.where(v0 != 0.0, v0, jnp.ones_like(v0))
     return jnp.where(v0 != 0.0, (v0 - v1) / v0_safe, 0.0)
 
@@ -1009,12 +1011,13 @@ def magnetic_well(state: SpectralState, rt: SolverRuntime) -> Array:
 def weighted_magnetic_well(state: SpectralState, rt: SolverRuntime, *, inner, outer) -> Array:
     """``sum((w1 - w2) V') / sum((w1 + w2) V')`` on the half mesh, with ``w1 = inner(s)``.
 
+    ``s`` is the normalized toroidal flux and ``V'`` the volume of each cell.
     Positive means a favorable well between the regions the weights select,
     without the endpoint extrapolation of :func:`magnetic_well`.
     """
     _, _, _, _, energies = _field_chain(state, rt)
     vp = jnp.abs(jnp.asarray(energies.vp))[1:]
-    s = (jnp.arange(vp.size) + 0.5) / vp.size
+    s = jnp.asarray(flux_nodes(rt.setup.aphi, vp.size + 1)[1])
     w1, w2 = inner(s), outer(s)
     return jnp.sum((w1 - w2) * vp) / jnp.sum((w1 + w2) * vp)
 

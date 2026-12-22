@@ -442,7 +442,7 @@ def test_stability_terms_match_the_stability_residuals(solovev_eq):
     eq = solovev_eq
     state, rt = eq.state, eq.runtime
     dmerc = np.asarray(opt.d_merc_state(state, rt))[2:-1]
-    inp = SimpleNamespace(phiedge=1.7, ns_array=[dmerc.size + 3])
+    inp = SimpleNamespace(phiedge=1.7, ns_array=[dmerc.size + 3], aphi=[1.0])
     margin = 2.0 * float(np.abs(1.7**2 * dmerc).max())
     terms = opt.stability_terms(inp, margin=margin, weight=9.0, from_s=0.3, edge_factor=3.0)
     s = np.linspace(0.0, 1.0, dmerc.size + 3)[2:-1]
@@ -2293,7 +2293,7 @@ def test_min_boundary_curvature_radius_gradient_is_finite_at_an_inflection(monke
 
 def test_stability_terms_include_the_surface_at_the_cutoff():
     """Surface 111/120 belongs to the edge band starting at s = 0.925."""
-    inp = SimpleNamespace(phiedge=1.0, ns_array=[31, 121])
+    inp = SimpleNamespace(phiedge=1.0, ns_array=[31, 121], aphi=[1.0])
     for cutoff, first in [(0.925, 111), (np.nextafter(0.925, 1.0), 112)]:
         for _, _, weights in opt.stability_terms(inp, from_s=cutoff):
             np.testing.assert_array_equal(np.flatnonzero(weights) + 2, np.arange(first, 120))
@@ -2303,7 +2303,7 @@ def test_stability_terms_include_the_surface_at_the_cutoff():
 def test_stability_terms_weight_profile(solovev_eq, from_s, edge_factor):
     """from_s = 0 weights every interior surface, from_s = 1 none; edge_factor = 1 is flat."""
     n = int(np.shape(opt.d_merc_state(solovev_eq.state, solovev_eq.runtime))[0])
-    inp = SimpleNamespace(phiedge=1.0, ns_array=np.array([5, n]))
+    inp = SimpleNamespace(phiedge=1.0, ns_array=np.array([5, n]), aphi=[1.0])
     terms = opt.stability_terms(inp, margin=0.1, weight=2.0, from_s=from_s, edge_factor=edge_factor)
     weights = terms[0][2]
     assert weights.shape == (n - 3,) and terms[1][2] is weights
@@ -2348,3 +2348,23 @@ def test_least_squares_jacobian_rejects_a_trial_whose_anchor_misses(monkeypatch)
     jacobian = np.asarray(problem.residual_jac(trial))
     assert np.all(np.isfinite(jacobian))
     np.testing.assert_array_equal(jacobian, np.broadcast_to(jacobian[0], jacobian.shape))
+
+
+def test_radial_targets_do_not_depend_on_the_mesh():
+    """``APHI`` moves the mesh and not the equilibrium, so the wells and ``V''`` agree."""
+    from vmex.core import plotting
+
+    inp = VmecInput.from_file(DATA_DIR / "input.solovev")
+    inp = dataclasses.replace(
+        inp, pres_scale=3.0e4, ai=np.r_[1.0, -0.4, np.asarray(inp.ai)[2:]], ns_array=np.array([33]),
+        ftol_array=np.array([1e-12]), niter_array=np.array([6000]))
+    uniform, stretched = (opt.solve_equilibrium(dataclasses.replace(inp, aphi=np.array(aphi)))
+                          for aphi in ([1.0], [0.5, 0.5]))
+
+    def targets(eq):
+        s, vpp = plotting._volume_second_derivative(eq.wout)
+        return (float(opt.magnetic_well(eq.state, eq.runtime)),
+                float(opt.weighted_magnetic_well(eq.state, eq.runtime, inner=lambda s: 1 - s, outer=lambda s: s)),
+                float(np.interp(0.5, s, vpp)))
+
+    np.testing.assert_allclose(targets(stretched), targets(uniform), rtol=0.02)
