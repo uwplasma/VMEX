@@ -362,7 +362,7 @@ class ImplicitConfig:
     hot_restart: bool = False
     #: the RESOLVED placement device (a ``jax.Device``) or ``None``.  Carried
     #: in the static config so every stage of the operation — the
-    #: ``pure_callback`` host solve (which runs on a runtime worker thread
+    #: ``pure_callback`` host solve (which may run on a runtime worker thread
     #: where the caller's thread-local ``jax.default_device`` context does
     #: NOT apply), the cached runtime template, the custom-VJP backward and
     #: the multi-RHS pullback — re-enters the same device context on its own,
@@ -2282,7 +2282,7 @@ def _mask_cache_key(cfg: ImplicitConfig) -> tuple:
 
 def _host_solve_and_mask(cfg: ImplicitConfig, params_np, *,
                          refine: bool = True) -> tuple:
-    # This function executes on a pure_callback WORKER THREAD, where the
+    # This function may execute on a pure_callback WORKER THREAD, where the
     # caller's thread-local ``jax.default_device`` context is not active.
     # Re-enter the config's device context explicitly, otherwise everything
     # created here — including the primed ``_template_runtime`` cache entry —
@@ -2499,7 +2499,9 @@ def _host_call(cfg: ImplicitConfig, host: Callable, result_shape, *args):
         if on_accelerator:
             return _device_pin(cfg, jax.tree.map(jnp.asarray, out))
     # Placed as a callback's results are: on ``cfg.device`` or the arguments' device, committed if an argument is.
-    home = next((leaf.sharding for leaf in jax.tree.leaves(args) if getattr(leaf, "committed", False)), None)
+    # A partitioned argument has no placement that fits the results.
+    home = next((leaf.sharding for leaf in jax.tree.leaves(args)
+                 if getattr(leaf, "committed", False) and leaf.is_fully_replicated), None)
     sharding = _callback_sharding(cfg)
     if home is not None:
         return jax.device_put(out, sharding or home)

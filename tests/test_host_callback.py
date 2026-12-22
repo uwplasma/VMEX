@@ -139,3 +139,25 @@ def test_direct_call_returns_what_the_callback_returns(explicit, committed):
     for a, b in zip(jax.tree.leaves(direct), jax.tree.leaves(callback)):
         assert (a.shape, a.dtype, a.weak_type, a.sharding, a.committed) == (b.shape, b.dtype, b.weak_type, b.sharding, b.committed)
         assert np.asarray(a).tobytes() == np.asarray(b).tobytes()
+
+
+@pytest.mark.parametrize("partitioned", [False, True])
+def test_arguments_on_two_devices_give_usable_results(partitioned):
+    import dataclasses
+
+    import jax
+    import jax.numpy as jnp
+    import numpy as np
+    from jax.sharding import Mesh, NamedSharding, PartitionSpec
+
+    from vmex.core import implicit as im
+    from vmex.core.input import VmecInput
+
+    if len(jax.devices()) < 2:
+        pytest.skip("needs two devices (--xla_force_host_platform_device_count=2)")
+    cfg = dataclasses.replace(
+        im.make_config(VmecInput.from_file(str(ROOT / "examples/data/input.solovev"))), device=None)
+    spec = PartitionSpec("d") if partitioned else PartitionSpec()
+    x = jax.device_put(jnp.ones(2), NamedSharding(Mesh(np.array(jax.devices()[:2]), ("d",)), spec))
+    out = im._host_call(cfg, lambda v: np.arange(3.0) * np.asarray(v).sum(), jax.ShapeDtypeStruct((3,), jnp.float64), x)
+    np.testing.assert_array_equal(out + 1.0, [1.0, 3.0, 5.0])
