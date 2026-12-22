@@ -900,8 +900,8 @@ def stability_terms(
     phi2 = float(inp.phiedge) ** 2
     intervals = int(np.asarray(inp.ns_array)[-1]) - 1
     s = flux_nodes(inp.aphi, intervals + 1)[0][2:-1]
-    # Round so an inclusive cutoff at i / intervals retains surface i.
-    included = np.round(s, 12) >= from_s
+    # The margin keeps surface i for an inclusive cutoff at i / intervals.
+    included = s >= from_s - 1e-12
     weights = np.where(included, weight * (1.0 + (edge_factor - 1.0) * s**4), 0.0)
 
     def mercier(state: SpectralState, rt: SolverRuntime) -> Array:

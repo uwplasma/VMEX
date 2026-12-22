@@ -52,7 +52,7 @@ from typing import Any, Iterable, Sequence
 
 import numpy as np
 
-from .postprocess import normalized_flux_nodes
+from .postprocess import normalized_flux_nodes, set_boozer_flux_nodes
 
 __all__ = [
     "ConfinementSummary",
@@ -858,6 +858,7 @@ def _boozer_summary_data(
         nboz=int(nboz) if int(wout.ntor) > 0 else 1,
     )
     bx.read_wout_data(wout)
+    set_boozer_flux_nodes(bx, wout.phi, wout.phipf)
     ns_in = int(bx.ns_in)
     s_in = np.asarray(bx.s_in, dtype=float)
     if s_in.size != ns_in:
