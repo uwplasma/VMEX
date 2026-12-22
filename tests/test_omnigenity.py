@@ -68,13 +68,161 @@ def lasym_eq():
 # ---------------------------------------------------------------------------
 
 
+def test_traced_rows_follow_wout_flux_and_its_tangent():
+    from vmex.core.postprocess import normalized_flux_nodes
+
+    x = jnp.linspace(0., 1., 35)
+    mid = (x[1:] + x[:-1])/2
+    targets = jnp.array([.75, .25, .5, .25])
+
+    def select(a):
+        setup = SimpleNamespace(phips=jnp.r_[0., -(1 + 2*a*mid)], phipf=-(1 + 2*a*x))
+        return omn._nearest_half_mesh_rows(setup, targets)
+
+    selected, rows, edge = jax.jit(select)(1.)
+    np.testing.assert_array_equal(rows, [28, 13, 22, 13])
+    _, half = normalized_flux_nodes(-(x+x**2), -(1+2*x))
+    np.testing.assert_allclose(selected, half[rows-1], atol=1e-14, rtol=0)
+    assert float(edge) == pytest.approx(-2.)
+    tangent = jax.jit(jax.jacfwd(lambda a: select(a)[0]))(1.)
+    np.testing.assert_allclose(tangent, (mid[rows-1]**2-mid[rows-1])/4, atol=1e-14)
+    reverse = jax.grad(lambda a: select(a)[0].sum())(1.)
+    np.testing.assert_allclose(reverse, tangent.sum(), atol=1e-14)
+    step = 1e-5
+    fd = (select(1. + step)[0] - select(1. - step)[0]) / (2 * step)
+    np.testing.assert_allclose(tangent, fd, rtol=1e-8, atol=1e-10)
+    with pytest.raises(ValueError, match="increasing flux"):
+        select(-2.)
+    assert np.isnan(jax.jit(select)(-2.)[2])
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_traced_rows_match_cubic_wout_midpoint_sum(sign):
+    from vmex.core.postprocess import normalized_flux_nodes, toroidal_flux_profile
+
+    x = np.linspace(0., 1., 17)
+    mid = (x[1:] + x[:-1]) / 2
+    setup = SimpleNamespace(phips=np.r_[0., sign * (1 + 3 * mid**2)],
+                            phipf=sign * (1 + 3 * x**2))
+    phi = toroidal_flux_profile(phips=setup.phips, signgs=-1)
+    _, half = normalized_flux_nodes(phi, -2 * np.pi * setup.phipf)
+    targets = np.array([0., .25, .5, .75, 1.])
+    expected = np.argmin(abs(targets[:, None] - half), axis=1)
+    selected, rows, edge = omn._nearest_half_mesh_rows(setup, targets)
+    np.testing.assert_array_equal(rows, expected + 1)
+    assert abs(float(edge) - 2 * sign) > 1e-4
+    np.testing.assert_allclose(selected * edge, -half[expected] * phi[-1] / (2 * np.pi),
+                               rtol=0, atol=1e-14)
+
+
+def test_uniform_flux_ties_survive_sequential_summation(monkeypatch):
+    n = 200
+    targets = np.arange(1, n) / n
+
+    def rows(p, offset=0.):
+        setup = SimpleNamespace(phips=p.at[0].set(0.), phipf=p + offset)
+        return omn._nearest_half_mesh_rows(setup, targets)[1]
+
+    p = jnp.full(n + 1, -6.297123)
+    expected = np.arange(1, n)
+    np.testing.assert_array_equal(rows(p), expected)
+    np.testing.assert_array_equal(jax.jit(rows)(p), expected)
+    # Exercise sequential rounding even on backends with a tree reduction.
+    monkeypatch.setattr(jax.numpy, "cumsum", lambda a: jnp.asarray(np.cumsum(np.asarray(a))))
+    np.testing.assert_array_equal(rows(p), expected)
+    np.testing.assert_array_equal(rows(p, np.spacing(-6.297123)), expected)
+
+
+def test_packed_rows_and_slope_guards_under_jit():
+    from vmex.core.postprocess import normalized_flux_nodes
+
+    x = np.linspace(0., 1., 101)
+    mid = (x[1:] + x[:-1]) / 2
+    phips = np.r_[0., 4 * mid**3]
+    slope = 4 * x**3
+    _, half = normalized_flux_nodes(np.cumsum(phips) / mid.size, slope)
+
+    def select(d):
+        setup = SimpleNamespace(phips=phips, phipf=d)
+        return omn._nearest_half_mesh_rows(setup, half)
+
+    evaluate = jax.jit(select)
+    labels, rows, edge = evaluate(slope)
+    np.testing.assert_array_equal(rows, np.arange(1, x.size))
+    np.testing.assert_allclose(labels, half, rtol=1e-14, atol=0)
+    assert np.isfinite(edge)
+    for factor in (-1., 0.5, 2., 2*np.pi):
+        with pytest.raises(ValueError):
+            select(slope * factor)
+        assert np.isnan(evaluate(slope * factor)[2])
+
+
+def test_edge_packed_rows_with_indistinguishable_cells():
+    x = np.linspace(0., 1., 101)
+    mid = (x[1:] + x[:-1]) / 2
+    phips = np.r_[0., 10 * (1 - mid)**9]
+    targets = np.array([0.25, 0.5, 0.75])
+
+    @jax.jit
+    def select(d):
+        return omn._nearest_half_mesh_rows(SimpleNamespace(phips=phips, phipf=d), targets)
+
+    labels, rows, edge = select(10 * (1 - x)**9)
+    exact = 1 - (1 - mid)**10
+    expected = np.argmin(np.abs(exact[:, None] - targets), axis=0)
+    np.testing.assert_array_equal(rows, expected + 1)
+    np.testing.assert_allclose(labels, exact[expected], atol=5e-4)
+    assert np.isfinite(edge)
+
+
+@pytest.mark.parametrize("sign", [-1., 1.])
+def test_packed_prefix_roundoff_preserves_edge_but_rejects_reversed_increment(sign):
+    x = np.linspace(0., 1., 401)
+    mid = (x[:-1] + x[1:]) / 2
+    phips = np.r_[0., sign * 10 * (1 - mid)**9]
+
+    def select(p):
+        setup = SimpleNamespace(phips=p, phipf=sign * 10 * (1 - x)**9)
+        return omn._nearest_half_mesh_rows(setup, [0.5, 1.])
+
+    compiled = jax.jit(select)
+    for evaluate in (select, compiled):
+        labels, rows, edge = evaluate(phips)
+        assert np.isfinite(edge) and np.sign(edge) == sign
+        assert labels[1] <= 1 and labels[1] == pytest.approx(1., abs=1e-14)
+        assert rows[1] == mid.size
+        assert rows[0] == 1 + np.argmin(np.abs(1 - (1 - mid)**10 - 0.5))
+
+    phips[-1] = -sign * 1e-11
+    assert np.isfinite(compiled(phips)[2])
+    phips[-1] = -sign * 1e-5
+    with pytest.raises(ValueError, match="increasing flux"):
+        select(phips)
+    assert np.isnan(compiled(phips)[2])
+
+
+def test_nearly_uniform_ties_match_file_and_state():
+    from vmex.core.postprocess import nearest_flux_rows, normalized_flux_nodes
+
+    n = 198
+    slopes = 1 + np.random.default_rng(123).normal(size=n+1) * 1e-12
+    targets = np.arange(1, n) / n
+    _, half = normalized_flux_nodes(np.r_[0., np.cumsum(slopes[1:])/n], slopes)
+    setup = SimpleNamespace(phips=slopes, phipf=slopes)
+    _, rows, _ = omn._nearest_half_mesh_rows(setup, targets)
+    np.testing.assert_array_equal(rows, np.arange(1, n))
+    np.testing.assert_array_equal(rows, 1 + nearest_flux_rows(half, targets))
+
+
 def test_half_mesh_midpoint_tie_selects_lower_surface(monkeypatch):
     """Surface snapping is stable when decimal input lies at a midpoint."""
-    s_half, rows = omn._nearest_half_mesh_rows(31, [0.1])
+    setup = SimpleNamespace(lasym=False, s_full=np.linspace(0., 1., 31),
+                            phips=np.ones(31), phipf=np.ones(31))
+    selected, rows, _ = omn._nearest_half_mesh_rows(setup, [0.1])
     assert rows.tolist() == [3]
-    assert s_half[rows[0] - 1] == pytest.approx(1.0 / 12.0)
+    assert selected[0] == pytest.approx(1.0 / 12.0)
     with pytest.raises(ValueError, match="surfaces must be non-empty"):
-        omn._nearest_half_mesh_rows(31, [])
+        omn._nearest_half_mesh_rows(setup, [])
 
     class TablesReached(RuntimeError):
         pass
@@ -85,7 +233,7 @@ def test_half_mesh_midpoint_tie_selects_lower_surface(monkeypatch):
 
     monkeypatch.setattr(omn, "_spectrum_tables", stop_at_tables)
     runtime = SimpleNamespace(
-        setup=SimpleNamespace(lasym=False, s_full=np.linspace(0.0, 1.0, 31)),
+        setup=setup,
         resolution=SimpleNamespace(nfp=2),
     )
     with pytest.raises(TablesReached):
@@ -101,7 +249,9 @@ def test_boozer_spectrum_matches_booz_xform(qi_eq):
     host = opt.boozer_modes_from_wout(qi_eq, surfaces=[0.53], mboz=10, nboz=10)
     assert float(trace["iota_b"][0]) == pytest.approx(float(host["iota_b"][0]), rel=1e-8)
     assert float(trace["s_b"][0]) == pytest.approx(float(host["s_b"][0]), abs=1e-12)
-    row = int(np.argmin(abs(np.asarray(qi_eq.runtime.setup.s_full) - trace["s_b"][0])))
+    from vmex.core.postprocess import normalized_flux_nodes
+    _, half = normalized_flux_nodes(qi_eq.wout.phi, qi_eq.wout.phipf)
+    row = 1 + int(np.argmin(abs(half - 0.53)))
     assert float(trace["psi_b"][0]) == pytest.approx(
         float(qi_eq.runtime.setup.psi_half[row]))
     assert float(trace["psi_edge"]) == pytest.approx(
@@ -272,3 +422,24 @@ def test_least_squares_implicit_composes():
         np.linalg.norm(gradient_from_jacobian), 1.0
     )
     assert relative_error < 5e-3
+
+
+def test_expanded_edge_polynomial_matches_file_under_jit():
+    from numpy.polynomial import polynomial as poly
+    from vmex.core.postprocess import normalized_flux_nodes
+
+    x = np.linspace(0., 1., 101)
+    mid = (x[:-1] + x[1:]) / 2
+    d = -poly.polyder(poly.polypow([1., -1.], 20))
+    p = np.r_[0., poly.polyval(mid, d)]
+    slope = poly.polyval(x, d)
+    assert np.min(p) < 0
+    _, half = normalized_flux_nodes(np.cumsum(p) / mid.size, slope)
+    targets = np.array([.25, .5, .75, 1.])
+    select = jax.jit(lambda v: omn._nearest_half_mesh_rows(
+        SimpleNamespace(phips=v, phipf=slope), targets))
+    labels, rows, edge = select(p)
+    expected = np.argmin(np.abs(half[:, None] - targets[:3]), axis=0)
+    np.testing.assert_array_equal(rows, np.r_[expected + 1, mid.size])
+    np.testing.assert_allclose(labels, half[rows - 1], atol=1e-14, rtol=0)
+    assert np.isfinite(edge)

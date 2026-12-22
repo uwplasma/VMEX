@@ -58,6 +58,7 @@
     ["tests/test_invariances.py", "equilibrium", "oracle", "medium", "cpu", "none", "analytic", ["pr-parity-b", "full-core-g-h"]],
     ["tests/test_gpu_ci.py", "infrastructure", "gpu", "slow", "cpu-gpu", "generated", "fd", ["pr-parity-c1", "gpu-smoke", "full-core-g-h"]],
     ["tests/test_high_mode_free_boundary_parity.py", "free-boundary", "campaign", "campaign", "cpu-gpu", "generated", "vmec2000", ["pr-parity-a1"]],
+    ["tests/test_host_callback.py", "ad", "unit", "medium", "cpu", "none", "none", ["pr-parity-c3", "full-core-g-h"]],
     ["tests/test_implicit_device.py", "ad", "ad", "medium", "cpu-gpu", "none", "fd", ["pr-parity-c3", "gpu-smoke", "full-core-i"]],
     ["tests/test_implicit_grad.py", "ad", "ad", "campaign", "cpu-gpu", "golden", "fd", ["pr-gradient", "full-core-i-grad"]],
     ["tests/test_implicit_grad_fd.py", "ad", "ad", "campaign", "cpu-gpu", "none", "fd", ["pr-gradient-fd", "full-core-i-grad"]],
@@ -162,6 +163,7 @@
       "tests/test_gpu_ci.py::test_maximum_j_cpu_gpu_parity",
       "tests/test_gpu_ci.py::test_trapped_fraction_value_and_gradient_cpu_gpu_parity",
       "tests/test_gpu_ci.py::test_max_elongation_forward_and_reverse_agree_on_gpu",
+      "tests/test_gpu_ci.py::test_implicit_grad_on_explicit_gpu_does_not_deadlock",
       "tests/test_runtime_recompile_keys.py::test_default_device_context_reuses_lane"
     ],
     "pr-device": [
@@ -180,7 +182,8 @@
       "tests/test_implicit_grad_fd.py::test_cotangent_on_another_device_than_the_parameters",
       "tests/test_freeboundary_multigrid.py::test_stage_transfer_carries_vacuum_and_interpolates_final_xc",
       "tests/test_gpu_ci.py::test_device_scope_second_host_device_gradient_equality",
-      "tests/test_gpu_ci.py::test_second_host_device_unconverged_adjoint_raises_typed_error"
+      "tests/test_gpu_ci.py::test_second_host_device_unconverged_adjoint_raises_typed_error",
+      "tests/test_host_callback.py"
     ],
     "weekly-hmfb-fixed": [
       "tests/test_high_mode_free_boundary_parity.py::test_all_reported_features_parse_together",

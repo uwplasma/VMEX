@@ -15,6 +15,7 @@ The goal is fast, differentiable and VMEC2000-compatible equilibria for stellara
   continuation, hot restart from a saved WOUT, and DESC inputs and outputs read without DESC.
 - **Design with gradients:** implicit scalar adjoints and residual Jacobians for SciPy, JAXopt or
   Optax, with quasisymmetry, quasi-isodynamic, Mercier, ballooning, bootstrap and maximum-`J` objectives.
+  The Redl bootstrap objective uses normalized toroidal flux on any `APHI` mesh.
 - **Inspect the physics:** Boozer transforms, the magnetic field and its first three spatial
   derivatives, effective ripple, the `--plot` diagnostic summary, `--scale` to reactor size,
   `--trace` alpha-particle losses and `--turbulence` gyrokinetic runs.
@@ -222,26 +223,11 @@ Quasi-isodynamic designs at four field-period counts: the `|B|` contours close p
 rises. The QI scripts in `examples/optimization/` cover vacuum, finite-beta, bootstrap-consistent and
 maximum-`J` variants, with scalar-adjoint, SciPy, JAXopt and Optax drivers.
 
-### Quasi-isodynamic design with a self-consistent bootstrap current
+### Quasi-isodynamic design at finite beta
 
-![Boundary and Boozer |B| before and after the QI optimization](docs/_static/figures/readme_qi_bootstrap_er_shape.webp) ![Ambipolar E_r, bootstrap current and objective history of the QI optimization](docs/_static/figures/readme_qi_bootstrap_er_current.webp)
+![Boundary and Boozer |B| before and after the QI optimization](docs/_static/figures/readme_qi_bootstrap_er_shape.webp)
 
-The bootstrap current of a quasi-isodynamic field depends strongly on the radial electric field, and the Redl formula, which assumes quasi-axisymmetry, does not describe it (13 to 16 MA T/m² here against 0.3 to 1.7 from DKX). `QI_optimization_bootstrap_er.py` alternates a Picard update of the applied current profile to the [DKX](https://github.com/uwplasma/DKX) `<j·B>` at each surface's ambipolar ion-root `E_r` with QI shape stages at that fixed current (`max_mode` 1 then 3). It starts from the vacuum QI boundary `input.QI_nfp2_initial` at `β = 1.5 %` (needs `vmex[neoclassical]`; see the [neoclassical guide](docs/howto/neoclassical-transport.md)):
-
-```console
-python examples/optimization/QI_optimization_bootstrap_er.py
-```
-
-| | seed (consistent current) | optimized |
-|---|---|---|
-| constructed-QI residual | 5.6e-3 | 2.0e-3 |
-| mirror ratio (limit 0.21) | 0.240 | 0.208 |
-| aspect ratio (limit 10) | 10.0 | 9.9 |
-| min \|ι\| (floor 0.5) | 0.56 | 0.59 |
-| β (target 1.5 %) | 1.50 % | 1.50 % |
-| rms(`<j·B>` equilibrium − DKX) / rms(DKX) | 1.8 % | 1.7 % |
-
-The consistency error is taken on four kinetic surfaces, between which the profile is a monotone cubic through the DKX values; the script asserts it stays below 5 %. The final toroidal current is 269 kA ([figure script](docs/_static/figures/sources/make_qi_bootstrap_er_figure.py)).
+Boundary and `|B|` before and after a quasi-isodynamic shape optimization at two field periods and β = 1.5 % ([example](examples/optimization/QI_optimization_bootstrap_er.py)).
 
 ### Piecewise omnigenity
 

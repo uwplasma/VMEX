@@ -367,7 +367,7 @@ class ImplicitConfig:
     hot_restart_m0: str = "linear"
     #: the RESOLVED placement device (a ``jax.Device``) or ``None``.  Carried
     #: in the static config so every stage of the operation — the
-    #: ``pure_callback`` host solve (which runs on a runtime worker thread
+    #: ``pure_callback`` host solve (which may run on a runtime worker thread
     #: where the caller's thread-local ``jax.default_device`` context does
     #: NOT apply), the cached runtime template, the custom-VJP backward and
     #: the multi-RHS pullback — re-enters the same device context on its own,
@@ -2291,7 +2291,7 @@ def _mask_cache_key(cfg: ImplicitConfig) -> tuple:
 
 def _host_solve_and_mask(cfg: ImplicitConfig, params_np, *,
                          refine: bool = True) -> tuple:
-    # This function executes on a pure_callback WORKER THREAD, where the
+    # This function may execute on a pure_callback WORKER THREAD, where the
     # caller's thread-local ``jax.default_device`` context is not active.
     # Re-enter the config's device context explicitly, otherwise everything
     # created here — including the primed ``_template_runtime`` cache entry —
@@ -2481,26 +2481,41 @@ def _callback_sharding(cfg: ImplicitConfig):
 
 
 def _host_call(cfg: ImplicitConfig, host: Callable, result_shape, *args):
-    """``pure_callback`` that does not occupy an accelerator with a host solve.
+    """Run a host solve: directly on concrete arguments, behind ``pure_callback`` in a trace.
 
-    Compiling for a GPU from a callback that a GPU computation is waiting on
-    deadlocks, so a concrete call with an accelerator ``cfg.device`` dispatches
-    the callback on the CPU and moves its results back.  Under ``jax.jit`` the
-    enclosing GPU computation owns the placement, so that case raises unless an
-    earlier concrete solve of this config (the optimizer's seed) already compiled.
+    A direct call leaves no XLA program waiting for the solve.  Behind a
+    callback the solve can deadlock: the operations its caller starts
+    meanwhile queue behind the callback and can hold every place the CPU
+    backend gives to waiting work, and the solve needs one for its own (JAX
+    0.10); a GPU computation that waits on the callback blocks its compiles.
+    Under ``jax.jit`` the enclosing GPU computation owns the placement, so that
+    case raises unless an earlier concrete solve of this config (the
+    optimizer's seed) already compiled.
     """
     on_accelerator = getattr(cfg.device, "platform", "cpu") != "cpu"
-    traced = any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves(args))
+    # A fresh constant is a tracer inside ``jax.jit`` even when no argument is.
+    traced = any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves((args, jnp.zeros(()))))
     if (traced and on_accelerator and jax.default_backend() == cfg.device.platform
             and _LAST_SOLVE.get(cfg) is None):
         raise ValueError(
             "jax.jit over an implicit solve with an explicit GPU device can deadlock when the "
             "host solve compiles; solve once outside jit first, or use device='cpu' or 'auto'.")
-    if traced or not on_accelerator:
+    if traced:
         return jax.pure_callback(host, result_shape, *args, sharding=_callback_sharding(cfg))
     cpu = jax.local_devices(backend="cpu")[0]
-    with jax.default_device(cpu):
-        return _device_pin(cfg, jax.pure_callback(host, result_shape, *jax.device_put(args, cpu)))
+    with jax.default_device(cpu):  # as JAX runs a callback
+        out = host(*jax.device_put(args, cpu))
+        if on_accelerator:
+            return _device_pin(cfg, jax.tree.map(jnp.asarray, out))
+    # Placed as a callback's results are: on ``cfg.device`` or the arguments' device, committed if an argument is.
+    # A partitioned argument has no placement that fits the results.
+    home = next((leaf.sharding for leaf in jax.tree.leaves(args)
+                 if getattr(leaf, "committed", False) and leaf.is_fully_replicated), None)
+    sharding = _callback_sharding(cfg)
+    if home is not None:
+        return jax.device_put(out, sharding or home)
+    with contextlib.nullcontext() if sharding is None else jax.default_device(cfg.device):
+        return jax.tree.map(jnp.asarray, out)
 
 
 def _on_host(fn: Callable, cfg: Any, *args):
@@ -2571,12 +2586,8 @@ def _callback_solve(params: ImplicitParams, cfg: ImplicitConfig):
     instead, see the module docstring.
     """
     try:
-        out = _host_call(cfg, _host_callable(_host_solve_and_mask, cfg),
-                         (_state_struct(cfg), _state_struct(cfg)), params)
-        if not any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves(out)):
-            # A GPU dispatches asynchronously: the host solve fails here, not on first use.
-            jax.block_until_ready(out)
-        return out
+        return _host_call(cfg, _host_callable(_host_solve_and_mask, cfg),
+                          (_state_struct(cfg), _state_struct(cfg)), params)
     except Exception:
         if _HOST_ERROR:
             raise _HOST_ERROR.pop() from None

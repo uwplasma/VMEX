@@ -847,26 +847,6 @@
       "note": "Runs examples/optimization/QI_optimization_bootstrap_er.py at its default settings (10 to 12 min on 8 cores, compilation included) and draws the outermost flux surface coloured by |B| and the Boozer |B| contours of the outermost surface, before (the seed with its DKX-consistent current) and after the optimization, on one colour scale. 900 px WebP, quality 45. Rendered twice on the recording host, in separate trees, with byte-identical output."
     },
     {
-      "path": "docs/_static/figures/readme_qi_bootstrap_er_current.webp",
-      "sha256": "3afb56138f0be601d72d84b02cf3a976fb46af54c90ee1d7202b5c3517ba70f7",
-      "bytes": 23202,
-      "generator": "docs/_static/figures/sources/make_qi_bootstrap_er_figure.py",
-      "command": "python docs/_static/figures/sources/make_qi_bootstrap_er_figure.py",
-      "inputs": [
-        "examples/optimization/QI_optimization_bootstrap_er.py",
-        "examples/data/input.QI_nfp2_initial"
-      ],
-      "record": null,
-      "generated": "2026-10-26",
-      "hardware": "x86_64 Linux workstation (36 cores shared, 8 used), CPU, JAX 0.12.0, DKX 2.12.0",
-      "reproducible": "command",
-      "bytes_verified": true,
-      "used_in": [
-        "README.md"
-      ],
-      "note": "Same run: the ambipolar ion-root E_r, the equilibrium, DKX and Redl <j.B> on the four kinetic surfaces before and after, and the monitor's objective history. 1300 px WebP, quality 45. Rendered twice on the recording host, in separate trees, with byte-identical output."
-    },
-    {
       "path": "docs/_static/figures/readme_pwo.webp",
       "sha256": "f948fae31f1f4adf7f325ea0f5b276dc3f02d140f4f6aa744ebad2398d939906",
       "bytes": 160462,
