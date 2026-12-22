@@ -40,6 +40,8 @@ problem = opt.VmecProblem.from_tuples(inp, terms, max_mode=max_mode, use_ess=Tru
 
 The script chooses `DELT`, `MPOL`, `NTOR`, `NTHETA` and `NZETA`. `max_mode` selects the free boundary coefficients; check equilibrium resolution convergence separately.
 
+For a scalar objective with extra terms that use the equilibrium, such as a normal field or an iota floor, pass them all to one `VmecProblem.jax_objective_from_state` call: each separate call costs its own adjoint solve.
+
 ## Choose an optimizer
 
 For residual objectives, SciPy least squares supplies a trust region and a useful iteration table:

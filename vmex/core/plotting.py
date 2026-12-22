@@ -52,6 +52,8 @@ from typing import Any, Iterable, Sequence
 
 import numpy as np
 
+from .postprocess import normalized_flux_nodes, set_boozer_flux_nodes
+
 __all__ = [
     "ConfinementSummary",
     "plot_wout",
@@ -589,17 +591,14 @@ def axis_rz(wout, phi: np.ndarray):
     return R, Z
 
 
-def _half_mesh_s(ns: int) -> np.ndarray:
-    return (np.arange(1, ns, dtype=float) - 0.5) / float(ns - 1)
-
-
 def _volume_second_derivative(wout) -> tuple[np.ndarray, np.ndarray]:
     """Return physical ``d²V/ds²`` on VMEC's half mesh."""
     ns = int(wout.ns)
     if ns < 4:
         raise ValueError("V'' requires at least four radial surfaces")
-    s_half = _half_mesh_s(ns)
-    vprime_half = (2.0 * np.pi) ** 2 * np.abs(np.asarray(wout.vp, dtype=float)[1:])
+    s_half = normalized_flux_nodes(wout.phi, wout.phipf)[1]
+    phips = np.asarray(wout.phips, dtype=float)[1:]
+    vprime_half = (2.0 * np.pi) ** 2 * np.abs(np.asarray(wout.vp, dtype=float)[1:] * phips.mean() / phips)
     return s_half, np.gradient(vprime_half, s_half, edge_order=2)
 
 
@@ -807,7 +806,7 @@ def _frozen_pressure_scan_from_wout(
         profile_note = "WOUT pressure shape"
     else:
         shape = np.zeros(ns)
-        shape[1:] = 1.0 - _half_mesh_s(ns)
+        shape[1:] = 1.0 - normalized_flux_nodes(wout.phi, wout.phipf)[1]
         profile_note = r"vacuum seed $p(s)\propto1-s$"
 
     wb = abs(float(wout.wb))
@@ -859,6 +858,7 @@ def _boozer_summary_data(
         nboz=int(nboz) if int(wout.ntor) > 0 else 1,
     )
     bx.read_wout_data(wout)
+    set_boozer_flux_nodes(bx, wout.phi, wout.phipf)
     ns_in = int(bx.ns_in)
     s_in = np.asarray(bx.s_in, dtype=float)
     if s_in.size != ns_in:
@@ -1032,17 +1032,18 @@ def _epsilon_effective_profile(booz: dict[str, Any] | None, note: str):
 def _gamma_c_profile(wout):
     """``(s, Gamma_c, note)`` on distinct interior rows of the WOUT grid."""
     ns = int(wout.ns)
-    rows = sorted({
-        min(max(int(round(target * (ns - 1))), 2), ns - 2)
-        for target in _GAMMA_C_TARGETS
-    })
     try:
+        full, half = normalized_flux_nodes(wout.phi, wout.phipf)
+        rows = sorted({
+            min(max(int(np.argmin(np.abs(full - target))), 2), ns - 2)
+            for target in _GAMMA_C_TARGETS
+        })
         from neo_jax.fastion import FastIonBudget
 
         from .fastion import fast_ion_from_wout
 
         out = fast_ion_from_wout(
-            wout, surfaces=tuple((row - 0.5) / (ns - 1) for row in rows),
+            wout, surfaces=tuple(half[row - 1] for row in rows),
             budget=FastIonBudget(**_GAMMA_C_DIAGNOSTIC))
     except Exception as exc:  # noqa: BLE001 - summary stays usable without it
         return None, None, f"Gamma_c evaluation failed: {type(exc).__name__}"
@@ -1394,7 +1395,7 @@ def _profile_panel(ax, x, y, *, xlabel: str, ylabel: str, title: str, color=None
 def _stability_panel(ax, wout, d_r_info: dict[str, Any], *, s_plot_ignore: float):
     """Plot ``DMerc`` and ``D_R`` with physical ``V''(s)`` on the right axis."""
     ns = int(wout.ns)
-    s = np.linspace(0.0, 1.0, ns)
+    s = normalized_flux_nodes(wout.phi, wout.phipf)[0]
     dmerc = np.asarray(wout.DMerc, dtype=float)
     lo = max(2, int(round(s_plot_ignore * ns)))
     sl = slice(lo, ns - 1)
@@ -1654,7 +1655,7 @@ def _relative_force_error_profile(wout) -> tuple[np.ndarray, np.ndarray, float]:
         return np.linalg.norm(sum(c[..., None] * b for c, b in zip(components, basis)), axis=-1)
 
     force = weighted_norm((force_s, -helical * bsupv / _MU0, helical * bsupu / _MU0))
-    s = np.linspace(0.0, 1.0, ns)[1:-1]
+    s = normalized_flux_nodes(wout.phi, wout.phipf)[0][1:-1]
     window = (s >= 0.1) & (s <= 0.99)
     with np.errstate(divide="ignore", invalid="ignore"):
         scale = weighted_norm(gradient)[window].sum() / (2.0 * _MU0 * volume[window].sum())
@@ -1786,8 +1787,7 @@ def _summary_figure(
     """Build the 3x3 summary figure; returns ``(fig, meta)`` for inspection."""
     plt = _import_matplotlib()
     wout, _ = _as_wout(wout)
-    ns = int(wout.ns)
-    s = np.linspace(0.0, 1.0, ns)
+    s = normalized_flux_nodes(wout.phi, wout.phipf)[0]
     meta: dict[str, Any] = {}
 
     with _rc_context():
@@ -2032,7 +2032,7 @@ def plot_stability(
     plt = _import_matplotlib()
     wout, _ = _as_wout(wout)
     ns = int(wout.ns)
-    s = np.linspace(0.0, 1.0, ns)
+    s = normalized_flux_nodes(wout.phi, wout.phipf)[0]
     lo = max(2, int(round(s_plot_ignore * ns)))
     sl = slice(lo, ns - 1)
     if beta_max is None:

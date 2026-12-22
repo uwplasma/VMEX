@@ -622,6 +622,20 @@ def normalized_flux_nodes(phi, phipf):
     return full, half
 
 
+def flux_nodes(aphi, ns):
+    """Normalized toroidal flux of the full and half mesh of ``ns`` surfaces from the ``APHI`` polynomial.
+
+    Concrete arrays also while the profiles are traced: pass ``runtime.setup.aphi``.
+    The default ``APHI`` gives the uniform mesh exactly.
+    """
+    full = np.linspace(0.0, 1.0, ns)
+    half = full[1:] - 0.5 / (ns - 1)
+    if not np.any(aphi[1:]):
+        return full, half
+    slope = np.polynomial.Polynomial(np.arange(1, len(aphi) + 1) * np.asarray(aphi))
+    return normalized_flux_nodes(np.r_[0.0, np.cumsum(slope(half)) / (ns - 1)], slope(full))
+
+
 def set_boozer_flux_nodes(bx, phi, phipf):
     """Use physical half-mesh flux for selection and the output s_b labels."""
     _, half = normalized_flux_nodes(phi, phipf)
