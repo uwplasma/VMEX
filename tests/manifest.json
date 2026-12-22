@@ -57,6 +57,7 @@
     ["tests/test_invariances.py", "equilibrium", "oracle", "medium", "cpu", "none", "analytic", ["pr-parity-b", "full-core-g-h"]],
     ["tests/test_gpu_ci.py", "infrastructure", "gpu", "slow", "cpu-gpu", "generated", "fd", ["pr-parity-c1", "gpu-smoke", "full-core-g-h"]],
     ["tests/test_high_mode_free_boundary_parity.py", "free-boundary", "campaign", "campaign", "cpu-gpu", "generated", "vmec2000", ["pr-parity-a1"]],
+    ["tests/test_host_callback.py", "ad", "unit", "medium", "cpu", "none", "none", ["pr-parity-c3", "full-core-g-h"]],
     ["tests/test_implicit_device.py", "ad", "ad", "medium", "cpu-gpu", "none", "fd", ["pr-parity-c3", "gpu-smoke", "full-core-i"]],
     ["tests/test_implicit_grad.py", "ad", "ad", "campaign", "cpu-gpu", "golden", "fd", ["pr-gradient", "full-core-i-grad"]],
     ["tests/test_implicit_grad_fd.py", "ad", "ad", "campaign", "cpu-gpu", "none", "fd", ["pr-gradient-fd", "full-core-i-grad"]],
