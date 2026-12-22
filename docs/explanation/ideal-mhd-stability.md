@@ -166,7 +166,7 @@ $(-1)^m$ and converts the live lambda coefficients to the same half mesh as
 the wout. The spline weights depend only on the mesh and requested surface,
 so gradients with respect to the equilibrium still pass through the tables.
 
-**Checking near-axis scans.** For a grid with `ns` radial nodes the first
+**Checking near-axis scans.** With `ns` radial nodes uniform in flux the first
 half-mesh sample is at `s = 0.5/(ns - 1)`. Below it, lambda and the half-mesh
 profiles rely on extrapolation or reflection. A smooth curve there can still
 have the wrong sign. The field gradient uses second derivatives of the

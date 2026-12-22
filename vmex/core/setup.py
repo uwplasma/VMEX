@@ -173,7 +173,8 @@ class RunSetup:
     :func:`vmex.core.geometry.real_space_geometry`.
 
     Static metadata: ``signgs`` (always -1), ``lflip``, ``lasym``, ``lthreed``,
-    ``lconm1`` and ``ncurr`` (0: prescribed iota, 1: prescribed current).
+    ``lconm1``, ``ncurr`` (0: prescribed iota, 1: prescribed current) and
+    ``aphi``, the flux polynomial that places the surfaces.
     """
 
     # -- radial grids (profil1d.f / profil3d.f) --
@@ -224,11 +225,12 @@ class RunSetup:
     lthreed: bool
     lconm1: bool
     ncurr: int
+    aphi: tuple[float, ...]
 
 
 _register(RadialGrids)
 _register(ProcessedBoundary, meta=("signgs", "lflip"))
-_register(RunSetup, meta=("signgs", "lflip", "lasym", "lthreed", "lconm1", "ncurr"))
+_register(RunSetup, meta=("signgs", "lflip", "lasym", "lthreed", "lconm1", "ncurr", "aphi"))
 
 
 def radial_grids(ns: int, *, dtype=jnp.float64) -> RadialGrids:
@@ -1244,7 +1246,7 @@ def _setup_lane(key: _SetupLaneKey):
             lambda_cos=state[4], lambda_sin=state[5],
             signgs=key.signgs, lflip=key.lflip,
             lasym=bool(res.lasym), lthreed=bool(res.lthreed),
-            lconm1=key.lconm1, ncurr=key.ncurr,
+            lconm1=key.lconm1, ncurr=key.ncurr, aphi=key.aphi,
         )
 
     return jax.jit(tail, compiler_options=_LANE_COMPILER_OPTIONS)

@@ -720,6 +720,36 @@ def test_ballooning_run_plots_the_objective_and_its_eigenfunction(highbeta_eq, t
     assert (tmp_path / "case_ballooning.png").stat().st_size > 0
 
 
+def test_ballooning_on_a_stretched_mesh_matches_the_uniform_one():
+    """``APHI`` moves the mesh and not the equilibrium, so ``λ`` at a given flux must not change.
+
+    The mesh position ``x`` lies at the flux ``s = (x + x²)/2``; the runtime is an argument of the
+    compiled function, so its profiles are traced as they are in an optimization.
+    """
+    inp = dataclasses.replace(
+        VmecInput.from_file(DATA_DIR / "input.solovev"), pres_scale=3.0e4, ns_array=np.array([33]),
+        ftol_array=np.array([1e-12]), niter_array=np.array([6000]))
+    uniform, stretched = (opt.solve_equilibrium(dataclasses.replace(inp, aphi=np.array(aphi)))
+                          for aphi in ([1.0], [0.5, 0.5]))
+    assert uniform.result.converged and stretched.result.converged
+
+    def lam(eq, **lines):
+        return jax.jit(lambda state, rt: stab.ballooning_lambda(state, rt, alphas=[0.0], **lines))(
+            eq.state, eq.runtime)
+
+    for order, rtol in ((4, 0.02), ("spline", 3e-3)):
+        lines = dict(surfaces=(0.375, 0.6, 0.85), radial_order=order)
+        np.testing.assert_allclose(lam(stretched, **lines), lam(uniform, **lines), rtol=rtol)
+    # Row 16 of 33 is x = 1/2, whose flux is 3/8.
+    np.testing.assert_allclose(lam(stretched, s_indices=[16]), lam(stretched, surfaces=[0.375]), rtol=1e-9)
+
+    # The deck's own pressure is linear in flux, the default shape of the trial pressure.
+    state, rt = stretched.state, stretched.runtime
+    np.testing.assert_allclose(
+        stab.trial_pressure_d_merc_state(state, rt, beta=stretched.wout.betatotal)[2:-1],
+        stab.d_merc_state(state, rt)[2:-1], rtol=1e-10)
+
+
 def test_surface_index_validation(highbeta_eq):
     with pytest.raises(ValueError, match="out of range"):
         stab.ballooning_lambda(highbeta_eq.state, highbeta_eq.runtime, s_indices=(1,))
@@ -1382,7 +1412,7 @@ def test_ballooning_geometry_spline_curvature_at_knots_and_ends():
     # R = rho^4 has R_ss / 2 = 1, including between the axis and the first
     # mesh point. Cubic interpolation in rho fails even at interior knots.
     nodes = np.linspace(0., 1., 9)
-    ctx = dict(m=jnp.array([0.]), rmnc=jnp.asarray(nodes[:, None] ** 2))
+    ctx = dict(ns=9, aphi=(1.,), m=jnp.array([0.]), rmnc=jnp.asarray(nodes[:, None] ** 2))
     for s in (0.001, 0.25 - 1e-6, 0.25, 0.25 + 1e-6, 0.999):
-        tab = stab._spline_geometry(ctx, [("rtab", "rmnc")], nodes, s)["rtab"]
+        tab = stab._spline_geometry(ctx, [("rtab", "rmnc")], s)["rtab"]
         np.testing.assert_allclose(tab[:, 0], [s**2, 2*s, 1.], atol=1e-10)
