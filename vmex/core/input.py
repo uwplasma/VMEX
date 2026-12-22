@@ -1117,7 +1117,8 @@ class VmecInput:
             if np.max(np.abs(fit(s_half) - rate)) <= 1e-9 * np.max(np.abs(rate)):
                 break
         else:
-            raise ValueError("WOUT flux profile phi is not an APHI polynomial")
+            raise ValueError("no APHI polynomial of degree 11 or less fits the slope of the WOUT flux profile phi to "
+                             f"1e-9 on {ns} surfaces (very few surfaces, or phi in single precision, also fail)")
         aphi = None
         if degree:  # the profiles are functions of the flux, not of the mesh position
             from .setup import _torflux_functions, validate_torflux_monotone
