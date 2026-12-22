@@ -194,6 +194,21 @@ interior `Z_sin` objective, where the released family left 1-3 % and 140x
 (`tests/test_implicit_grad_fd.py::test_li383_resolve_fd_matches_the_implicit_derivative`).
 A plain `vmex` run still releases it, as VMEC2000 does; `solve(..., hold_m1=True)`
 (also `solve_multigrid` and `solve_equilibrium`) holds it as the implicit solves do.
+`ftol` does not count this force, which is zeroed before `fsqz` is computed:
+released, once the previous `fsqz` is below 1e-6; held, always. On
+`LandremanPaul2021_QA_lowres` (`mpol = ntor = 8`, `ns = 50`, `ftol = 1e-14`),
+`fsqz` with it included is 1.5e-11 when released and 2.1e-12 when held, and
+`R_cos` of a one-stage and a two-stage solve differ by 2.4e-4 when released and
+2.2e-6 when held.
+
+For quantities that depend on the magnetic shear (turbulence, ballooning), use
+`ftol = 1e-14` with `hold_m1=True`. Held, the shear of the two solves differed by
+up to 2.2 % at `ftol = 1e-12`, 0.45 % at `1e-13` and 0.17 % at `1e-14` (this input
+and one optimized from it, at `s` = 0.3, 0.5 and 0.7). Released, it was 2.3 % at
+`1e-12` and 0.48 % at `1e-14`, so the tighter `ftol` brings most of the gain.
+This is repeatability between two routes to one input, not accuracy; check `ns`
+and `mpol` as well.
+
 The lasym `n = 0` entry is held too: at finite `mpol` it moves the surfaces (by
 1e-3 m on `up_down_asymmetric_tokamak` at every `ns` from 9 to 65), and holding it
 makes the 2-D asymmetric gradient equal re-solved differences to 1e-10
