@@ -172,6 +172,10 @@ def test_reverse_derivatives_use_the_host_roots(method, monkeypatch):
     np.testing.assert_allclose(expected, central, rtol=1.0e-4, atol=1.0e-8)
 
     problem = build("auto" if method == "fallback" else method)
+    if method == "reverse_adjoint":
+        # Preflight cached the seed solve, but no residual has populated the host state yet.
+        seed_jac = problem.residual_jac(problem.x0)
+        np.testing.assert_allclose(seed_jac, forward.residual_jac(forward.x0), rtol=1.0e-7, atol=1.0e-10)
     used = []
     if method == "fallback":  # the forward lane hands over to the reverse Jacobian
         def hand_over(jac, summary, *, jac_solver, reverse_candidate):
