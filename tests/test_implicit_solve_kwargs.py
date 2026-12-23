@@ -327,6 +327,34 @@ def test_every_entry_point_follows_the_rows(root_table, entry):
         term.fail = False
 
 
+@pytest.mark.parametrize("method", ["auto", "reverse_adjoint"])
+def test_a_point_is_differentiated_once_without_host_roots(monkeypatch, method):
+    """Rows are computed on every call; their derivative at the identical x is reused."""
+    import vmex.core.optimize as core
+
+    calls, build, record = [], core._problem_jit, core._record_linear_response
+
+    def counted(key, name, make):
+        program = build(key, name, make)
+        return (lambda *a: (calls.append(name), program(*a))[1]) if name == "gradient_reverse" else program
+
+    monkeypatch.setattr(core, "_problem_jit", counted)
+    monkeypatch.setattr(core, "_record_linear_response", lambda *a: (calls.append("columns"), record(*a))[1])
+    deck = _axis_root_problem()[1]
+    problem = opt.VmecProblem.from_tuples(
+        deck.input_from_x(deck.x0), [(opt.aspect_ratio, 0.0, 1.0), (opt.mean_iota, 0.0, 1.0)],
+        max_mode=1, device="cpu", implicit_jacobian_method=method)
+    x = problem.x0 + 1.0e-2 * np.eye(problem.x0.size)[0]
+    value, grad = problem.value_and_grad(x)
+    np.testing.assert_array_equal(problem.value_and_grad(x)[1], grad)
+    assert len(calls) == 1
+    jac = problem.residual_jac(x).copy()
+    mine = problem.residual_jac(x)
+    mine[:] = 0.0  # a caller's in-place scaling must not reach the next call
+    np.testing.assert_array_equal(problem.residual_and_jac(x)[1], jac)
+    assert len(calls) == 1
+
+
 def test_probe_workers_split_the_jacobian_columns_without_changing_them(monkeypatch):
     """Column chunks run on threads return the single-program Jacobian."""
     import concurrent.futures

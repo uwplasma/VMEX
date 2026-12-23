@@ -3304,6 +3304,10 @@ def _least_squares_implicit(
         if holder["rows"][1] is not None:
             holder["lin"] = None
             raise holder["rows"][1]
+        # The rows are new but their derivative is that of the identical x. Host
+        # roots are excluded: a visit elsewhere makes the next call search anew.
+        if not has_roots and holder["last_jac_key"] == x_key:
+            return holder["last_jac"].copy()
 
         def solved_state():
             # The jitted Jacobians take the solved state as an argument: an
@@ -3379,7 +3383,7 @@ def _least_squares_implicit(
                         holder["derivative_fallbacks"] += 1
                         if warm_start == "perturbation" and not used_reverse:
                             holder["lin"] = (x.copy(), state, dz_cols)
-                        holder["last_jac"] = candidate
+                        holder["last_jac"] = candidate.copy()
                         holder["last_jac_key"] = x_key
                         return candidate
                 except Exception as exc:
@@ -3399,7 +3403,7 @@ def _least_squares_implicit(
                 raise primary_error
             raise FloatingPointError("non-finite initial residual Jacobian")
         if np.all(np.isfinite(jac)):
-            holder["last_jac"] = jac
+            holder["last_jac"] = jac.copy()  # callers may scale theirs in place
             holder["last_jac_key"] = x_key
         return jac
 
@@ -3444,9 +3448,13 @@ def _least_squares_implicit(
                     # so the automatic lane keeps its memoized Jacobian.  A
                     # non-finite result goes through the Jacobian lane below,
                     # which owns the retries and the typed errors.
+                    key = FunctionProblem._key(xh)
+                    if not has_roots and holder.get("last_grad", (None,))[0] == key:
+                        return value, holder["last_grad"][1]
                     gradient = np.asarray(jax.device_get(reverse_gradient_jit(
                         _place(xh), _place(residual), problem_data)), dtype=float)
                     if np.isfinite(value) and np.all(np.isfinite(gradient)):
+                        holder["last_grad"] = key, gradient
                         holder["lin"] = None
                         holder["scalar_certified"] = True
                         return value, gradient
