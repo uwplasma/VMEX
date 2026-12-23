@@ -43,7 +43,7 @@ profiles, and transforms (it is not elapsed run time). Use
 has decision-vector-level functions and derivatives.
 
 In implicit problems built from objective terms, a row that raises or is
-not finite counts as failed. ``residual`` then returns penalty rows, the
+not finite fails the whole residual. ``residual`` then returns penalty rows, the
 scalar functions return the failed-solve penalty, and no derivative of the
 rows is returned: ``residual_jac`` and ``residual_and_jac`` raise. A failure
 on the first evaluation, or a scalar call that fails at the starting point,

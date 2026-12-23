@@ -165,6 +165,39 @@ def test_failed_root_search_leaves_no_roots_behind():
     np.testing.assert_allclose(problem.residual(x)[0], 0.0, atol=1.0e-12)
 
 
+def test_a_failed_derivative_returns_no_jacobian_of_other_roots(monkeypatch):
+    """A, B, back to A where the search lands on another root: the failure is raised, then recovery."""
+
+    class Scaled(_AxisRoot):
+        factor = 1.0
+
+        def roots(self, state, runtime):
+            return (np.array([self.factor]),)
+
+        def residuals_state(self, state, runtime, roots=None):
+            return state.R_cos[0, 0] * (1.0 if roots is None else roots[0][0])
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("derivative failed")
+
+    deck, term = _axis_root_problem()[1], Scaled()
+    problem = opt.VmecProblem.from_tuples(
+        deck.input_from_x(deck.x0), [(term.residuals_state, 0.0, 1.0), (opt.aspect_ratio, 0.0, 1.0)],
+        max_mode=1, device="cpu")
+    step = 1.0e-2 * np.eye(problem.x0.size)[0]
+    a, b = problem.x0 + step, problem.x0 + 2.0 * step
+    rows, jac = problem.residual_and_jac(a)
+    problem.residual(b)
+    term.factor = 2.0
+    with monkeypatch.context() as patch:
+        patch.setattr(opt, "_select_host_jacobian", broken)
+        with pytest.raises(RuntimeError, match="derivative failed"):
+            problem.residual_and_jac(a)
+    again, doubled = problem.residual_and_jac(a)
+    np.testing.assert_allclose(again[0], 2.0 * rows[0], rtol=1.0e-8)
+    np.testing.assert_allclose(doubled[0], 2.0 * jac[0], rtol=1.0e-6, atol=1.0e-10)
+
+
 def test_a_root_that_is_not_finite_is_a_failed_search():
     """It is not stored: the next call at the same point searches again."""
     term, problem = _axis_root_problem(2, target=-1.0)

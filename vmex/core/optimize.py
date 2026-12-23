@@ -3318,7 +3318,7 @@ def _least_squares_implicit(
             raise holder["rows"][1]
         # The rows are new but their derivative is that of the identical x. Host
         # roots are excluded: a visit elsewhere makes the next call search anew.
-        if not has_roots and holder["last_jac_key"] == x_key and holder["last_jac"] is not None:
+        if not has_roots and holder["last_jac_key"] == x_key:
             return holder["last_jac"].copy()
 
         def solved_state():
@@ -3400,17 +3400,9 @@ def _least_squares_implicit(
                         return candidate
                 except Exception as exc:
                     primary_error = exc
-            # Memoization is valid only at the identical parameter point. A
-            # Jacobian certified at a different x is not a derivative here.
+            # No Jacobian from memory here: a held one for this x was returned above,
+            # and with host roots it may belong to other roots.
             holder["failed_trials"] += 1
-            if isinstance(primary_error, AdjointSolveError):
-                raise primary_error
-            if (
-                not roots_failed()
-                and holder.get("last_jac") is not None
-                and holder.get("last_jac_key") == x_key
-            ):
-                return holder["last_jac"]
             if primary_error is not None:
                 raise primary_error
             raise FloatingPointError("non-finite initial residual Jacobian")
