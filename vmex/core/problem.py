@@ -300,9 +300,11 @@ class FunctionProblem:
         Seconds between heartbeat lines.  Must be positive.
     reuse_pairs:
         Keep the last :meth:`value_and_grad` and :meth:`residual_and_jac`
-        pairs for a repeated ``x``.  VMEX passes False for terms with a host
-        root search, whose pairs at one point change when the search fails or
-        recovers; :meth:`evaluate` then takes value and gradient from the rows.
+        pairs for a repeated ``x``.  False disables both caches and makes
+        :meth:`residual` and :meth:`residual_jac` prefer their standalone
+        callables when supplied.  With residuals, :meth:`evaluate` then
+        derives the value and gradient from the rows.  VMEX uses False for
+        host root searches that can fail or recover at the same point.
     """
 
     def __init__(
