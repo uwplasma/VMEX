@@ -26,7 +26,7 @@ except ImportError:  # optional dependency (Python >= 3.12): collect the tests, 
 
 import vmex as vj
 from vmex import _compat
-from vmex.core import agni
+from vmex.core import agni, implicit
 from vmex.core.cli import main
 from vmex.core.input import VmecInput
 from vmex.core.solver import prepare_runtime, resolution_from_input
@@ -699,6 +699,33 @@ def test_bracketed_root_reproduces_plain_newton_where_it_converged(deck, monkeyp
         np.testing.assert_allclose(np.asarray(getattr(new_eq, name)), np.asarray(getattr(old_eq, name)),
                                    rtol=1e-11, atol=1e-11 * float(jnp.max(jnp.abs(getattr(old_eq, name)))))
     np.testing.assert_allclose(np.asarray(g_new), np.asarray(g_old), rtol=1e-10, atol=1e-12)
+
+
+@needs_agni
+def test_growth_rate_gradient_matches_central_differences():
+    """``d(gamma^2)`` through ``solve_implicit``, the AGNI map and ``agnimhd.growth_rate`` against re-solves.
+
+    The unstable ``n = 1`` mode of the DSHAPE tokamak; ``RBC(0,1)`` and the pressure scale move together.
+    Held fixed: the AGNI nodes and Fourier basis, hence the represented space of the physical trial vector.
+    Each difference leg solves the equilibrium and the eigenvector again.
+    """
+    inp = dataclasses.replace(VmecInput.from_file(DATA / "input.DSHAPE_iota_axis_098"), ns_array=np.asarray([17]),
+                              ftol_array=np.asarray([1e-14]), niter_array=np.asarray([20000]))
+    cfg, p0 = implicit.make_config(inp), implicit.params_from_input(inp)
+    nodes, diffmat = agni._basis((10, 4, 0)).nodes_and_diffmat(1, 0)
+    emap = agni.make_agni_map(implicit.runtime_from_params(p0, cfg), nodes, inp=inp, force_balance=True)
+    n1 = agnimhd.AssemblyConfig(axisym=True, n_mode_axisym=1)
+
+    def gamma2(t):
+        p = dataclasses.replace(p0, rbc=p0.rbc.at[0, 1].multiply(1.0 + t), pres_scale=p0.pres_scale * (1.0 + t))
+        pair = implicit.solve_implicit(p, cfg), implicit.runtime_from_params(p, cfg)
+        return agnimhd.growth_rate(pair, diffmat, n1, equilibrium_map=emap)
+
+    value, gradient = jax.value_and_grad(gamma2)(0.0)
+    h = 1e-3
+    difference = (gamma2(h) - gamma2(-h)) / (2.0 * h)
+    assert value > 1e-4  # a separate unstable mode, not the cluster near zero
+    assert float(gradient) == pytest.approx(float(difference), rel=1e-5)  # measured h^2 truncation: 4.1e-6
 
 
 @needs_agni

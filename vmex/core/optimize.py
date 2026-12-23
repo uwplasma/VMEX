@@ -76,7 +76,7 @@ from solvax import (
     chunk_map,
 )
 
-from .device import AUTO
+from .device import AUTO, out_of_memory
 from .errors import (
     AdjointSolveError, VmecConvergenceError, VmecInputError,
     notice_once,
@@ -1607,7 +1607,9 @@ def _make_finite_difference_problem(
     def residual(x: np.ndarray) -> np.ndarray:
         try:
             rows = raw_residual(x)
-        except Exception:
+        except Exception as error:
+            if out_of_memory(error):
+                raise
             with lock:
                 holder["failed_trials"] += 1
             return np.full(
@@ -1619,7 +1621,9 @@ def _make_finite_difference_problem(
     def scalar(x: np.ndarray) -> float:
         try:
             value = raw_scalar(x)
-        except Exception:
+        except Exception as error:
+            if out_of_memory(error):
+                raise
             with lock:
                 holder["failed_trials"] += 1
             return 0.5 * failure_magnitude(x) ** 2
@@ -2181,9 +2185,10 @@ def least_squares(
             eq = solve_equilibrium(trial, initial_state=seed, **solve_kwargs)
             parts = [w * _gap(_call_term(f, eq), t) for (f, t, w) in objective_terms]
             residual = np.concatenate(parts)
-        except Exception:  # zero-crash policy: penalize, don't die
-            if state_holder["nres"] is None:
-                raise  # the very first evaluation must succeed (sizes scipy's residual)
+        except Exception as error:  # zero-crash policy: penalize a failed solve, don't die
+            # the very first evaluation must succeed (sizes scipy's residual)
+            if state_holder["nres"] is None or out_of_memory(error):
+                raise
             state_holder["failed_trials"] += 1
             return np.full((state_holder["nres"],), 1.0e6)
         if not np.all(np.isfinite(residual)):
@@ -3227,8 +3232,8 @@ def _least_squares_implicit(
         try:
             residual = np.asarray(
                 jax.device_get(host_evaluate(x, host_rows_jit)), dtype=float)
-        except Exception as exc:  # zero-crash policy: penalize, don't die
-            if holder["nres"] is None:
+        except Exception as exc:  # zero-crash policy: penalize a failed solve, don't die
+            if holder["nres"] is None or out_of_memory(exc):
                 raise
             del exc
             holder["failed_trials"] += 1
@@ -3447,8 +3452,8 @@ def _least_squares_implicit(
             value, grad = value_grad_jit(_place(xh), problem_data)
             value = float(jax.device_get(value))
             grad = np.asarray(jax.device_get(grad), dtype=float)
-        except Exception:
-            if not holder.get("scalar_certified"):
+        except Exception as error:
+            if not holder.get("scalar_certified") or out_of_memory(error):
                 raise
             holder["failed_trials"] += 1
             return failure_value_and_gradient(xh)
@@ -3480,8 +3485,8 @@ def _least_squares_implicit(
             return failure_value_and_gradient(xh)[0]
         try:
             value = float(jax.device_get(host_evaluate(xh, host_scalar_jit)))
-        except Exception:
-            if not holder.get("scalar_certified"):
+        except Exception as error:
+            if not holder.get("scalar_certified") or out_of_memory(error):
                 raise
             return failure_value_and_gradient(xh)[0]
         if not (np.isfinite(value) and certified_trial(xh)):

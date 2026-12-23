@@ -89,6 +89,11 @@ _GPU_FULL = ("RESOURCE_EXHAUSTED", "out of memory", "Failed to create cuFFT batc
 _gpu_state = threading.local()  # .depth: wrapped calls running in this thread
 
 
+def out_of_memory(error: BaseException) -> bool:
+    """Whether ``error`` is the GPU or the host running out of memory, also inside a JAX host callback's error."""
+    return isinstance(error, MemoryError) or any(word in str(error) for word in (*_GPU_FULL, "MemoryError"))
+
+
 def cpu_if_gpu_full(solve):
     """Rerun ``device="auto"`` calls on the CPU when the GPU runs out of memory, and keep the CPU after.
 

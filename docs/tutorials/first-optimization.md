@@ -42,6 +42,8 @@ Each tuple contributes `weight * (function - target)**2 / 2` to the cost.
 The first residual/Jacobian call may compile JAX executables; later calls with
 the same array structure reuse them. Failed trial equilibria receive a finite,
 consistent rejection residual so the trust region can shorten its step.
+Running out of GPU or host memory is raised instead, since a shorter step would
+not help.
 
 ## Inspect and save the result
 

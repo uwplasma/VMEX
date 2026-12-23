@@ -998,7 +998,8 @@ class VmecInput:
         Fourier and axis coefficients present at both resolutions are copied;
         newly added modes are zero.  ``ntheta`` and ``nzeta`` keep their
         current values when omitted, including ``0`` for VMEC's automatic
-        grid choice.  This method applies no optimization policy: callers
+        grid choice; a fixed grid can be too coarse for added modes, so pass
+        ``ntheta=0, nzeta=0`` with them.  This method applies no optimization policy: callers
         choose every resolution explicitly.
         """
         mpol = int(mpol)
@@ -1068,7 +1069,9 @@ class VmecInput:
 
         WOUT omits ``NCURR``, ``PRES_SCALE``, ``BLOAT`` and multigrid controls.
         The echoed profiles are checked against the solved profiles to infer
-        the active constraint and pressure amplitude. Use ``restart_from``
+        the active constraint and pressure amplitude. ``APHI`` is recovered
+        from ``phi``; a flux profile that no ``APHI`` polynomial reproduces
+        is refused. Use ``restart_from``
         to seed a re-solve with the complete internal geometry.
         """
         from .wout import WoutData, read_wout
@@ -1109,6 +1112,28 @@ class VmecInput:
                     boundary[name][n + ntor, m] = np.asarray(table)[-1, col]
 
         s_half = (np.arange(1, ns) - 0.5) / (ns - 1)
+        phi = np.asarray(w.phi, dtype=float)
+        phiedge = float(phi[-1])
+        rate = np.diff(phi) * (ns - 1) / phiedge
+        if np.max(np.abs(phi / phiedge - np.linspace(0, 1, ns))) <= 1e-6:
+            rate = np.ones(ns - 1)  # APHI = 1, also when phi is stored in single precision
+        for degree in range(min(ns - 2, 11)):  # one point more than coefficients, so a fit is a test
+            fit = np.polynomial.Polynomial.fit(s_half, rate, degree, domain=[0, 1], window=[0, 1])
+            if np.max(np.abs(fit(s_half) - rate)) <= 1e-9 * np.max(np.abs(rate)):
+                break
+        else:
+            raise ValueError("no APHI polynomial of degree 11 or less fits the slope of the WOUT flux profile phi to "
+                             f"1e-9 on {ns} surfaces (very few surfaces, or phi in single precision, also fail)")
+        aphi = None
+        if degree:  # the profiles are functions of the flux, not of the mesh position
+            from .setup import _torflux_functions, validate_torflux_monotone
+
+            aphi = fit.coef / np.arange(1, degree + 2)
+            validate_torflux_monotone(aphi)
+            torflux = _torflux_functions(aphi)[0]
+            phiedge *= float(torflux(1.0))
+            s_half = np.minimum(np.asarray(torflux(s_half)) / aphi.sum(), 1.0)
+            aphi /= aphi.sum()
 
         def solved_knots(half, full):
             from scipy.interpolate import CubicSpline
@@ -1181,7 +1206,7 @@ class VmecInput:
             lasym=bool(w.lasym), nfp=nfp, mpol=mpol, ntor=ntor,
             ns_array=[ns], ftol_array=[float(w.ftolv) if w.ftolv > 0 else 1e-10],
             niter_array=[max(1000, int(w.niter))],
-            phiedge=float(np.asarray(w.phi)[-1]), gamma=0.0,
+            phiedge=phiedge, aphi=aphi, gamma=0.0,
             ncurr=int(current_constrained), curtor=float(w.ctor),
             pcurr_type=(w.pcurr_type if w.pcurr_type in profiles._PCURR_KINDS
                         else "power_series"), ac=w.ac,
