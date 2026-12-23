@@ -7,6 +7,7 @@ import types
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 import jax
 
@@ -105,6 +106,63 @@ def test_implicit_problem_passes_host_roots_to_terms():
     np.testing.assert_allclose(rows[0], 2.0 * rows[1], rtol=1e-10)
     np.testing.assert_allclose(jac[0], 2.0 * jac[1], rtol=1e-8, atol=1e-12)
     assert Doubled.calls >= 1
+
+
+class _AxisRoot:
+    """Toy ambipolar term: the 'root' is the magnetic axis radius of the state, so the row
+    (axis radius minus root) vanishes exactly when the two come from the same state."""
+
+    ambipolar = True
+
+    def __init__(self):
+        self.calls, self.fail = 0, False
+
+    def roots(self, state, runtime):
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("root search failed")
+        return (np.atleast_1d(np.asarray(state.R_cos[0, 0])),)
+
+    def residuals_state(self, state, runtime, roots=None):
+        return state.R_cos[0, 0] - (0.0 if roots is None else roots[0][0])
+
+
+def _axis_root_problem():
+    inp = VmecInput.from_file(DATA_DIR / "input.solovev")
+    inp = inp.change_resolution(mpol=3, ntor=0, ntheta=12, nzeta=4)
+    inp = dataclasses.replace(inp, ns_array=np.asarray([5]),
+                              ftol_array=np.asarray([1.0e-8]), niter_array=np.asarray([1000]))
+    term = _AxisRoot()
+    return term, opt.VmecProblem.from_tuples(
+        inp, [(term.residuals_state, 0.0, 1.0), (opt.aspect_ratio, 0.0, 1.0)],
+        max_mode=1, device="cpu")
+
+
+def test_host_roots_belong_to_the_state_of_the_rows():
+    """The seed preflight solves unrefined: its roots must not serve the refined state at the same x."""
+    term, problem = _axis_root_problem()
+    rows = problem.residual(problem.x0)
+    np.testing.assert_allclose(rows[0], 0.0, atol=1.0e-12)
+    calls = term.calls
+    np.testing.assert_array_equal(problem.residual(problem.x0), rows)
+    problem.residual_jac(problem.x0)
+    assert term.calls == calls  # same x and state: the roots are reused
+
+
+def test_failed_root_search_leaves_no_roots_behind():
+    """After a failed search at B, a second call at B searches again instead of reusing the roots of A."""
+    term, problem = _axis_root_problem()
+    problem.residual(problem.x0)
+    x = problem.x0 + 1.0e-2 * np.eye(problem.x0.size)[0]
+    term.fail = True
+    assert np.all(problem.residual(x) >= 1.0e6)  # penalised
+    assert np.all(problem.residual(x) >= 1.0e6)  # penalised again, not evaluated with the roots of A
+    calls = term.calls
+    with pytest.raises(RuntimeError, match="root search failed"):
+        problem.residual_jac(x)
+    assert term.calls > calls
+    term.fail = False
+    np.testing.assert_allclose(problem.residual(x)[0], 0.0, atol=1.0e-12)
 
 
 def test_probe_workers_split_the_jacobian_columns_without_changing_them(monkeypatch):

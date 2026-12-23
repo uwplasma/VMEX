@@ -2669,16 +2669,19 @@ def _least_squares_implicit(
     roots_memo: dict[str, Any] = {}
 
     def with_roots(x, state, data):
-        """``data`` plus the host-found roots of every root-finding term at ``x``."""
+        """``data`` plus the host-found roots of every root-finding term at ``(x, state)``."""
         if not any(owner is not None for owner in root_owners):
             return data
-        key = np.asarray(x, dtype=float).tobytes()
+        # The state is part of the key: the seed preflight evaluates x0 on the
+        # unrefined state, every later call on the refined one.
+        leaves = jax.tree.leaves((np.asarray(x, dtype=float), state))
+        key = b"".join(np.asarray(leaf).tobytes() for leaf in leaves)
         if roots_memo.get("key") != key:
             rt = imp.runtime_from_params(params_of(_place(x), data), cfg)
-            roots_memo["key"] = key
-            roots_memo["roots"] = tuple(
-                None if owner is None else jax.tree.map(_place, owner.roots(state, rt))
-                for owner in root_owners)
+            roots = tuple(None if owner is None else jax.tree.map(_place, owner.roots(state, rt))
+                          for owner in root_owners)
+            # Stored together and only now: a failed search leaves no entry behind.
+            roots_memo.update(key=key, roots=roots)
         return {**data, "roots": roots_memo["roots"]}
 
     def term_blocks(params, state):
