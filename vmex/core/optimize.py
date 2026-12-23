@@ -3234,14 +3234,19 @@ def _least_squares_implicit(
                 raise
             if roots_failed() and np.array_equal(x, x0):  # a penalty at the start would pass for a result
                 raise RuntimeError("the host root search failed at the optimizer's starting point") from exc
-            del exc
+            holder["rows"] = FunctionProblem._key(np.asarray(x, dtype=float)), exc.with_traceback(None)
             holder["failed_trials"] += 1
             return np.full((holder["nres"],), 1.0e6)
         finally:
             imp._PERTURB_SEED.pop(cfg, None)  # one-shot: never leak a seed
-        if not np.all(np.isfinite(residual)):
-            residual = np.where(np.isfinite(residual), residual, 1.0e6)
-        if imp._LAST_STATUS_ERROR.get(cfg) is not None:
+        error = None
+        if not np.all(np.isfinite(residual)):  # one row that is not finite fails them all, like an exception
+            error = FloatingPointError("the residual rows at this point are not finite")
+            if holder["nres"] is None:
+                raise error
+            residual = np.full(residual.shape, 1.0e6)
+        holder["rows"] = FunctionProblem._key(np.asarray(x, dtype=float)), error
+        if error is not None or imp._LAST_STATUS_ERROR.get(cfg) is not None:
             holder["failed_trials"] += 1
         if not holder.get("seed_certified") and np.array_equal(
                 np.asarray(x, dtype=float), x0):
@@ -3303,6 +3308,14 @@ def _least_squares_implicit(
         if not certified_trial(x):
             holder["lin"] = None
             return failure_jacobian(x)
+        # A certified equilibrium is not enough: the rows at x must have been
+        # computed too. If they failed, or were never asked, compute them now.
+        rows_key, rows_error = holder.get("rows", (None, None))
+        if rows_key != x_key or rows_error is not None:
+            fun(x)
+        if holder["rows"][1] is not None:
+            holder["lin"] = None
+            raise holder["rows"][1]
 
         def solved_state():
             # The jitted Jacobians take the solved state as an argument: an
@@ -3403,11 +3416,15 @@ def _least_squares_implicit(
         return jac
 
     def residual_and_jac(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Rows and Jacobian from one root search; a failed search gives neither."""
+        """Rows and Jacobian of one evaluation; failed rows give neither."""
         rows = fun(x)
-        if roots_failed():
-            raise RuntimeError("the host root search failed: no residual and Jacobian pair at this point")
+        if holder["rows"][1] is not None:
+            raise holder["rows"][1]
         return rows, jac_fn(x)
+
+    def refuse_failed_start(x: np.ndarray) -> None:
+        if np.array_equal(x, x0):
+            raise RuntimeError("the residual rows failed at the optimizer's starting point") from holder["rows"][1]
 
     def value_and_grad(x: np.ndarray):
         """Host scalar pair used by SciPy and the public problem object.
@@ -3429,7 +3446,8 @@ def _least_squares_implicit(
         if traceable_scalar is None:
             residual = fun(xh)
             if certified_trial(xh):
-                if roots_failed():  # ``fun`` returned penalty rows and counted the trial
+                if holder["rows"][1] is not None:  # ``fun`` returned penalty rows and counted the trial
+                    refuse_failed_start(xh)
                     return failure_value_and_gradient(xh)
                 value = 0.5 * float(residual @ residual)
                 if jac_solver == "reverse" or (residual_size > 1 and use_reverse()):
@@ -3490,7 +3508,8 @@ def _least_squares_implicit(
         if traceable_scalar is None:
             residual = fun(xh)
             if certified_trial(xh):
-                if roots_failed():
+                if holder["rows"][1] is not None:
+                    refuse_failed_start(xh)
                     return failure_value_and_gradient(xh)[0]
                 value = 0.5 * float(residual @ residual)
                 if np.isfinite(value):
@@ -3722,7 +3741,7 @@ def _least_squares_implicit(
             value_and_grad=value_and_grad,
             residual=residual_fun,
             residual_jac=residual_jac_fun,
-            residual_and_jac=residual_and_jac if has_roots else None,
+            residual_and_jac=None if traceable_scalar is not None else residual_and_jac,
             jax_fun=(
                 functools.partial(scalar_loss_jit, data=problem_data)
                 if traceable_scalar is not None else residual_scalar_public
@@ -3738,7 +3757,7 @@ def _least_squares_implicit(
             bounds=problem_bounds,
             scales=scales,
             evaluation_progress=evaluation_progress,
-            reuse_pairs=not has_roots,
+            reuse_pairs=traceable_scalar is not None,  # rows can fail and recover at one x
             input_from_x=input_from_x,
             x_from_input=x_from_input,
             equilibrium_from_x=equilibrium_from_x,

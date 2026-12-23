@@ -233,10 +233,43 @@ _ENTRIES = {
 }
 
 
-@pytest.fixture(scope="module")
-def root_table():
-    """One stand-in problem and its subproblem view, with what A gives while the search works and while it fails."""
+class _Flaky:
+    """Row = magnetic axis radius through a host callback that raises or returns NaN while ``fail`` or ``once``."""
+
+    fail = once = False
+
+    def __init__(self, mode):
+        self.mode = mode
+
+    def residuals_state(self, state, runtime):
+        def host(value):
+            bad, self.once = self.fail or self.once, False
+            if bad and self.mode == "raise":
+                raise RuntimeError("term failed")
+            return np.asarray(value) * (np.nan if bad else 1.0)
+
+        @jax.custom_jvp
+        def checked(value):
+            return jax.pure_callback(host, jax.ShapeDtypeStruct(value.shape, value.dtype), value,
+                                     vmap_method="sequential")
+
+        @checked.defjvp
+        def tangent(primals, tangents):
+            return checked(primals[0]), tangents[0]
+
+        return checked(state.R_cos[0, 0])
+
+
+@pytest.fixture(scope="module", params=["roots", "raise", "nan"])
+def root_table(request):
+    """One problem and its subproblem view, with what A gives while the rows are computed and while they fail."""
     term, problem = _axis_root_problem(2, target=-1.0)
+    if request.param != "roots":
+        term = _Flaky(request.param)
+        problem = opt.VmecProblem.from_tuples(
+            problem.input_from_x(problem.x0), [(term.residuals_state, 0.0, 1.0), (opt.aspect_ratio, 0.0, 1.0)],
+            max_mode=1, device="cpu")
+    message = {"roots": "root search failed", "raise": "term failed", "nan": "not finite"}[request.param]
     step = 1.0e-2 * np.eye(problem.x0.size)[0]
     a, b = problem.x0 + step, problem.x0 + 2.0 * step
     value, grad = problem.value_and_grad(a)
@@ -248,18 +281,18 @@ def root_table():
     assert wall["value"] != value and not np.allclose(wall["grad"], grad)
     rows = np.full(2, 1.0e6)
     outcomes = {"good": good, "wall": wall, "penalty": {"rows": rows, "value": 0.5 * rows @ rows}}
-    return term, (problem, problem.subproblem(active=problem.names)), a, b, outcomes
+    return term, (problem, problem.subproblem(active=problem.names)), a, b, outcomes, message
 
 
 @pytest.mark.parametrize("entry", _ENTRIES)
-def test_every_entry_point_follows_the_root_search(root_table, entry):
+def test_every_entry_point_follows_the_rows(root_table, entry):
     """Success, failure, recovery, one single failure and the starting point, on the problem and on a view."""
-    term, problems, a, b, outcomes = root_table
+    term, problems, a, b, outcomes, message = root_table
     call, failing, single = _ENTRIES[entry]
 
     def check(problem, x, outcome):
-        if outcome == "raises":
-            with pytest.raises(RuntimeError, match="root search failed"):
+        if outcome == "raises":  # the term's own error; from a callback it arrives wrapped by jax
+            with pytest.raises(Exception, match=f"starting point|{message}"):
                 call(problem, x)
             return
         for name, got in call(problem, x).items():
@@ -268,7 +301,7 @@ def test_every_entry_point_follows_the_root_search(root_table, entry):
     for problem in problems:
         term.fail = term.once = False
         check(problem, a, "good")
-        problem.residual(b)  # the roots are B's: the next call at A searches again
+        problem.residual(b)  # roots and rows are B's: the next call at A computes its own
         term.fail = True
         check(problem, a, failing)
         term.fail = False
@@ -280,8 +313,8 @@ def test_every_entry_point_follows_the_root_search(root_table, entry):
         check(problem, a, "good")
         problem.residual(b)
         term.fail = True
-        with pytest.raises(RuntimeError, match="starting point"):
-            call(problem, problem.x0)  # every entry point refuses a failed start
+        # A failed start is refused, except that a term's failed rows are still reported as penalty rows.
+        check(problem, problem.x0, failing if failing == "penalty" and message != "root search failed" else "raises")
         term.fail = False
 
 

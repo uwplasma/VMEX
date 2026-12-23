@@ -304,7 +304,7 @@ class FunctionProblem:
         :meth:`residual` and :meth:`residual_jac` prefer their standalone
         callables when supplied.  With residuals, :meth:`evaluate` then
         derives the value and gradient from the rows.  VMEX uses False for
-        host root searches that can fail or recover at the same point.
+        objective-term problems, where a term can fail or recover at one point.
     """
 
     def __init__(
@@ -345,8 +345,8 @@ class FunctionProblem:
         # long, so a slow linear solve is distinguishable from a hang.
         self.evaluation_progress = bool(evaluation_progress)
         self.report_interval = float(report_interval)
-        # False when a pair at one x can change between calls (a host root
-        # search that fails or recovers): the last pair is then not replayed.
+        # False when a pair at one x can change between calls (a term that
+        # fails or recovers there): the last pair is then not replayed.
         self.reuse_pairs = bool(reuse_pairs)
 
         self._fun = fun
