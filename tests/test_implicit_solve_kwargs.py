@@ -127,15 +127,14 @@ class _AxisRoot:
         return state.R_cos[0, 0] - (0.0 if roots is None else roots[0][0])
 
 
-def _axis_root_problem():
+def _axis_root_problem(rows=2, target=0.0):
     inp = VmecInput.from_file(DATA_DIR / "input.solovev")
     inp = inp.change_resolution(mpol=3, ntor=0, ntheta=12, nzeta=4)
     inp = dataclasses.replace(inp, ns_array=np.asarray([5]),
                               ftol_array=np.asarray([1.0e-8]), niter_array=np.asarray([1000]))
     term = _AxisRoot()
-    return term, opt.VmecProblem.from_tuples(
-        inp, [(term.residuals_state, 0.0, 1.0), (opt.aspect_ratio, 0.0, 1.0)],
-        max_mode=1, device="cpu")
+    terms = [(term.residuals_state, target, 1.0), (opt.aspect_ratio, 0.0, 1.0)]
+    return term, opt.VmecProblem.from_tuples(inp, terms[:rows], max_mode=1, device="cpu")
 
 
 def test_host_roots_belong_to_the_state_of_the_rows():
@@ -163,6 +162,39 @@ def test_failed_root_search_leaves_no_roots_behind():
     assert term.calls > calls
     term.fail = False
     np.testing.assert_allclose(problem.residual(x)[0], 0.0, atol=1.0e-12)
+
+
+@pytest.mark.parametrize("rows", [1, 2])  # one row takes the reverse adjoint, two the forward columns
+def test_no_derivative_while_the_root_search_fails(rows):
+    """A, B, then a failing search back at A: no older Jacobian, a matching value and gradient, then recovery."""
+    term, problem = _axis_root_problem(rows, target=-1.0)  # root row is 1: a nonzero gradient
+    step = 1.0e-2 * np.eye(problem.x0.size)[0]
+    a, b = problem.x0 + step, problem.x0 + 2.0 * step
+    value_a, grad_a = problem.value_and_grad(a)
+    problem.value_and_grad(b)  # moves the one-entry value cache off A
+    r_a, J_a = problem.residual(a), problem.residual_jac(a)  # the last Jacobian is A's again
+    problem.residual(b)  # and the roots are B's
+
+    term.fail = True
+    assert np.all(problem.residual(a) >= 1.0e6)
+    with pytest.raises(RuntimeError, match="root search failed"):
+        problem.residual_jac(a)
+    value, grad = problem.value_and_grad(a)  # the failed-solve pair: its slope is that of its own value
+    h = 1.0e-3 * step
+    slope = (problem.value_and_grad(a + h)[0] - problem.value_and_grad(a - h)[0]) / 2.0
+    np.testing.assert_allclose(grad @ h, slope, rtol=1.0e-5)
+    assert problem.fun(a) == value
+    with pytest.raises(RuntimeError, match="starting point"):
+        problem.value_and_grad(problem.x0)  # zero wall gradient there would read as converged
+
+    term.fail = False
+    calls = term.calls
+    value, grad = problem.value_and_grad(a)
+    assert term.calls > calls  # searched again, nothing held over
+    np.testing.assert_allclose(value, value_a, rtol=1.0e-9)
+    np.testing.assert_allclose(grad, grad_a, rtol=1.0e-7)
+    np.testing.assert_allclose(problem.residual(a), r_a, rtol=0, atol=1.0e-9)
+    np.testing.assert_allclose(problem.residual_jac(a), J_a, rtol=1.0e-7)
 
 
 def test_probe_workers_split_the_jacobian_columns_without_changing_them(monkeypatch):
