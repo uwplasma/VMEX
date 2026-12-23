@@ -467,7 +467,7 @@ class FunctionProblem:
 
     def residual(self, x: Array) -> np.ndarray:
         """Return the residual vector."""
-        if self._residual is None and self._residual_and_jac is not None:
+        if self._residual_and_jac is not None and (self.reuse_pairs or self._residual is None):
             return self.residual_and_jac(x)[0]
         function = self._residual
         if function is not None:
@@ -478,7 +478,7 @@ class FunctionProblem:
 
     def residual_jac(self, x: Array) -> np.ndarray:
         """Return the residual Jacobian."""
-        if self._residual_jac is None and self._residual_and_jac is not None:
+        if self._residual_and_jac is not None and (self.reuse_pairs or self._residual_jac is None):
             return self.residual_and_jac(x)[1]
         function = self._residual_jac
         if function is not None:
