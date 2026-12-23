@@ -3386,10 +3386,11 @@ def _least_squares_implicit(
             # Memoization is valid only at the identical parameter point. A
             # Jacobian certified at a different x is not a derivative here.
             holder["failed_trials"] += 1
-            if isinstance(primary_error, AdjointSolveError) or roots_failed():
+            if isinstance(primary_error, AdjointSolveError):
                 raise primary_error
             if (
-                holder.get("last_jac") is not None
+                not roots_failed()
+                and holder.get("last_jac") is not None
                 and holder.get("last_jac_key") == x_key
             ):
                 return holder["last_jac"]
