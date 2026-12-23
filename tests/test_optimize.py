@@ -1474,6 +1474,7 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(opt, "_select_host_jacobian", select_reverse)
         problem._rj_cache = None
+        problem.metadata["holder"]["last_jac_key"] = None  # or the held derivative is reused
         np.testing.assert_allclose(problem.residual_jac(problem.x0), weighted_jac)
     assert problem.metadata["holder"]["derivative_fallbacks"] == fallback_before + 1
     fallback_after_policy = problem.metadata["holder"]["derivative_fallbacks"]
@@ -1491,6 +1492,7 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
 
     monkeypatch.setattr(opt.jax, "device_get", fail_block_once)
     problem._rj_cache = None
+    problem.metadata["holder"]["last_jac_key"] = None  # or the held derivative is reused
     np.testing.assert_allclose(problem.residual_jac(problem.x0), weighted_jac)
     assert problem.metadata["holder"]["derivative_fallbacks"] == fallback_after_policy + 1
     monkeypatch.setattr(opt.jax, "device_get", real_device_get)
@@ -1509,8 +1511,10 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
 
     monkeypatch.setattr(opt.jax, "device_get", nonfinite_primary)
     problem._rj_cache = None
+    problem.metadata["holder"]["last_jac_key"] = None  # or the held derivative is reused
     with pytest.raises(AdjointSolveError, match="non-finite"):
         problem.residual_jac(problem.x0)
+    problem.metadata["holder"]["last_jac_key"] = FunctionProblem._key(problem.x0)
     assert problem.metadata["holder"]["derivative_fallbacks"] == fallback_after_gmres
 
     def reject_both(value):

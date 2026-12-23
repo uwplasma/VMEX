@@ -3318,7 +3318,7 @@ def _least_squares_implicit(
             raise holder["rows"][1]
         # The rows are new but their derivative is that of the identical x. Host
         # roots are excluded: a visit elsewhere makes the next call search anew.
-        if not has_roots and holder["last_jac_key"] == x_key:
+        if not has_roots and holder["last_jac_key"] == x_key and holder["last_jac"] is not None:
             return holder["last_jac"].copy()
 
         def solved_state():
