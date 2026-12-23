@@ -3733,6 +3733,7 @@ def _least_squares_implicit(
             bounds=problem_bounds,
             scales=scales,
             evaluation_progress=evaluation_progress,
+            reuse_pairs=not has_roots,
             input_from_x=input_from_x,
             x_from_input=x_from_input,
             equilibrium_from_x=equilibrium_from_x,

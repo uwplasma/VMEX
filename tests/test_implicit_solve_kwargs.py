@@ -197,6 +197,31 @@ def test_no_derivative_while_the_root_search_fails(rows):
     np.testing.assert_allclose(problem.residual_jac(a), J_a, rtol=1.0e-7)
 
 
+@pytest.mark.parametrize("view", [False, True])
+def test_the_value_pair_follows_the_root_search(view):
+    """The same x asked again: failed then recovered, and succeeded then failed, with fun in between."""
+    term, problem = _axis_root_problem(2, target=-1.0)
+    if view:  # a subproblem keeps its own pair
+        problem = problem.subproblem(active=problem.names)
+    step = 1.0e-2 * np.eye(problem.x0.size)[0]
+    a, b = problem.x0 + step, problem.x0 + 2.0 * step
+    term.fail = True
+    wall = problem.value_and_grad(a)
+    term.fail = False
+    value_a = problem.fun(a)
+    value, grad = problem.value_and_grad(a)
+    assert value != wall[0]
+    np.testing.assert_allclose(value, value_a, rtol=1.0e-12)
+
+    problem.residual(b)  # the roots are B's: the next call at A searches again
+    term.fail = True
+    assert problem.fun(a) == wall[0]
+    value, again = problem.value_and_grad(a)
+    assert value == wall[0]
+    np.testing.assert_array_equal(again, wall[1])
+    assert not np.allclose(again, grad)
+
+
 def test_probe_workers_split_the_jacobian_columns_without_changing_them(monkeypatch):
     """Column chunks run on threads return the single-program Jacobian."""
     import concurrent.futures

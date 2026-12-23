@@ -298,6 +298,10 @@ class FunctionProblem:
         spends minutes; the combined and scalar lanes are unaffected.
     report_interval:
         Seconds between heartbeat lines.  Must be positive.
+    reuse_pairs:
+        Keep the last :meth:`value_and_grad` pair for a repeated ``x``.  VMEX
+        passes False for terms with a host root search, whose pair at one
+        point changes when the search fails or recovers.
     """
 
     def __init__(
@@ -320,6 +324,7 @@ class FunctionProblem:
         metadata: Mapping[str, Any] | None = None,
         evaluation_progress: bool = False,
         report_interval: float = 10.0,
+        reuse_pairs: bool = True,
     ) -> None:
         self.x0 = np.asarray(x0, dtype=float).copy()
         self.names = tuple(names or (f"x[{i}]" for i in range(self.x0.size)))
@@ -337,6 +342,9 @@ class FunctionProblem:
         # long, so a slow linear solve is distinguishable from a hang.
         self.evaluation_progress = bool(evaluation_progress)
         self.report_interval = float(report_interval)
+        # False when a pair at one x can change between calls (a host root
+        # search that fails or recovers): the last pair is then not replayed.
+        self.reuse_pairs = bool(reuse_pairs)
 
         self._fun = fun
         self._grad = grad
@@ -403,7 +411,7 @@ class FunctionProblem:
             else:
                 raise AttributeError("this problem does not provide a scalar gradient")
             pair = float(np.asarray(value)), np.asarray(gradient, dtype=float).reshape(self.x0.shape)
-            self._vg_cache = key, pair
+            self._vg_cache = (key, pair) if self.reuse_pairs else None
             return pair[0], pair[1].copy()
 
     # SciPy commonly calls this form ``fun_and_grad``; JAX uses
@@ -763,6 +771,7 @@ class FunctionProblem:
             metadata=self.metadata,
             evaluation_progress=self.evaluation_progress,
             report_interval=self.report_interval,
+            reuse_pairs=self.reuse_pairs,
         )
 
     def compile_value_and_gradient(
