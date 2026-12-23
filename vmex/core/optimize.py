@@ -2686,6 +2686,8 @@ def _least_squares_implicit(
             rt = imp.runtime_from_params(params_of(_place(x), data), cfg)
             roots = tuple(None if owner is None else jax.tree.map(_place, owner.roots(state, rt))
                           for owner in root_owners)
+            if not all(np.all(np.isfinite(leaf)) for leaf in jax.tree.leaves(roots)):
+                raise FloatingPointError("a host root search returned a root that is not finite")
             roots_memo.update(key=key, roots=roots)
         return {**data, "roots": roots_memo["roots"]}
 
@@ -3172,6 +3174,7 @@ def _least_squares_implicit(
         "lin": None,
         "last_jac": None,
         "last_jac_key": None,
+        "last_grad": (None, None),
         "failed_trials": 0,
         "derivative_fallbacks": 0,
         "jac_certifier_iterations": 0,
@@ -3217,6 +3220,12 @@ def _least_squares_implicit(
         holder["solved"] = (FunctionProblem._key(np.asarray(x, dtype=float)), state)
         return evaluate(placed, state, status, with_roots(x, state, problem_data))
 
+    def forget(key):  # the rows failed here: no derivative held for this point may come back
+        if holder["last_jac_key"] == key:
+            holder["last_jac_key"] = None
+        if holder["last_grad"][0] == key:
+            holder["last_grad"] = None, None
+
     def fun(x: np.ndarray) -> np.ndarray:
         lin = holder["lin"]
         if lin is not None and lin[0].shape == np.shape(x):
@@ -3235,6 +3244,7 @@ def _least_squares_implicit(
             if roots_failed() and np.array_equal(x, x0):  # a penalty at the start would pass for a result
                 raise RuntimeError("the host root search failed at the optimizer's starting point") from exc
             holder["rows"] = FunctionProblem._key(np.asarray(x, dtype=float)), exc.with_traceback(None)
+            forget(holder["rows"][0])
             holder["failed_trials"] += 1
             return np.full((holder["nres"],), 1.0e6)
         finally:
@@ -3246,6 +3256,8 @@ def _least_squares_implicit(
                 raise error
             residual = np.full(residual.shape, 1.0e6)
         holder["rows"] = FunctionProblem._key(np.asarray(x, dtype=float)), error
+        if error is not None:
+            forget(holder["rows"][0])
         if error is not None or imp._LAST_STATUS_ERROR.get(cfg) is not None:
             holder["failed_trials"] += 1
         if not holder.get("seed_certified") and np.array_equal(
@@ -3449,7 +3461,7 @@ def _least_squares_implicit(
                     # non-finite result goes through the Jacobian lane below,
                     # which owns the retries and the typed errors.
                     key = FunctionProblem._key(xh)
-                    if not has_roots and holder.get("last_grad", (None,))[0] == key:
+                    if not has_roots and holder["last_grad"][0] == key:
                         return value, holder["last_grad"][1]
                     gradient = np.asarray(jax.device_get(reverse_gradient_jit(
                         _place(xh), _place(residual), problem_data)), dtype=float)

@@ -50,9 +50,11 @@ on the first evaluation, or a scalar call that fails at the starting point,
 raises instead, as does ``residual`` there when a host root search fails.
 A later call at the same point can try again: a separate ``residual_jac``
 computes the rows again before it differentiates them. Without host roots, a
-derivative already computed at the same point is then reused. For terms with a
-host root search, VMEX reuses roots only when both the decision vector and the
-equilibrium state match.
+derivative already computed at the same point is then reused, unless the rows
+have failed there since. For terms with a host root search, VMEX reuses roots
+only when both the decision vector and the equilibrium state match, so
+``roots()`` must raise when a search fails: what it returns is used again. A
+root that is not finite counts as failed and is not stored.
 
 These problems use ``FunctionProblem(reuse_pairs=False)``. This disables
 both one-entry caches and gives standalone residual and Jacobian

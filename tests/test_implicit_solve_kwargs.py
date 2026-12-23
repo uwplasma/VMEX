@@ -115,14 +115,14 @@ class _AxisRoot:
     ambipolar = True
 
     def __init__(self):
-        self.calls, self.fail, self.once = 0, False, False
+        self.calls, self.fail, self.once, self.nan = 0, False, False, False
 
     def roots(self, state, runtime):
         self.calls += 1
         if self.fail or self.once:
             self.once = False
             raise RuntimeError("root search failed")
-        return (np.atleast_1d(np.asarray(state.R_cos[0, 0])),)
+        return (np.atleast_1d(np.asarray(state.R_cos[0, 0])) * (np.nan if self.nan else 1.0),)
 
     def residuals_state(self, state, runtime, roots=None):
         return state.R_cos[0, 0] - (0.0 if roots is None else roots[0][0])
@@ -163,6 +163,22 @@ def test_failed_root_search_leaves_no_roots_behind():
     assert term.calls > calls
     term.fail = False
     np.testing.assert_allclose(problem.residual(x)[0], 0.0, atol=1.0e-12)
+
+
+def test_a_root_that_is_not_finite_is_a_failed_search():
+    """It is not stored: the next call at the same point searches again."""
+    term, problem = _axis_root_problem(2, target=-1.0)
+    x = problem.x0 + 1.0e-2 * np.eye(problem.x0.size)[0]
+    term.nan = True
+    assert np.all(problem.residual(x) >= 1.0e6)
+    with pytest.raises(Exception, match="not finite"):
+        problem.residual_jac(x)
+    with pytest.raises(RuntimeError, match="starting point"):
+        problem.residual(problem.x0)
+    term.nan = False
+    calls = term.calls
+    np.testing.assert_allclose(problem.residual(x)[0], 1.0, atol=1.0e-12)
+    assert term.calls == calls + 1
 
 
 @pytest.mark.parametrize("rows", [1, 2])  # one row takes the reverse adjoint, two the forward columns
@@ -328,8 +344,9 @@ def test_every_entry_point_follows_the_rows(root_table, entry):
 
 
 @pytest.mark.parametrize("method", ["auto", "reverse_adjoint"])
-def test_a_point_is_differentiated_once_without_host_roots(monkeypatch, method):
-    """Rows are computed on every call; their derivative at the identical x is reused."""
+@pytest.mark.parametrize("mode", ["raise", "nan"])
+def test_a_point_is_differentiated_once_until_its_rows_fail(monkeypatch, method, mode):
+    """Without host roots: rows on every call, one derivative per point, computed anew after a failure there."""
     import vmex.core.optimize as core
 
     calls, build, record = [], core._problem_jit, core._record_linear_response
@@ -340,19 +357,30 @@ def test_a_point_is_differentiated_once_without_host_roots(monkeypatch, method):
 
     monkeypatch.setattr(core, "_problem_jit", counted)
     monkeypatch.setattr(core, "_record_linear_response", lambda *a: (calls.append("columns"), record(*a))[1])
-    deck = _axis_root_problem()[1]
+    deck, term = _axis_root_problem()[1], _Flaky(mode)
     problem = opt.VmecProblem.from_tuples(
-        deck.input_from_x(deck.x0), [(opt.aspect_ratio, 0.0, 1.0), (opt.mean_iota, 0.0, 1.0)],
+        deck.input_from_x(deck.x0), [(term.residuals_state, 0.0, 1.0), (opt.aspect_ratio, 0.0, 1.0)],
         max_mode=1, device="cpu", implicit_jacobian_method=method)
     x = problem.x0 + 1.0e-2 * np.eye(problem.x0.size)[0]
+
     value, grad = problem.value_and_grad(x)
-    np.testing.assert_array_equal(problem.value_and_grad(x)[1], grad)
+    np.testing.assert_array_equal(problem.grad(x), grad)
     assert len(calls) == 1
     jac = problem.residual_jac(x).copy()
     mine = problem.residual_jac(x)
     mine[:] = 0.0  # a caller's in-place scaling must not reach the next call
     np.testing.assert_array_equal(problem.residual_and_jac(x)[1], jac)
     assert len(calls) == 1
+
+    term.fail = True
+    wall = problem.value_and_grad(x)
+    np.testing.assert_array_equal(problem.grad(x), wall[1])
+    assert wall[0] != value
+    term.fail = False
+    np.testing.assert_allclose(problem.value_and_grad(x)[1], grad, rtol=1.0e-7)
+    problem.grad(x)
+    assert len(calls) == 2  # the earlier derivative was dropped with the failure
+    np.testing.assert_allclose(problem.residual_jac(x), jac, rtol=1.0e-7)
 
 
 def test_probe_workers_split_the_jacobian_columns_without_changing_them(monkeypatch):
