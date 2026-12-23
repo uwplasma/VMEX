@@ -3282,6 +3282,18 @@ def _least_squares_implicit(
         holder["nres"] = residual.size
         return residual
 
+    def reverse_data(x):
+        """``data`` for a host reverse program: host roots found at the state that program solves."""
+        if not any(owner is not None for owner in root_owners):
+            return problem_data
+        solved = holder.get("solved")
+        if solved is not None and solved[0] == FunctionProblem._key(x):
+            state = solved[1]
+        else:
+            params_np = jax.tree.map(np.asarray, params_of(_place(x), problem_data))
+            state = jax.tree.map(_place, imp._host_solve_and_mask(cfg, params_np)[0])
+        return with_roots(x, state, problem_data)
+
     def jac_fn(x: np.ndarray, *, rows_computed: bool = False) -> np.ndarray:
         with imp._timed(cfg, "jacobian"):
             return jacobian_host(x, rows_computed)
@@ -3335,7 +3347,7 @@ def _least_squares_implicit(
 
         def reverse_candidate() -> np.ndarray:
             candidate = np.asarray(
-                jax.device_get(reverse_jit(_place(x), problem_data)), dtype=float
+                jax.device_get(reverse_jit(_place(x), reverse_data(x))), dtype=float
             )
             if not np.all(np.isfinite(candidate)):
                 raise AdjointSolveError(
@@ -3456,7 +3468,7 @@ def _least_squares_implicit(
                     if not has_roots and holder["last_grad"][0] == key:
                         return value, holder["last_grad"][1]
                     gradient = np.asarray(jax.device_get(reverse_gradient_jit(
-                        _place(xh), _place(residual), problem_data)), dtype=float)
+                        _place(xh), _place(residual), reverse_data(xh))), dtype=float)
                     if np.isfinite(value) and np.all(np.isfinite(gradient)):
                         holder["last_grad"] = key, gradient
                         holder["lin"] = None
