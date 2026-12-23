@@ -299,9 +299,10 @@ class FunctionProblem:
     report_interval:
         Seconds between heartbeat lines.  Must be positive.
     reuse_pairs:
-        Keep the last :meth:`value_and_grad` pair for a repeated ``x``.  VMEX
-        passes False for terms with a host root search, whose pair at one
-        point changes when the search fails or recovers.
+        Keep the last :meth:`value_and_grad` and :meth:`residual_and_jac`
+        pairs for a repeated ``x``.  VMEX passes False for terms with a host
+        root search, whose pairs at one point change when the search fails or
+        recovers; :meth:`evaluate` then takes value and gradient from the rows.
     """
 
     def __init__(
@@ -452,7 +453,7 @@ class FunctionProblem:
                     "residual Jacobian must have shape "
                     f"({pair[0].size}, {self.x0.size}), got {pair[1].shape}"
                 )
-            self._rj_cache = key, pair
+            self._rj_cache = (key, pair) if self.reuse_pairs else None
             return pair[0].copy(), pair[1].copy()
 
     def _timed(self, action: str, function: Callable[[], Any]) -> Any:
@@ -466,7 +467,7 @@ class FunctionProblem:
 
     def residual(self, x: Array) -> np.ndarray:
         """Return the residual vector."""
-        if self._residual_and_jac is not None:
+        if self._residual is None and self._residual_and_jac is not None:
             return self.residual_and_jac(x)[0]
         function = self._residual
         if function is not None:
@@ -477,7 +478,7 @@ class FunctionProblem:
 
     def residual_jac(self, x: Array) -> np.ndarray:
         """Return the residual Jacobian."""
-        if self._residual_and_jac is not None:
+        if self._residual_jac is None and self._residual_and_jac is not None:
             return self.residual_and_jac(x)[1]
         function = self._residual_jac
         if function is not None:
@@ -529,7 +530,8 @@ class FunctionProblem:
         """Evaluate available scalar and residual quantities at ``x``."""
         xh = self._x(x).copy()
         value = gradient = residual = jacobian = None
-        if self._fun is not None or self._value_and_grad is not None:
+        rows_only = not self.reuse_pairs and (self._residual is not None or self._residual_and_jac is not None)
+        if not rows_only and (self._fun is not None or self._value_and_grad is not None):
             if derivatives and (self._value_and_grad is not None or self._grad is not None):
                 value, gradient = self.value_and_grad(xh)
             else:

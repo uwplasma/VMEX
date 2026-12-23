@@ -3232,6 +3232,8 @@ def _least_squares_implicit(
         except Exception as exc:  # zero-crash policy: penalize a failed solve, don't die
             if holder["nres"] is None or out_of_memory(exc):
                 raise
+            if roots_failed() and np.array_equal(x, x0):  # a penalty at the start would pass for a result
+                raise RuntimeError("the host root search failed at the optimizer's starting point") from exc
             del exc
             holder["failed_trials"] += 1
             return np.full((holder["nres"],), 1.0e6)
@@ -3399,11 +3401,12 @@ def _least_squares_implicit(
             holder["last_jac_key"] = x_key
         return jac
 
-    def root_failure_pair(x: np.ndarray) -> tuple[float, np.ndarray]:
-        """The failed-solve pair; at the seed its gradient is zero and would read as converged."""
-        if np.array_equal(x, x0):
-            raise RuntimeError("the host root search failed at the optimizer's starting point")
-        return failure_value_and_gradient(x)
+    def residual_and_jac(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Rows and Jacobian from one root search; a failed search gives neither."""
+        rows = fun(x)
+        if roots_failed():
+            raise RuntimeError("the host root search failed: no residual and Jacobian pair at this point")
+        return rows, jac_fn(x)
 
     def value_and_grad(x: np.ndarray):
         """Host scalar pair used by SciPy and the public problem object.
@@ -3426,7 +3429,7 @@ def _least_squares_implicit(
             residual = fun(xh)
             if certified_trial(xh):
                 if roots_failed():  # ``fun`` returned penalty rows and counted the trial
-                    return root_failure_pair(xh)
+                    return failure_value_and_gradient(xh)
                 value = 0.5 * float(residual @ residual)
                 if jac_solver == "reverse" or (residual_size > 1 and use_reverse()):
                     # The reverse lane needs J^T r, not J: one pullback of r.
@@ -3487,7 +3490,7 @@ def _least_squares_implicit(
             residual = fun(xh)
             if certified_trial(xh):
                 if roots_failed():
-                    return root_failure_pair(xh)[0]
+                    return failure_value_and_gradient(xh)[0]
                 value = 0.5 * float(residual @ residual)
                 if np.isfinite(value):
                     return value
@@ -3718,6 +3721,7 @@ def _least_squares_implicit(
             value_and_grad=value_and_grad,
             residual=residual_fun,
             residual_jac=residual_jac_fun,
+            residual_and_jac=residual_and_jac if has_roots else None,
             jax_fun=(
                 functools.partial(scalar_loss_jit, data=problem_data)
                 if traceable_scalar is not None else residual_scalar_public

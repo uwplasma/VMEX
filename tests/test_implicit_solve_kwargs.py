@@ -115,11 +115,12 @@ class _AxisRoot:
     ambipolar = True
 
     def __init__(self):
-        self.calls, self.fail = 0, False
+        self.calls, self.fail, self.once = 0, False, False
 
     def roots(self, state, runtime):
         self.calls += 1
-        if self.fail:
+        if self.fail or self.once:
+            self.once = False
             raise RuntimeError("root search failed")
         return (np.atleast_1d(np.asarray(state.R_cos[0, 0])),)
 
@@ -197,29 +198,91 @@ def test_no_derivative_while_the_root_search_fails(rows):
     np.testing.assert_allclose(problem.residual_jac(a), J_a, rtol=1.0e-7)
 
 
-@pytest.mark.parametrize("view", [False, True])
-def test_the_value_pair_follows_the_root_search(view):
-    """The same x asked again: failed then recovered, and succeeded then failed, with fun in between."""
+def _evaluation(e, *names):
+    return {name: np.asarray(getattr(e, attr)) for name, attr in names}
+
+
+_VALUE, _GRAD = ("value", "value"), ("grad", "gradient")
+_ROWS, _JAC = ("rows", "residual"), ("jac", "jacobian")
+
+
+def _scalar(value, grad):
+    return {"value": np.asarray(value), "grad": np.asarray(grad)}
+
+
+# entry point: (call, what it gives while the root search fails, what it gives when the search fails only once)
+_ENTRIES = {
+    "fun": (lambda p, x: {"value": p.fun(x)}, "wall", "wall"),
+    "J": (lambda p, x: {"value": p.J(x)}, "wall", "wall"),
+    "grad": (lambda p, x: {"grad": p.grad(x)}, "wall", "wall"),
+    "dJ": (lambda p, x: {"grad": p.dJ(x)}, "wall", "wall"),
+    "value_and_grad": (lambda p, x: _scalar(*p.value_and_grad(x)), "wall", "wall"),
+    "fun_and_grad": (lambda p, x: _scalar(*p.fun_and_grad(x)), "wall", "wall"),
+    "compile_value_and_gradient": (lambda p, x: _evaluation(
+        p.compile_value_and_gradient(x, progress=False), _VALUE, _GRAD), "wall", "wall"),
+    "jax_value_and_grad": (lambda p, x: _scalar(*p.jax_value_and_grad(x)), "wall", "wall"),
+    "grad of jax_fun": (lambda p, x: _scalar(*jax.value_and_grad(p.jax_fun)(jax.numpy.asarray(x))), "wall", "wall"),
+    "residual": (lambda p, x: {"rows": p.residual(x)}, "penalty", "penalty"),
+    "evaluate without derivatives": (lambda p, x: _evaluation(
+        p.evaluate(x, derivatives=False), _VALUE, _ROWS), "penalty", "penalty"),
+    "residual_jac": (lambda p, x: {"jac": p.residual_jac(x)}, "raises", "good"),  # it searches again by itself
+    "residual_and_jac": (lambda p, x: dict(zip(("rows", "jac"), p.residual_and_jac(x))), "raises", "raises"),
+    "compile_residual_and_jacobian": (lambda p, x: _evaluation(
+        p.compile_residual_and_jacobian(x, progress=False), _ROWS, _JAC), "raises", "raises"),
+    "evaluate": (lambda p, x: _evaluation(p.evaluate(x), _VALUE, _GRAD, _ROWS, _JAC), "raises", "raises"),
+}
+
+
+@pytest.fixture(scope="module")
+def root_table():
+    """One stand-in problem and its subproblem view, with what A gives while the search works and while it fails."""
     term, problem = _axis_root_problem(2, target=-1.0)
-    if view:  # a subproblem keeps its own pair
-        problem = problem.subproblem(active=problem.names)
     step = 1.0e-2 * np.eye(problem.x0.size)[0]
     a, b = problem.x0 + step, problem.x0 + 2.0 * step
-    term.fail = True
-    wall = problem.value_and_grad(a)
-    term.fail = False
-    value_a = problem.fun(a)
     value, grad = problem.value_and_grad(a)
-    assert value != wall[0]
-    np.testing.assert_allclose(value, value_a, rtol=1.0e-12)
-
-    problem.residual(b)  # the roots are B's: the next call at A searches again
+    good = {"value": value, "grad": grad, "rows": problem.residual(a), "jac": problem.residual_jac(a)}
+    problem.residual(b)
     term.fail = True
-    assert problem.fun(a) == wall[0]
-    value, again = problem.value_and_grad(a)
-    assert value == wall[0]
-    np.testing.assert_array_equal(again, wall[1])
-    assert not np.allclose(again, grad)
+    wall = _scalar(*problem.value_and_grad(a))
+    term.fail = False
+    assert wall["value"] != value and not np.allclose(wall["grad"], grad)
+    rows = np.full(2, 1.0e6)
+    outcomes = {"good": good, "wall": wall, "penalty": {"rows": rows, "value": 0.5 * rows @ rows}}
+    return term, (problem, problem.subproblem(active=problem.names)), a, b, outcomes
+
+
+@pytest.mark.parametrize("entry", _ENTRIES)
+def test_every_entry_point_follows_the_root_search(root_table, entry):
+    """Success, failure, recovery, one single failure and the starting point, on the problem and on a view."""
+    term, problems, a, b, outcomes = root_table
+    call, failing, single = _ENTRIES[entry]
+
+    def check(problem, x, outcome):
+        if outcome == "raises":
+            with pytest.raises(RuntimeError, match="root search failed"):
+                call(problem, x)
+            return
+        for name, got in call(problem, x).items():
+            np.testing.assert_allclose(got, outcomes[outcome][name], rtol=1.0e-7, atol=1.0e-9, err_msg=name)
+
+    for problem in problems:
+        term.fail = term.once = False
+        check(problem, a, "good")
+        problem.residual(b)  # the roots are B's: the next call at A searches again
+        term.fail = True
+        check(problem, a, failing)
+        term.fail = False
+        check(problem, a, "good")  # nothing held over from the failure
+        problem.residual(b)
+        term.once = True
+        check(problem, a, single)
+        assert not term.once
+        check(problem, a, "good")
+        problem.residual(b)
+        term.fail = True
+        with pytest.raises(RuntimeError, match="starting point"):
+            call(problem, problem.x0)  # every entry point refuses a failed start
+        term.fail = False
 
 
 def test_probe_workers_split_the_jacobian_columns_without_changing_them(monkeypatch):
