@@ -2667,18 +2667,26 @@ def _least_squares_implicit(
     state0 = jax.tree.map(_place, state0_np)
 
     roots_memo: dict[str, Any] = {}
+    has_roots = any(owner is not None for owner in root_owners)
+
+    def roots_failed() -> bool:
+        """Whether the last root search raised: no value or derivative may be built on its rows."""
+        return has_roots and not roots_memo
 
     def with_roots(x, state, data):
-        """``data`` plus the host-found roots of every root-finding term at ``x``."""
-        if not any(owner is not None for owner in root_owners):
+        """``data`` plus the host-found roots of every root-finding term at ``(x, state)``."""
+        if not has_roots:
             return data
-        key = np.asarray(x, dtype=float).tobytes()
+        # The state is part of the key: the seed preflight evaluates x0 on the
+        # unrefined state, every later call on the refined one.
+        leaves = jax.tree.leaves((np.asarray(x, dtype=float), state))
+        key = b"".join(np.asarray(leaf).tobytes() for leaf in leaves)
         if roots_memo.get("key") != key:
+            roots_memo.clear()  # empty from here until the search has succeeded
             rt = imp.runtime_from_params(params_of(_place(x), data), cfg)
-            roots_memo["key"] = key
-            roots_memo["roots"] = tuple(
-                None if owner is None else jax.tree.map(_place, owner.roots(state, rt))
-                for owner in root_owners)
+            roots = tuple(None if owner is None else jax.tree.map(_place, owner.roots(state, rt))
+                          for owner in root_owners)
+            roots_memo.update(key=key, roots=roots)
         return {**data, "roots": roots_memo["roots"]}
 
     def term_blocks(params, state):
@@ -3224,6 +3232,8 @@ def _least_squares_implicit(
         except Exception as exc:  # zero-crash policy: penalize a failed solve, don't die
             if holder["nres"] is None or out_of_memory(exc):
                 raise
+            if roots_failed() and np.array_equal(x, x0):  # a penalty at the start would pass for a result
+                raise RuntimeError("the host root search failed at the optimizer's starting point") from exc
             del exc
             holder["failed_trials"] += 1
             return np.full((holder["nres"],), 1.0e6)
@@ -3334,6 +3344,8 @@ def _least_squares_implicit(
         reverse = use_reverse()
         try:
             if reverse:
+                if has_roots:
+                    with_roots(x, solved_state(), problem_data)  # raises while the root search fails
                 jac = reverse_candidate()
             else:
                 state = solved_state()
@@ -3389,7 +3401,8 @@ def _least_squares_implicit(
             if isinstance(primary_error, AdjointSolveError):
                 raise primary_error
             if (
-                holder.get("last_jac") is not None
+                not roots_failed()
+                and holder.get("last_jac") is not None
                 and holder.get("last_jac_key") == x_key
             ):
                 return holder["last_jac"]
@@ -3400,6 +3413,13 @@ def _least_squares_implicit(
             holder["last_jac"] = jac
             holder["last_jac_key"] = x_key
         return jac
+
+    def residual_and_jac(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Rows and Jacobian from one root search; a failed search gives neither."""
+        rows = fun(x)
+        if roots_failed():
+            raise RuntimeError("the host root search failed: no residual and Jacobian pair at this point")
+        return rows, jac_fn(x)
 
     def value_and_grad(x: np.ndarray):
         """Host scalar pair used by SciPy and the public problem object.
@@ -3421,6 +3441,8 @@ def _least_squares_implicit(
         if traceable_scalar is None:
             residual = fun(xh)
             if certified_trial(xh):
+                if roots_failed():  # ``fun`` returned penalty rows and counted the trial
+                    return failure_value_and_gradient(xh)
                 value = 0.5 * float(residual @ residual)
                 if jac_solver == "reverse" or (residual_size > 1 and use_reverse()):
                     # The reverse lane needs J^T r, not J: one pullback of r.
@@ -3480,6 +3502,8 @@ def _least_squares_implicit(
         if traceable_scalar is None:
             residual = fun(xh)
             if certified_trial(xh):
+                if roots_failed():
+                    return failure_value_and_gradient(xh)[0]
                 value = 0.5 * float(residual @ residual)
                 if np.isfinite(value):
                     return value
@@ -3710,6 +3734,7 @@ def _least_squares_implicit(
             value_and_grad=value_and_grad,
             residual=residual_fun,
             residual_jac=residual_jac_fun,
+            residual_and_jac=residual_and_jac if has_roots else None,
             jax_fun=(
                 functools.partial(scalar_loss_jit, data=problem_data)
                 if traceable_scalar is not None else residual_scalar_public
@@ -3725,6 +3750,7 @@ def _least_squares_implicit(
             bounds=problem_bounds,
             scales=scales,
             evaluation_progress=evaluation_progress,
+            reuse_pairs=not has_roots,
             input_from_x=input_from_x,
             x_from_input=x_from_input,
             equilibrium_from_x=equilibrium_from_x,
