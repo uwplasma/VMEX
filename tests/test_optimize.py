@@ -1492,9 +1492,11 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
 
     monkeypatch.setattr(opt.jax, "device_get", fail_block_once)
     problem._rj_cache = None
+    failed_before = problem.metadata["holder"]["failed_trials"]
     problem.metadata["holder"]["last_jac_key"] = None  # or the held derivative is reused
     np.testing.assert_allclose(problem.residual_jac(problem.x0), weighted_jac)
     assert problem.metadata["holder"]["derivative_fallbacks"] == fallback_after_policy + 1
+    assert failed_once["done"] and problem.metadata["holder"]["failed_trials"] == failed_before
     monkeypatch.setattr(opt.jax, "device_get", real_device_get)
 
     holder, attempts = problem.metadata["holder"], []
@@ -1570,7 +1572,7 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
 
     monkeypatch.setattr(opt.jax, "device_get", reject_residual)
     assert np.all(problem.residual(problem.x0) == 1.0e6)
-    assert problem.metadata["holder"]["failed_trials"] >= failed_before + 1
+    assert problem.metadata["holder"]["failed_trials"] == failed_before + 1
     monkeypatch.setattr(opt.jax, "device_get", real_device_get)
 
     evaluation = problem.evaluate(problem.x0)
