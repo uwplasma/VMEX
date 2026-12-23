@@ -225,7 +225,7 @@ _ENTRIES = {
     "residual": (lambda p, x: {"rows": p.residual(x)}, "penalty", "penalty"),
     "evaluate without derivatives": (lambda p, x: _evaluation(
         p.evaluate(x, derivatives=False), _VALUE, _ROWS), "penalty", "penalty"),
-    "residual_jac": (lambda p, x: {"jac": p.residual_jac(x)}, "raises", "good"),  # it searches again by itself
+    "residual_jac": (lambda p, x: {"jac": p.residual_jac(x)}, "raises", "raises"),
     "residual_and_jac": (lambda p, x: dict(zip(("rows", "jac"), p.residual_and_jac(x))), "raises", "raises"),
     "compile_residual_and_jacobian": (lambda p, x: _evaluation(
         p.compile_residual_and_jacobian(x, progress=False), _ROWS, _JAC), "raises", "raises"),
@@ -300,6 +300,15 @@ def test_every_entry_point_follows_the_rows(root_table, entry):
 
     for problem in problems:
         term.fail = term.once = False
+        check(problem, a, "good")
+        # The same x with nothing evaluated in between: the earlier success is not trusted.
+        # Host roots found at this x and state are reused, so there no search runs that could fail.
+        reused = message == "root search failed"
+        calls = term.calls if reused else None
+        term.fail = True
+        check(problem, a, "good" if reused else failing)
+        assert not reused or term.calls == calls
+        term.fail = False
         check(problem, a, "good")
         problem.residual(b)  # roots and rows are B's: the next call at A computes its own
         term.fail = True

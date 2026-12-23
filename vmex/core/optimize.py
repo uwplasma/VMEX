@@ -3270,9 +3270,9 @@ def _least_squares_implicit(
         holder["nres"] = residual.size
         return residual
 
-    def jac_fn(x: np.ndarray) -> np.ndarray:
+    def jac_fn(x: np.ndarray, *, rows_computed: bool = False) -> np.ndarray:
         with imp._timed(cfg, "jacobian"):
-            return jacobian_host(x)
+            return jacobian_host(x, rows_computed)
 
     def use_reverse():
         if reverse_only:
@@ -3286,33 +3286,21 @@ def _least_squares_implicit(
             return True
         return jac_solver == "reverse" or (jac_solver == "auto" and holder["nres"] == 1)
 
-    def jacobian_host(x: np.ndarray) -> np.ndarray:
-        # A direct residual_jac(x) call need not be preceded by residual(x).
-        # Establish the point's status through the exception-free host solve
-        # unless the exact-key solve memo already proves it usable.
+    def jacobian_host(x: np.ndarray, rows_computed: bool) -> np.ndarray:
         x = np.asarray(x, dtype=float)
         x_key = FunctionProblem._key(x)
         params_np = jax.tree.map(
             lambda a: np.asarray(a, dtype=np.float64),
             params_of(_place(x), problem_data))
-        hit = imp._LAST_SOLVE.get(cfg)
-        if (
-            hit is None
-            or hit[0] != imp._params_key(params_np)
-            or imp._LAST_STATUS_ERROR.get(cfg) is not None
-        ):
-            # A cached converged point can be revisited after a different trial
-            # failed. Refresh the host solve in that rare case so the old
-            # error cannot turn this point's exact Jacobian into a penalty row.
+        # Rows are shared only inside one evaluation: a term can fail at a point
+        # where it succeeded before. The solve and the host roots at this x are
+        # reused, and the refreshed status is the one certified below.
+        if not rows_computed:
             fun(x)
         if not certified_trial(x):
             holder["lin"] = None
             return failure_jacobian(x)
-        # A certified equilibrium is not enough: the rows at x must have been
-        # computed too. If they failed, or were never asked, compute them now.
-        rows_key, rows_error = holder.get("rows", (None, None))
-        if rows_key != x_key or rows_error is not None:
-            fun(x)
+        # A certified equilibrium is not enough: the rows must have been computed.
         if holder["rows"][1] is not None:
             holder["lin"] = None
             raise holder["rows"][1]
@@ -3420,7 +3408,7 @@ def _least_squares_implicit(
         rows = fun(x)
         if holder["rows"][1] is not None:
             raise holder["rows"][1]
-        return rows, jac_fn(x)
+        return rows, jac_fn(x, rows_computed=True)
 
     def refuse_failed_start(x: np.ndarray) -> None:
         if np.array_equal(x, x0):
@@ -3462,7 +3450,7 @@ def _least_squares_implicit(
                         holder["lin"] = None
                         holder["scalar_certified"] = True
                         return value, gradient
-                gradient = jac_fn(xh).T @ residual
+                gradient = jac_fn(xh, rows_computed=True).T @ residual
                 if (
                     holder.get("last_jac_key") == FunctionProblem._key(xh)
                     and np.isfinite(value)
