@@ -1018,3 +1018,27 @@ def test_status_branch_is_python_when_concrete_and_cond_when_traced(monkeypatch)
         (params, None, None, jnp.int32(2), jnp.asarray(1e-11)),
         (jnp.ones(2), None, None, None))
     np.testing.assert_array_equal(np.asarray(gradient["rbc"]), np.zeros(3))
+
+
+@pytest.mark.parametrize("reuse", [True, False])
+def test_residual_pair_precedence_with_standalone_callables(reuse):
+    calls = []
+
+    def pair(x):
+        calls.append("pair")
+        return x, np.eye(x.size)
+
+    def rows(x):
+        calls.append("rows")
+        return x
+
+    def jac(x):
+        calls.append("jac")
+        return np.eye(x.size)
+
+    options = {} if reuse else {"reuse_pairs": False}
+    problem = FunctionProblem([2.0], residual=rows, residual_jac=jac,
+                              residual_and_jac=pair, **options)
+    np.testing.assert_array_equal(problem.residual(problem.x0), [2.0])
+    np.testing.assert_array_equal(problem.residual_jac(problem.x0), [[1.0]])
+    assert calls == (["pair"] if reuse else ["rows", "jac"])

@@ -298,6 +298,13 @@ class FunctionProblem:
         spends minutes; the combined and scalar lanes are unaffected.
     report_interval:
         Seconds between heartbeat lines.  Must be positive.
+    reuse_pairs:
+        Keep the last :meth:`value_and_grad` and :meth:`residual_and_jac`
+        pairs for a repeated ``x``.  False disables both caches and makes
+        :meth:`residual` and :meth:`residual_jac` prefer their standalone
+        callables when supplied.  With residuals, :meth:`evaluate` then
+        derives the value and gradient from the rows.  VMEX uses False for
+        host root searches that can fail or recover at the same point.
     """
 
     def __init__(
@@ -320,6 +327,7 @@ class FunctionProblem:
         metadata: Mapping[str, Any] | None = None,
         evaluation_progress: bool = False,
         report_interval: float = 10.0,
+        reuse_pairs: bool = True,
     ) -> None:
         self.x0 = np.asarray(x0, dtype=float).copy()
         self.names = tuple(names or (f"x[{i}]" for i in range(self.x0.size)))
@@ -337,6 +345,9 @@ class FunctionProblem:
         # long, so a slow linear solve is distinguishable from a hang.
         self.evaluation_progress = bool(evaluation_progress)
         self.report_interval = float(report_interval)
+        # False when a pair at one x can change between calls (a host root
+        # search that fails or recovers): the last pair is then not replayed.
+        self.reuse_pairs = bool(reuse_pairs)
 
         self._fun = fun
         self._grad = grad
@@ -403,7 +414,7 @@ class FunctionProblem:
             else:
                 raise AttributeError("this problem does not provide a scalar gradient")
             pair = float(np.asarray(value)), np.asarray(gradient, dtype=float).reshape(self.x0.shape)
-            self._vg_cache = key, pair
+            self._vg_cache = (key, pair) if self.reuse_pairs else None
             return pair[0], pair[1].copy()
 
     # SciPy commonly calls this form ``fun_and_grad``; JAX uses
@@ -444,7 +455,7 @@ class FunctionProblem:
                     "residual Jacobian must have shape "
                     f"({pair[0].size}, {self.x0.size}), got {pair[1].shape}"
                 )
-            self._rj_cache = key, pair
+            self._rj_cache = (key, pair) if self.reuse_pairs else None
             return pair[0].copy(), pair[1].copy()
 
     def _timed(self, action: str, function: Callable[[], Any]) -> Any:
@@ -458,7 +469,7 @@ class FunctionProblem:
 
     def residual(self, x: Array) -> np.ndarray:
         """Return the residual vector."""
-        if self._residual_and_jac is not None:
+        if self._residual_and_jac is not None and (self.reuse_pairs or self._residual is None):
             return self.residual_and_jac(x)[0]
         function = self._residual
         if function is not None:
@@ -469,7 +480,7 @@ class FunctionProblem:
 
     def residual_jac(self, x: Array) -> np.ndarray:
         """Return the residual Jacobian."""
-        if self._residual_and_jac is not None:
+        if self._residual_and_jac is not None and (self.reuse_pairs or self._residual_jac is None):
             return self.residual_and_jac(x)[1]
         function = self._residual_jac
         if function is not None:
@@ -521,7 +532,8 @@ class FunctionProblem:
         """Evaluate available scalar and residual quantities at ``x``."""
         xh = self._x(x).copy()
         value = gradient = residual = jacobian = None
-        if self._fun is not None or self._value_and_grad is not None:
+        rows_only = not self.reuse_pairs and (self._residual is not None or self._residual_and_jac is not None)
+        if not rows_only and (self._fun is not None or self._value_and_grad is not None):
             if derivatives and (self._value_and_grad is not None or self._grad is not None):
                 value, gradient = self.value_and_grad(xh)
             else:
@@ -763,6 +775,7 @@ class FunctionProblem:
             metadata=self.metadata,
             evaluation_progress=self.evaluation_progress,
             report_interval=self.report_interval,
+            reuse_pairs=self.reuse_pairs,
         )
 
     def compile_value_and_gradient(
