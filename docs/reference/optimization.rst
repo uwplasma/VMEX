@@ -42,11 +42,19 @@ profiles, and transforms (it is not elapsed run time). Use
 :meth:`~vmex.core.problem.FunctionProblem.from_functions` when the user already
 has decision-vector-level functions and derivatives.
 
-For implicit problems with a host root search, VMEX reuses roots only
-when both the decision vector and the equilibrium state match. A failed
-search at the starting point raises an error. At other points,
-``residual`` can return penalty rows, but ``residual_and_jac`` raises if
-the search fails. A later call at the same point can try again.
+In implicit problems built from objective terms, a row that raises or is
+not finite fails the whole residual. ``residual`` then returns penalty rows, the
+scalar functions return the failed-solve penalty, and no derivative of the
+rows is returned: ``residual_jac`` and ``residual_and_jac`` raise. A failure
+on the first evaluation, or a scalar call that fails at the starting point,
+raises instead, as does ``residual`` there when a host root search fails.
+A later call at the same point can try again: a separate ``residual_jac``
+computes the rows again before it differentiates them. Without host roots, a
+derivative already computed at the same point is then reused, unless the rows
+have failed there since. For terms with a host root search, VMEX reuses roots
+only when both the decision vector and the equilibrium state match, so
+``roots()`` must raise when a search fails: what it returns is used again. A
+root that is not finite counts as failed and is not stored.
 
 These problems use ``FunctionProblem(reuse_pairs=False)``. This disables
 both one-entry caches and gives standalone residual and Jacobian

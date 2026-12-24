@@ -115,14 +115,14 @@ class _AxisRoot:
     ambipolar = True
 
     def __init__(self):
-        self.calls, self.fail, self.once = 0, False, False
+        self.calls, self.fail, self.once, self.nan = 0, False, False, False
 
     def roots(self, state, runtime):
         self.calls += 1
         if self.fail or self.once:
             self.once = False
             raise RuntimeError("root search failed")
-        return (np.atleast_1d(np.asarray(state.R_cos[0, 0])),)
+        return (np.atleast_1d(np.asarray(state.R_cos[0, 0])) * (np.nan if self.nan else 1.0),)
 
     def residuals_state(self, state, runtime, roots=None):
         return state.R_cos[0, 0] - (0.0 if roots is None else roots[0][0])
@@ -163,6 +163,55 @@ def test_failed_root_search_leaves_no_roots_behind():
     assert term.calls > calls
     term.fail = False
     np.testing.assert_allclose(problem.residual(x)[0], 0.0, atol=1.0e-12)
+
+
+def test_a_failed_derivative_returns_no_jacobian_of_other_roots(monkeypatch):
+    """A, B, back to A where the search lands on another root: the failure is raised, then recovery."""
+
+    class Scaled(_AxisRoot):
+        factor = 1.0
+
+        def roots(self, state, runtime):
+            return (np.array([self.factor]),)
+
+        def residuals_state(self, state, runtime, roots=None):
+            return state.R_cos[0, 0] * (1.0 if roots is None else roots[0][0])
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("derivative failed")
+
+    deck, term = _axis_root_problem()[1], Scaled()
+    problem = opt.VmecProblem.from_tuples(
+        deck.input_from_x(deck.x0), [(term.residuals_state, 0.0, 1.0), (opt.aspect_ratio, 0.0, 1.0)],
+        max_mode=1, device="cpu")
+    step = 1.0e-2 * np.eye(problem.x0.size)[0]
+    a, b = problem.x0 + step, problem.x0 + 2.0 * step
+    rows, jac = problem.residual_and_jac(a)
+    problem.residual(b)
+    term.factor = 2.0
+    with monkeypatch.context() as patch:
+        patch.setattr(opt, "_select_host_jacobian", broken)
+        with pytest.raises(RuntimeError, match="derivative failed"):
+            problem.residual_and_jac(a)
+    again, doubled = problem.residual_and_jac(a)
+    np.testing.assert_allclose(again[0], 2.0 * rows[0], rtol=1.0e-8)
+    np.testing.assert_allclose(doubled[0], 2.0 * jac[0], rtol=1.0e-6, atol=1.0e-10)
+
+
+def test_a_root_that_is_not_finite_is_a_failed_search():
+    """It is not stored: the next call at the same point searches again."""
+    term, problem = _axis_root_problem(2, target=-1.0)
+    x = problem.x0 + 1.0e-2 * np.eye(problem.x0.size)[0]
+    term.nan = True
+    assert np.all(problem.residual(x) >= 1.0e6)
+    with pytest.raises(Exception, match="not finite"):
+        problem.residual_jac(x)
+    with pytest.raises(RuntimeError, match="starting point"):
+        problem.residual(problem.x0)
+    term.nan = False
+    calls = term.calls
+    np.testing.assert_allclose(problem.residual(x)[0], 1.0, atol=1.0e-12)
+    assert term.calls == calls + 1
 
 
 @pytest.mark.parametrize("rows", [1, 2])  # one row takes the reverse adjoint, two the forward columns
@@ -225,7 +274,7 @@ _ENTRIES = {
     "residual": (lambda p, x: {"rows": p.residual(x)}, "penalty", "penalty"),
     "evaluate without derivatives": (lambda p, x: _evaluation(
         p.evaluate(x, derivatives=False), _VALUE, _ROWS), "penalty", "penalty"),
-    "residual_jac": (lambda p, x: {"jac": p.residual_jac(x)}, "raises", "good"),  # it searches again by itself
+    "residual_jac": (lambda p, x: {"jac": p.residual_jac(x)}, "raises", "raises"),
     "residual_and_jac": (lambda p, x: dict(zip(("rows", "jac"), p.residual_and_jac(x))), "raises", "raises"),
     "compile_residual_and_jacobian": (lambda p, x: _evaluation(
         p.compile_residual_and_jacobian(x, progress=False), _ROWS, _JAC), "raises", "raises"),
@@ -233,10 +282,43 @@ _ENTRIES = {
 }
 
 
-@pytest.fixture(scope="module")
-def root_table():
-    """One stand-in problem and its subproblem view, with what A gives while the search works and while it fails."""
+class _Flaky:
+    """Row = magnetic axis radius through a host callback that raises or returns NaN while ``fail`` or ``once``."""
+
+    fail = once = False
+
+    def __init__(self, mode):
+        self.mode = mode
+
+    def residuals_state(self, state, runtime):
+        def host(value):
+            bad, self.once = self.fail or self.once, False
+            if bad and self.mode == "raise":
+                raise RuntimeError("term failed")
+            return np.asarray(value) * (np.nan if bad else 1.0)
+
+        @jax.custom_jvp
+        def checked(value):
+            return jax.pure_callback(host, jax.ShapeDtypeStruct(value.shape, value.dtype), value,
+                                     vmap_method="sequential")
+
+        @checked.defjvp
+        def tangent(primals, tangents):
+            return checked(primals[0]), tangents[0]
+
+        return checked(state.R_cos[0, 0])
+
+
+@pytest.fixture(scope="module", params=["roots", "raise", "nan"])
+def root_table(request):
+    """One problem and its subproblem view, with what A gives while the rows are computed and while they fail."""
     term, problem = _axis_root_problem(2, target=-1.0)
+    if request.param != "roots":
+        term = _Flaky(request.param)
+        problem = opt.VmecProblem.from_tuples(
+            problem.input_from_x(problem.x0), [(term.residuals_state, 0.0, 1.0), (opt.aspect_ratio, 0.0, 1.0)],
+            max_mode=1, device="cpu")
+    message = {"roots": "root search failed", "raise": "term failed", "nan": "not finite"}[request.param]
     step = 1.0e-2 * np.eye(problem.x0.size)[0]
     a, b = problem.x0 + step, problem.x0 + 2.0 * step
     value, grad = problem.value_and_grad(a)
@@ -248,18 +330,18 @@ def root_table():
     assert wall["value"] != value and not np.allclose(wall["grad"], grad)
     rows = np.full(2, 1.0e6)
     outcomes = {"good": good, "wall": wall, "penalty": {"rows": rows, "value": 0.5 * rows @ rows}}
-    return term, (problem, problem.subproblem(active=problem.names)), a, b, outcomes
+    return term, (problem, problem.subproblem(active=problem.names)), a, b, outcomes, message
 
 
 @pytest.mark.parametrize("entry", _ENTRIES)
-def test_every_entry_point_follows_the_root_search(root_table, entry):
+def test_every_entry_point_follows_the_rows(root_table, entry):
     """Success, failure, recovery, one single failure and the starting point, on the problem and on a view."""
-    term, problems, a, b, outcomes = root_table
+    term, problems, a, b, outcomes, message = root_table
     call, failing, single = _ENTRIES[entry]
 
     def check(problem, x, outcome):
-        if outcome == "raises":
-            with pytest.raises(RuntimeError, match="root search failed"):
+        if outcome == "raises":  # the term's own error; from a callback it arrives wrapped by jax
+            with pytest.raises(Exception, match=f"starting point|{message}"):
                 call(problem, x)
             return
         for name, got in call(problem, x).items():
@@ -268,7 +350,16 @@ def test_every_entry_point_follows_the_root_search(root_table, entry):
     for problem in problems:
         term.fail = term.once = False
         check(problem, a, "good")
-        problem.residual(b)  # the roots are B's: the next call at A searches again
+        # The same x with nothing evaluated in between: the earlier success is not trusted.
+        # Host roots found at this x and state are reused, so there no search runs that could fail.
+        reused = message == "root search failed"
+        calls = term.calls if reused else None
+        term.fail = True
+        check(problem, a, "good" if reused else failing)
+        assert not reused or term.calls == calls
+        term.fail = False
+        check(problem, a, "good")
+        problem.residual(b)  # roots and rows are B's: the next call at A computes its own
         term.fail = True
         check(problem, a, failing)
         term.fail = False
@@ -280,9 +371,49 @@ def test_every_entry_point_follows_the_root_search(root_table, entry):
         check(problem, a, "good")
         problem.residual(b)
         term.fail = True
-        with pytest.raises(RuntimeError, match="starting point"):
-            call(problem, problem.x0)  # every entry point refuses a failed start
+        # A failed start is refused, except that a term's failed rows are still reported as penalty rows.
+        check(problem, problem.x0, failing if failing == "penalty" and message != "root search failed" else "raises")
         term.fail = False
+
+
+@pytest.mark.parametrize("method", ["auto", "reverse_adjoint"])
+@pytest.mark.parametrize("mode", ["raise", "nan"])
+def test_a_point_is_differentiated_once_until_its_rows_fail(monkeypatch, method, mode):
+    """Without host roots: rows on every call, one derivative per point, computed anew after a failure there."""
+    import vmex.core.optimize as core
+
+    calls, build, record = [], core._problem_jit, core._record_linear_response
+
+    def counted(key, name, make):
+        program = build(key, name, make)
+        return (lambda *a: (calls.append(name), program(*a))[1]) if name == "gradient_reverse" else program
+
+    monkeypatch.setattr(core, "_problem_jit", counted)
+    monkeypatch.setattr(core, "_record_linear_response", lambda *a: (calls.append("columns"), record(*a))[1])
+    deck, term = _axis_root_problem()[1], _Flaky(mode)
+    problem = opt.VmecProblem.from_tuples(
+        deck.input_from_x(deck.x0), [(term.residuals_state, 0.0, 1.0), (opt.aspect_ratio, 0.0, 1.0)],
+        max_mode=1, device="cpu", implicit_jacobian_method=method)
+    x = problem.x0 + 1.0e-2 * np.eye(problem.x0.size)[0]
+
+    value, grad = problem.value_and_grad(x)
+    np.testing.assert_array_equal(problem.grad(x), grad)
+    assert len(calls) == 1
+    jac = problem.residual_jac(x).copy()
+    mine = problem.residual_jac(x)
+    mine[:] = 0.0  # a caller's in-place scaling must not reach the next call
+    np.testing.assert_array_equal(problem.residual_and_jac(x)[1], jac)
+    assert len(calls) == 1
+
+    term.fail = True
+    wall = problem.value_and_grad(x)
+    np.testing.assert_array_equal(problem.grad(x), wall[1])
+    assert wall[0] != value
+    term.fail = False
+    np.testing.assert_allclose(problem.value_and_grad(x)[1], grad, rtol=1.0e-7)
+    problem.grad(x)
+    assert len(calls) == 2  # the earlier derivative was dropped with the failure
+    np.testing.assert_allclose(problem.residual_jac(x), jac, rtol=1.0e-7)
 
 
 def test_probe_workers_split_the_jacobian_columns_without_changing_them(monkeypatch):
