@@ -120,6 +120,7 @@ UNTESTED_EXAMPLES = {
 #: their symmetric namesakes: none of them had ever run, and
 #: ``QH_optimization.py`` exited non-zero when it finally did.
 EXECUTED_EXAMPLES = {
+    "examples/bootstrap_kinetic_fixed_boundary.py",
     "examples/machine_learning/database_optimization.py",
     "examples/machine_learning/differentiable_optimization.py",
     "examples/epsilon_effective.py",
@@ -1375,6 +1376,20 @@ def test_low_bootstrap_optimization_examples(script_name, output, dependency, tm
     if script_name == "QI_optimization_bootstrap_er.py":
         # the example asserts its own consistency limit; the report line is the evidence
         assert re.search(r"<j\.B> inconsistency \(rms, VMEX vs DKX\): [0-9.]+", out)
+
+
+@pytest.mark.full  # nightly: two current updates and one grid refinement on a coarse DKX grid
+def test_bootstrap_kinetic_fixed_boundary(tmp_path):
+    pytest.importorskip("booz_xform_jax")
+    pytest.importorskip("dkx")
+    _run_example(EXAMPLES / "bootstrap_kinetic_fixed_boundary.py", tmp_path, timeout=1800)
+    record = json.loads((tmp_path / "QI_bootstrap_kinetic.json").read_text())
+    assert list(record["mismatch"]) == ["base", "Nx 5 to 6"]
+    # the refined entry follows from the base and the recorded relative change
+    refined = record["dkx"][0] * (1 + record["change"][0])
+    assert record["mismatch"]["Nx 5 to 6"] == pytest.approx(abs(record["vmex"][0] / refined - 1))
+    assert (tmp_path / "input.QI_bootstrap_kinetic").exists()
+    assert (tmp_path / "QI_bootstrap_kinetic.png").exists()
 
 
 @pytest.mark.full  # nightly: optional optimizer interoperability, cold JAX compilation
