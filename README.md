@@ -215,6 +215,8 @@ Every figure below has a generator beside it, using repository decks or retained
 
 Boundary optimization for quasi-axisymmetry, quasi-helical symmetry and quasi-poloidal symmetry, each at its own
 field-period count, from `examples/optimization/QA_optimization.py` and its QH and QP siblings.
+Each panel is one solve of the optimized input. QS is summed over the same eight surfaces in every panel, so the
+numbers differ from the totals the examples print.
 `python examples/plot_optimized_families.py` draws the panel.
 
 ![QI at nfp 1, 2, 3 and 4](docs/_static/figures/readme_qi.webp)

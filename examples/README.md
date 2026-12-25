@@ -114,7 +114,7 @@ the default.
 - `optimization/`: compact QA/QH/QP/QI scripts using `(function, target,
   weight)` terms with SciPy least-squares, BFGS, or L-BFGS-B. The canonical
   `QA_optimization.py` keeps the explicit residual/Jacobian workflow. Its
-  scalar companion forms the identical `0.5 * r.T @ r` objective before
+  scalar companion forms `0.5 * r.T @ r` from the terms it is given before
   implicit differentiation, so L-BFGS-B needs one equilibrium adjoint per
   gradient rather than the complete residual Jacobian. The same comparison is
   available for all four symmetry objectives:
@@ -155,9 +155,12 @@ the default.
   self-contained: the scalarized loss, the L-BFGS-B call and the monitor wiring
   are in the file beside its physical targets, resolution and save names, so a
   reader never has to open a second file to follow one run.
-  The scalar lane trades objective progress per evaluation (measured: QA
-  final QS 2.7x above least squares with 40 mode-2 iterations; QI on an equal seed, weights and solve count ends 0.7x the least-squares value) for a cheaper cold start and
-  lower peak memory; `QA_optimization.py` is the default.
+  In one QA comparison using the scalar example's terms and stages 1 and 2,
+  the scalar run (10 + 40 iteration limits) ended with about 10 times the QS sum
+  of a matched least-squares run (10 + 15 evaluation limits). A separate VMEX 0.7.0
+  [benchmark](../docs/reference/optimization.rst) recorded a shorter cold startup
+  and lower peak RSS for the scalar method. A whole run can take more time and
+  memory. `QA_optimization.py` is the default.
   `QA_optimization.py`, `QH_optimization.py` and `QP_optimization.py` share one
   ladder (`MAX_MODES = [1, 2, 3]`) and one-sided `opt.at_least` rows for the
   rotational-transform floor and, in QA and QH, the magnetic well, so a row

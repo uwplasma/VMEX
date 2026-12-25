@@ -8,8 +8,8 @@ transform and the magnetic well, and VMEX supplies its exact Jacobian.
 
 This is the canonical boundary optimization and keeps the explicit residual
 and Jacobian, so individual residual rows can be inspected and SciPy's
-trust-region model applies. ``QA_optimization_scalar.py`` minimizes the
-identical aggregate cost with one reverse equilibrium adjoint per gradient.
+trust-region model applies. ``QA_optimization_scalar.py`` sums its rows into
+one cost and needs one reverse equilibrium adjoint per gradient.
 """
 
 import os
@@ -64,7 +64,9 @@ VARY_MAJOR_RADIUS = False         # True optimizes RBC(0,0) instead of fixing it
 # but never below MINIMUM_MPOL:
 MINIMUM_MPOL = 5
 
-# Verification solve of the optimized boundary:
+# Verification solve of the optimized boundary, with FINAL_MPOL poloidal and
+# toroidal mode numbers (never fewer than the optimizer used):
+FINAL_MPOL = 10
 FINAL_NS = 71
 FINAL_FTOL = 1.0e-14
 FINAL_NITER = 8000
@@ -76,7 +78,7 @@ OUTPUT_NAME = "QA_optimized"
 ci_smoke = os.environ.get("VMEX_EXAMPLES_CI") == "1"
 if ci_smoke:
     MAX_MODES, MAX_NFEV = [1], [4]
-    FINAL_NS, FINAL_FTOL = 31, 1.0e-10
+    FINAL_MPOL, FINAL_NS, FINAL_FTOL = 5, 31, 1.0e-10
 
 ###############################################################################
 # End of input parameters.
@@ -162,14 +164,16 @@ for max_mode, max_nfev in zip(MAX_MODES, MAX_NFEV):
 ### Check the result ##########################################################
 
 # The optimizer's grid is not the certificate: re-solve the optimized boundary
-# on a finer radial grid to a tighter tolerance and quote that.
+# on finer radial and angular grids to a tighter tolerance and quote that.
+final_mpol = max(FINAL_MPOL, inp.mpol)
 final_input = replace(
-    inp, ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
+    inp.change_resolution(mpol=final_mpol, ntor=final_mpol,
+                          ntheta=2 * final_mpol + 6, nzeta=2 * final_mpol + 4),
+    ns_array=np.array([FINAL_NS]), ftol_array=np.array([FINAL_FTOL]),
     niter_array=np.array([FINAL_NITER]))
 print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
-    final_input, initial_state=equilibrium.solution,
-    verbose=not ci_smoke, raise_on_max_iterations=True)
+    final_input, verbose=not ci_smoke, raise_on_max_iterations=True)
 
 ### Print, plot and save ######################################################
 
