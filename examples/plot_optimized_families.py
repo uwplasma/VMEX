@@ -208,7 +208,8 @@ def _draw(cases, output, *, qi=False):
     for column, case in enumerate(cases):
         path, title = case[:2]
         inp = vj.VmecInput.from_file(path)
-        equilibrium = opt.solve_equilibrium(inp)
+        # QS panels: one cold solve with the m = 1 constraint held, scored on the same surfaces.
+        equilibrium = opt.solve_equilibrium(inp, hold_m1=not qi, raise_on_max_iterations=not qi)
         if qi:
             score = float(opt.quasi_isodynamic_residual_from_wout(
                 equilibrium.wout, surfaces=SURFACES)["total"])
@@ -219,7 +220,8 @@ def _draw(cases, output, *, qi=False):
         cross = figure.add_subplot(grid[0, column]); _cross_sections(cross, inp)
         cross.set_title(f"{title}\n{label}", loc="left", fontsize=10)
         if column == 0:
-            cross.set_ylabel("Z [m]", fontsize=8); cross.legend(fontsize=6.5, frameon=False)
+            cross.set_ylabel("Z [m]", fontsize=8)
+            cross.legend(fontsize=6.5, frameon=False, ncol=2, loc="upper center", bbox_to_anchor=(0.5, -0.12))
         boundary = figure.add_subplot(grid[1, column], projection="3d"); _boundary_3d(figure, boundary, equilibrium.wout)
         boozer = figure.add_subplot(grid[2, column]); _boozer(figure, boozer, equilibrium.wout, title.replace(" ", "_"))
         if column == 0:
