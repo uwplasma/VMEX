@@ -1,17 +1,20 @@
 #!/usr/bin/env python
 """Optimize a boundary for quasi-axisymmetry with one adjoint per gradient.
 
-This minimizes the same weighted sum of squared residuals as
-``QA_optimization.py``. The difference is algorithmic: the residual rows are
-summed into one scalar before implicit differentiation, so SciPy L-BFGS-B
-receives a value and a gradient from one reverse equilibrium adjoint instead of
-a residual vector and its full Jacobian.
+This minimizes a weighted sum of squared residuals like
+``QA_optimization.py``, which adds a mode-3 stage and treats the magnetic well
+as a floor. The main difference is algorithmic: the residual rows are summed
+into one scalar before implicit differentiation, so SciPy L-BFGS-B receives a
+value and a gradient from one reverse equilibrium adjoint instead of a residual
+vector and its full Jacobian.
 
 L-BFGS-B builds its curvature model from gradients alone, so it needs more
-iterations than Gauss-Newton per stage: the mode-2 stage gets 40. Measured on
-the QA problem, the final QS total is 3.7e-3 against 1.35e-3 for
-QA_optimization.py, a 2.7x gap, at the same aspect ratio (6.001 vs 6.001);
-with 15 mode-2 iterations it was 1.25e-2, a 9x gap.
+iterations than Gauss-Newton per stage: the mode-2 stage gets 40. With these
+terms and mode stages, in one run each, this script (10 + 40 iterations) ends
+at a QS total of 3.8e-3 and least squares (10 + 15 evaluations) at 3.6e-4. The
+shapes differ in more than QS: the magnetic well is -0.0109 here and +0.0023
+there (target 0.01). Both have aspect ratio 6.00 and were scored in one solve
+with mpol = ntor = 10, ns = 71 and hold_m1=True.
 """
 
 import os

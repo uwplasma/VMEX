@@ -8,8 +8,8 @@ transform and the magnetic well, and VMEX supplies its exact Jacobian.
 
 This is the canonical boundary optimization and keeps the explicit residual
 and Jacobian, so individual residual rows can be inspected and SciPy's
-trust-region model applies. ``QA_optimization_scalar.py`` minimizes the
-identical aggregate cost with one reverse equilibrium adjoint per gradient.
+trust-region model applies. ``QA_optimization_scalar.py`` sums its rows into
+one cost and needs one reverse equilibrium adjoint per gradient.
 """
 
 import os
