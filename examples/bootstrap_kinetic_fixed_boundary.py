@@ -10,11 +10,10 @@ can decide its sign. The result is therefore checked on a finer equilibrium, and
 each DKX setting is refined by itself at the same E_r. The relative changes are added
 up: an estimate of the grid error, not a bound.
 
-DKX runs one surface at a time to limit the memory. The default settings need DKX 3.0.3
-or newer and a machine with 32 GB of memory.
+DKX runs one surface at a time to limit the memory. Use a DKX newer than 3.0.3: older
+versions compile again for every surface and keep each one in memory.
 """
 
-import gc
 import json
 import os
 from dataclasses import replace
@@ -132,8 +131,6 @@ def dkx_current(equilibrium, grid, prescribed=None):
         print(f"  s = {s:.3f}: E_r {fields[-1]:+.3f} kV/m, DKX <j.B> {currents[-1] / 1e3:+.3f} kA T/m^2", flush=True)
         if not np.isfinite([currents[-1], fields[-1]]).all() or currents[-1] == 0:
             raise RuntimeError(f"the DKX solve failed at s = {s}")
-        del kinetic
-        gc.collect()  # the operator is held in reference cycles
     return np.array(currents), np.array(fields)
 
 
