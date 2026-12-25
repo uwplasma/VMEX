@@ -11,10 +11,10 @@ vector and its full Jacobian.
 L-BFGS-B builds its curvature model from gradients alone, so it needs more
 iterations than Gauss-Newton per stage: the mode-2 stage gets 40. With these
 terms and mode stages, in one run each, this script (10 + 40 iterations) ends
-at a QS total of 3.8e-3 and least squares (10 + 15 evaluations) at 3.6e-4. The
+at a QS total of 3.8e-3 and least squares (10 + 15 evaluations) at 3.9e-4. The
 shapes differ in more than QS: the magnetic well is -0.0109 here and +0.0023
 there (target 0.01). Both have aspect ratio 6.00 and were scored in one solve
-with mpol = ntor = 10, ns = 71 and hold_m1=True.
+with mpol = ntor = 10 and ns = 71.
 """
 
 import os

@@ -208,8 +208,7 @@ def _draw(cases, output, *, qi=False):
     for column, case in enumerate(cases):
         path, title = case[:2]
         inp = vj.VmecInput.from_file(path)
-        # QS panels: one cold solve with the m = 1 constraint held, scored on the same surfaces.
-        equilibrium = opt.solve_equilibrium(inp, hold_m1=not qi, raise_on_max_iterations=not qi)
+        equilibrium = opt.solve_equilibrium(inp, raise_on_max_iterations=not qi)
         if qi:
             score = float(opt.quasi_isodynamic_residual_from_wout(
                 equilibrium.wout, surfaces=SURFACES)["total"])

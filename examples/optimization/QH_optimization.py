@@ -194,8 +194,6 @@ for stage, (max_mode, max_nfev) in enumerate(zip(MAX_MODES, MAX_NFEV)):
 
 # The optimizer's grid is not the certificate: re-solve the optimized boundary
 # on finer radial and angular grids to a tighter tolerance and quote that.
-# hold_m1=True keeps the m = 1 constraint the optimizer used; the vmex command
-# releases it, so re-solving the written input there gives a different QS total.
 final_mpol = max(FINAL_MPOL, inp.mpol)
 final_input = replace(
     inp.change_resolution(mpol=final_mpol, ntor=final_mpol,
@@ -204,8 +202,7 @@ final_input = replace(
     niter_array=np.array([FINAL_NITER]))
 print("Running the equilibrium solve")
 final_equilibrium = opt.solve_equilibrium(
-    final_input, hold_m1=True,
-    verbose=not ci_smoke, raise_on_max_iterations=True)
+    final_input, verbose=not ci_smoke, raise_on_max_iterations=True)
 
 ### Print, plot and save ######################################################
 
