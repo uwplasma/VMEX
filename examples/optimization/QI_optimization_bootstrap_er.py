@@ -21,6 +21,13 @@ DKX is only evaluated forward, a few times per Picard step, so the optimizer's
 program holds no root finder and the ladder costs what a Redl-only QI
 optimization costs. The final equilibrium is judged by the rms difference
 between its own <j.B> and the DKX one, quoted at the end.
+
+A small inconsistency does not show that the current is resolved. On one QI
+equilibrium (nfp = 2, beta = 1.5 %, s = 0.18), increasing the Fourier and angular
+resolution while retaining ns = 31 and ftol = 1e-10 gave a sign opposite to VMEX
+and the finer DKX calculation. Refine the equilibrium including radial resolution
+and force tolerance (FINAL_NS, FINAL_FTOL), then check the current against further
+equilibrium and Boozer refinement separately.
 """
 
 import os
