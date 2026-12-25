@@ -202,8 +202,8 @@ is computed: released, once the previous `fsqz` is below 1e-6; held, always. On
 2.2e-6 when held.
 
 For quantities that depend on the magnetic shear (turbulence, ballooning), use
-`ftol = 1e-14` with `hold_m1=True` (a Python keyword; the `vmex` command has
-`--ftol` but no such option). Held, the shear of the two solves differed by up to 2.2 % at
+`ftol = 1e-14` with `hold_m1=True` (`--ftol 1e-14 --hold-m1` on the `vmex`
+command). Held, the shear of the two solves differed by up to 2.2 % at
 `ftol = 1e-12`, 0.45 % at `1e-13` and 0.17 % at `1e-14` (this input and one
 optimized from it, at `s` = 0.3, 0.5 and 0.7). Released, it was 2.3 % at `1e-12`
 and 0.48 % at `1e-14`, so the tighter `ftol` brings most of the gain. This is

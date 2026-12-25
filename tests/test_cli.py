@@ -408,6 +408,28 @@ def test_lforbal_iteration_exhaustion_writes_wout(tmp_path):
     assert bool(wout.lmove_axis) is False
 
 
+def test_hold_m1_flag_keeps_the_constrained_coordinate(tmp_path, monkeypatch, capsys):
+    """Held, ``(Rss - Zcs)/2`` of the wout is the guess, ``sqrt(s)`` times its edge value; released, it is not."""
+    deck = VmecInput.from_file(DATA_DIR / "input.li383_low_res").change_resolution(mpol=4, ntor=2, ntheta=0, nzeta=0)
+    path = dataclasses.replace(deck, ns_array=np.array([13]), ftol_array=np.array([1e-9]),
+                               niter_array=np.array([2000])).to_indata(tmp_path / "input.small")
+    departure = {}
+    for flags in ((), ("--hold-m1",)):
+        outdir = tmp_path / f"run{len(flags)}"
+        assert run_cli([str(path), "--quiet", "--outdir", str(outdir), *flags])[0] == 0
+        w = read_wout(outdir / "wout_small.nc")
+        column = {(int(m), int(n) // int(w.nfp)): k for k, (m, n) in enumerate(zip(w.xm, w.xn))}
+        r, z = np.asarray(w.rmnc), np.asarray(w.zmns)
+        c = np.stack([(r[:, column[1, n]] - r[:, column[1, -n]] - z[:, column[1, -n]] + z[:, column[1, n]]) / 2
+                      for n in (1, 2)])
+        departure[flags] = np.abs(c - np.sqrt(np.linspace(0, 1, int(w.ns))) * c[:, -1:]).max()
+    assert departure["--hold-m1",] < 1e-13 < 1e-6 < departure[()]
+
+    monkeypatch.setattr(cli, "_free_boundary_plan", lambda *a, **k: cli._FreeBoundaryPlan(solver_kwargs={}))
+    rc, text = run_cli([str(path), "--quiet", "--hold-m1"])
+    assert rc != 0 and "--hold-m1 requires a fixed-boundary input" in text + capsys.readouterr().err
+
+
 def test_polish_cli_flags_override_file_directives():
     """--polish/--polish-fail beat !@VMEX directives; untouched fields stay file."""
     from vmex.core.run_options import parse_indata_run_options

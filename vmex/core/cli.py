@@ -432,6 +432,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ftol", type=_positive(float, zero=True), default=None, help="Override the final-stage FTOL_ARRAY tolerance.")
     p.add_argument("--max-iter", type=_positive(int), default=None, help="Override the final-stage NITER_ARRAY iteration cap.")
     p.add_argument(
+        "--hold-m1",
+        action="store_true",
+        help=(
+            "Fixed boundary: keep the m = 1 constrained coordinate on the "
+            "input's initial guess, as Python's hold_m1=True does. Default: "
+            "release it, as VMEC2000 does."
+        ),
+    )
+    p.add_argument(
         "--restart",
         metavar="WOUT",
         type=str,
@@ -981,6 +990,8 @@ def _solve_input_file(args, input_path: Path, outdir: Path | None, *, emit) -> i
                       f"{polish_sources['polish']}; drop it or pass "
                       "--no-polish"),
             )
+        if args.hold_m1:
+            raise VmecInputError("--hold-m1 requires a fixed-boundary input", hint="drop --hold-m1")
         from .multigrid import solve_free_boundary_multigrid
 
         ftol_array, niter_array = _stage_overrides(
@@ -1017,6 +1028,7 @@ def _solve_input_file(args, input_path: Path, outdir: Path | None, *, emit) -> i
             ftol_array=ftol_array,
             niter_array=niter_array,
             restart_from=restart_source,
+            hold_m1=args.hold_m1 or None,
             mode=str(args.mode),
             verbose=verbose,
             emit=emit,

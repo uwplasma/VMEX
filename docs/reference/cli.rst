@@ -223,6 +223,10 @@ Options
      - What a failed polish does: raise (default), return the unpolished
        state with the failure recorded in its polish report, or return it
        with a warning.
+   * - ``--hold-m1``
+     - Fixed boundary only: keep the m = 1 constrained coordinate on the
+       input's initial guess, as ``hold_m1=True`` does in Python. By default
+       it is released, as in VMEC2000 (:doc:`/explanation/adjoint-gradients`).
    * - ``--restart WOUT``
      - Hot-restart from a VMEX- or VMEC2000-written ``wout_*.nc``: coarse
        rungs at or below its resolution are skipped and radial/mode
