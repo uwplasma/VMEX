@@ -55,7 +55,7 @@ dependencies = [
   # Boozer spectra and differentiable geometry, including asymmetric fields.
   "booz_xform_jax>=0.8.1",
   # Checked tridiagonal solves support broadcast bands and preserve pivot diagnostics.
-  "solvax>=0.43.0",
+  "solvax>=0.44.1",
   "essos>=0.25.2",
   "pyevtk>=1.1.0",
   "virtual-casing-jax>=0.0.23",

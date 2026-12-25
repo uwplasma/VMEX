@@ -173,18 +173,23 @@ _programs = {}
 def dkx_rows(equilibrium):
     """(s, VMEX, DKX) <j.B> on the kinetic surfaces in MA T/m^2, and the ambipolar E_r in kV/m.
 
-    The DKX call is jitted once per radial grid with the enclosed current of the
+    Search on the host so we can check convergence before using the currents.
+    Pass those roots into the compiled calculation and report the same fields.
+    The current calculation is jitted once per radial grid with the enclosed current of the
     runtime as its argument. A runtime differs between equilibria of one
     resolution only in that array, so every later call, at any current profile,
     reuses the compiled program instead of recompiling the drift-kinetic solve.
     """
     rt = equilibrium.runtime
+    roots = kinetic.roots(equilibrium.state, rt)
+    if kinetic.unconverged:
+        raise RuntimeError(f"Ambipolar root search failed on {kinetic.unconverged} kinetic surfaces")
     key = int(rt.setup.s_full.size)
     if key not in _programs:
-        _programs[key] = jax.jit(lambda state, icurv: kinetic.current_profiles(
-            state, replace(rt, setup=replace(rt.setup, icurv=icurv))))
-    s, j_vmex, j_dkx = _programs[key](equilibrium.state, rt.setup.icurv)
-    return np.asarray(s), np.asarray(j_vmex) / 1e6, np.asarray(j_dkx) / 1e6, kinetic.electric_field()
+        _programs[key] = jax.jit(lambda state, icurv, roots: kinetic.current_profiles(
+            state, replace(rt, setup=replace(rt.setup, icurv=icurv)), roots=roots))
+    s, j_vmex, j_dkx = _programs[key](equilibrium.state, rt.setup.icurv, roots)
+    return np.asarray(s), np.asarray(j_vmex) / 1e6, np.asarray(j_dkx) / 1e6, np.asarray(roots[0])
 
 
 def kinetic_rows(equilibrium):

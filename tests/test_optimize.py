@@ -1474,6 +1474,7 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(opt, "_select_host_jacobian", select_reverse)
         problem._rj_cache = None
+        problem.metadata["holder"]["last_jac_key"] = None  # or the held derivative is reused
         np.testing.assert_allclose(problem.residual_jac(problem.x0), weighted_jac)
     assert problem.metadata["holder"]["derivative_fallbacks"] == fallback_before + 1
     fallback_after_policy = problem.metadata["holder"]["derivative_fallbacks"]
@@ -1491,13 +1492,33 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
 
     monkeypatch.setattr(opt.jax, "device_get", fail_block_once)
     problem._rj_cache = None
+    failed_before = problem.metadata["holder"]["failed_trials"]
+    problem.metadata["holder"]["last_jac_key"] = None  # or the held derivative is reused
     np.testing.assert_allclose(problem.residual_jac(problem.x0), weighted_jac)
     assert problem.metadata["holder"]["derivative_fallbacks"] == fallback_after_policy + 1
+    assert failed_once["done"] and problem.metadata["holder"]["failed_trials"] == failed_before
     monkeypatch.setattr(opt.jax, "device_get", real_device_get)
-    fallback_after_gmres = problem.metadata["holder"]["derivative_fallbacks"]
+
+    holder, attempts = problem.metadata["holder"], []
+
+    def counts():
+        return holder["failed_trials"], holder["derivative_fallbacks"]
+
+    def reject_both(value):
+        host = real_device_get(value)
+        if np.shape(host) == weighted_jac.shape:
+            attempts.append(1)
+            raise RuntimeError("synthetic derivative failure")
+        return host
+
+    # The derivative held for this point is returned: nothing is differentiated.
+    monkeypatch.setattr(opt.jax, "device_get", reject_both)
+    before = counts()
+    np.testing.assert_allclose(problem.residual_jac(problem.x0), weighted_jac)
+    assert not attempts and counts() == before
 
     # A forced block lane fails closed. Automatic method changes are reserved
-    # for jac_solver="auto"; a derivative from another point is never reused.
+    # for jac_solver="auto", and its own error is raised before any retry.
     poisoned = {"done": False}
 
     def nonfinite_primary(value):
@@ -1508,39 +1529,27 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
         return host
 
     monkeypatch.setattr(opt.jax, "device_get", nonfinite_primary)
-    problem._rj_cache = None
+    holder["last_jac_key"] = None
     with pytest.raises(AdjointSolveError, match="non-finite"):
         problem.residual_jac(problem.x0)
-    assert problem.metadata["holder"]["derivative_fallbacks"] == fallback_after_gmres
+    assert counts() == before
 
-    def reject_both(value):
-        host = real_device_get(value)
-        if np.shape(host) == weighted_jac.shape:
-            raise RuntimeError("synthetic derivative failure")
-        return host
-
+    # With nothing held, a failed derivative raises: here, and at a new point,
+    # whose value is never paired with the Jacobian of another one.
     monkeypatch.setattr(opt.jax, "device_get", reject_both)
-    problem._rj_cache = None
-    np.testing.assert_allclose(problem.residual_jac(problem.x0), weighted_jac)
-    assert problem.metadata["holder"]["failed_trials"] >= 1
-
-    # A converged new point whose derivative machinery fails raises instead
-    # of pairing its value with a stale Jacobian from another point.
+    with pytest.raises(RuntimeError, match="synthetic derivative failure"):
+        problem.residual_jac(problem.x0)
+    assert len(attempts) == 2 and counts() == (before[0] + 1, before[1])
     trial = problem.x0.copy()
     trial[0] += 1.0e-5
     problem._vg_cache = None
     with pytest.raises(RuntimeError, match="synthetic derivative failure"):
         problem.value_and_grad(trial)
-    assert problem.metadata["holder"]["last_jac_key"] != FunctionProblem._key(trial)
-    problem._rj_cache = None
+    assert holder["last_jac_key"] != FunctionProblem._key(trial)
+    assert len(attempts) == 4 and counts() == (before[0] + 2, before[1])
     with pytest.raises(RuntimeError, match="synthetic derivative failure"):
         problem.residual_jac(trial)
-
-    certified = problem.metadata["holder"]["last_jac"]
-    problem.metadata["holder"]["last_jac"] = None
-    problem._rj_cache = None
-    with pytest.raises(RuntimeError, match="synthetic derivative failure"):
-        problem.residual_jac(problem.x0)
+    assert len(attempts) == 6 and counts() == (before[0] + 3, before[1])
 
     def reject_with_nonfinite(value):
         host = real_device_get(value)
@@ -1549,10 +1558,10 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
         return host
 
     monkeypatch.setattr(opt.jax, "device_get", reject_with_nonfinite)
-    problem._rj_cache = None
+    before = counts()
     with pytest.raises(AdjointSolveError, match="non-finite"):
         problem.residual_jac(problem.x0)
-    problem.metadata["holder"]["last_jac"] = certified
+    assert counts() == before
 
     monkeypatch.setattr(opt.jax, "device_get", real_device_get)
     problem.metadata["holder"]["lin"] = None
@@ -1563,7 +1572,7 @@ def test_least_squares_implicit_jac_solver_block(monkeypatch):
 
     monkeypatch.setattr(opt.jax, "device_get", reject_residual)
     assert np.all(problem.residual(problem.x0) == 1.0e6)
-    assert problem.metadata["holder"]["failed_trials"] >= failed_before + 1
+    assert problem.metadata["holder"]["failed_trials"] == failed_before + 1
     monkeypatch.setattr(opt.jax, "device_get", real_device_get)
 
     evaluation = problem.evaluate(problem.x0)

@@ -2678,18 +2678,28 @@ def _least_squares_implicit(
     state0 = jax.tree.map(_place, state0_np)
 
     roots_memo: dict[str, Any] = {}
+    has_roots = any(owner is not None for owner in root_owners)
+
+    def roots_failed() -> bool:
+        """Whether the last root search raised: no value or derivative may be built on its rows."""
+        return has_roots and not roots_memo
 
     def with_roots(x, state, data):
-        """``data`` plus the host-found roots of every root-finding term at ``x``."""
-        if not any(owner is not None for owner in root_owners):
+        """``data`` plus the host-found roots of every root-finding term at ``(x, state)``."""
+        if not has_roots:
             return data
-        key = np.asarray(x, dtype=float).tobytes()
+        # The state is part of the key: the seed preflight evaluates x0 on the
+        # unrefined state, every later call on the refined one.
+        leaves = jax.tree.leaves((np.asarray(x, dtype=float), state))
+        key = b"".join(np.asarray(leaf).tobytes() for leaf in leaves)
         if roots_memo.get("key") != key:
+            roots_memo.clear()  # empty from here until the search has succeeded
             rt = imp.runtime_from_params(params_of(_place(x), data), cfg)
-            roots_memo["key"] = key
-            roots_memo["roots"] = tuple(
-                None if owner is None else jax.tree.map(_place, owner.roots(state, rt))
-                for owner in root_owners)
+            roots = tuple(None if owner is None else jax.tree.map(_place, owner.roots(state, rt))
+                          for owner in root_owners)
+            if not all(np.all(np.isfinite(leaf)) for leaf in jax.tree.leaves(roots)):
+                raise FloatingPointError("a host root search returned a root that is not finite")
+            roots_memo.update(key=key, roots=roots)
         return {**data, "roots": roots_memo["roots"]}
 
     def term_blocks(params, state):
@@ -3175,6 +3185,7 @@ def _least_squares_implicit(
         "lin": None,
         "last_jac": None,
         "last_jac_key": None,
+        "last_grad": (None, None),
         "failed_trials": 0,
         "derivative_fallbacks": 0,
         "jac_certifier_iterations": 0,
@@ -3220,6 +3231,12 @@ def _least_squares_implicit(
         holder["solved"] = (FunctionProblem._key(np.asarray(x, dtype=float)), state)
         return evaluate(placed, state, status, with_roots(x, state, problem_data))
 
+    def forget(key):  # the rows failed here: no derivative held for this point may come back
+        if holder["last_jac_key"] == key:
+            holder["last_jac_key"] = None
+        if holder["last_grad"][0] == key:
+            holder["last_grad"] = None, None
+
     def fun(x: np.ndarray) -> np.ndarray:
         lin = holder["lin"]
         if lin is not None and lin[0].shape == np.shape(x):
@@ -3235,14 +3252,24 @@ def _least_squares_implicit(
         except Exception as exc:  # zero-crash policy: penalize a failed solve, don't die
             if holder["nres"] is None or out_of_memory(exc):
                 raise
-            del exc
+            if roots_failed() and np.array_equal(x, x0):  # a penalty at the start would pass for a result
+                raise RuntimeError("the host root search failed at the optimizer's starting point") from exc
+            holder["rows"] = FunctionProblem._key(np.asarray(x, dtype=float)), exc.with_traceback(None)
+            forget(holder["rows"][0])
             holder["failed_trials"] += 1
             return np.full((holder["nres"],), 1.0e6)
         finally:
             imp._PERTURB_SEED.pop(cfg, None)  # one-shot: never leak a seed
-        if not np.all(np.isfinite(residual)):
-            residual = np.where(np.isfinite(residual), residual, 1.0e6)
-        if imp._LAST_STATUS_ERROR.get(cfg) is not None:
+        error = None
+        if not np.all(np.isfinite(residual)):  # one row that is not finite fails them all, like an exception
+            error = FloatingPointError("the residual rows at this point are not finite")
+            if holder["nres"] is None:
+                raise error
+            residual = np.full(residual.shape, 1.0e6)
+        holder["rows"] = FunctionProblem._key(np.asarray(x, dtype=float)), error
+        if error is not None:
+            forget(holder["rows"][0])
+        if error is not None or imp._LAST_STATUS_ERROR.get(cfg) is not None:
             holder["failed_trials"] += 1
         if not holder.get("seed_certified") and np.array_equal(
                 np.asarray(x, dtype=float), x0):
@@ -3266,9 +3293,21 @@ def _least_squares_implicit(
         holder["nres"] = residual.size
         return residual
 
-    def jac_fn(x: np.ndarray) -> np.ndarray:
+    def reverse_data(x):
+        """``data`` for a host reverse program: host roots found at the state that program solves."""
+        if not any(owner is not None for owner in root_owners):
+            return problem_data
+        solved = holder.get("solved")
+        if solved is not None and solved[0] == FunctionProblem._key(x):
+            state = solved[1]
+        else:
+            params_np = jax.tree.map(np.asarray, params_of(_place(x), problem_data))
+            state = jax.tree.map(_place, imp._host_solve_and_mask(cfg, params_np)[0])
+        return with_roots(x, state, problem_data)
+
+    def jac_fn(x: np.ndarray, *, rows_computed: bool = False) -> np.ndarray:
         with imp._timed(cfg, "jacobian"):
-            return jacobian_host(x)
+            return jacobian_host(x, rows_computed)
 
     def use_reverse():
         if reverse_only:
@@ -3282,28 +3321,28 @@ def _least_squares_implicit(
             return True
         return jac_solver == "reverse" or (jac_solver == "auto" and holder["nres"] == 1)
 
-    def jacobian_host(x: np.ndarray) -> np.ndarray:
-        # A direct residual_jac(x) call need not be preceded by residual(x).
-        # Establish the point's status through the exception-free host solve
-        # unless the exact-key solve memo already proves it usable.
+    def jacobian_host(x: np.ndarray, rows_computed: bool) -> np.ndarray:
         x = np.asarray(x, dtype=float)
         x_key = FunctionProblem._key(x)
         params_np = jax.tree.map(
             lambda a: np.asarray(a, dtype=np.float64),
             params_of(_place(x), problem_data))
-        hit = imp._LAST_SOLVE.get(cfg)
-        if (
-            hit is None
-            or hit[0] != imp._params_key(params_np)
-            or imp._LAST_STATUS_ERROR.get(cfg) is not None
-        ):
-            # A cached converged point can be revisited after a different trial
-            # failed. Refresh the host solve in that rare case so the old
-            # error cannot turn this point's exact Jacobian into a penalty row.
+        # Rows are shared only inside one evaluation: a term can fail at a point
+        # where it succeeded before. The solve and the host roots at this x are
+        # reused, and the refreshed status is the one certified below.
+        if not rows_computed:
             fun(x)
         if not certified_trial(x):
             holder["lin"] = None
             return failure_jacobian(x)
+        # A certified equilibrium is not enough: the rows must have been computed.
+        if holder["rows"][1] is not None:
+            holder["lin"] = None
+            raise holder["rows"][1]
+        # The rows are new but their derivative is that of the identical x. Host
+        # roots are excluded: a visit elsewhere makes the next call search anew.
+        if not has_roots and holder["last_jac_key"] == x_key:
+            return holder["last_jac"].copy()
 
         def solved_state():
             # The jitted Jacobians take the solved state as an argument: an
@@ -3319,7 +3358,7 @@ def _least_squares_implicit(
 
         def reverse_candidate() -> np.ndarray:
             candidate = np.asarray(
-                jax.device_get(reverse_jit(_place(x), problem_data)), dtype=float
+                jax.device_get(reverse_jit(_place(x), reverse_data(x))), dtype=float
             )
             if not np.all(np.isfinite(candidate)):
                 raise AdjointSolveError(
@@ -3333,6 +3372,8 @@ def _least_squares_implicit(
         reverse = use_reverse()
         try:
             if reverse:
+                if has_roots:
+                    with_roots(x, solved_state(), problem_data)  # raises while the root search fails
                 jac = reverse_candidate()
             else:
                 state = solved_state()
@@ -3377,28 +3418,32 @@ def _least_squares_implicit(
                         holder["derivative_fallbacks"] += 1
                         if warm_start == "perturbation" and not used_reverse:
                             holder["lin"] = (x.copy(), state, dz_cols)
-                        holder["last_jac"] = candidate
+                        holder["last_jac"] = candidate.copy()
                         holder["last_jac_key"] = x_key
                         return candidate
                 except Exception as exc:
                     primary_error = exc
-            # Memoization is valid only at the identical parameter point. A
-            # Jacobian certified at a different x is not a derivative here.
+            # No Jacobian from memory here: a held one for this x was returned above,
+            # and with host roots it may belong to other roots.
             holder["failed_trials"] += 1
-            if isinstance(primary_error, AdjointSolveError):
-                raise primary_error
-            if (
-                holder.get("last_jac") is not None
-                and holder.get("last_jac_key") == x_key
-            ):
-                return holder["last_jac"]
             if primary_error is not None:
                 raise primary_error
             raise FloatingPointError("non-finite initial residual Jacobian")
         if np.all(np.isfinite(jac)):
-            holder["last_jac"] = jac
+            holder["last_jac"] = jac.copy()  # callers may scale theirs in place
             holder["last_jac_key"] = x_key
         return jac
+
+    def residual_and_jac(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Rows and Jacobian of one evaluation; failed rows give neither."""
+        rows = fun(x)
+        if holder["rows"][1] is not None:
+            raise holder["rows"][1]
+        return rows, jac_fn(x, rows_computed=True)
+
+    def refuse_failed_start(x: np.ndarray) -> None:
+        if np.array_equal(x, x0):
+            raise RuntimeError("the residual rows failed at the optimizer's starting point") from holder["rows"][1]
 
     def value_and_grad(x: np.ndarray):
         """Host scalar pair used by SciPy and the public problem object.
@@ -3420,6 +3465,9 @@ def _least_squares_implicit(
         if traceable_scalar is None:
             residual = fun(xh)
             if certified_trial(xh):
+                if holder["rows"][1] is not None:  # ``fun`` returned penalty rows and counted the trial
+                    refuse_failed_start(xh)
+                    return failure_value_and_gradient(xh)
                 value = 0.5 * float(residual @ residual)
                 if jac_solver == "reverse" or (residual_size > 1 and use_reverse()):
                     # The reverse lane needs J^T r, not J: one pullback of r.
@@ -3427,13 +3475,17 @@ def _least_squares_implicit(
                     # so the automatic lane keeps its memoized Jacobian.  A
                     # non-finite result goes through the Jacobian lane below,
                     # which owns the retries and the typed errors.
+                    key = FunctionProblem._key(xh)
+                    if not has_roots and holder["last_grad"][0] == key:
+                        return value, holder["last_grad"][1]
                     gradient = np.asarray(jax.device_get(reverse_gradient_jit(
-                        _place(xh), _place(residual), problem_data)), dtype=float)
+                        _place(xh), _place(residual), reverse_data(xh))), dtype=float)
                     if np.isfinite(value) and np.all(np.isfinite(gradient)):
+                        holder["last_grad"] = key, gradient
                         holder["lin"] = None
                         holder["scalar_certified"] = True
                         return value, gradient
-                gradient = jac_fn(xh).T @ residual
+                gradient = jac_fn(xh, rows_computed=True).T @ residual
                 if (
                     holder.get("last_jac_key") == FunctionProblem._key(xh)
                     and np.isfinite(value)
@@ -3479,6 +3531,9 @@ def _least_squares_implicit(
         if traceable_scalar is None:
             residual = fun(xh)
             if certified_trial(xh):
+                if holder["rows"][1] is not None:
+                    refuse_failed_start(xh)
+                    return failure_value_and_gradient(xh)[0]
                 value = 0.5 * float(residual @ residual)
                 if np.isfinite(value):
                     return value
@@ -3709,6 +3764,7 @@ def _least_squares_implicit(
             value_and_grad=value_and_grad,
             residual=residual_fun,
             residual_jac=residual_jac_fun,
+            residual_and_jac=None if traceable_scalar is not None else residual_and_jac,
             jax_fun=(
                 functools.partial(scalar_loss_jit, data=problem_data)
                 if traceable_scalar is not None else residual_scalar_public
@@ -3724,6 +3780,7 @@ def _least_squares_implicit(
             bounds=problem_bounds,
             scales=scales,
             evaluation_progress=evaluation_progress,
+            reuse_pairs=traceable_scalar is not None,  # rows can fail and recover at one x
             input_from_x=input_from_x,
             x_from_input=x_from_input,
             equilibrium_from_x=equilibrium_from_x,
