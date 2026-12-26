@@ -87,6 +87,8 @@ if COIL_FIT_MAXITER == 0 and COILS_INPUT is None:
     raise ValueError("Skipping the prefit requires COILS_INPUT")
 
 # Seed and coil pre-fit.
+if not INPUT_FILE.exists():
+    raise SystemExit(f"{INPUT_FILE} is missing; run examples/optimization/pwO_optimization.py first, in this directory")
 inp = vj.VmecInput.from_file(INPUT_FILE)
 mpol = max(MAX_MODES[-1] + 2, 5)
 am = np.zeros(21)
@@ -247,7 +249,7 @@ def coil_fit_objective(u, tolerance):
 
 
 coil_fit_vg = jax.jit(jax.value_and_grad(coil_fit_objective))
-print(f"[coil fit] {N_COILS} unique coils, at most {COIL_FIT_MAXITER} iterations", flush=True)
+print(f"[coil fit] {N_COILS} unique coils, at most {COIL_FIT_MAXITER} iterations")
 # A loose normal-field tolerance first: with a tight one the cheapest start is to switch the coils off.
 coil_fit = OptimizeResult(x=np.zeros(n_coil_shape + N_COILS), nit=0)
 for tolerance in ((4 * NORMAL_FIELD_CONSTRAINT, NORMAL_FIELD_CONSTRAINT) if COIL_FIT_MAXITER else ()):
@@ -304,7 +306,7 @@ result = minimize(
              "maxls": 20, "ftol": OPTIMIZER_FTOL, "gtol": 1e-8})
 u = result.x
 print(f"[solve] {result.nit} L-BFGS-B iterations, {joint.counts['trials']} trials "
-      f"({joint.counts['rejected']} rejected), status {result.status}: {result.message}", flush=True)
+      f"({joint.counts['rejected']} rejected), status {result.status}: {result.message}")
 
 # Independent verification and final reporting.
 prefix = "single_stage_pwO"

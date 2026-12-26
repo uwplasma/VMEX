@@ -173,6 +173,8 @@ if BOOTSTRAP == "dkx":
 
 ### Set up the equilibrium ####################################################
 
+if not INPUT_FILE.exists():
+    raise SystemExit(f"{INPUT_FILE} is missing; run examples/optimization/QI_optimization.py first, in this directory")
 inp = vj.VmecInput.from_file(INPUT_FILE)
 
 # The Landreman-Buller-Drevlak profiles. Their product gives p = 2 e ne Te;
