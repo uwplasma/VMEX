@@ -1,17 +1,15 @@
 #!/usr/bin/env python
 """Optimize a boundary for quasi-helical symmetry with one adjoint per gradient.
 
-This minimizes the same weighted sum of squared residuals as the least-squares
-example of the same family. The difference is algorithmic: the residual rows
-are summed into one scalar before implicit differentiation, so SciPy L-BFGS-B
+This minimizes a weighted sum of squared residuals, with its own field-period
+count and terms. Unlike in the least-squares example, the residual rows are
+summed into one scalar before implicit differentiation, so SciPy L-BFGS-B
 receives a value and a gradient from one reverse equilibrium adjoint instead of
 a residual vector and its full Jacobian.
 
 L-BFGS-B builds its curvature model from gradients alone, so it needs more
-iterations than Gauss-Newton per stage: the mode-2 stage gets 40. Measured on
-QA_optimization_scalar.py, which shares this ladder, the final QS total is
-3.7e-3 against 1.35e-3 for least squares, a 2.7x gap; with 15 mode-2
-iterations it was 9x.
+iterations than Gauss-Newton per stage: the mode-2 stage gets 40.
+QA_optimization_scalar.py, which shares this ladder, gives a measured comparison.
 """
 
 import os
