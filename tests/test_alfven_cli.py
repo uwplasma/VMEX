@@ -73,3 +73,33 @@ def test_alfven_cli_smoke(tmp_path, capsys, monkeypatch):
     case.write_text("[bogus]\nx = 1\n")
     assert main(argv) != 0
     assert "unknown table or key in [bogus]" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("aphi", [(1.0,), (0.2, 0.8), (0.6, 0.2, 0.2)])
+def test_alfven_pressure_follows_the_flux(tmp_path, monkeypatch, aphi):
+    """A pressure linear in flux reaches ALFVEX at the flux of its surfaces for any ``APHI``."""
+    import vmex
+    alfvex = pytest.importorskip("alfvex")
+    from vmex.core import optimize as opt
+    from vmex.core.input import VmecInput
+
+    inp = VmecInput.from_file(DATA_DIR / "input.shaped_tokamak_pressure")
+    inp = dataclasses.replace(inp, ns_array=np.array([17]), ftol_array=np.array([1e-10]), niter_array=np.array([4000]),
+                              aphi=np.array(aphi), pmass_type="power_series", am=np.array([1.0, -0.9]), gamma=0.0)
+    wout = vmex.write_wout(tmp_path / "wout_flux.nc", opt.solve_equilibrium(inp).wout)
+    seen = {}
+
+    def capture(geo, harmonics, rho, *, pressure, **options):
+        seen.update(s=np.asarray(geo.s), pressure=np.asarray(pressure))
+        raise RuntimeError("captured")
+
+    monkeypatch.setattr(alfvex, "summary", capture)
+    case = tmp_path / "alfven.toml"
+    case.write_text("[geometry]\nmboz = 4\nnboz = 4\nsurfaces = [0.2, 0.4, 0.6, 0.8]\n[modes]\nn = [1]\nm_max = 2\n")
+    with pytest.raises(RuntimeError, match="captured"):
+        alfven_run.run_alfven(wout, tmp_path, config=case, emit=lambda line: None)
+    # Between the first and last half-mesh rows, where no end value is held.
+    mesh = np.array([0.5, 15.5]) / 16
+    inner = slice(*np.searchsorted(seen["s"], sum(a * mesh ** (k + 1) for k, a in enumerate(aphi))))
+    assert len(seen["s"][inner]) >= 2
+    np.testing.assert_allclose(seen["pressure"][inner], inp.pres_scale * (1 - 0.9 * seen["s"][inner]), rtol=2e-4)
