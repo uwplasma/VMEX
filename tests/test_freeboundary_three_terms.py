@@ -268,6 +268,26 @@ def test_small_vacuum_rows_jacobian_and_fit():
     assert not np.any(np.asarray(result.input.rbc)[outside]) and not np.any(np.asarray(result.input.zbs)[outside])
 
 
+def test_plasma_field_columns_match_one_tangent_at_a_time():
+    """The plasma field's derivative along many tangents in one pass, which the fit's Jacobian takes, is that of
+    :func:`~vmex.core.virtual_casing.plasma_field_on_boundary` along each."""
+    inp, _ = _small_vacuum()
+    eq = opt.solve_equilibrium(ftt.interior_input(replace(inp, lfreeb=False, mgrid_file="NONE")))
+    surface = vc.surface_field_data_from_state(eq.inp, eq.state, runtime=eq.runtime, nphi=8, ntheta=8)
+    precision = vc.plan_vc_precision(surface, digits=4, quad_nt=4 * 8 * int(inp.nfp), quad_np=2 * 8)
+    point = jnp.asarray(surface.gamma), jnp.asarray(surface.B_total)
+    rng = np.random.default_rng(0)  # eight tangents: the package takes up to six one at a time
+    tangents = tuple(jnp.asarray(rng.standard_normal((8,) + p.shape)) * 1e-2 for p in point)
+
+    def field(gamma, B_total):
+        return vc.plasma_field_on_boundary(replace(surface, gamma=gamma, B_total=B_total), digits=4,
+                                           precision=precision)
+
+    each = jax.jit(lambda t: jax.lax.map(lambda t: jax.jvp(field, point, t)[1], t))(tangents)
+    together = vc.plasma_field_columns(*point, *tangents, nfp=int(inp.nfp), digits=4, precision=precision)
+    np.testing.assert_allclose(together, each, rtol=0.0, atol=1e-9 * float(jnp.max(jnp.abs(each))))
+
+
 @pytest.fixture(scope="module")
 def coil_design():
     """A design on the small vacuum case, along one direction of the coil currents and shapes."""

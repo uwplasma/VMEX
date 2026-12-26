@@ -58,7 +58,7 @@ dependencies = [
   "solvax>=0.43.0",
   "essos>=0.25.2",
   "pyevtk>=1.1.0",
-  "virtual-casing-jax>=0.0.23",
+  "virtual-casing-jax>=0.0.25",
 ]
 
 [project.scripts]

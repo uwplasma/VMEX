@@ -209,6 +209,19 @@ class InterfaceFit:
             return ravel_pytree(dict(gamma=i.gamma, normal=i.normal, B_plasma=i.B_plasma, B_in=i.B_in,
                                      weights=i.weights, G=G))[0]
 
+        def data_columns(equilibrium, point, tangents):  # d data / d point along every tangent, one field pass for all
+            def source(*point):  # everything but the plasma's field, which is then dead code
+                d = unpack(data(*equilibrium(*point)))
+                return {name: value for name, value in d.items() if name != "B_plasma"}
+
+            d = source(*point)
+            columns = jax.lax.map(lambda t: jax.jvp(source, point, t)[1], tangents)
+            columns["B_plasma"] = vc.plasma_field_columns(
+                d["gamma"], d["B_in"], columns["gamma"], columns["B_in"], nfp=nfp, digits=VC_DIGITS, precision=precision)
+            return jax.vmap(lambda d: ravel_pytree(d)[0])(columns)
+
+        data.columns = data_columns
+
         def interface(q):
             d = unpack(q)
             return vc.PlasmaVacuumInterface(
