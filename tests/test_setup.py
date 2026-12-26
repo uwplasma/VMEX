@@ -453,6 +453,13 @@ def test_pedestal_and_edge_pressure_follow_the_flux(aphi, ns):
     ratio = lambda c: _presf_ns_scale_traceable(dataclasses.replace(params, am=params.am.at[1].set(c)), inp, ns)  # noqa: E731
     edge = 1 - pressure[-1]  # 0.9 times the flux of the last half-mesh surface
     np.testing.assert_allclose(jax.grad(ratio)(-0.9), (1 - edge / 0.9) / pressure[-1] ** 2, rtol=1e-10)
+    # With a pedestal the edge keeps the held pressure: 0.5 lies inside the last half-mesh surface, 0.99 outside it.
+    assert 0.5 < edge / 0.9 < 0.99
+    for ped in (0.5, 0.99):
+        case = dataclasses.replace(inp, spres_ped=ped)
+        last = np.asarray(run_setup(case, res).mass)[-1] / mu0
+        for scale in (_presf_ns_scale(case, ns), _presf_ns_scale_traceable(params, case, ns)):
+            np.testing.assert_allclose(last * scale, 1 - 0.9 * ped, rtol=1e-12)
 
 
 @pytest.mark.parametrize("flip", [False, True])
