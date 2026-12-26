@@ -398,10 +398,13 @@ def solve_multigrid(
     polish_config: Any = None,
     lambda_m0_floor: float | None = None,
     hold_m1: bool | None = None,
+    hot_restart_m0: str = "linear",
 ) -> SolveResult:
     """Fixed-boundary multigrid solve over the ``NS_ARRAY`` ladder.
 
     ``hold_m1`` as in :func:`vmex.core.solver.solve`, for every stage.
+    ``hot_restart_m0`` as in :func:`vmex.core.solver.solve`: how an
+    ``initial_state`` is moved onto this input's boundary.
 
     VMEC2000 ``Sources/TimeStep/runvmec.f``: for each grid ``igrid`` the
     radial resolution ``nsval = ns_array(igrid)`` is solved with tolerance
@@ -580,7 +583,7 @@ def solve_multigrid(
             if state is not None:
                 if first_executed:
                     # user-provided hot-restart seed: adapt to this input's boundary
-                    state = hot_restart_state(rt, state)
+                    state = hot_restart_state(rt, state, hot_restart_m0)
                 # funct3d.f: rcon0/zcon0 are set from the state at iter2 == iter1,
                 # i.e. from THIS stage's starting state, not the interior guess.
                 rt = runtime_with_baselines(rt, state, use_fft=stage_use_fft)
@@ -778,6 +781,7 @@ def solve_free_boundary_multigrid(
     release_stage_cache: bool = False,
     prefetch_compile: bool | None = None,
     position_control: Any = None,
+    three_terms: Any = None,
 ) -> SolveResult:
     """Free-boundary solve over the VMEC2000 ``NS_ARRAY`` ladder.
 
@@ -829,6 +833,19 @@ def solve_free_boundary_multigrid(
     that holds the plasma at a target radius; the control state carries across
     rungs and the final correction is ``result.position_control``.
 
+    ``three_terms`` (a :class:`~vmex.core.freeboundary_three_terms.ThreeTermsConfig`
+    or ``True`` for its defaults; ``None`` follows the deck's ``LTHREE_TERMS``,
+    ``False`` forces it off) replaces NESTOR by all three plasma-vacuum
+    interface conditions (``B . n = 0``, pressure balance and no sheet current,
+    with the plasma field from virtual casing), minimized from the deck
+    boundary by
+    :func:`~vmex.core.freeboundary_three_terms.solve_free_boundary_three_terms`
+    on this ladder.  The result is the equilibrium of the fitted boundary as a
+    fixed-boundary deck at the interior's resolution, ``result.three_terms.input``,
+    with ``result.three_terms`` set and ``result.vacuum = None``.  Only the
+    ladder, external-field, ``raise_on_max_iterations``, ``verbose`` and
+    ``device`` arguments apply.
+
     ``prefetch_compile`` and its default are those of :func:`solve_multigrid`;
     it overlaps compilation with iteration on cold runs.  A free-boundary rung selects among several lanes (first force
     pass, pre-activation loop, fused NESTOR update, turn-on pass, batched
@@ -845,6 +862,16 @@ def solve_free_boundary_multigrid(
     """
     if not bool(inp.lfreeb):
         raise ValueError("solve_free_boundary_multigrid requires an LFREEB=T input")
+    from .freeboundary_three_terms import resolve_three_terms
+    three_terms = resolve_three_terms(three_terms, inp)
+    if three_terms is not None:
+        if initial_state is not None or restart_from is not None:
+            raise NotImplementedError("three_terms starts from the deck boundary; set it on inp instead of "
+                                      "passing initial_state/restart_from")
+        from .freeboundary_three_terms import _on_ladder
+        return _on_ladder(inp, three_terms, ns_array=ns_array, ftol_array=ftol_array, niter_array=niter_array,
+                          raise_unconverged=raise_on_max_iterations, mgrid_path=mgrid_path,
+                          external_field=external_field, verbose=verbose, device=device)
     from .position_control import resolve_position_control
     position_control = resolve_position_control(position_control, inp)
 

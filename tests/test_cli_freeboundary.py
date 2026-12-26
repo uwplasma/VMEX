@@ -252,6 +252,58 @@ def test_free_boundary_keeps_the_state_on_iteration_exhaustion(monkeypatch, tmp_
     assert not (tmp_path / f"wout_{CASE}.nc").exists()
 
 
+def test_three_term_summary_is_printed(monkeypatch, tmp_path):
+    """A free-boundary result with a three-term fit prints its RMS interface residuals, and why it did not converge
+    when it did not.  The run then ends as VMEC does when it needs more iterations, although the fitted boundary's own
+    equilibrium converged.  The command line and ``solve_file`` write the wout from the fit's finer deck."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    import vmex.core.freeboundary_three_terms as ftt
+    from vmex.core.errors import MORE_ITER_FLAG, SUCCESSFUL_TERM_FLAG, WERROR_MESSAGES
+    from vmex.core.input import VmecInput
+    from vmex.core.multigrid import solve_file, solve_free_boundary_multigrid
+    from vmex.core.virtual_casing import InterfaceReport
+
+    deck = tmp_path / DECK.name
+    deck.write_text(DECK.read_text().replace("&INDATA", "&INDATA\n  LTHREE_TERMS = T"))
+    shutil.copyfile(MGRID, tmp_path / MGRID.name)
+
+    def fit(inp, config, **kwargs):  # NESTOR's state after 80 iterations stands in for a converged interior
+        finer = replace(ftt.interior_input(inp), lthree_terms=False)
+        state = solve_free_boundary_multigrid(finer, raise_on_max_iterations=False, **kwargs)
+        return SimpleNamespace(
+            input=finer, converged=False,
+            message="The three-term fit did not converge in 60 steps.",
+            residuals=InterfaceReport(normal=1e-3, pressure=2e-3, sheet_current=3e-3),
+            equilibrium=SimpleNamespace(result=replace(state, converged=True, ier_flag=SUCCESSFUL_TERM_FLAG)))
+
+    monkeypatch.setattr(ftt, "solve_free_boundary_three_terms", fit)
+    code, stdout = run_cli([str(deck), "--max-iter", "80", "--outdir", str(tmp_path / "out")])
+    assert (" THREE TERMS: RMS B.n 1.00e-03, pressure balance 2.00e-03, sheet current 3.00e-03; "
+            "not converged: The three-term fit did not converge in 60 steps.") in stdout
+    assert code == MORE_ITER_FLAG and WERROR_MESSAGES[MORE_ITER_FLAG] in stdout
+    assert WERROR_MESSAGES[SUCCESSFUL_TERM_FLAG] not in stdout and "increase NITER" not in stdout
+    mpol = VmecInput.from_file(DECK).mpol + 2
+    assert int(read_wout(tmp_path / "out" / f"wout_{CASE}.nc").mpol) == mpol
+    solve_file(deck, outdir=tmp_path / "file", niter_array=[80], raise_on_max_iterations=False)
+    assert int(read_wout(tmp_path / "file" / f"wout_{CASE}.nc").mpol) == mpol
+
+
+@pytest.mark.full  # three-term free boundary: virtual casing and exact boundary Jacobians
+def test_three_term_deck_runs_from_the_command_line(tmp_path):
+    """``LTHREE_TERMS = T`` with ``--coils``: the CLI fits the boundary, prints the residuals and writes the wout of
+    the fitted boundary at the interior's resolution, two modes above the deck's."""
+    name = "input.LandremanPaul2021_QA_three_terms"
+    shutil.copyfile(DATA_DIR / name, tmp_path / name)
+    code, stdout = run_cli([str(tmp_path / name), "--coils",
+                            str(DATA_DIR / "ESSOS_biot_savart_LandremanPaulQA_beta0p5_bootstrap.json"),
+                            "--outdir", str(tmp_path / "out")])
+    assert code == 0 and " THREE TERMS: RMS B.n " in stdout and "not converged" not in stdout, stdout
+    wout = read_wout(tmp_path / "out" / "wout_LandremanPaul2021_QA_three_terms.nc")
+    assert (int(wout.mpol), int(wout.ntor)) == (5, 5)
+
+
 # ---------------------------------------------------------------------------
 # direct-coil conventions (typed input errors, no solve)
 # ---------------------------------------------------------------------------

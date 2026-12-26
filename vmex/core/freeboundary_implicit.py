@@ -167,6 +167,10 @@ def make_free_boundary_config(
     """
     if not inp.lfreeb:
         raise ValueError("free-boundary implicit differentiation requires LFREEB=T")
+    if bool(getattr(inp, "lthree_terms", False)):
+        raise NotImplementedError(
+            "free-boundary implicit differentiation solves the boundary with NESTOR, but this deck sets "
+            "LTHREE_TERMS=T; set LTHREE_TERMS=F to differentiate the NESTOR free boundary")
     resolution = free_boundary_resolution(inp, external_field, ns=ns)
     solve_device, auto_gpu = free_boundary_devices(device, resolution)
     if solve_device is None and jax.default_backend() != "cpu":

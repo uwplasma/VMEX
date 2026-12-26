@@ -47,6 +47,8 @@ ESSOS_COIL_EXAMPLES = (
     EXAMPLES / "optimization" / "single_stage_free_boundary_optimization.py",
     EXAMPLES / "optimization" / "single_stage_free_boundary_optimization_finite_beta.py",
     EXAMPLES / "optimization" / "QA_optimization_alpha_losses.py",
+    EXAMPLES / "free_boundary_three_terms.py",
+    EXAMPLES / "optimization" / "single_stage_free_boundary_three_terms.py",
 )
 
 
@@ -133,6 +135,7 @@ EXECUTED_EXAMPLES = {
     "examples/free_boundary_phiedge.py",
     "examples/free_boundary_position_control.py",
     "examples/free_boundary_relax_constraint.py",
+    "examples/free_boundary_three_terms.py",
     "examples/free_boundary_tokamak_pf_response.py",
     "examples/hot_restart_scan.py",
     "examples/mirror/mirror_fixed_boundary_axisymmetric.py",
@@ -180,6 +183,7 @@ EXECUTED_EXAMPLES = {
     "examples/optimization/optimize_bootstrap_current.py",
     "examples/optimization/single_stage_free_boundary_optimization.py",
     "examples/optimization/single_stage_free_boundary_optimization_finite_beta.py",
+    "examples/optimization/single_stage_free_boundary_three_terms.py",
     "examples/optimization/single_stage_optimization.py",
     "examples/optimization/single_stage_optimization_augmented_lagrangian.py",
     "examples/optimization/single_stage_optimization_finite_beta.py",
@@ -1002,6 +1006,26 @@ def test_free_boundary_position_control(tmp_path):
         assert held == "yes" and abs(float(shift)) < 1.0, out      # axis within 1 cm
         assert abs(float(bz) + float(offset)) < 2.0, out           # recovers the offset
     assert (tmp_path / "output_position_control" / "mgrid_d3d_vertical_deficit.nc").exists()
+
+
+@pytest.mark.full  # three-term free boundary: virtual casing and exact boundary Jacobians
+def test_free_boundary_three_terms(tmp_path):
+    out = _run_example(EXAMPLES / "free_boundary_three_terms.py", tmp_path, timeout=3600)
+    scores = {name: (float(bn), float(sheet)) for name, bn, sheet in re.findall(
+        r"^(NESTOR|three terms): B\.n (\S+), pressure balance \S+, sheet current (\S+);", out, re.M)}
+    assert set(scores) == {"NESTOR", "three terms"}, out
+    assert scores["three terms"][0] < scores["NESTOR"][0] and scores["three terms"][1] < scores["NESTOR"][1], out
+    assert (tmp_path / "wout_three_terms.nc").stat().st_size > 10_000
+
+
+@pytest.mark.full  # three-term free boundary: one L-BFGS-B iteration with the exact root gradient
+def test_single_stage_free_boundary_three_terms(tmp_path):
+    out = _run_example(EXAMPLES / "optimization" / "single_stage_free_boundary_three_terms.py", tmp_path,
+                       timeout=3600)
+    values = dict(re.findall(r"^(initial|optimized): objective (\S+),", out, re.M))
+    assert set(values) == {"initial", "optimized"}, out
+    assert float(values["optimized"]) <= float(values["initial"]), out
+    assert (tmp_path / "coils_single_stage_free_boundary_three_terms.json").exists()
 
 
 @pytest.mark.full  # nightly: PHIEDGE root solve on the ESSOS QA coils
