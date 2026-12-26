@@ -414,11 +414,15 @@ vmex wout_LandremanPaul2021_QA_beta2p5_bootstrap.nc --neoclassical \
      --nc-profiles examples/data/kinetic_profiles.LandremanPaul2021_QA_beta2p5_bootstrap.json
 ```
 
-It writes `*_neoclassical.png` and `*_neoclassical.h5`. The figure below is drawn from that `.h5`
-([script](docs/_static/figures/sources/make_neoclassical_figure.py)). It takes about 3 min on 4 cores of an
-AMD EPYC 7763, compilation included (one run).
+It writes all of these to `*_neoclassical.png` and `*_neoclassical.h5`, in about 10 min on 4 cores of a workstation.
+On this deck the ambipolar `E_r` and the fluxes at it still depend on the grid, so the figure below leaves them out. It shows
+the monoenergetic coefficients and `|B|` as that command gives them, and DKX's bootstrap current solved again on a finer grid,
+29 x 39 x 48 x 6 in θ, ζ, pitch and speed ([script](docs/_static/figures/sources/make_neoclassical_figure.py)). The points are
+at the `E_r` the command finds. The bars show the range over the four `E_r` solved on each surface, from -57 to 9 kV/m,
+which isn't a proven bound. At `r/a` = 0.25 the current at -57 kV/m isn't resolved, so no bar is drawn. `D11*` at the lowest
+collisionality and `E*` = 0 is drawn 12 % too large, compared with 45 x 45 angles.
 
-![vmex --neoclassical: monoenergetic D11, D31, D33, |B|, ambipolar Er, bootstrap current from DKX, Redl and the equilibrium, particle and heat fluxes](docs/_static/figures/readme_neoclassical_output.webp)
+![Monoenergetic D11, D31, D33, |B| and the bootstrap current from DKX with its range over Er, Redl and the equilibrium](docs/_static/figures/readme_neoclassical_output.webp)
 
 ## Turbulence
 
