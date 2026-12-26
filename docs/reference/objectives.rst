@@ -461,7 +461,8 @@ of ``Gamma_c**2``.  ``Gamma_c`` is a proxy rather than a loss law: Velasco
 et al. 2021 (section 5.4) validate ``Gamma_alpha`` as the predictor of the
 prompt-loss fraction, and :class:`~vmex.core.fastion.GammaAlpha` returns
 that quantity (eq. 25, ripple wells ignored), between zero and the trapped
-fraction.  Both are differentiable through the implicit solve; use
+fraction.  Both are differentiable through the implicit solve, with the limit
+:ref:`below <fast-ion-gradient-resolution>`; use
 ``forward_ftol=1e-14`` and ``adjoint_tol=1e-13`` so the adjoint is accepted
 and accurate.  The numerical budget is a
 :class:`neo_jax.fastion.FastIonBudget` (``budget=``); its definitions and
@@ -481,6 +482,60 @@ the convergence numbers are on :doc:`/explanation/confinement`:
 
 Stellarator-symmetric states with ``iota != 0`` on the target surfaces
 (surfaces through ``iota ~ 0`` return NaN rather than a plausible number).
+
+.. _fast-ion-gradient-resolution:
+
+.. warning::
+
+   The gradients of both proxies aren't resolved at the default 64 nodes per
+   piece of a well (a well is cut into up to three pieces).  On that same grid
+   the ``Gamma_c`` gradient agrees with differences of the value to 1 to 3 %
+   where it was checked: it holds the points where wells are cut fixed.
+   ``Gamma_alpha`` has corners, where the slope differs on the two sides.
+   Measured on ``nfp4_QH_warm_start`` along one boundary coefficient, with 16
+   field lines:
+
+   .. list-table::
+      :header-rows: 1
+
+      * - Quantity
+        - 64 nodes
+        - 128
+        - 256
+        - 512
+      * - ``Gamma_c`` slope, :math:`s=0.5167`
+        - 0.960
+        - 0.509
+        - 0.475
+        - 0.506
+      * - ``Gamma_alpha`` slope, :math:`s=0.5167`
+        - 1.37
+        - -0.29
+        - 2.39
+        - 0.88
+      * - ``Gamma_c`` slope, :math:`s=0.4833`
+        - 0.704
+        - 0.436
+        - not run
+        - not run
+      * - ``Gamma_alpha`` slope, :math:`s=0.4833`
+        - -4.27
+        - 1.28
+        - not run
+        - not run
+
+   The slopes are central differences over a coefficient step of 1e-7; the
+   ``Gamma_alpha`` slope also depends on the step (1.37 at 1e-7 and 1.55 at 3e-8
+   for 64 nodes at :math:`s=0.5167`).  At the default budget the ``Gamma_c`` gradient is 1.6 to 2 times the slope on finer
+   grids, with the same sign.  The ``Gamma_alpha`` gradient changes sign with
+   the grid, so don't optimize it.  The values are much less sensitive: from 64
+   to 128 nodes ``Gamma_c`` changes by 1.5 to 2.1 % and ``Gamma_alpha`` by 2.2
+   to 2.3 %.
+   No tested setting is confirmed as resolved, also in the number of field
+   lines: at :math:`s=0.5167` with 64 nodes, going from 16 to 32 lines moves the
+   slope over a step of 1e-5 from 0.967 to 1.084 for ``Gamma_c`` and from 0.31 to
+   -1.07 for ``Gamma_alpha``.  Check an optimized boundary by comparing values
+   on a finer grid.  One configuration and one direction were measured.
 
 Bootstrap current (Redl)
 ------------------------

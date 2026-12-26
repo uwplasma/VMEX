@@ -142,7 +142,11 @@ def fast_ion_from_wout(wout, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, b
 
 
 class GammaC(_ResidualTerm):
-    """Least-squares term: one ``Gamma_c`` row per surface, cost the weighted sum of squares."""
+    """Least-squares term: one ``Gamma_c`` row per surface, cost the weighted sum of squares.
+
+    The gradient isn't resolved at the default 64 nodes per piece of a well: it
+    was 1.6 to 2 times the slope on finer grids in the one case measured.
+    """
 
     key = "gamma_c"
 
@@ -171,6 +175,9 @@ class GammaC(_ResidualTerm):
 
 
 class GammaAlpha(GammaC):
-    """The same term for ``Gamma_alpha`` (Velasco et al. 2021, eq. 25), the lost fraction of trapped particles."""
+    """The same term for ``Gamma_alpha`` (Velasco et al. 2021, eq. 25), the lost fraction of trapped particles.
+
+    Report its value; its gradient changes sign with the grid, so don't optimize it.
+    """
 
     key = "gamma_alpha"

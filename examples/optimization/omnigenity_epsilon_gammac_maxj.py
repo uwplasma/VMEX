@@ -10,7 +10,9 @@ dimensionless preferences, one L-BFGS-B call drives the boundary through one
 reverse implicit adjoint per gradient, and force balance is a constraint by
 construction: every evaluation is a converged hot-restarted equilibrium.
 
-Policy: optimize ``GammaC``, report its value before and after.  Minimizing the proxy does not promise zero prompt orbit losses -- certify a design with collisionless tracing
+Policy: optimize ``GammaC``, report its value before and after.  Its gradient isn't resolved at the
+default grid (see "Fast-ion confinement" in the objectives reference), so judge the result by the value
+on a finer grid.  Minimizing the proxy does not promise zero prompt orbit losses -- certify a design with collisionless tracing
 (``examples/vmex_essos_workflow.py``) before quoting loss fractions.  The
 bootstrap-consistent current profile is frozen during this refinement; see
 ``QA_maxJ_continuation.py`` for the self-consistent Redl loop.
