@@ -418,7 +418,7 @@ It writes all of these to `*_neoclassical.png` and `*_neoclassical.h5`, in about
 On this deck the ambipolar `E_r` and the fluxes at it still depend on the grid, so the figure below leaves them out. It shows
 the monoenergetic coefficients and `|B|` as that command gives them, and DKX's bootstrap current solved again on a finer grid,
 29 x 39 x 48 x 6 in θ, ζ, pitch and speed ([script](docs/_static/figures/sources/make_neoclassical_figure.py)). The points are
-at the `E_r` the command finds. The bars show the range over the four `E_r` solved on each surface, from -57 to 9 kV/m,
+at a prescribed `E_r` on each surface, -14 to -48 kV/m, taken from the default grid. It isn't the ambipolar `E_r` of the finer grid. The bars show the range over the four `E_r` solved on each surface, from -57 to 9 kV/m,
 which isn't a proven bound. At `r/a` = 0.25 the current at -57 kV/m isn't resolved, so no bar is drawn. `D11*` at the lowest
 collisionality and `E*` = 0 is drawn 12 % too large, compared with 45 x 45 angles.
 

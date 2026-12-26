@@ -44,8 +44,9 @@ PROFILES = REPO / "examples" / "data" / f"kinetic_profiles.{CASE}.json"
 OUT = REPO / "docs" / "_static" / "figures" / "readme_neoclassical_output.webp"
 
 GRID = {"n_theta": 29, "n_zeta": 39, "n_xi": 48, "n_x": 6}
-#: Fields E_r [kV/m] per surface r/a: first the one the default preset finds,
-#: where the point is drawn, then one beside it and the ends of DKX's scan.
+#: Prescribed fields E_r [kV/m] per surface r/a: first the one the default preset
+#: finds, where the point is drawn, then one beside it and the ends of DKX's scan.
+#: None of them is the ambipolar field of the finer grid.
 FIELDS = {
     0.25: (-13.583, -11.166, -56.7, 9.45),
     0.40: (-29.065, -31.482, -56.7, 9.45),
@@ -101,7 +102,7 @@ assert np.allclose(r, d["profiles/r"])
 point, low, high = current[:, 0], current.min(axis=1), current.max(axis=1)
 low[np.isin(r, UNRESOLVED)] = high[np.isin(r, UNRESOLVED)] = np.nan
 a.errorbar(r, point, yerr=[point - low, high - point], fmt="o-", capsize=6, lw=1.8,
-           label=r"DKX drift-kinetic, bar: range over $E_r$ from -57 to 9 kV/m")
+           label=r"DKX at prescribed $E_r$, bar: range from -57 to 9 kV/m")
 for key, label, style in (("jdotb_redl_kA_m2", "Redl, same profiles", "v-."),
                           ("jdotb_vmec_kA_m2", "VMEX equilibrium", "^:")):
     a.plot(r, d[f"profiles/{key}"] / 1e3, style, label=label)
