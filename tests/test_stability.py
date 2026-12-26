@@ -151,7 +151,10 @@ def test_dmerc_gradient_through_the_equilibrium_matches_finite_differences(deck,
     step = 1e-4 * abs(float(p0.rbc[index]))
     plus, minus = (float(dmerc(dataclasses.replace(p0, rbc=p0.rbc.at[index].add(sign * step))))
                    for sign in (1.0, -1.0))
-    np.testing.assert_allclose(grad, (plus - minus) / (2.0 * step), rtol=1e-5)
+    fd = (plus - minus) / (2.0 * step)
+    assert np.isfinite([grad, plus, minus, step, fd]).all()  # assert_allclose accepts equal NaN and inf
+    assert step > 0.0 and fd != 0.0
+    np.testing.assert_allclose(grad, fd, rtol=1e-5)
 
 
 def test_vacuum_qa_current_and_mercier_match_vmec2000():
