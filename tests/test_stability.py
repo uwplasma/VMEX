@@ -124,6 +124,36 @@ def test_traceable_dmerc_matches_wout_and_has_state_jvp(shaped_tokamak_eq):
     np.testing.assert_allclose(pressure_grad, pressure_fd, rtol=1e-7)
 
 
+@pytest.mark.parametrize("deck, ns, mpol, ntor, mode, row", [
+    ("input.shaped_tokamak_pressure", 25, 5, 0, (0, 1), 12),
+    pytest.param("input.nfp2_QA_finite_beta", 11, 4, 3, (1, 1), 5, marks=pytest.mark.full),
+])
+def test_dmerc_gradient_through_the_equilibrium_matches_finite_differences(deck, ns, mpol, ntor, mode, row):
+    """d(DMerc at s = 0.5)/d(RBC(n,m)) against re-solved equilibria.
+
+    The other derivative checks of DMerc hold the state fixed. Here the boundary moves and the
+    equilibrium is solved again, so the state's response to the boundary is part of the result.
+    """
+    from vmex.core import implicit as im
+
+    inp = VmecInput.from_file(DATA_DIR / deck)
+    inp = dataclasses.replace(inp, ns_array=np.array([ns]), ftol_array=np.array([1e-14]),
+                              niter_array=np.array([6000]))
+    inp = inp.change_resolution(mpol=mpol, ntor=ntor, ntheta=2 * mpol + 6, nzeta=4 * ntor or 1)
+    cfg = im.make_config(inp, ftol=1e-14, max_iterations=6000)
+
+    def dmerc(p):
+        return stab.d_merc_state(im.solve_implicit(p, cfg), im.runtime_from_params(p, cfg))[row]
+
+    p0 = im.params_from_input(inp)
+    index = (int(inp.ntor) + mode[0], mode[1])
+    grad = float(jax.grad(dmerc)(p0).rbc[index])
+    step = 1e-4 * abs(float(p0.rbc[index]))
+    plus, minus = (float(dmerc(dataclasses.replace(p0, rbc=p0.rbc.at[index].add(sign * step))))
+                   for sign in (1.0, -1.0))
+    np.testing.assert_allclose(grad, (plus - minus) / (2.0 * step), rtol=1e-5)
+
+
 def test_vacuum_qa_current_and_mercier_match_vmec2000():
     """Compare the resolved interior of a current-free, nonaxisymmetric input.
 
