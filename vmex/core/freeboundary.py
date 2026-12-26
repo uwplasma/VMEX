@@ -1053,12 +1053,14 @@ def _last_half_flux(inp: VmecInput, ns: int):
 def _presf_ns_scale(inp: VmecInput, ns: int) -> float:
     """``presf_ns = pmass(1)/pmass(tf) * pres(ns)`` with the flux ``tf`` of ``pres(ns)``.
 
-    funct3d.f takes ``pmass`` at the mesh position ``hs*(ns-1.5)`` instead,
-    which is the same for the default ``APHI``.
+    ``pmass`` is held beyond ``spres_ped``, as in ``pres(ns)``, so a pedestal
+    reaches the edge.  funct3d.f leaves the pedestal out and takes ``pmass``
+    at the mesh position ``hs*(ns-1.5)``; both are the same for the default
+    ``APHI`` and ``spres_ped``.
     """
     sedge = _last_half_flux(inp, ns)
     kwargs = dict(pres_scale=float(inp.pres_scale), bloat=float(inp.bloat),
-                  spres_ped=1.0)
+                  spres_ped=float(inp.spres_ped))
     p_edge = float(np.asarray(_profiles.pressure(
         inp.pmass_type, inp.am, inp.am_aux_s, inp.am_aux_f, sedge, **kwargs)))
     if p_edge == 0.0:
@@ -1078,7 +1080,7 @@ def _presf_ns_scale_traceable(params, inp: VmecInput, ns: int):
     """
     sedge = _last_half_flux(inp, ns)
     kwargs = dict(pres_scale=params.pres_scale, bloat=float(inp.bloat),
-                  spres_ped=1.0)
+                  spres_ped=float(inp.spres_ped))
     p_edge = _profiles.pressure(inp.pmass_type, params.am, inp.am_aux_s,
                                 inp.am_aux_f, sedge, **kwargs)
     p_one = _profiles.pressure(inp.pmass_type, params.am, inp.am_aux_s,

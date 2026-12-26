@@ -416,11 +416,14 @@ def test_zero_bloat_preserves_current_pressure_and_free_boundary_ratio():
     got = run_setup(zero, res)
     for field in ("psi_edge", "icurv", "mass"):
         np.testing.assert_array_equal(getattr(got, field), getattr(ref, field))
-    # funct3d.f uses the raw pmass ratio times the already clamped pres(ns).
+    # p = 2 - s is read at 15/16 on the last half mesh: 16/17 without a pedestal, 1 where both are held,
+    # and p(0.97) at the edge when only the edge lies beyond it.
     for case in (inp, zero):
-        np.testing.assert_allclose(_presf_ns_scale(case, 9), 16 / 17)
-        params = im.params_from_input(case)
-        np.testing.assert_allclose(_presf_ns_scale_traceable(params, case, 9), 16 / 17)
+        for held, ratio in ((1.0, 16 / 17), (0.65, 1.0), (0.97, 1.03 * 16 / 17)):
+            case = dataclasses.replace(case, spres_ped=held)
+            np.testing.assert_allclose(_presf_ns_scale(case, 9), ratio, rtol=1e-14)
+            params = im.params_from_input(case)
+            np.testing.assert_allclose(_presf_ns_scale_traceable(params, case, 9), ratio, rtol=1e-14)
 
 
 @pytest.mark.parametrize("ns", [17, 33])

@@ -398,7 +398,9 @@ Profiles
        compares the mesh position (``profil1d.f``), so its pedestal starts at
        another flux.  The edge pressure of a free boundary differs in the same
        way: VMEX extrapolates it from the flux of the last half-mesh surface,
-       VMEC2000 from its mesh position (``funct3d.f``).
+       VMEC2000 from its mesh position (``funct3d.f``).  With a pedestal the
+       edge pressure is the held value in VMEX, for any ``APHI``; VMEC2000
+       multiplies it by the ratio of the profile without the pedestal.
    * - ``BLOAT``
      - 1.0
      - implemented
