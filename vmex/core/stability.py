@@ -67,12 +67,15 @@ Scope notes
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any, Literal, Sequence
 
 import numpy as np
 
 import jax
 import jax.numpy as jnp
+from jax.extend.core import Primitive
+from jax.interpreters import ad, batching, mlir
 
 from solvax import tridiagonal_solve
 from .geometry import apply_lambda_axis_closure, apply_lambda_cos_axis_closure
@@ -1002,6 +1005,37 @@ def _selected_tridiagonal_value(d, e):
 _CLUSTER_BLOCK = 4  # Ritz vectors kept for the top cluster
 
 
+def _zero_or_known(good, x):
+    return jnp.where(good | (x == 0), x, jnp.nan)
+
+
+# ``x`` for a line whose derivative is known, NaN for another one unless ``x`` is
+# zero.  It is its own transpose, so a line that an objective ignores gives zeros
+# in reverse mode too, where ``jnp.where`` alone gives ``0 * NaN``.  A primitive
+# because ``jax.custom_derivatives.linear_call`` has no batching rule.
+_nan_unless_p = Primitive("vmex_nan_unless")
+_nan_unless_p.def_impl(_zero_or_known)
+_nan_unless_p.def_abstract_eval(lambda good, x: x)
+mlir.register_lowering(_nan_unless_p, mlir.lower_fun(_zero_or_known, multiple_results=False))
+
+
+def _nan_unless_transpose(cotangent, good, _):
+    if type(cotangent) is ad.Zero:
+        return None, cotangent
+    return None, _nan_unless_p.bind(good, cotangent)
+
+
+def _nan_unless_batch(args, dims):
+    size = next(a.shape[k] for a, k in zip(args, dims) if k is not None)
+    args = [jnp.broadcast_to(a, (size, *a.shape)) if k is None else jnp.moveaxis(a, k, 0)
+            for a, k in zip(args, dims)]
+    return _nan_unless_p.bind(*args), 0
+
+
+ad.primitive_transposes[_nan_unless_p] = _nan_unless_transpose
+batching.primitive_batchers[_nan_unless_p] = _nan_unless_batch
+
+
 @_selected_tridiagonal_value.defjvp
 def _selected_tridiagonal_jvp(primals, tangents):
     """Hellmann--Feynman ``d lambda = u^T dA u``, averaged over a near-degenerate top cluster.
@@ -1023,7 +1057,8 @@ def _selected_tridiagonal_jvp(primals, tangents):
     only by tunnelling.  The derivative is NaN only when the shifted matrix
     is not positive definite, the cluster's Ritz residuals stay above
     ``1024 eps`` after 32 iterations, or the cluster fills the block (four or
-    more roots tied with the largest).
+    more roots tied with the largest).  A zero tangent or cotangent gives
+    zero even then.
     """
     d, e = _first_order_coefficients(primals)
     dd, de = tangents
@@ -1074,9 +1109,12 @@ def _selected_tridiagonal_jvp(primals, tangents):
     # then depend on the starting vectors.
     good = definite & (residual <= 1024 * epsilon) & ((jnp.sum(member) < block) | (block == n))
     share = jnp.where(member, 1.0, 0.0) / jnp.sum(member)
-    weights_d = jnp.where(good, (u * u) @ share, jnp.nan)
-    weights_e = jnp.where(good, (2 * u[:-1] * u[1:]) @ share, jnp.nan)
-    return value, jnp.sum(weights_d * dd) + jnp.sum(weights_e * de)
+    weights_d = jnp.where(good, (u * u) @ share, 0.0)
+    weights_e = jnp.where(good, (2 * u[:-1] * u[1:]) @ share, 0.0)
+    # Once on the tangents and once on the result: the zero weights would hide a
+    # nonzero tangent in forward mode, and a nonzero cotangent in reverse mode.
+    dd, de = (_nan_unless_p.bind(jnp.broadcast_to(good, t.shape), t) for t in (dd, de))
+    return value, _nan_unless_p.bind(good, jnp.sum(weights_d * dd) + jnp.sum(weights_e * de))
 
 
 def _max_eigenvalue_tridiag(g: Array, c: Array, f: Array, h: Array) -> Array:
@@ -1215,6 +1253,10 @@ def ballooning_lambda(
     ballooning-unstable with normalized squared growth rate
     ``λ = (γ a_N/v_A)²``; ``λ < 0`` is the stable side.
 
+    Where the largest roots of one line cross, within about 1e-8 of the
+    largest matrix entry, its derivative is the average over the nearly equal
+    roots, not the slope of the largest one.
+
     Parameters
     ----------
     surfaces:
@@ -1286,6 +1328,29 @@ def ballooning_lambda(
     ])
 
 
+def _largest(values):
+    """Maximum of a vector, read at its index so that the other entries don't enter the derivative.
+
+    ``jnp.max`` multiplies their tangents by zero, which keeps a NaN.  Of
+    exactly tied entries the first one gives the derivative.
+    """
+    return values[jnp.argmax(values)]
+
+
+@partial(jax.custom_jvp, nondiff_argnums=(1,))
+def _softmax(values, temperature):
+    """``T logsumexp(values / T)``; its derivative leaves out weights below ``eps`` times the largest."""
+    return temperature * jax.scipy.special.logsumexp(values / temperature)
+
+
+@_softmax.defjvp
+def _softmax_jvp(temperature, primals, tangents):
+    (values,), (dvalues,) = primals, tangents
+    negligible = values - jnp.max(values) < temperature * jnp.log(jnp.finfo(values.dtype).eps)
+    terms = jax.nn.softmax(values / temperature) * dvalues
+    return _softmax(values, temperature), jnp.sum(jnp.where(negligible, 0.0, terms))
+
+
 def ballooning_residual(
     state: SpectralState,
     rt: SolverRuntime,
@@ -1316,11 +1381,15 @@ def ballooning_residual(
     surface, add the ReLU terms before squaring, and name the weights the
     other way round (their ``w0`` multiplies the maximum).  The row keeps the optimizer on
     the most unstable line when many small excesses dominate the sum.  The
-    default ``0.0`` appends nothing.
+    default ``0.0`` appends nothing.  The Jacobian of a clipped line is zero,
+    also where the line has no reliable derivative of its own.  Near a
+    crossing of a line's largest roots its derivative is their average, see
+    :func:`ballooning_lambda`.
     """
-    rows = jnp.maximum(ballooning_lambda(state, rt, **lines) - threshold, 0.0).ravel()
+    excess = ballooning_lambda(state, rt, **lines).ravel() - threshold
+    rows = jnp.where(excess <= 0.0, 0.0, excess)  # a clipped line has derivative 0; a NaN growth rate stays NaN
     if worst_weight > 0.0:
-        rows = jnp.concatenate([rows, worst_weight * jnp.max(rows, keepdims=True)])
+        rows = jnp.concatenate([rows, worst_weight * _largest(rows)[None]])
     return rows
 
 
@@ -1341,19 +1410,27 @@ def ballooning_growth_rate(
     wherever one line dominates.  ``"softmax"`` returns
     ``T · logsumexp(λ/T)``, an upper bound within ``T·log(N)`` of the
     maximum over ``N`` lines; with ``λ ~ 1e-3`` the temperature must be far
-    below that, so it defaults to ``1e-4``.  For optimization prefer
+    below that, so it defaults to ``1e-4``.
+
+    The gradient is NaN when a line that counts has no reliable derivative:
+    the largest one for ``"max"``, any line with a weight above roundoff for
+    ``"softmax"``.  The other lines don't affect it: the softmax gradient is an
+    approximation that leaves out every weight below machine epsilon times the
+    largest, at most ``N`` epsilon together.  The value keeps them.  Near a crossing of a
+    line's largest roots its derivative is their average, see
+    :func:`ballooning_lambda`.  For optimization prefer
     :func:`ballooning_residual`.  ``lines`` are the keywords of
     :func:`ballooning_lambda`.
     """
     lam = ballooning_lambda(state, rt, **lines).ravel()
     if reduction == "max":
-        return jnp.max(lam)
+        return _largest(lam)
     if reduction != "softmax":
         raise ValueError(f"reduction must be 'softmax' or 'max', got {reduction!r}")
     t = float(temperature)
     if t <= 0.0:
         raise ValueError("temperature must be positive")
-    return t * jax.scipy.special.logsumexp(lam / t)
+    return _softmax(lam, t)
 
 
 def ballooning_eigenfunction(

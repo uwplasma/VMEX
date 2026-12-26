@@ -1301,6 +1301,105 @@ def test_selected_two_well_cluster_is_finite_in_reverse_mode():
     np.testing.assert_allclose(grads[2],v[:,-1]**2,atol=1e-10)
 
 
+def test_line_without_a_derivative_does_not_spoil_the_others():
+    """Four tied roots have a NaN derivative; it must not reach an objective that doesn't depend on that line."""
+    tied, e = jnp.array([1., 1., 1., 1., 0.]), jnp.zeros(4)
+    single = jnp.array([1., 3., 2., 0., 1.])   # a larger, isolated root
+    lines = jax.vmap(stab._selected_tridiagonal_value)
+    assert np.isnan(jax.grad(stab._selected_tridiagonal_value)(tied, e)).all()
+
+    def largest(d):
+        return jnp.max(lines(d, jnp.stack([e, e])))
+    for grad in (jax.grad(largest), jax.jit(jax.grad(largest))):
+        np.testing.assert_allclose(grad(jnp.stack([tied, single])), [np.zeros(5), [0., 1., 0., 0., 0.]], atol=1e-12)
+    # an objective that does use the line still reports it
+    assert np.isnan(jax.grad(lambda d: jnp.sum(lines(d, jnp.stack([e, e]))))(jnp.stack([tied, single]))[0]).all()
+
+
+@pytest.mark.parametrize("grad", [jax.grad, jax.jacfwd])
+def test_growth_rate_ignores_only_lines_without_weight(monkeypatch, grad):
+    tied, single, e = jnp.array([1., 1., 1., 1., 0.]), jnp.array([1., 3., 2., 0., 1.]), jnp.zeros(4)
+    monkeypatch.setattr(stab, "ballooning_lambda", lambda scale, rt: jax.vmap(stab._selected_tridiagonal_value)(
+        scale * jnp.stack([tied, single]), jnp.stack([e, e])))
+    np.testing.assert_allclose(grad(lambda scale: stab.ballooning_growth_rate(scale, None))(1.0), 3., rtol=1e-12)
+    soft = lambda scale, t: stab.ballooning_growth_rate(scale, None, reduction="softmax", temperature=t)  # noqa: E731
+    np.testing.assert_allclose(soft(1.0, 0.01), 3., rtol=1e-14)
+    np.testing.assert_allclose(grad(soft)(1.0, 0.01), 3., rtol=1e-12)
+    np.testing.assert_allclose(soft(1.0, 1.0), np.log(np.e + np.e**3), rtol=1e-14)
+    assert np.isnan(grad(soft)(1.0, 1.0))   # the tied line has weight 0.12
+
+
+@pytest.mark.parametrize("jacobian", [jax.jacrev, jax.jacfwd])
+def test_clipped_line_without_a_derivative_leaves_the_rows_finite(monkeypatch, jacobian):
+    """A stable line is clipped to zero, so its NaN derivative must not enter the residual rows."""
+    tied, single, e = jnp.array([1., 1., 1., 1., 0.]), jnp.array([1., 3., 2., 0., 1.]), jnp.zeros(4)
+    monkeypatch.setattr(stab, "ballooning_lambda", lambda scale, rt: jax.vmap(stab._selected_tridiagonal_value)(
+        scale * jnp.stack([tied, single]), jnp.stack([e, e])))
+    rows = lambda scale: stab.ballooning_residual(scale, None, threshold=2.0, worst_weight=2.0)  # noqa: E731
+    np.testing.assert_allclose(rows(1.0), [0., 1., 2.], atol=1e-12)
+    np.testing.assert_allclose(jacobian(rows)(1.0), [0., 3., 6.], atol=1e-12)
+    # not clipped: the line's own row has no derivative, the worst-line row does
+    rows = lambda scale: stab.ballooning_residual(scale, None, threshold=0.5, worst_weight=2.0)  # noqa: E731
+    np.testing.assert_allclose(jacobian(rows)(1.0), [np.nan, 3., 6.], atol=1e-12)
+
+
+def test_rule_for_unknown_derivatives():
+    """NaN marks an unknown derivative, but a zero tangent or cotangent stays zero, also under jit and vmap."""
+    f = stab._nan_unless_p.bind
+    good, x = jnp.array([True, True, False, False]), jnp.array([2., 0., 3., 0.])
+    expected = [2., 0., np.nan, 0.]
+    rows = lambda x: jax.vmap(f)(good, x)  # noqa: E731
+    transposed = lambda ct: jax.linear_transpose(rows, x)(ct)[0]  # noqa: E731
+    for call in (lambda x: f(good, x), rows, transposed):
+        np.testing.assert_array_equal(call(x), expected)
+        np.testing.assert_array_equal(jax.jit(call)(x), expected)
+    # one flag for a batch of tangents, and a batch along the last axis
+    np.testing.assert_array_equal(jax.vmap(f, (None, 0))(jnp.array(False), x), [np.nan, 0., np.nan, 0.])
+    np.testing.assert_array_equal(jax.vmap(f, (None, 1))(good[1:3], jnp.array([[1., 2.], [0., 4.]])), [[1., 0.], [2., np.nan]])
+
+
+@pytest.mark.parametrize("wrap", [lambda f: f, jax.jit])
+def test_forward_and_reverse_derivatives_of_lines_agree(wrap):
+    """``<w, J v>`` equals ``<J^T w, v>`` over a batch of lines, with and without one that has no derivative."""
+    rng = np.random.default_rng(3)
+    d, e = jnp.asarray(rng.normal(size=(3, 6))), jnp.asarray(rng.normal(size=(3, 5)))
+    dd, de, w = jnp.asarray(rng.normal(size=(3, 6))), jnp.asarray(rng.normal(size=(3, 5))), jnp.asarray(rng.normal(size=3))
+    lines = jax.vmap(stab._selected_tridiagonal_value)
+
+    def both(d, e, dd, de, w):
+        forward = jnp.vdot(w, jax.jvp(lines, (d, e), (dd, de))[1])
+        gd, ge = jax.vjp(lines, d, e)[1](w)
+        return forward, jnp.vdot(gd, dd) + jnp.vdot(ge, de)
+    forward, reverse = wrap(both)(d, e, dd, de, w)
+    np.testing.assert_allclose(forward, reverse, rtol=1e-12)
+    d, e = d.at[1].set(jnp.array([1., 1., 1., 1., 0., 0.])), e.at[1].set(0.)
+    assert np.isnan(wrap(both)(d, e, dd, de, w)).all()
+    # neither moved nor weighted: finite, and still equal
+    forward, reverse = wrap(both)(d, e, dd.at[1].set(0.), de.at[1].set(0.), w.at[1].set(0.))
+    np.testing.assert_allclose(forward, reverse, rtol=1e-12)
+
+
+def test_softmax_value_keeps_the_small_weights(monkeypatch):
+    """Weights below machine epsilon are left out of the derivative only; together they still count in the value."""
+    lam = jnp.array([0.] + 239 * [-37.])
+    monkeypatch.setattr(stab, "ballooning_lambda", lambda scale, rt: scale * lam)
+    soft = lambda scale: stab.ballooning_growth_rate(scale, None, reduction="softmax", temperature=1.0)  # noqa: E731
+    assert soft(1.0) == jax.scipy.special.logsumexp(lam) > 1e-14
+    assert jax.grad(soft)(1.0) == 0.
+
+
+@pytest.mark.parametrize("position", [0, 1, 2])
+def test_nan_growth_rate_is_not_taken_for_a_stable_line(monkeypatch, position):
+    """A NaN growth rate, from a failed equilibrium for example, has to reach every objective."""
+    lam = jnp.array([-1.0, 0.5, 0.2]).at[position].set(jnp.nan)
+    monkeypatch.setattr(stab, "ballooning_lambda", lambda state, rt: lam)
+    assert jnp.argmax(lam) == position
+    rows = stab.ballooning_residual(None, None, worst_weight=2.0)
+    np.testing.assert_array_equal(np.isnan(rows), [*(np.arange(3) == position), True])
+    for reduction in ("max", "softmax"):
+        assert np.isnan(stab.ballooning_growth_rate(None, None, reduction=reduction))
+
+
 @pytest.mark.full  # ns = 21 stellarator solve, adjoint and four re-solves per case
 @pytest.mark.parametrize("lines", [
     pytest.param({}, id="default"),
