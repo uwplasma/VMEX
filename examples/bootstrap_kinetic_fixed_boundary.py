@@ -10,8 +10,8 @@ can decide its sign. The result is therefore checked on a finer equilibrium, and
 each DKX setting is refined by itself at the same E_r. The relative changes are added
 up: an estimate of the grid error, not a bound.
 
-DKX runs one surface at a time to limit the memory. Use a DKX newer than 3.0.3: older
-versions compile again for every surface and keep each one in memory.
+DKX runs one surface at a time to limit the memory. It needs DKX 3.1.0: older versions
+compile again for every surface and keep each one in memory.
 """
 
 import json
