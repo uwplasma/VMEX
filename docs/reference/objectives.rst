@@ -508,7 +508,12 @@ Stellarator-symmetric states with ``iota != 0`` on the target surfaces
         - 0.509
         - 0.475
         - 0.506
-      * - ``Gamma_alpha`` slope, :math:`s=0.5167`
+      * - ``Gamma_alpha`` slope, :math:`s=0.5167`, step 3e-8
+        - 1.55
+        - 1.27
+        - 2.51
+        - not run
+      * - ``Gamma_alpha`` slope, :math:`s=0.5167`, step 1e-7
         - 1.37
         - -0.29
         - 2.39
@@ -524,13 +529,17 @@ Stellarator-symmetric states with ``iota != 0`` on the target surfaces
         - not run
         - not run
 
-   The slopes are central differences over a coefficient step of 1e-7; the
-   ``Gamma_alpha`` slope also depends on the step (1.37 at 1e-7 and 1.55 at 3e-8
-   for 64 nodes at :math:`s=0.5167`).  At the default budget the ``Gamma_c`` gradient is 1.6 to 2 times the slope on finer
-   grids, with the same sign.  The ``Gamma_alpha`` gradient changes sign with
-   the grid, so don't optimize it.  The values are much less sensitive: from 64
-   to 128 nodes ``Gamma_c`` changes by 1.5 to 2.1 % and ``Gamma_alpha`` by 2.2
-   to 2.3 %.
+   The slopes are central differences over a coefficient step of 1e-7 unless the
+   row names another.  The -0.29 at 128 nodes isn't the local slope: that step
+   crosses a corner, and the gradient there is 1.27, as with the smaller step.
+   At 512 nodes only the one step was run, so a corner inside it isn't ruled out.
+   At :math:`s=0.4833` the two steps agree to 1 % on both grids.
+
+   At the default budget the ``Gamma_c`` gradient is 1.6 to 2 times the slope on
+   finer grids, with the same sign.  The ``Gamma_alpha`` gradient changes sign
+   from 64 to 128 nodes at :math:`s=0.4833`, so don't optimize it.  The values
+   are much less sensitive: from 64 to 128 nodes ``Gamma_c`` changes by 1.5 to
+   2.1 % and ``Gamma_alpha`` by 2.2 to 2.3 %.
    No tested setting is confirmed as resolved, also in the number of field
    lines: at :math:`s=0.5167` with 64 nodes, going from 16 to 32 lines moves the
    slope over a step of 1e-5 from 0.967 to 1.084 for ``Gamma_c`` and from 0.31 to
