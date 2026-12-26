@@ -141,6 +141,7 @@
   },
   "selectors": {
     "nightly-optional": [
+      "tests/test_alfven_cli.py::test_alfven_pressure_follows_the_flux",
       "tests/test_alfven_cli.py::test_alfven_cli_smoke",
       "tests/test_problem.py::test_direct_jaxopt_and_optax_contracts",
       "tests/test_turbulence.py::test_gk_geometry_matches_simsopt_vmec_fieldlines[input.li383_low_res-overrides0-51]",
