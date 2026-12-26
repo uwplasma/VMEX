@@ -673,7 +673,8 @@ def flux_profiles(
       ``iotas = piota(tf)``, ``icurv = Itor*pcurr(tf)`` with
       ``Itor = signgs*mu0*curtor/(2*pi*pcurr(1))`` (0 when ``|pcurr(1)| <=
       eps*|curtor|``), ``mass = mu0*pres_scale*pmass * (|phips|*r00)**gamma``
-      with the ``spres_ped`` clamp;
+      with the ``spres_ped`` clamp, which holds the pressure for ``tf > spres_ped``
+      (VMEC2000: ``s > spres_ped``; the same for the default ``APHI``);
     - full mesh: ``phipf/chipf/iotaf`` analogously;
     - flux coordinate: ``psi_half = torflux_edge*torflux(s_half)`` and
       ``psi_edge = signgs*phiedge/(2*pi)``;
@@ -713,7 +714,7 @@ def flux_profiles(
                             bloat=inp.bloat)
 
     def pmass_pa_at(x):
-        # spres_ped clamp applied on the half-mesh coordinate below, not here.
+        # spres_ped clamp applied on the half-mesh flux below, not here.
         return prof.pressure(inp.pmass_type, inp.am, inp.am_aux_s, inp.am_aux_f, x,
                              pres_scale=inp.pres_scale, bloat=inp.bloat, spres_ped=1.0)
 
@@ -755,7 +756,8 @@ def flux_profiles(
     p_half_pa = pmass_pa_at(tf_half)
     if spres_ped < 1.0:
         p_ped_pa = pmass_pa_at(jnp.asarray(spres_ped, dtype=dtype))
-        p_half_pa = jnp.where(grids.s_half > spres_ped, p_ped_pa, p_half_pa)
+        # At the flux the profile is read at; profil1d.f compares the mesh position.
+        p_half_pa = jnp.where(tf_half > spres_ped, p_ped_pa, p_half_pa)
     # NaN-safe under reverse-mode AD (core.implicit traces this function in
     # phiedge/r00): vpnorm = 0 at the axis slot would make d(vpnorm**gamma)
     # produce 0 * inf = nan inside the discarded jnp.where branch.

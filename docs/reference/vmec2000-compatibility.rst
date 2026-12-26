@@ -393,7 +393,12 @@ Profiles
    * - ``SPRES_PED``
      - 1.0
      - implemented
-     - Pressure pedestal location in ``s``.
+     - Pressure pedestal location in ``s``, the toroidal flux.  Deliberate
+       difference, only for an ``APHI`` other than ``[1, 0, ...]``: VMEC2000
+       compares the mesh position (``profil1d.f``), so its pedestal starts at
+       another flux.  The edge pressure of a free boundary differs in the same
+       way: VMEX extrapolates it from the flux of the last half-mesh surface,
+       VMEC2000 from its mesh position (``funct3d.f``).
    * - ``BLOAT``
      - 1.0
      - implemented

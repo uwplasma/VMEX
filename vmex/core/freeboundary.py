@@ -84,6 +84,7 @@ from .printing import (
     stage_banner,
     vacuum_banner,
 )
+from .setup import _torflux_functions
 from .solver import (
     SolveResult, SolverRuntime, SpectralState, VacuumOutput,
     _LANE_EXECUTABLES, _USED_LANE_KEYS,
@@ -1044,10 +1045,18 @@ def _vacuum_step(
     return bsqvac
 
 
+def _last_half_flux(inp: VmecInput, ns: int):
+    """Flux ``min(torflux(s), 1)`` of the last half-mesh surface, where ``pres(ns)`` is evaluated."""
+    return jnp.minimum(_torflux_functions(inp.aphi)[0](1.0 / float(ns - 1) * (float(ns) - 1.5)), 1.0)
+
+
 def _presf_ns_scale(inp: VmecInput, ns: int) -> float:
-    """funct3d.f: ``presf_ns = pmass(1)/pmass(hs*(ns-1.5)) * pres(ns)``."""
-    hs = 1.0 / float(ns - 1)
-    sedge = hs * (float(ns) - 1.5)
+    """``presf_ns = pmass(1)/pmass(tf) * pres(ns)`` with the flux ``tf`` of ``pres(ns)``.
+
+    funct3d.f takes ``pmass`` at the mesh position ``hs*(ns-1.5)`` instead,
+    which is the same for the default ``APHI``.
+    """
+    sedge = _last_half_flux(inp, ns)
     kwargs = dict(pres_scale=float(inp.pres_scale), bloat=float(inp.bloat),
                   spres_ped=1.0)
     p_edge = float(np.asarray(_profiles.pressure(
@@ -1067,8 +1076,7 @@ def _presf_ns_scale_traceable(params, inp: VmecInput, ns: int):
     need it traced; only ``pmass_type``, the spline knots and ``bloat`` are
     static.
     """
-    hs = 1.0 / float(ns - 1)
-    sedge = hs * (float(ns) - 1.5)
+    sedge = _last_half_flux(inp, ns)
     kwargs = dict(pres_scale=params.pres_scale, bloat=float(inp.bloat),
                   spres_ped=1.0)
     p_edge = _profiles.pressure(inp.pmass_type, params.am, inp.am_aux_s,

@@ -423,6 +423,35 @@ def test_zero_bloat_preserves_current_pressure_and_free_boundary_ratio():
         np.testing.assert_allclose(_presf_ns_scale_traceable(params, case, 9), 16 / 17)
 
 
+@pytest.mark.parametrize("ns", [17, 33])
+@pytest.mark.parametrize("aphi", [(1.0,), (0.5, 0.5), (0.2, 0.8), (0.6, 0.2, 0.2)])
+def test_pedestal_and_edge_pressure_follow_the_flux(aphi, ns):
+    """``SPRES_PED`` and the free-boundary edge pressure use the flux at which ``AM`` is read."""
+    from vmex.core.freeboundary import _presf_ns_scale, _presf_ns_scale_traceable
+
+    deck = VmecInput.from_file(DATA_DIR / "input.cth_like_fixed_bdy")
+    inp = dataclasses.replace(deck, pmass_type="power_series", am=np.array([1.0, -0.9]), pres_scale=1.0,
+                              gamma=0.0, bloat=1.0, spres_ped=1.0, aphi=np.array(aphi), ns_array=np.array([ns]))
+    res = dataclasses.replace(resolution_from_input(inp), ns=ns)
+    x = (np.arange(1, ns) - 0.5) / (ns - 1)
+    flux = sum(a * x ** (k + 1) for k, a in enumerate(aphi))
+    # VMEC2000's 101-point trapezoid for the flux is exact for a quadratic APHI map; for the cubic
+    # one it is off by (0.01 x)**2 / 12 * 6 * 0.2 * x <= 1e-5.
+    tol = 1e-13 if len(aphi) < 3 else 1e-5
+    mu0 = 4e-7 * np.pi
+    pressure = np.asarray(run_setup(inp, res).mass)[1:] / mu0
+    np.testing.assert_allclose(pressure, 1 - 0.9 * flux, rtol=0, atol=tol)
+    held = np.asarray(run_setup(dataclasses.replace(inp, spres_ped=0.5), res).mass)[1:] / mu0
+    np.testing.assert_allclose(held, 1 - 0.9 * np.minimum(flux, 0.5), rtol=0, atol=tol)
+    # The ratio carries the last half-mesh pressure to the edge value p(1) = 0.1.
+    np.testing.assert_allclose(pressure[-1] * _presf_ns_scale(inp, ns), 0.1, rtol=1e-12)
+    params = im.params_from_input(inp)
+    np.testing.assert_allclose(pressure[-1] * _presf_ns_scale_traceable(params, inp, ns), 0.1, rtol=1e-12)
+    ratio = lambda c: _presf_ns_scale_traceable(dataclasses.replace(params, am=params.am.at[1].set(c)), inp, ns)  # noqa: E731
+    edge = 1 - pressure[-1]  # 0.9 times the flux of the last half-mesh surface
+    np.testing.assert_allclose(jax.grad(ratio)(-0.9), (1 - edge / 0.9) / pressure[-1] ** 2, rtol=1e-10)
+
+
 @pytest.mark.parametrize("flip", [False, True])
 def test_prescribed_iota_uses_solver_orientation(flip):
     from vmex.core.solver import _initial_carry, _initial_state, _result_from_carry, prepare_runtime
