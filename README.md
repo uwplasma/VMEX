@@ -466,13 +466,13 @@ a normalization other than AGNI's) and the most unstable eigenfunction, on 20-tu
 
 Left `input.DSHAPE_iota_axis_098`, right `input.nfp4_QI_finite_beta`, both from `--stability-ballooning scan` at the defaults: 18 surfaces, 8 field lines at `ζ0 = 0`, 20 poloidal turns, 1281 points, then 33 (tokamak) or 17 x 17 (QI) lines on the most unstable surface. The tokamak is axisymmetric, so its `λ` does not depend on `θ_k`. The upper eigenfunction panel shows where `|X| > 1e-3`, the lower one the whole line. `λ` and AGNI's `gamma^2` above describe different modes in different normalizations and are not comparable.
 
-Checks against AGNI's own data, on the same basis and eigensolver (`gamma^2` per family; the DESC equilibria are
+Checks against AGNI's own data, on the same basis and eigensolver unless a row says otherwise (`gamma^2` per family; the DESC equilibria are
 solved by DESC from the same boundary and profiles):
 
 | case | reference | `vmex --stability` |
 |---|---|---|
 | AGNI's DSHAPE tokamak, `n = 2, 3` | AGNI benchmark (96 x 96 Zernike): `2.77e-4`, `2.79e-4`; DESC: `2.72e-4`, `2.81e-4` | `2.77e-4`, `2.89e-4` |
-| AGNI's QH, families 0, 1, 2 | DESC: `3.2e-5`, `6.6e-5`, `6.8e-5` | `3.7e-5`, `7.0e-5`, `7.8e-5` |
+| AGNI's QH, families 0, 1, 2, not converged, family 0 unstable in the model | DESC, earlier run, basis not recorded: `3.2e-5`, `6.6e-5`, `6.8e-5` | basis `10 5 4`: `4.2e-5`, `7.3e-5`, `8.7e-5`; `12 8 5`: `8.7e-5`, `8.7e-5`, `9.9e-5` |
 | QI, NFP 2, beta 5 %, family 1 | DESC: `2.2e-4` (`M = 12`) | `1.8e-4` (`MPOL = 6`); `2.2e-4` (`MPOL = 9`) |
 
 A mode on the innermost shell is reported as `not resolved near the axis`, and a tokamak mode whose `gamma^2` falls
