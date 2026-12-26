@@ -152,6 +152,32 @@ def test_rotating_ellipse_ripple_matches_fortran_neo(ripple_backend):
     np.testing.assert_allclose(value, 1.6702e-2, rtol=1e-2)
 
 
+def test_ripple_does_not_depend_on_the_sign_of_the_field(ripple_backend):
+    """A rotating ellipse solved with either sign of ``PHIEDGE``: B becomes -B, so ``G + iota I`` changes sign only."""
+    from dataclasses import replace
+
+    import vmex as vj
+    from vmex import optimize as opt
+
+    inp = vj.VmecInput.from_file(DATA_DIR / "input.minimal_seed_nfp2")
+    rbc, zbs = inp.rbc.copy(), inp.zbs.copy()
+    rbc[inp.ntor - 1, 1], zbs[inp.ntor - 1, 1] = -0.05, 0.05
+    inp = replace(inp, rbc=rbc, zbs=zbs)
+    surfaces, values, currents = [0.3, 0.6], [], []
+    for phiedge in (inp.phiedge, -inp.phiedge):
+        eq = opt.solve_equilibrium(replace(inp, phiedge=phiedge))
+        s_half = neoclassical._half_mesh(eq.runtime)
+        rows = neoclassical._bracket(s_half, surfaces)[0]  # the surfaces the ripple is computed on
+        booz = neoclassical._state_boozer(eq.state, eq.runtime, s_half[rows], 12, 9)
+        currents.append(np.asarray(booz["bvco_b"]) + np.asarray(booz["iota_b"]) * np.asarray(booz["buco_b"]))
+        values.append([neoclassical.epsilon_effective_3_2_from_state(eq.state, eq.runtime, surfaces),
+                       neoclassical.epsilon_effective_3_2_from_wout(eq.wout, surfaces)])
+    assert np.all(np.isfinite(currents)) and np.all(np.isfinite(values))
+    assert np.all(currents[0] * currents[1] < 0)
+    assert np.all(np.asarray(values[0]) > 1e-3)
+    np.testing.assert_allclose(values[1], values[0], rtol=1e-6)
+
+
 @pytest.fixture(scope="module")
 def qa_equilibrium(ripple_backend):
     import vmex as vj
