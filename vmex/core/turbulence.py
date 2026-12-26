@@ -9,8 +9,9 @@ two layers:
    line of the converged interior solution and emits the flux-tube
    geometry contract of ``gkx.geometry.flux_tube_contract.flux_tube_geometry_from_mapping``
    (``bmag``, ``gradpar``, ``gds2/gds21/gds22``, ``gbdrift/gbdrift0``,
-   ``cvdrift/cvdrift0``, ``bgrad``, …) in GX normalization with
-   the radial drift sign described below. The adapter uses the conventions of the
+   ``cvdrift/cvdrift0``, ``bgrad``, …) in GX normalization, with GS2's
+   magnetic drifts (see the scope notes) and the radial drift sign described
+   below. The adapter uses the conventions of the
    ballooning objective in :mod:`vmex.core.stability`, whose spectral
    point-evaluation machinery is reused here, extended with the
    ``grad s``/``grad psi`` metric and drift projections.  Exact trig sums
@@ -63,6 +64,9 @@ Scope notes
   z-grid convention of ``gkx.core_grid.build_spectral_grid``); the
   parallel boundary is handled by GKX's twist-shift machinery from
   the emitted ``q``/``s_hat``/``nfp``.
+- The four drifts of the mapping are GS2's (and SIMSOPT's), twice what GKX's
+  operator takes. :func:`flux_tube_geometry` halves them, and only there; a
+  caller that passes the mapping to GKX itself has to do the same.
 - The radial drifts use the GX sign with the same radial basis as
   ``gds21`` and signed ``psi = s * psi_edge``. This reverses both
   ``gbdrift0`` and ``cvdrift0`` relative to SIMSOPT 1.11.1
@@ -580,7 +584,8 @@ def flux_tube_geometry(
 ):
     """GKX ``FluxTubeGeometryData`` for one field line (needs gkx).
 
-    Thin wrapper: :func:`gk_fieldline_geometry` ->
+    Thin wrapper: :func:`gk_fieldline_geometry` with the four drifts halved, from
+    GS2's convention to GKX's, ->
     ``gkx.geometry.flux_tube_contract.flux_tube_geometry_from_mapping``.  ``validate=True`` turns
     on gkx's host-side finite/constant-``gradpar`` checks (concrete
     arrays only, leave ``False`` under jit/grad tracing).
@@ -588,8 +593,11 @@ def flux_tube_geometry(
     _gkx()
     from gkx.geometry.flux_tube_contract import flux_tube_geometry_from_mapping
 
+    mapping = gk_fieldline_geometry(state, rt, **geometry_kwargs)
+    for name in ("cvdrift", "gbdrift", "cvdrift0", "gbdrift0"):
+        mapping[name] = 0.5 * mapping[name]
     return flux_tube_geometry_from_mapping(
-        gk_fieldline_geometry(state, rt, **geometry_kwargs),
+        mapping,
         source_model="vmex:core.turbulence",
         validate_finite=bool(validate),
     )
