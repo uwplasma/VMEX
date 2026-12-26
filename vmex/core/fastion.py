@@ -24,19 +24,19 @@ import jax.numpy as jnp
 
 from .neoclassical import _half_mesh, _neo_boozer_data, _neo_imports, _state_boozer
 from .omnigenity import _ResidualTerm
-from .postprocess import normalized_flux_nodes, set_boozer_flux_nodes
+from .postprocess import nearest_flux_rows, normalized_flux_nodes, set_boozer_flux_nodes
 
 __all__ = ["GammaAlpha", "GammaC", "fast_ion_from_state", "fast_ion_from_wout"]
 
 
 def _rows(s_half, surfaces) -> list[np.ndarray]:
-    """Five consecutive half-mesh rows centred (where the mesh allows) on each surface."""
+    """Five consecutive half-mesh rows centred (where the mesh allows) on each surface, the lower one at a tie."""
     s = np.atleast_1d(np.asarray(surfaces, float))
     if s.size == 0 or not np.all((s > 0.0) & (s < 1.0)):
         raise ValueError("surfaces must be finite and strictly inside (0, 1)")
     if len(s_half) < 5:
         raise ValueError("the radial fit needs at least 5 half-mesh rows (ns >= 6)")
-    centre = np.clip(np.argmin(abs(s_half[None, :] - s[:, None]), axis=1), 2, len(s_half) - 3)
+    centre = np.clip(nearest_flux_rows(np.asarray(s_half), s), 2, len(s_half) - 3)
     return [np.arange(c - 2, c + 3) for c in centre]
 
 
