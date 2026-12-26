@@ -60,11 +60,20 @@ IOTA_MARGIN = 0.95
 MAXJ_TARGET = -0.01
 TRAPPING_DEPTHS = (0.4, 0.8)
 
+# Every output file name contains this:
+OUTPUT_NAME = "QA_eps_gammac_maxJ"
+
+# Step control:
+PARAMETER_STEP = 0.02
+MAX_PARAMETER_CHANGE = 5.0
+ESS_ALPHA = 1.2                   # smaller values let high Fourier modes move more
+STAGE_MAX_ITERATIONS = 3000       # forward solve cap inside an optimizer trial
+
 # Gamma_c sampling budget, and the bounce-ACTION plan:
+ACTION_MBOZ = 10
 GC_BUDGET = FastIonBudget()
 ACTION = dict(nalpha=7, points_per_period=32, num_periods=8,
               max_wells=20, quadrature_order=24)
-ACTION_MBOZ = 10
 
 # Research resolution. Gamma_c moves by <1 % under budget doublings except the
 # number of lines (docs/explanation/confinement.rst); quote the budget with any
@@ -74,18 +83,9 @@ ACTION_MBOZ = 10
 #   ACTION = dict(nalpha=9, points_per_period=48, num_periods=10,
 #                 max_wells=24, quadrature_order=32)
 
-# Step control:
-PARAMETER_STEP = 0.02
-MAX_PARAMETER_CHANGE = 5.0
-ESS_ALPHA = 1.2                   # smaller values let high Fourier modes move more
-STAGE_MAX_ITERATIONS = 3000       # forward solve cap inside an optimizer trial
-
 # Radial grid every optimizer trial is solved on; the deck's own is used at the
 # shipped settings:
 STAGE_OVERRIDES = {}
-
-# Every output file name contains this:
-OUTPUT_NAME = "QA_eps_gammac_maxJ"
 
 # VMEX_EXAMPLES_CI=1 is the short smoke pass the test suite runs:
 ci_smoke = os.environ.get("VMEX_EXAMPLES_CI") == "1"
