@@ -68,7 +68,8 @@ def run_alfven(wout_path, outdir, *, config=None, density=None, ion_mass=None, n
     figure = alfvex.plot_summary(out, stem.with_suffix(".png"))
     mode = out["mode"] and {k: v for k, v in out["mode"].items() if k not in ("structure", "cross_section")}
     keys = ("harmonics", "density_m3", "ion_mass_amu", "density_kg_m3", "sound", "alfven_khz", "gaps", "mode_reason")
-    stem.with_suffix(".json").write_text(json.dumps({**{k: out[k] for k in keys}, "mode": mode}, indent=2))
+    stem.with_suffix(".json").write_text(json.dumps({**{k: out[k] for k in keys}, "mode": mode}, indent=2,
+                                                    default=lambda x: x.item()))  # NumPy scalars
     for gap in out["gaps"][:3]:
         emit(f"   {gap['type']} gap {gap['center_khz']:.1f} kHz, width {gap['width_khz']:.1f} kHz, open over s = {gap['s_range'][0]:.2f}-{gap['s_range'][1]:.2f}")
     if not mode:
