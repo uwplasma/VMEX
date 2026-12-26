@@ -143,7 +143,10 @@ coil_trace = trace_field_lines(biot_savart, xyz_seeds, length=TRACE_LENGTH,
     samples=N_SAMPLES, tolerance=TRACE_TOLERANCE, stopping_criteria=escape,
     progress=TRACE_PROGRESS, label="ESSOS coil-only field from the same seed line")
 print("Tracing the field lines")
+# The graded exterior field closes over single-device quadrature arrays.
+# Keep its seeds on that device. The interior and coil-only traces can shard.
 vmex_outside = trace_field_lines(exterior, outside_xyz, length=OUTSIDE_TRACE_LENGTH,
+    devices=jax.local_devices()[:1],
     samples=N_SAMPLES, tolerance=OUTSIDE_TOLERANCE, stopping_criteria=escape,
     progress=TRACE_PROGRESS, label="VMEX coil + virtual-casing field outside")
 
