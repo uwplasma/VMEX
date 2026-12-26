@@ -124,9 +124,10 @@ def test_traceable_dmerc_matches_wout_and_has_state_jvp(shaped_tokamak_eq):
     np.testing.assert_allclose(pressure_grad, pressure_fd, rtol=1e-7)
 
 
+@pytest.mark.full
 @pytest.mark.parametrize("deck, ns, mpol, ntor, mode, row", [
     ("input.shaped_tokamak_pressure", 25, 5, 0, (0, 1), 12),
-    pytest.param("input.nfp2_QA_finite_beta", 11, 4, 3, (1, 1), 5, marks=pytest.mark.full),
+    ("input.nfp2_QA_finite_beta", 11, 4, 3, (1, 1), 5),
 ])
 def test_dmerc_gradient_through_the_equilibrium_matches_finite_differences(deck, ns, mpol, ntor, mode, row):
     """d(DMerc at s = 0.5)/d(RBC(n,m)) against re-solved equilibria.
