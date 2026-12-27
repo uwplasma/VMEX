@@ -128,7 +128,7 @@ def dkx_current(equilibrium, grid, prescribed=None):
                 raise RuntimeError(f"no ambipolar E_r found at s = {s}")
         currents.append(float(kinetic.current_profiles(state, runtime, roots=roots)[2][0]))
         fields.append(float(roots[0][0]) if prescribed is None else float(prescribed[i]))
-        print(f"  s = {s:.3f}: E_r {fields[-1]:+.3f} kV/m, DKX <j.B> {currents[-1] / 1e3:+.3f} kA T/m^2", flush=True)
+        print(f"  s = {s:.3f}: E_r {fields[-1]:+.3f} kV/m, DKX <j.B> {currents[-1] / 1e3:+.3f} kA T/m^2")
         if not np.isfinite([currents[-1], fields[-1]]).all() or currents[-1] == 0:
             raise RuntimeError(f"the DKX solve failed at s = {s}")
     return np.array(currents), np.array(fields)
