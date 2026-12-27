@@ -47,7 +47,9 @@ ER_INITIAL = (-3.0, -6.0, -9.0, -13.0)
 ER_TOLERANCE = 0.05
 
 # Refinements of the check: (changes of KINETIC_GRID for the base, the refined setting).
-# A coarser base in another direction keeps the memory of the refined solve in reach:
+# A coarser base in another direction keeps the memory of the refined solve in reach.
+# This can overstate a change: at s = 0.183 Nxi 64 to 80 gives 4.8 % from Nzeta = 45, but
+# from Nzeta = 53 Nxi 96 and 128 differ from 64 by only 1.0 and 0.2 %:
 REFINEMENTS = [
     (dict(Nzeta=45), dict(Nx=8)),
     (dict(Nzeta=45), dict(Nxi=80)),
