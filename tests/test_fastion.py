@@ -93,6 +93,18 @@ def test_class_contract_and_validation(li383):
     assert [int(r[2]) for r in fastion._rows((np.arange(30) + 0.5) / 30, [1e-3, 0.999])] == [2, 27]
 
 
+def test_a_surface_halfway_between_two_rows_takes_the_lower_one_on_both_routes():
+    """``s = k / (ns - 1)`` is halfway between rows ``k - 1`` and ``k``; rounding must not choose."""
+    from vmex.core.postprocess import flux_nodes, normalized_flux_nodes
+
+    expected = {(31, 0.5): 14, (31, 0.6): 17}  # rows at 0.4833 and 0.5833
+    expected |= {(ns, k / (ns - 1)): min(max(k - 1, 2), ns - 4) for ns in range(11, 202) for k in range(1, ns - 1)}
+    for (ns, s), row in expected.items():
+        state = flux_nodes((1.0,), ns)[1]
+        wout = normalized_flux_nodes(np.linspace(0.0, 1.0, ns), np.ones(ns))[1]
+        assert [int(fastion._rows(half, [s])[0][2]) for half in (state, wout)] == [row, row], (ns, s)
+
+
 def test_guards_reject_non_finite_data_and_lines_that_miss_the_surface(li383):
     """Concrete data only: non-finite tables, a NaN kernel result and iota ~ 0 raise instead of returning numbers.
 
