@@ -311,6 +311,58 @@ def test_contract_passes_gkx_validation(shaped_tokamak_eq):
     assert int(np.asarray(geom.theta).shape[0]) == 32
 
 
+def test_drifts_and_growth_rate_match_gkx_reading_the_wout(shaped_tokamak_eq, tmp_path):
+    """GKX's drifts are half of GS2's: its own route from the wout is the reference.
+
+    ``k_x = 0.4`` brings in the radial drifts, which vanish at ``k_x = 0``.
+    The limit is 5 %: GKX 2.12.1 samples its own line coarsely and is 3 % off
+    at any number of surfaces, later versions agree within 1 %.
+    """
+    _require_gkx()
+    pytest.importorskip("booz_xform_jax")
+    import gkx
+    from gkx.config import GridConfig
+    from gkx.core_grid import build_spectral_grid, select_ky_grid
+    from gkx.objectives.core import solver_growth_rate_from_geometry
+    from gkx.workflows.runtime.startup import build_runtime_geometry
+
+    from vmex.core.wout import write_wout
+
+    state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
+    wout = write_wout(tmp_path / "wout_tube.nc", shaped_tokamak_eq.wout)
+    deck = tmp_path / "case.toml"
+    deck.write_text(f"""[[species]]
+name = "ion"
+tprim = 3.0
+fprim = 1.0
+[grid]
+Nz = 32
+ntheta = 32
+nperiod = 1
+boundary = "periodic"
+[geometry]
+model = "vmec"
+vmec_file = "{wout}"
+torflux = {7 / 12}
+alpha = 0.0
+""")
+    reference = build_runtime_geometry(gkx.load(deck)).trim_terminal_theta_point()
+    tube = turb.flux_tube_geometry(state, rt, s_index=7, ntheta=32)
+    for name in ("cv_profile", "gb_profile", "cv0_profile", "gb0_profile"):
+        expected = np.asarray(getattr(reference, name))
+        np.testing.assert_allclose(np.asarray(getattr(tube, name)), expected, rtol=0.0,
+                                   atol=0.05 * np.abs(expected).max(), err_msg=name)
+    grid = select_ky_grid(build_spectral_grid(GridConfig(Nx=1, Ny=4, Nz=32, Lx=12.0, Ly=12.0)), 1)
+    params = turb._linear_params(None, None, None, 1.0, 3.0, 1.0, reference)
+    for kx in (0.0, 0.4):
+        shifted = dataclasses.replace(grid, kx=jnp.full_like(grid.kx, kx), kx_grid=jnp.full_like(grid.kx_grid, kx))
+        got, expected = (float(solver_growth_rate_from_geometry(
+            geom, spectral_grid=shifted, params_linear=params, n_laguerre=2, n_hermite=4))
+            for geom in (tube, reference))
+        assert got == pytest.approx(expected, rel=0.05)
+        assert expected > 0.03
+
+
 def test_drive_gradients_reach_gkx_as_a_over_l(shaped_tokamak_eq):
     """``r_over_lt`` is R/L; GKX's operator consumes a/L.  Pin the conversion.
 
@@ -350,8 +402,10 @@ def test_growth_rate_is_itg_critical_gradient_monotone(shaped_tokamak_eq):
     """Strong ITG drive unstable, weak drive marginal; proxies positive."""
     _require_gkx()
     state, rt = shaped_tokamak_eq.state, shaped_tokamak_eq.runtime
-    gamma_hi = float(turb.turbulent_growth_rate(state, rt, r_over_lt=6.9, **GK))
-    gamma_lo = float(turb.turbulent_growth_rate(state, rt, r_over_lt=1.0, **GK))
+    # The default 2 x 3 moments are too few for the weak drive: it grows at 0.005 there, 3 x 8 damp it.
+    moments = dict(n_laguerre=3, n_hermite=8)
+    gamma_hi = float(turb.turbulent_growth_rate(state, rt, r_over_lt=6.9, **GK, **moments))
+    gamma_lo = float(turb.turbulent_growth_rate(state, rt, r_over_lt=1.0, **GK, **moments))
     assert 0.05 < gamma_hi < 5.0            # Cyclone-level drive: robustly unstable
     assert gamma_lo < 1e-6                  # below the ITG critical gradient
     assert gamma_hi > gamma_lo + 0.05       # monotone in the ITG drive
