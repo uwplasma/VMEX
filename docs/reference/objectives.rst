@@ -704,14 +704,40 @@ JAX-native Hermite–Laguerre flux-tube solver;
   *both* gradient modes.  ``r_over_lt``/``r_over_ln`` are ``R/L`` and are
   divided by the equilibrium's aspect ratio on the way in, since GKX's
   operator consumes ``a/L``; pass ``params_linear`` to give it ``a/L``
-  directly.  Measured on the shaped tokamak deck at the Cyclone-base drive
-  ``R/L_Ti = 6.9`` (aspect 2.643, so ``a/L_Ti = 2.611``): 0.184 ``v_th/L``
-  against 8.9e-15 below the critical gradient, with reverse and forward AD
-  gated against finite differences to 1e-5 relative;
+  directly.  Measured on the shaped tokamak deck with ``n_laguerre=3`` and
+  ``n_hermite=8`` at the Cyclone-base drive ``R/L_Ti = 6.9`` (aspect 2.643, so
+  ``a/L_Ti = 2.611``): 0.144 ``v_th/L``, and -0.005 (damped) at ``R/L_Ti = 1``.
+  The default 2 x 3 moments give 0.188 and a spurious 0.005.  Reverse and
+  forward AD are gated against finite differences to 1e-5 relative;
 - :func:`~vmex.core.turbulence.quasilinear_flux_proxy`, the
   mixing-length heat-flux surrogate.  It weights the
   dominant *eigenvector*; GKX's implicit eigenpair rule differentiates it in
   both modes, so it takes ``jac="implicit"`` like the growth rate.
+
+.. _gkx-drift-convention:
+
+The arrays of ``gk_fieldline_geometry`` hold the magnetic drifts of GS2 and
+SIMSOPT, which are twice GKX's for the same field line. The package that hands
+the arrays to GKX halves them, once:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 30 24
+
+   * - route
+     - halved in
+     - right from
+   * - ``flux_tube_geometry``, ``turbulent_growth_rate``,
+       ``quasilinear_flux_proxy``, ``turbulence_objective_vector``
+     - VMEX
+     - VMEX after 0.18.2, any GKX
+   * - ``gkx.geometry.from_vmex``, ``from_vmex_wout``, ``from_vmex_mirror``
+     - GKX
+     - GKX after 2.12.1, any VMEX
+
+Up to these versions the route used doubled drifts, and its growth rates and
+heat fluxes are wrong. ``vmex --turbulence`` was never affected: GKX builds that
+flux tube from the WOUT file.
 
 .. code-block:: python
 

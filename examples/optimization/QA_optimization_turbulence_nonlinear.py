@@ -26,7 +26,11 @@ receives a value and a gradient from one reverse sweep through the
 checkpointed window and one reverse equilibrium adjoint. Needs
 ``pip install 'vmex[turbulence]'``.
 
-The default saturates the seed and takes one short L-BFGS-B step. The saved
+The default saturates the seed and takes one short L-BFGS-B step, in about
+13 min on 4 cores. That step does not reduce the heat flux: the saturated mean
+goes 24.1 +- 1.0 -> 63.9 +- 5.8. The cost falls from 20.4 to 10.3 because the
+aspect ratio comes from 11.5 to 8.6, while the heat-flux term rises from 5.0 to
+6.0. A larger FLUX_WEIGHT or more iterations have not been tried. The saved
 endpoint diagnostics and energy-guarded saturation histories support review
 of that finite-window step. Independent cold-start ensembles and resolution
 checks are required to establish a transport reduction.
