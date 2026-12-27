@@ -565,7 +565,7 @@
       "generated": "2026-12-26",
       "hardware": "NVIDIA RTX A4000 (16 GB), x86_64 Linux workstation",
       "reproducible": "command",
-      "bytes_verified": true,
+      "bytes_verified": false,
       "used_in": [
         "README.md"
       ],

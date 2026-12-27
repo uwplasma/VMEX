@@ -9,7 +9,7 @@ the Redl and the equilibrium's current come from the ``*_neoclassical.h5`` it
 writes.  DKX's own current is solved again on a finer grid at the radial electric
 fields in ``FIELDS``: the ambipolar field and the fluxes at it still depend on
 the grid, the current much less.  Needs ``pip install "vmex[neoclassical]"``
-and a GPU with 10 GB: 28 min on an RTX A4000, 17 of them for the 20 solves of the
+and a GPU with 10 GB: 28 min on an RTX A4000, 19 of them for the 20 solves of the
 finer grid.  On 4 CPU cores each of those takes 4 to 8 min.
 
 Usage::
