@@ -16,6 +16,8 @@ from pathlib import Path
 import numpy as np
 from netCDF4 import Dataset
 
+from .postprocess import normalized_flux_nodes
+
 if sys.version_info >= (3, 11):
     import tomllib
 else:  # Python 3.10
@@ -58,9 +60,12 @@ def run_alfven(wout_path, outdir, *, config=None, density=None, ion_mass=None, n
     density = density or pick("plasma", "density", 1e19)
     ion_mass = ion_mass or pick("plasma", "ion_mass", 2.0)
     n_i = density * np.polyval(pick("plasma", "density_profile", [1.0])[::-1], s)
-    with Dataset(wout_path) as w:  # pressure on the VMEC half mesh, s_j = (j - 1/2) / (ns - 1)
+    with Dataset(wout_path) as w:  # pressure on the VMEC half mesh, labelled by flux as the Boozer surfaces are
         pres = np.asarray(w["pres"][1:], dtype=float)
-    pressure = np.interp(s, (np.arange(len(pres)) + 0.5) / len(pres), pres) if pres.max() > 0 else None
+        _, flux = normalized_flux_nodes(w["phi"][:], w["phipf"][:])
+    uniform = (np.arange(len(pres)) + 0.5) / len(pres)  # s_j = (j - 1/2) / (ns - 1), kept exactly for APHI = 1
+    s_half = uniform if np.allclose(flux, uniform, rtol=0, atol=1e-12) else flux
+    pressure = np.interp(s, s_half, pres) if pres.max() > 0 else None
     emit(f" ALFVEX shear-Alfven continuum: {len(harmonics)} harmonics, n_i(0) = {density:.3g} m^-3, {ion_mass:g} amu: {Path(wout_path).name}")
     rho = alfvex.mass_density(n_i, ion_mass)
     out = alfvex.summary(geo, harmonics, rho, pressure=pressure, ions=(n_i.tolist(), ion_mass), **options)
@@ -68,7 +73,8 @@ def run_alfven(wout_path, outdir, *, config=None, density=None, ion_mass=None, n
     figure = alfvex.plot_summary(out, stem.with_suffix(".png"))
     mode = out["mode"] and {k: v for k, v in out["mode"].items() if k not in ("structure", "cross_section")}
     keys = ("harmonics", "density_m3", "ion_mass_amu", "density_kg_m3", "sound", "alfven_khz", "gaps", "mode_reason")
-    stem.with_suffix(".json").write_text(json.dumps({**{k: out[k] for k in keys}, "mode": mode}, indent=2))
+    stem.with_suffix(".json").write_text(json.dumps({**{k: out[k] for k in keys}, "mode": mode}, indent=2,
+                                                    default=lambda x: x.item()))  # NumPy scalars
     for gap in out["gaps"][:3]:
         emit(f"   {gap['type']} gap {gap['center_khz']:.1f} kHz, width {gap['width_khz']:.1f} kHz, open over s = {gap['s_range'][0]:.2f}-{gap['s_range'][1]:.2f}")
     if not mode:
