@@ -1059,7 +1059,10 @@ do not measure the local slope; at the default budget the kernel gradient (0.694
 matches central differences at a step of 3e-6 (0.693).  Through the solve at the default
 budget the re-solved differences at 3e-6 give 0.6928 against reverse mode 0.6942 for
 :math:`\Gamma_c` and -4.398 against -4.269 for :math:`\Gamma_\alpha` (-4.907 at 1e-5);
-``tests/test_fastion.py`` checks both at that step.
+``tests/test_fastion.py`` checks both at that step.  This agreement is with the value at
+64 nodes per piece of a well; on finer grids the slopes differ by up to a factor of two
+for :math:`\Gamma_c` and change sign for :math:`\Gamma_\alpha`
+(:ref:`measured slopes <fast-ion-gradient-resolution>`).
 
 .. _confinement-resolution:
 
@@ -1144,7 +1147,8 @@ per well piece are the delicate knob: on QH the unsplit rule gave 0.01048, 0.010
 monotone, and the source of a 0.4-0.8 % drift with the number of panels); cutting wells at their stationary points
 reduces the scatter to about 1 % at 48 or more nodes on QH (0.01039 +- 0.0001) and QI
 (0.0151 +- 0.0001 at 48-96, one outlier of 1.5 % at 128).
-:math:`\Gamma_\alpha` is unchanged by all of them.  An equispaced :math:`\alpha`
+:math:`\Gamma_\alpha` changes by 1.9 % from 64 to 512 nodes per piece on
+``nfp4_QH_warm_start`` (:math:`s=0.5167`, 16 lines).  An equispaced :math:`\alpha`
 average is spectrally accurate for a smooth integrand; the line count needed
 grows as :math:`\iota` approaches a low-order rational because the lines then
 sample few distinct positions.
