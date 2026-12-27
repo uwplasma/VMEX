@@ -3040,8 +3040,9 @@ def _least_squares_implicit(
 
     # A single term may differentiate itself along all the columns at once: ``fun.columns(equilibrium, point,
     # tangents)`` with ``fun(*equilibrium(*point))`` the term, ``tangents`` stacked first and the rows raveled.
+    # Not for a term with host roots, which ``fun.columns`` does not get.
     term_columns = (getattr(objective_terms[0][0], "columns", None)
-                    if len(objective_terms) == 1 and bands[0] is None else None)
+                    if len(objective_terms) == 1 and bands[0] is None and root_owners[0] is None else None)
 
     def jacobian_rows_block(x: jnp.ndarray, state, data, bands=None, columns=None):
         """``jacobian_rows`` via one block-tridiagonal factorization (R25.2).
