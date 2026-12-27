@@ -27,11 +27,11 @@ stated as they are, rather than tightened until a quadratic penalty happens to
 settle outside them. ``single_stage_optimization_least_squares.py`` is the
 third form. Each is self-contained; read whichever you intend to modify.
 
-Measured end to end at commit 2072cadaa on an Apple M3 Max laptop, with a cold
-JAX cache and a load average near 10: 154 s, of which 54 s is JAX compilation.
-It takes 40 trials, all within the first stage, and every target is met. The
-minimum |iota| rises from 0.404 to 0.426 and the QA total falls from 0.0533 to
-0.0528. The boundary moves by up to 15 mm and the coils by up to 15 mm.
+Measured on an Apple M3 Max laptop: 104 s end to end, of which the optimization
+takes 92 s. It stops at the trial cap (checked between line searches), after 121
+trials in two stages, with every target met and the constraint violation
+(4.3e-3) still above CONSTRAINT_TOLERANCE. The minimum |iota| rises from 0.404
+to 0.430 and the QA total falls from 0.0533 to 0.0427.
 
 Run it with ``VMEX_EXAMPLES_CI=1`` for a short smoke pass that reports and
 exits 0. Otherwise a run that misses a target says which and exits 1.
@@ -120,13 +120,12 @@ CONSTRAINT_TOLERANCE = 1.0e-3
 # represent a bound.
 PARAMETER_BOUND = 3.0
 
-# Budgets. One trial is one equilibrium solve plus one adjoint. The end check,
-# run on the saved iterates of a 40-trial run, passes from iteration 12 of the
-# first stage, trial 34 (it fails at 9 on aspect 6.017), so the trial cap ends
-# the run inside that stage.
+# Budgets. One trial is one equilibrium solve plus one adjoint. The trial cap ends
+# the run before the constraints reach CONSTRAINT_TOLERANCE. At 40 trials the
+# aspect ratio lands on either side of its limit, depending on the machine.
 MAX_STAGES = 8
 STAGE_MAXITER = 25
-MAX_TRIALS = 40
+MAX_TRIALS = 120
 COIL_FIT_MAXITER = 200            # coil-only pre-fit, no equilibrium solves
 
 # Surface grid the coil objective uses. A toroidal count commensurate with the
@@ -375,7 +374,7 @@ for stage in range(MAX_STAGES):
     violation = float(np.max(np.abs(updated - multipliers))) / penalty
     print(f"[stage {stage + 1}] {result.nit} L-BFGS-B iterations, "
           f"{counts['trials']} trials, violation = {violation:.3e}, multipliers = "
-          f"{np.array2string(updated, precision=4)}, penalty = {penalty:.1e}", flush=True)
+          f"{np.array2string(updated, precision=4)}, penalty = {penalty:.1e}")
     multipliers = updated
     if violation <= CONSTRAINT_TOLERANCE and result.status != 1:
         break
