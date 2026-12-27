@@ -19,14 +19,12 @@ The mixing-length rule is a model of saturation with an uncalibrated
 amplitude; ``QA_optimization_turbulence_nonlinear.py`` optimizes the heat flux
 of the saturated nonlinear state instead.
 
-The default single stage is sized for a 5-minute laptop run. Measured with the
-research ladder on a shared 36-core Xeon host (CPU only, 12 cores, load 50-80
-from other jobs, JAX 0.10.2, GKX main ahead of 2.4.2): 19 min end to end, 6.1 GB peak memory. Compiling the residual and Jacobian took 318 s;
-stage 1 then took 227 s for 5 Jacobian and 10 residual evaluations (45 s per
-Jacobian), stage 2 317 s for 6 and 15 (53 s). The quasilinear heat flux at
-s = 0.5 went 2.57 -> 0.94 while the aspect ratio came from 11.5 to 7.7 and the
-quasisymmetry error from 0.039 to 0.045; the mean |iota| fell to 0.12, below
-the 0.42 floor, which these weights do not enforce. On a loaded host run with
+The default single stage takes about 5 min on 4 cores (cold JAX cache, 3.5 GB
+peak memory). The quasilinear heat flux at s = 0.5 goes 2.25 -> 0.27 while the
+aspect ratio falls from 11.5 to 6.2 and the quasisymmetry error rises
+0.039 -> 0.092. The minimum |iota| ends at 0.31 and the magnetic well at -0.14,
+both below their targets (0.42 and 0.01). The research ladder has not been rerun
+since the drifts handed to GKX were halved. On a loaded host run with
 OPENBLAS_NUM_THREADS=1: there threaded LAPACK took 67 s for the dense
 eigenvalue solve that one thread does in 5 s.
 """
