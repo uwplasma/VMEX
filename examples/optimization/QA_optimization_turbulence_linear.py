@@ -19,18 +19,14 @@ equilibrium itself stays a vacuum field. A growth rate is a linear proxy for
 transport, not transport: see ``QA_optimization_turbulence_nonlinear.py`` for
 the post-saturation heat flux.
 
-The default single stage runs in about 4 min on a 14-core laptop (cold JAX
-cache) and moves the growth rate at s = 0.5 only from 0.196 to 0.191 while
-the aspect ratio falls from 11.5 to 7.2; the research ladder below does more.
-Measured with the research ladder on a shared 36-core Xeon host (CPU only, 12
-cores, load 50-80 from other jobs, JAX 0.10.2, GKX main ahead of 2.4.2): 22 min
-end to end, 5.8 GB peak memory. Compiling the residual and Jacobian took 319 s;
-stage 1 then took 369 s for 7 Jacobian and 10 residual evaluations (53 s per
-Jacobian), stage 2 318 s for 10 and 15 (32 s). The growth rate at s = 0.5 went
-0.196 -> 0.098 (v_thi / a) while the aspect ratio came from 11.5 to 6.4; the
-quasisymmetry error rose 0.039 -> 0.20, the price of these weights. On a
-loaded host run with OPENBLAS_NUM_THREADS=1: there threaded LAPACK took 67 s
-for the dense eigenvalue solve that one thread does in 5 s.
+The default single stage takes about 5 min on 4 cores (cold JAX cache, 3.9 GB
+peak memory). The growth rate at s = 0.5 goes 0.130 -> 0.120 (v_thi / a) while
+the aspect ratio falls from 11.5 to 8.6. The quasisymmetry error rises
+0.039 -> 0.41 and the minimum |iota| ends at 0.11, below the 0.42 floor: these
+weights do not reach the targets. The research ladder has not been rerun since
+the drifts handed to GKX were halved. On a loaded host run with
+OPENBLAS_NUM_THREADS=1: there threaded LAPACK took 67 s for the dense
+eigenvalue solve that one thread does in 5 s.
 """
 
 import os
