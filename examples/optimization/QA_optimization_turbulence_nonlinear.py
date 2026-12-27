@@ -27,13 +27,21 @@ checkpointed window and one reverse equilibrium adjoint. Needs
 ``pip install 'vmex[turbulence]'``.
 
 The default saturates the seed and takes one short L-BFGS-B step, in about
-13 min on 4 cores. That step does not reduce the heat flux: the saturated mean
-goes 24.1 +- 1.0 -> 63.9 +- 5.8. The cost falls from 20.4 to 10.3 because the
-aspect ratio comes from 11.5 to 8.6, while the heat-flux term rises from 5.0 to
-6.0. A larger FLUX_WEIGHT or more iterations have not been tried. The saved
-endpoint diagnostics and energy-guarded saturation histories support review
-of that finite-window step. Independent cold-start ensembles and resolution
-checks are required to establish a transport reduction.
+13 min on 4 cores. The saturated mean heat flux falls by 25 % from one initial
+noise (24.1 +- 1.0 -> 18.1 +- 0.6) and by 16 % from another (22.7 +- 0.9 ->
+19.1 +- 0.7, 3.1 combined standard errors). In the same step the
+quasisymmetry error rises 4.3 times (0.039 -> 0.169) and the aspect ratio by
+4.2 % (11.55 -> 12.03). This shows how the step works; the result is not a
+better stellarator. It is one flux tube on one coarse grid with two noise
+seeds and no resolution check.
+
+ASPECT_TARGET is the seed's own aspect ratio, so that term starts at zero and
+does not pull the step away from the heat flux. With a target of 6 the
+aspect-ratio term is three times the heat-flux term at the seed, and a step
+with MAX_PARAMETER_CHANGE = 1 raises the flux to 63.9 +- 5.8 and the
+quasisymmetry error to 1.26. With the seed's aspect ratio and
+MAX_PARAMETER_CHANGE = 0.25 the flux falls to 19.3 +- 0.7, the quasisymmetry
+error is 0.229 and the aspect ratio 12.16.
 """
 
 import os
@@ -77,7 +85,7 @@ MAX_MODES = [1]
 MAXITER = [1]
 
 # Targets:
-ASPECT_TARGET = 6.0
+ASPECT_TARGET = 11.546            # the seed's own value
 IOTA_FLOOR = 0.42                 # minimum |iota| over the profile
 
 # Flux tubes: every (s, alpha) pair is one tube, saturated separately:
@@ -103,12 +111,12 @@ SATURATION_REL_SEM = 0.1
 WINDOW_STEPS = 256
 
 # Weight of the heat-flux term, relative to its seed value (1 makes the
-# seed's term cost 0.5, against 15 for the seed's aspect-ratio error):
+# seed's term cost 0.5):
 FLUX_WEIGHT = 10.0
 
 # Step control, as in QA_optimization_scalar.py:
 PARAMETER_STEP = 0.02
-MAX_PARAMETER_CHANGE = 1.0         # one short step stays near the seed
+MAX_PARAMETER_CHANGE = 0.1         # one short step stays near the seed
 ESS_ALPHA = 1.2
 
 # Equilibrium resolution: mode numbers max_mode + 2, never below MINIMUM_MPOL:
