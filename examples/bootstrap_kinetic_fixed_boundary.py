@@ -8,10 +8,12 @@ surface (pip install "vmex[neoclassical]") until the current profile stops chang
 The bootstrap current of a QI field is small, so the resolution decides its value and
 can decide its sign. The result is therefore checked on a finer equilibrium, and there
 each DKX setting is refined by itself at the same E_r. The relative changes are added
-up: an estimate of the grid error, not a bound.
+up: an estimate of the grid error, not a bound. The script fails if the rms difference
+between VMEX and DKX reaches 5 % of DKX's current for the base grid, or after any of the
+refinements, added one after the other in the order listed.
 
-DKX runs one surface at a time to limit the memory. It needs DKX 3.1.0: older versions
-compile again for every surface and keep each one in memory.
+DKX runs one surface at a time to limit the memory. It needs DKX 3.1.0: the released
+3.0.3 compiles again for every surface and keeps each one in memory.
 """
 
 import json
@@ -65,7 +67,8 @@ PICARD_TOLERANCE = 0.05
 PICARD_DEGREE = 9
 PICARD_SURFACES = np.linspace(0.02, 0.98, 25)
 
-# Limit on rms(<j.B> VMEX - DKX) / rms(<j.B> DKX), also after the refinements:
+# rms(<j.B> VMEX - DKX) / rms(<j.B> DKX) must stay below this for the base grid and after
+# each refinement, added in the order listed:
 CONSISTENCY_LIMIT = 0.05
 
 OUTPUT_NAME = "QI_bootstrap_kinetic"
@@ -152,7 +155,8 @@ print("===== current updates =====")
 picard = self_consistent_bootstrap(
     inp, profiles, 0, n_iter=PICARD_ITERATIONS, tol=PICARD_TOLERANCE, degree=PICARD_DEGREE,
     s_eval=PICARD_SURFACES, current_model=kinetic_current, verbose=True)
-assert picard.converged or ci_smoke, "the current profile did not stop changing"
+if not (picard.converged or ci_smoke):
+    raise RuntimeError("the current profile did not stop changing")
 
 ### Check the result ##########################################################
 
@@ -170,13 +174,15 @@ for coarser, finer in REFINEMENTS:
     pairs.append(dict(setting=name, base=j_base.tolist(), refined=j_fine.tolist()))
     change += j_fine / j_base - 1
     errors[name] = mismatch(j_vmex, j_dkx * (1 + change))
-assert np.isfinite([*j_vmex, *change, *errors.values()]).all(), "a result is not finite"
+j_refined = j_dkx * (1 + change)
+if not np.isfinite([*j_vmex, *j_refined, *errors.values()]).all() or (j_refined == 0).any():
+    raise RuntimeError("a current is zero or not finite")
 
 ### Print, plot and save ######################################################
 
-for s, e, v, k, c in zip(KINETIC_SURFACES, e_r, j_vmex, j_dkx, change):
+for s, e, v, k, r in zip(KINETIC_SURFACES, e_r, j_vmex, j_dkx, j_refined):
     print(f"[final] s = {s:.3f}: E_r {e:+.3f} kV/m, <j.B> VMEX {v / 1e3:+.3f}, DKX {k / 1e3:+.3f} kA T/m^2, "
-          f"difference {abs(v / k - 1):.1%}, after the refinements {abs(v / (k * (1 + c)) - 1):.1%}")
+          f"difference {abs(v / k - 1):.1%}, after the refinements {abs(v / r - 1):.1%}")
 print("[final] rms(VMEX - DKX) / rms(DKX), refinements added in turn:")
 for name, error in errors.items():
     print(f"[final]   {name}: {error:.4f}")
