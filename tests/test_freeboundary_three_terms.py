@@ -232,6 +232,26 @@ def test_net_current():
 # ---------------------------------------------------------------------------
 
 
+def test_curvature_products_are_exact_and_take_the_memory_of_one_direction():
+    """The curvature of the explicit rows matches central differences of their gradient, and its peak memory does not
+    grow with the number of directions."""
+    inp, field = _small_vacuum()
+    fit, x = ftt.InterfaceFit(inp, lambda _: field, vj.ThreeTermsConfig(grid=12)), jnp.zeros(0)
+    q = fit.data(fit.x0)
+    r = fit.rows(q, x)
+    rng = np.random.default_rng(0)
+    Q = jnp.asarray(rng.standard_normal((q.size, 8))) * jnp.abs(q).max() * 1e-3
+    h = 1e-3
+    products = [(fit._grad_q(q + h * dq, x, r) - fit._grad_q(q - h * dq, x, r)) / (2.0 * h) for dq in Q.T]
+    expected = np.asarray(Q.T @ jnp.stack(products, axis=1))
+    np.testing.assert_allclose(fit._row_curvature(q, Q, x, r), expected, atol=1e-5 * np.abs(expected).max(), rtol=0.0)
+
+    def memory(directions):
+        return fit._row_curvature.lower(q, Q[:, :directions], x, r).compile().memory_analysis().temp_size_in_bytes
+
+    assert memory(8) < 1.5 * memory(1)
+
+
 def test_small_vacuum_rows_jacobian_and_fit():
     """The rows' implicit Jacobian matches central differences of the rows through full equilibrium solves; the fit
     lowers B.n and the sheet current of the deck's own equilibrium, at the interior's resolution with the deck's
