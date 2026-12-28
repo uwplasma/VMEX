@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -133,3 +134,29 @@ def test_guards_reject_non_finite_data_and_lines_that_miss_the_surface(li383):
     seed = opt.solve_equilibrium(VmecInput.from_file(DATA / "input.nfp2_QA"))
     with pytest.raises(ValueError, match="do not sample the surface"):
         fastion.fast_ion_from_state(seed.state, seed.runtime, (0.5,), budget=FAST)
+
+
+def test_first_gradient_of_gamma_alpha_warns_once_and_is_unchanged(monkeypatch):
+    """Values and Gamma_c stay silent; forward and reverse mode warn, also under jit, once per process."""
+    monkeypatch.setattr(fastion.GammaC, "compute_state",
+                        lambda self, state, rt: {"gamma_c": state**2, "gamma_alpha": state**3})
+    x = jnp.array([0.4, 0.6])
+    alpha, gamma_c = (cls([0.4, 0.6], weights=[1.0, 4.0]) for cls in (fastion.GammaAlpha, fastion.GammaC))
+    monkeypatch.setattr(fastion, "_gamma_alpha_gradient_warned", False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        np.testing.assert_allclose(jax.jit(alpha.residuals_state)(x, None), [0.064, 2 * 0.216])
+        jax.grad(gamma_c.total_state)(x, None)
+    expected = np.array([6 * 0.4**5, 4 * 6 * 0.6**5])
+    routes = (lambda: jax.grad(alpha.total_state)(x, None),
+              lambda: jax.jit(jax.grad(alpha.total_state))(x, None),
+              lambda: jax.grad(jax.jit(alpha.total_state))(x, None),
+              lambda: 2 * alpha.residuals_state(x, None) @ jax.jacfwd(alpha.residuals_state)(x, None))
+    for route in routes:
+        monkeypatch.setattr(fastion, "_gamma_alpha_gradient_warned", False)
+        with pytest.warns(RuntimeWarning, match="Gamma_alpha: no setting is known to resolve this gradient") as seen:
+            np.testing.assert_allclose(route(), expected)
+        assert len(seen) == 1
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            np.testing.assert_allclose(route(), expected)
