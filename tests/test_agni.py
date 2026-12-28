@@ -170,6 +170,16 @@ def test_dshape_matches_agni_benchmark(tmp_path, capsys):
     assert gamma2 == pytest.approx([2.7706e-4, 2.7911e-4], rel=0.05)
 
 
+def test_larger_space_hint():
+    """After "no instability" the example is given only where it is larger than the basis used."""
+    example = "for example --stability-resolution 16 8 4."
+    hint = agni._larger_space_hint((10, 5, 4), False)
+    assert hint.endswith(example) and "not a proof of stability" in hint
+    for resolution, axisym in (((16, 8, 4), False), ((20, 5, 4), False), ((10, 8, 4), False), ((10, 5, 5), False),
+                               ((32, 12, 0), True), ((10, 5, 0), True)):
+        assert agni._larger_space_hint(resolution, axisym).endswith("a larger bandwidth than this one.")
+
+
 @needs_agni
 @pytest.mark.full
 def test_finite_beta_qi_families(tmp_path):

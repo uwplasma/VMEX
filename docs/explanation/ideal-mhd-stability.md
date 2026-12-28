@@ -43,7 +43,6 @@ from the same boundary and profiles):
 | case | DESC | VMEX, force balance | VMEX, `curl B` |
 |---|---|---|---|
 | AGNI's DSHAPE tokamak, `n = 1, 2, 3` | `8.3e-6`, `2.72e-4`, `2.81e-4` | `6.4e-6`, `2.77e-4`, `2.89e-4` | `1.6e-4`, `4.1e-4`, `6.4e-4` |
-| QI, NFP 2, beta 5 %, zero current, family 1 | `1.9e-4`, `2.4e-4`, `2.2e-4` (`M = 9`, `10`, `12`) | `1.8e-4` (`MPOL = 6`), `2.2e-4` (`MPOL = 9`) | `1.9e-4`, `1.6e-4` |
 
 On DSHAPE both codes are converged and the equilibria agree (`iota`, `<|B|>` and
 `a` to four digits, the Pfirsch-Schlueter amplitude to 0.5 %). The force-balance
@@ -53,10 +52,6 @@ nineteen for `n = 1`, where its modes sit next to the axis.
 AGNI's QH at 1.5 % beta is unstable in family 0, with `gamma^2 = 8.7e-5` on the
 basis `16 8 4` (`NRHO MPOL NTOR`) and the energy summed on 32 shells.
 
-On the QI NFP 2 case DESC itself moves by 25 % between `M = 9` and `10` (edge
-`iota` 0.470 and 0.431, against 0.464 in VMEX) and gives `2.15e-4` at `M = 12`,
-within 3 % of the force-balance value at `MPOL = 9`.
-
 VMEX checks the range of `m iota + n` over the sampled shells for each
 harmonic. A sign change or contact with zero selects the equilibrium's
 `curl B` coefficient on every shell for that harmonic. The contact tolerance
@@ -64,10 +59,7 @@ is four times machine epsilon times `abs(n)`, so it vanishes for `n = 0`.
 For other represented harmonics the force-balance reconstruction divides
 by `m iota + n`. A small nonzero denominator can still produce a large
 current. Check the sampled detuning and repeat with more radial points
-before interpreting a growth rate near a rational surface. On
-the QI NFP 2 case at `MPOL = 9` the `(m, n) = (6, -2)` harmonic is resonant on the
-`iota = 1/3` surface; solving it there gives a current spike forty to two hundred times the
-`curl B` value and a family-1 growth rate of `7e-7` instead of `2.2e-4`.
+before interpreting a growth rate near a rational surface.
 
 ## Infinite-n ballooning
 

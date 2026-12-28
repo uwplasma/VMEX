@@ -46,6 +46,8 @@ row per family and `case_finite_n.png` beside the WOUT, or in `--outdir`:
  family 0 (n = 0 + 4k)                +5.5092e-04   1.1e-11      0.61  unstable
  families 1 and 3 (n = ±1 + 4k)       +7.6798e-04   1.6e-11      0.68  unstable
  family 2 (n = 2 + 4k)                -8.3633e-08   5.0e-12      0.13  no instability in the represented space
+   No instability found is not a proof of stability. A larger basis may hold one.
+   Repeat with more shells and a larger bandwidth, for example --stability-resolution 16 8 4.
 ```
 
 The figure has one row per family. Each row shows the radial displacement
@@ -184,7 +186,8 @@ at a higher bandwidth and with more shells.
 
 - **No instability found is not a proof of stability.** It means none in the
   represented space: the bandwidth and shells used, `rho >= 0.02`, and a
-  conducting wall at the boundary, so external modes are not covered.
+  conducting wall at the boundary, so external modes are not covered. Family 2 of
+  the QI above becomes unstable at `--stability-resolution 16 8 4`.
 - **Marginal modes at rational surfaces.** Ideal MHD has a continuous spectrum
   that accumulates at `gamma^2 = 0` on each rational surface, and a radial
   discretization can push it slightly positive. A mode localized at a rational

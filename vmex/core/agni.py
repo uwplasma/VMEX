@@ -699,13 +699,23 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     if any(row["result"] == "not resolved near the axis" for row in rows):
         emit("   A mode on the innermost shell is not resolved: rerun with more radial shells "
              "(--stability-resolution) and a WOUT solved at higher ns.")
+    if any(row["result"].startswith("no instability") for row in rows):
+        emit(_larger_space_hint(resolution, axisym))
     emit("   gamma^2 = (growth rate * a / v_A)^2, v_A from B = |Psi| / (pi a^2) and unit mass density. It depends "
-         "on the resolution above and on the equilibrium's ns, mpol and ntor; no instability found is not a "
-         "proof of stability.")
+         "on the resolution above and on the equilibrium's ns, mpol and ntor.")
     figure = _plot_families(rows, np.asarray(extras["X"]).reshape(*shape, 3), nfp, axisym,
                             Path(f"{stem}_finite_n.png"))
     emit(f" Wrote finite-n stability figure: {figure} ({time.perf_counter() - t0:.1f} s in all)")
     return [{k: v for k, v in row.items() if k != "xi_rho"} for row in rows]
+
+
+def _larger_space_hint(resolution, axisym: bool) -> str:
+    """What to do after "no instability"; the example only where it is larger in shells and bandwidth."""
+    example = (16, 8, 4)
+    larger = not axisym and resolution[0] < example[0] and resolution[1] < example[1] and resolution[2] <= example[2]
+    return ("   No instability found is not a proof of stability. A larger basis may hold one.\n"
+            "   Repeat with more shells and a larger bandwidth"
+            + (f", for example --stability-resolution {' '.join(map(str, example))}." if larger else " than this one."))
 
 
 def _plot_families(rows, X, nfp: int, axisym: bool, path: Path) -> Path:

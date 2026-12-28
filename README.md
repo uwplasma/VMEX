@@ -472,7 +472,6 @@ solved by DESC from the same boundary and profiles):
 | case | reference | `vmex --stability` |
 |---|---|---|
 | AGNI's DSHAPE tokamak, `n = 2, 3` | AGNI benchmark (96 x 96 Zernike): `2.77e-4`, `2.79e-4`; DESC: `2.72e-4`, `2.81e-4` | `2.77e-4`, `2.89e-4` |
-| QI, NFP 2, beta 5 %, family 1 | DESC: `2.2e-4` (`M = 12`) | `1.8e-4` (`MPOL = 6`); `2.2e-4` (`MPOL = 9`) |
 
 A mode on the innermost shell is reported as `not resolved near the axis`, and a tokamak mode whose `gamma^2` falls
 like the ideal continuum when the radial shells grow as `not converged in radial resolution (continuum)`. Growth rates
