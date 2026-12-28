@@ -277,7 +277,8 @@ free-boundary equilibrium in a coil field, and the mirror spline lane:
 - Quasi-isodynamic, fast-ion and effective-ripple objectives are rough on the
   scale of a 1e-5 relative boundary change: their derivatives are exact for
   the discretized objective, but central differences of re-solved equilibria
-  do not verify them.
+  do not verify them. The `Gamma_c` derivative also holds the points where
+  wells are cut fixed, which changes it by up to 3 % where it was checked.
 - Second derivatives are not available: the forward solve is a host callback,
   and forward-over-reverse differentiation raises.
 
