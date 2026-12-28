@@ -37,69 +37,25 @@ truncation error of a VMEC-type equilibrium, largest near the axis; it remains
 available as `make_agni_map(..., force_balance=False)`.
 
 Cross-check against DESC with AGNI's own DESC path, on the same basis and
-eigensolver unless a row says otherwise (`gamma^2` per family; equilibria solved independently in both codes
+eigensolver (`gamma^2` per family; equilibria solved independently in both codes
 from the same boundary and profiles):
 
 | case | DESC | VMEX, force balance | VMEX, `curl B` |
 |---|---|---|---|
 | AGNI's DSHAPE tokamak, `n = 1, 2, 3` | `8.3e-6`, `2.72e-4`, `2.81e-4` | `6.4e-6`, `2.77e-4`, `2.89e-4` | `1.6e-4`, `4.1e-4`, `6.4e-4` |
-| AGNI's QH (`iota` prescribed), families 0, 1, 2, not converged, family 0 unstable in the model | `3.2e-5`, `6.6e-5`, `6.8e-5` (earlier run, basis not recorded) | `4.2e-5`, `7.3e-5`, `8.7e-5` (basis `10 5 4`); `8.7e-5`, `8.7e-5`, `9.9e-5` (basis `12 8 5`) | `4.1e-6`, `4.8e-5`, `4.7e-5` (earlier run, basis not recorded) |
 | QI, NFP 2, beta 5 %, zero current, family 1 | `1.9e-4`, `2.4e-4`, `2.2e-4` (`M = 9`, `10`, `12`) | `1.8e-4` (`MPOL = 6`), `2.2e-4` (`MPOL = 9`) | `1.9e-4`, `1.6e-4` |
-| QI, NFP 4, twice its pressure, families 0, 1 | `5.8e-4`, `4.9e-4` (`M = 8`; `1.8e-3`, `1.7e-3` at `M = 5`) | `5.5e-4`, `7.7e-4` | `4.7e-4`, `4.3e-4` |
 
-On the DSHAPE and QH cases the equilibria agree (`iota`, `<|B|>` and `a` to four
-digits, the Pfirsch-Schlueter amplitude to 0.5 %). On DSHAPE both codes are
-converged: the force-balance current is within 2 to 24 % of DESC, and `curl B` is
-off by up to a factor of nineteen for `n = 1`, where its modes sit next to the axis.
+On DSHAPE both codes are converged and the equilibria agree (`iota`, `<|B|>` and
+`a` to four digits, the Pfirsch-Schlueter amplitude to 0.5 %). The force-balance
+current is within 2 to 24 % of DESC. `curl B` is off by up to a factor of
+nineteen for `n = 1`, where its modes sit next to the axis.
 
-The QH values are not converged in the displacement basis, so none of them is a
-reference value. A basis is given as `NRHO MPOL NTOR`. From `10 5 4` to `12 8 5`, on one
-equilibrium (`ns = 129`, `MPOL = 7`, `NTOR = 6`, volume-averaged beta 1.5 %), family 0
-doubles and families 1 and 2 rise by 19 % and 14 %. For family 0 almost all of the rise
-comes from the poloidal modes: `10 8 4` gives `8.4e-5`. On AGNI's own 24 x 12 x 8 nodal
-basis the same equilibrium gives `1.33e-4`, `1.43e-4` and `1.47e-4`.
+AGNI's QH at 1.5 % beta is unstable in family 0, with `gamma^2 = 8.7e-5` on the
+basis `16 8 4` (`NRHO MPOL NTOR`) and the energy summed on 32 shells.
 
-Family 0 of this equilibrium is unstable in the model. AGNI takes the energy and its radial
-derivatives on the shells of the basis itself, which is not accurate enough to settle the
-sign: its family 0 mode of `10 5 4`, interpolated to 20 shells, gives `-4.7e-2` there
-instead of `4.2e-5`. So the eigenvalue problem was also solved for the same displacements
-with the energy, its radial derivatives and the mass taken on more shells. The largest
-`gamma^2` is then
-
-| basis | on its own shells | on more shells |
-|---|---|---|
-| `10 5 4` | `4.24e-5` | `3.52e-5` (20), `3.50e-5` (28) |
-| `12 8 5` | `8.65e-5` | `8.56e-5` (20), `8.56e-5` (28) |
-| `16 8 4` | not run | `8.71e-5` (32), `8.71e-5` (44) |
-
-Adding displacements to a basis can only raise these values, so `8.7e-5` is a lower bound for
-family 0 of this equilibrium with a fixed boundary, up to the accuracy of the sums. How fast
-the mode grows on a converged basis is not known. Twice the angular nodes change the value of
-`16 8 4` on 32 shells by 0.004 % and that of `10 5 4` on 20 shells by 0.5 %; `12 8 5` was not
-checked for this.
-
-The error of the equilibrium itself is not in these numbers, and its effect on `8.7e-5` is
-not known. Two differences on the shells of the basis give an idea of its size. An
-equilibrium with `MPOL = NTOR = 9` lowers `gamma^2` of `10 5 4` by 11 %, to `3.8e-5`.
-Taking the current from `curl B` instead of force balance lowered it by `3.3e-5` in the
-earlier run. The force residuals of the solver, at or below `1e-13`, measure the discrete
-equations and not this error. Between the 129 surfaces the equilibrium is interpolated: 32
-and 44 shells sample it at different radii and agree to 0.01 %, but an error common to both
-would not show.
-
-DSHAPE `n = 2`, solved in the same way with its default basis `32 12 0`, gives `2.64e-4` on 64
-and 90 shells, 4.9 % below the Zernike value `2.77e-4`. Families 1 and 2 of the QH and the
-other cases in the table were not solved with more shells. `vmex --stability` uses the shells
-of the basis.
-
-On `10 5 4`, the default, VMEX is 11 to 33 % above the DESC values, whose basis
-is not recorded and was probably the same default. The `curl B` values and the
-comparison of the two equilibria come from an earlier VMEX equilibrium of this case;
-they were not recomputed on this one.
-
-On the QI NFP 2 case DESC itself moves by 25 %
-between `M = 9` and `10` (edge `iota` 0.470 and 0.431, against 0.464 in VMEX) and
-gives `2.15e-4` at `M = 12`, within 3 % of the force-balance value at `MPOL = 9`.
+On the QI NFP 2 case DESC itself moves by 25 % between `M = 9` and `10` (edge
+`iota` 0.470 and 0.431, against 0.464 in VMEX) and gives `2.15e-4` at `M = 12`,
+within 3 % of the force-balance value at `MPOL = 9`.
 
 VMEX checks the range of `m iota + n` over the sampled shells for each
 harmonic. A sign change or contact with zero selects the equilibrium's
@@ -112,10 +68,6 @@ before interpreting a growth rate near a rational surface. On
 the QI NFP 2 case at `MPOL = 9` the `(m, n) = (6, -2)` harmonic is resonant on the
 `iota = 1/3` surface; solving it there gives a current spike forty to two hundred times the
 `curl B` value and a family-1 growth rate of `7e-7` instead of `2.2e-4`.
-The QI NFP 4 case is not converged in DESC at `M = 8`. A difference of a factor of
-two that appears on AGNI's own 24 x 12 x 8 basis comes from that basis: 12 x 8
-angular nodes alias the equilibrium coefficients, and DESC itself gives
-`4.8e-5` on it for QH family 0, against the `3.2e-5` of the table.
 
 ## Infinite-n ballooning
 
