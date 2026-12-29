@@ -180,7 +180,9 @@ def test_drift_alignment_adapter(li383, monkeypatch):
         assert 0. < float(actual["drift_alignment"][0]) < float(actual["f_trapped"][0]) < 1.
 
     def stand_in(data, floor, budget, *, return_trapped):
-        assert budget == FAST and return_trapped
+        # The adapter sizes both capacities on concrete data before tracing.
+        assert dataclasses.replace(budget, max_wells=None, max_critical=None) == FAST
+        assert return_trapped
         return jnp.asarray([floor]), jnp.asarray([.5])
 
     # The compiled function captures the imported kernel and the static floor.
