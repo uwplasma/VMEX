@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -93,6 +94,18 @@ def test_class_contract_and_validation(li383):
     assert [int(r[2]) for r in fastion._rows((np.arange(30) + 0.5) / 30, [1e-3, 0.999])] == [2, 27]
 
 
+def test_a_surface_halfway_between_two_rows_takes_the_lower_one_on_both_routes():
+    """``s = k / (ns - 1)`` is halfway between rows ``k - 1`` and ``k``; rounding must not choose."""
+    from vmex.core.postprocess import flux_nodes, normalized_flux_nodes
+
+    expected = {(31, 0.5): 14, (31, 0.6): 17}  # rows at 0.4833 and 0.5833
+    expected |= {(ns, k / (ns - 1)): min(max(k - 1, 2), ns - 4) for ns in range(11, 202) for k in range(1, ns - 1)}
+    for (ns, s), row in expected.items():
+        state = flux_nodes((1.0,), ns)[1]
+        wout = normalized_flux_nodes(np.linspace(0.0, 1.0, ns), np.ones(ns))[1]
+        assert [int(fastion._rows(half, [s])[0][2]) for half in (state, wout)] == [row, row], (ns, s)
+
+
 def test_guards_reject_non_finite_data_and_lines_that_miss_the_surface(li383):
     """Concrete data only: non-finite tables, a NaN kernel result and iota ~ 0 raise instead of returning numbers.
 
@@ -121,3 +134,29 @@ def test_guards_reject_non_finite_data_and_lines_that_miss_the_surface(li383):
     seed = opt.solve_equilibrium(VmecInput.from_file(DATA / "input.nfp2_QA"))
     with pytest.raises(ValueError, match="do not sample the surface"):
         fastion.fast_ion_from_state(seed.state, seed.runtime, (0.5,), budget=FAST)
+
+
+def test_first_gradient_of_gamma_alpha_warns_once_and_is_unchanged(monkeypatch):
+    """Values and Gamma_c stay silent; forward and reverse mode warn, also under jit, once per process."""
+    monkeypatch.setattr(fastion.GammaC, "compute_state",
+                        lambda self, state, rt: {"gamma_c": state**2, "gamma_alpha": state**3})
+    x = jnp.array([0.4, 0.6])
+    alpha, gamma_c = (cls([0.4, 0.6], weights=[1.0, 4.0]) for cls in (fastion.GammaAlpha, fastion.GammaC))
+    monkeypatch.setattr(fastion, "_gamma_alpha_gradient_warned", False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        np.testing.assert_allclose(jax.jit(alpha.residuals_state)(x, None), [0.064, 2 * 0.216])
+        jax.grad(gamma_c.total_state)(x, None)
+    expected = np.array([6 * 0.4**5, 4 * 6 * 0.6**5])
+    routes = (lambda: jax.grad(alpha.total_state)(x, None),
+              lambda: jax.jit(jax.grad(alpha.total_state))(x, None),
+              lambda: jax.grad(jax.jit(alpha.total_state))(x, None),
+              lambda: 2 * alpha.residuals_state(x, None) @ jax.jacfwd(alpha.residuals_state)(x, None))
+    for route in routes:
+        monkeypatch.setattr(fastion, "_gamma_alpha_gradient_warned", False)
+        with pytest.warns(RuntimeWarning, match="Gamma_alpha: no setting is known to resolve this gradient") as seen:
+            np.testing.assert_allclose(route(), expected)
+        assert len(seen) == 1
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            np.testing.assert_allclose(route(), expected)

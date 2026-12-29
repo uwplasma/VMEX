@@ -553,8 +553,8 @@
     },
     {
       "path": "docs/_static/figures/readme_neoclassical_output.webp",
-      "sha256": "3ea4b2dc68ca10f6fc894ff842eaa8775aa863daa7cda798341572f27087a4a7",
-      "bytes": 39316,
+      "sha256": "1ab468e056ff86f5669304fa0ad568fbe5cc47aa98eeae6c883bb5bb50d82b53",
+      "bytes": 32044,
       "generator": "docs/_static/figures/sources/make_neoclassical_figure.py",
       "command": "python docs/_static/figures/sources/make_neoclassical_figure.py",
       "inputs": [
@@ -562,14 +562,14 @@
         "examples/data/kinetic_profiles.LandremanPaul2021_QA_beta2p5_bootstrap.json"
       ],
       "record": null,
-      "generated": "2026-10-05",
-      "hardware": "x86_64 Linux workstation (36 cores, 4 used), CPU",
+      "generated": "2026-12-26",
+      "hardware": "NVIDIA RTX A4000 (16 GB), x86_64 Linux workstation",
       "reproducible": "command",
-      "bytes_verified": true,
+      "bytes_verified": false,
       "used_in": [
         "README.md"
       ],
-      "note": "Solves the bundled Landreman-Paul QA beta = 2.5 % bootstrap deck, runs the README command vmex --neoclassical --nc-profiles (default preset, DKX 2.8.0 from PyPI) with the deck's published n and T profiles, and draws the *_neoclassical.h5 it writes in eight panels: D11*, D31*, D33* against nu', |B| at r/a = 0.5, the ambipolar E_r, the bootstrap <j.B> from DKX, VMEX's Redl formula and the equilibrium, and the species particle and heat fluxes. 1100 px WebP, quality 40. Rendered twice on the recording host with byte-identical output."
+      "note": "Solves the bundled Landreman-Paul QA beta = 2.5 % bootstrap deck and runs vmex --neoclassical --nc-profiles on it (default preset, DKX 3.1.0, prescribed E_r) with the deck's published n and T profiles. Five panels: D11*, D31*, D33* against nu' and |B| at r/a = 0.5 from the *_neoclassical.h5 it writes, and the bootstrap <j.B> from VMEX's Redl formula, the equilibrium and DKX. DKX's current is solved on 29 x 39 x 48 x 6 points (theta, zeta, pitch, speed) at four prescribed E_r per surface; bars show the range over them. 1100 px WebP, quality 40."
     },
     {
       "path": "docs/_static/figures/readme_vmex_mrx_comparison.webp",
