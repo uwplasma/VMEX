@@ -543,8 +543,15 @@ Stellarator-symmetric states with ``iota != 0`` on the target surfaces
    No tested setting is confirmed as resolved, also in the number of field
    lines: at :math:`s=0.5167` with 64 nodes, going from 16 to 32 lines moves the
    slope over a step of 1e-5 from 0.967 to 1.084 for ``Gamma_c`` and from 0.31 to
-   -1.07 for ``Gamma_alpha``.  Check an optimized boundary by comparing values
-   on a finer grid.  One configuration and one direction were measured.
+   -1.07 for ``Gamma_alpha``.  At :math:`s=0.5167` the ``Gamma_c`` slope over
+   steps of 3e-4 and 1e-3 changes by at most 3.1 % from 128 to 256 nodes and
+   0.5 % from 16 to 32 lines; the gradient itself wasn't checked this way.  For
+   ``Gamma_alpha`` the same slopes change by a factor of two to three from 128
+   to 256 nodes.
+   To optimize ``Gamma_c``, use at least 128 nodes (``FastIonBudget(n_well=128)``)
+   and check the optimized boundary by comparing values on a finer grid.
+   The first derivative taken through :class:`~vmex.core.fastion.GammaAlpha`
+   gives a ``RuntimeWarning``.  One configuration and one direction were measured.
 
 Bootstrap current (Redl)
 ------------------------
