@@ -5,6 +5,14 @@ a sign-aware lambda seed for a finite-radius VMEX solve. Its default is the
 stellarator-symmetric first-order QA example; it does not constrain the
 converged equilibrium to the near-axis expansion or differentiate the generator.
 
+`nearax_to_vmex_optimization.py` builds a second-order quasi-axisymmetric
+near-axis equilibrium with the optional `nearax` package, maps its
+finite-radius boundary into an in-memory `VmecInput`, compares the
+fixed-boundary VMEX rotational transform against the near-axis value, and runs
+a short differentiable VMEX least-squares optimization for two-term
+quasisymmetry while holding aspect ratio and rotational transform. Pass
+`--plot` to write a compact summary figure.
+
 All runnable examples live under this single `examples/` tree. Running them needs Python 3.11 or newer (the optimization examples pass `callback=` to SciPy's `least_squares`, which needs SciPy 1.16; `QA_optimization.py` and `pwO_optimization.py` call `vmex.optimize.scipy_least_squares`, which also passes it on SciPy 1.15); the package itself supports Python 3.10. The default install includes the coil and exterior-field dependencies. Install
 `vmex[all]` for every example.
 
