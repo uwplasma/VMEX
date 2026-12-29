@@ -416,11 +416,50 @@ def test_zero_bloat_preserves_current_pressure_and_free_boundary_ratio():
     got = run_setup(zero, res)
     for field in ("psi_edge", "icurv", "mass"):
         np.testing.assert_array_equal(getattr(got, field), getattr(ref, field))
-    # funct3d.f uses the raw pmass ratio times the already clamped pres(ns).
+    # p = 2 - s is read at 15/16 on the last half mesh: 16/17 without a pedestal, 1 where both are held,
+    # and p(0.97) at the edge when only the edge lies beyond it.
     for case in (inp, zero):
-        np.testing.assert_allclose(_presf_ns_scale(case, 9), 16 / 17)
-        params = im.params_from_input(case)
-        np.testing.assert_allclose(_presf_ns_scale_traceable(params, case, 9), 16 / 17)
+        for held, ratio in ((1.0, 16 / 17), (0.65, 1.0), (0.97, 1.03 * 16 / 17)):
+            case = dataclasses.replace(case, spres_ped=held)
+            np.testing.assert_allclose(_presf_ns_scale(case, 9), ratio, rtol=1e-14)
+            params = im.params_from_input(case)
+            np.testing.assert_allclose(_presf_ns_scale_traceable(params, case, 9), ratio, rtol=1e-14)
+
+
+@pytest.mark.parametrize("ns", [17, 33])
+@pytest.mark.parametrize("aphi", [(1.0,), (0.5, 0.5), (0.2, 0.8), (0.6, 0.2, 0.2)])
+def test_pedestal_and_edge_pressure_follow_the_flux(aphi, ns):
+    """``SPRES_PED`` and the free-boundary edge pressure use the flux at which ``AM`` is read."""
+    from vmex.core.freeboundary import _presf_ns_scale, _presf_ns_scale_traceable
+
+    deck = VmecInput.from_file(DATA_DIR / "input.cth_like_fixed_bdy")
+    inp = dataclasses.replace(deck, pmass_type="power_series", am=np.array([1.0, -0.9]), pres_scale=1.0,
+                              gamma=0.0, bloat=1.0, spres_ped=1.0, aphi=np.array(aphi), ns_array=np.array([ns]))
+    res = dataclasses.replace(resolution_from_input(inp), ns=ns)
+    x = (np.arange(1, ns) - 0.5) / (ns - 1)
+    flux = sum(a * x ** (k + 1) for k, a in enumerate(aphi))
+    # VMEC2000's 101-point trapezoid for the flux is exact for a quadratic APHI map; for the cubic
+    # one it is off by (0.01 x)**2 / 12 * 6 * 0.2 * x <= 1e-5.
+    tol = 1e-13 if len(aphi) < 3 else 1e-5
+    mu0 = 4e-7 * np.pi
+    pressure = np.asarray(run_setup(inp, res).mass)[1:] / mu0
+    np.testing.assert_allclose(pressure, 1 - 0.9 * flux, rtol=0, atol=tol)
+    held = np.asarray(run_setup(dataclasses.replace(inp, spres_ped=0.5), res).mass)[1:] / mu0
+    np.testing.assert_allclose(held, 1 - 0.9 * np.minimum(flux, 0.5), rtol=0, atol=tol)
+    # The ratio carries the last half-mesh pressure to the edge value p(1) = 0.1.
+    np.testing.assert_allclose(pressure[-1] * _presf_ns_scale(inp, ns), 0.1, rtol=1e-12)
+    params = im.params_from_input(inp)
+    np.testing.assert_allclose(pressure[-1] * _presf_ns_scale_traceable(params, inp, ns), 0.1, rtol=1e-12)
+    ratio = lambda c: _presf_ns_scale_traceable(dataclasses.replace(params, am=params.am.at[1].set(c)), inp, ns)  # noqa: E731
+    edge = 1 - pressure[-1]  # 0.9 times the flux of the last half-mesh surface
+    np.testing.assert_allclose(jax.grad(ratio)(-0.9), (1 - edge / 0.9) / pressure[-1] ** 2, rtol=1e-10)
+    # With a pedestal the edge keeps the held pressure: 0.5 lies inside the last half-mesh surface, 0.99 outside it.
+    assert 0.5 < edge / 0.9 < 0.99
+    for ped in (0.5, 0.99):
+        case = dataclasses.replace(inp, spres_ped=ped)
+        last = np.asarray(run_setup(case, res).mass)[-1] / mu0
+        for scale in (_presf_ns_scale(case, ns), _presf_ns_scale_traceable(params, case, ns)):
+            np.testing.assert_allclose(last * scale, 1 - 0.9 * ped, rtol=1e-12)
 
 
 @pytest.mark.parametrize("flip", [False, True])
