@@ -145,7 +145,8 @@ The grad-B projections are evaluated in Cartesian space from
 For vacuum, curvature and grad-B coefficients coincide.  A supplied
 ``mu0_dp_ds`` adds the standard pressure-curvature term to ``cvdrift``;
 ``cvdrift0`` retains the radial grad-B projection, consistently with the
-VMEX/GS2 geometry contract.
+VMEX/GS2 geometry contract. These drifts are twice those of GKX's operator;
+``gkx.geometry.from_vmex_mirror`` halves them (:ref:`convention <gkx-drift-convention>`).
 
 Differentiability and performance
 ---------------------------------
