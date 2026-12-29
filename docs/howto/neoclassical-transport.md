@@ -26,16 +26,22 @@ or in `--outdir`, and prints each stage with its wall time.
 | bottom | radial current `J_r(E_r)` on each surface, with each root labelled ion, unstable or electron | Hastings et al., Nucl. Fusion 25, 445 (1985) |
 
 The HDF5 file holds the numbers behind the figure: the monoenergetic scan, `|B|`,
-and per surface `E_r`, the three `<j·B>` and the species fluxes. The README
-figure is redrawn from it by
-`docs/_static/figures/sources/make_neoclassical_figure.py`.
+and per surface `E_r`, the three `<j·B>` and the species fluxes.
+
+`E_r` and the fluxes at it can depend on the grid far more than the bootstrap
+current does. On the bundled QA, β = 2.5 % deck, 29 x 39 x 48 x 6 points (θ, ζ,
+pitch, speed) instead of the default 13 x 19 x 32 x 5 change the current by 2 to
+9 % at the same `E_r`, but confirm the default's `E_r` to 2.4 kV/m on only one of
+five surfaces. Repeat a case on a finer grid before you use its `E_r`. The README
+figure therefore shows the current on the finer grid with its range over `E_r`;
+`docs/_static/figures/sources/make_neoclassical_figure.py` draws it.
 
 ## Presets
 
 | `--nc-preset` | surfaces (`r/a`) | use |
 |---|---|---|
 | `quick` | 0.4, 0.7 | smoke run; the numbers are not reportable |
-| `default` | 0.25 to 0.85, five | the README figure |
+| `default` | 0.25 to 0.85, five | first look; part of the README figure |
 | `full` | as `default` | wider monoenergetic grid, finer profile solves; slowest |
 
 ## Profiles

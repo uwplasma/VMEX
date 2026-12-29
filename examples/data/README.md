@@ -18,6 +18,9 @@ examples, tests, and documentation.
   used for exterior field-line tracing and fixed/free comparison. Its coils
   are reproduced by ESSOS `optimize_coils_finite_beta_vmex.py` from an
   independent vacuum seed and align with the VMEX toroidal-field direction.
+- `input.li383_low_res`: a fast test deck (MPOL=4, NTOR=3, NS=16), too coarse for
+  physics results: its trapped fraction is 5 to 9 % too high between s = 0.25
+  and 0.75. With MPOL=8 and NTOR=6 it is within 1 % of finer runs.
 - `input.ncsx_c09r00_free_lowres` + `mgrid_ncsx_c09r00_small.nc`: second
   free-boundary geometry family (NCSX c09r00, nfp=3, the li383-class plasma of
   `input.li383_low_res`).  The deck is the published c09r00 free-boundary
