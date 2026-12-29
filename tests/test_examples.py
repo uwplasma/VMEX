@@ -1703,7 +1703,7 @@ def test_machine_learning_examples(name, tmp_path):
 
 @pytest.mark.full  # optional NEARAX dependency
 def test_nearax_to_vmex_optimization_example(tmp_path):
-    """NEARAX second-order QA seed into VMEX equilibrium solve and QS optimization."""
+    """NEARAX QA seed with third-order boundary correction into VMEX solve and QS optimization."""
     pytest.importorskip("nearax")
     script = EXAMPLES / "nearax_to_vmex_optimization.py"
     out = _run_example(script, tmp_path, timeout=600)

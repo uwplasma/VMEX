@@ -121,12 +121,16 @@ def test_nearax_example_reports_missing_dependency(tmp_path: Path) -> None:
 
 def test_nearax_example_runs_with_standin(tmp_path: Path, monkeypatch) -> None:
     """Run the actual example under VMEX_EXAMPLES_CI=1 with a minimal nearax stand-in."""
+    source = SCRIPT.read_text(encoding="utf-8")
+    assert "SAVE_PLOT = False\n" in source
+    patched = tmp_path / SCRIPT.name
+    patched.write_text(source.replace("SAVE_PLOT = False\n", "SAVE_PLOT = True\n", 1), encoding="utf-8")
+
     monkeypatch.setitem(sys.modules, "nearax", _make_nearax_standin())
     monkeypatch.setenv("VMEX_EXAMPLES_CI", "1")
-    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--plot"])
     monkeypatch.chdir(tmp_path)
 
-    ns = runpy.run_path(str(SCRIPT))
+    ns = runpy.run_path(str(patched))
 
     seed_input = ns["seed_input"]
     mpol, ntor = ns["MPOL"], ns["NTOR"]

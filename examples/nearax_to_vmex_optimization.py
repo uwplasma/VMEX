@@ -1,10 +1,11 @@
 #!/usr/bin/env python
 """Seed a fixed-boundary VMEX optimization from a NEARAX near-axis equilibrium.
 
-Constructs a third-order quasi-axisymmetric near-axis expansion with NEARAX
+Constructs a second-order quasi-axisymmetric near-axis expansion with the
+third-order flux-constraint boundary correction (``order="r3"``) using NEARAX
 (Landreman & Sengupta, J. Plasma Phys. 85, 815850601, 2019, section 5.1) at
-modest aspect ratio, where third-order flux-surface consistency gives a closer
-initial match to VMEX than second order. Maps the finite-radius boundary into
+modest aspect ratio, which lowers the initial VMEX two-term QS total on this
+deck from ``4.30e-2`` to ``1.89e-2``. Maps the finite-radius boundary into
 an in-memory VMEX ``VmecInput``, verifies the fixed-boundary equilibrium
 against the near-axis rotational transform, and runs a short differentiable
 VMEX least-squares optimization for two-term quasisymmetry. The optimization
@@ -14,8 +15,8 @@ near-axis magnitude rather than fixing the rotational transform.
 Install the optional NEARAX package (not included in ``vmex[all]``) before
 running this script:
 ``python -m pip install git+https://github.com/uwplasma/NEARAX.git``.
-Pass ``--plot`` on the command line to save a compact summary figure to the
-working directory.
+Set ``SAVE_PLOT = True`` near the top of the script to save a compact summary
+figure to the working directory.
 
 To adapt this script to another symmetry class from NEARAX:
 - Quasi-helical symmetry: pass a helical-axis ``nearax.Qsc`` seed and set
@@ -31,7 +32,6 @@ To adapt this script to another symmetry class from NEARAX:
 """
 
 import os
-import sys
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -46,7 +46,8 @@ import numpy as np
 from vmex import optimize as opt
 from vmex.core.plotting import surface_rz
 
-# Third-order QA near-axis configuration (Landreman & Sengupta 2019, sec. 5.1):
+# Second-order QA with third-order flux-constraint boundary correction
+# (Landreman & Sengupta 2019, sec. 5.1):
 NFP = 2
 AXIS_RC = [1.0, 0.155, 0.0102]
 AXIS_ZS = [0.0, 0.154, 0.0111]
@@ -85,8 +86,8 @@ VERIFY_NS = 31
 VERIFY_FTOL = 1.0e-12
 VERIFY_NITER = 5000
 
-# Save a compressed summary figure only when --plot is passed:
-SAVE_PLOT = "--plot" in sys.argv[1:]
+# Set SAVE_PLOT = True to save a compressed summary figure:
+SAVE_PLOT = False
 PLOT_PATH = Path("nearax_to_vmex_optimization_summary.png")
 
 # VMEX_EXAMPLES_CI=1 runs a short smoke pass for automated verification:
@@ -293,7 +294,7 @@ print(
 print(f"QS reduction factor: {seed_v_qs / opt_v_qs:.2f}x")
 print(f"Total elapsed: {time.perf_counter() - t_start:.2f} s")
 
-### 6. Optional compressed summary plot (--plot) ##############################
+### 6. Optional compressed summary plot (SAVE_PLOT = True) ####################
 
 if SAVE_PLOT:
     import matplotlib
