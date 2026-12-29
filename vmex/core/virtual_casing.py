@@ -88,7 +88,8 @@ class _StandInSurfaceFieldData:
 # ``virtual_casing_jax`` (uwplasma/virtual_casing_jax) is imported on
 # first use, not here: importing it builds JAX arrays, which starts the JAX
 # backends, and ``import vmex`` must leave device setup to the caller.
-_VCJ_NAMES = ("ExteriorFieldConfig", "VirtualCasingExteriorField", "VmecSurfaceFieldData")
+_VCJ_NAMES = ("ExteriorFieldConfig", "VirtualCasingExteriorField", "VmecSurfaceFieldData",
+              "compute_internal_B_jvp_columns_functional")
 _VCJ: dict = {}
 
 
@@ -726,6 +727,16 @@ def plasma_field_on_boundary(
     if precision is not None:
         kwargs["precision"] = precision
     return field.B_plasma_on_surface(**kwargs)
+
+
+def plasma_field_columns(gamma, B_total, d_gamma, d_B_total, *, nfp: int, digits: int, precision) -> jax.Array:
+    """Derivative of :func:`plasma_field_on_boundary` along many tangents ``(columns, 3, nphi, ntheta)`` at once."""
+    _require_vcj()
+    nphi, ntheta = gamma.shape[1:]
+    return _vcj()["compute_internal_B_jvp_columns_functional"](
+        gamma, B_total, d_gamma, d_B_total, digits=digits, nfp=nfp, half_period=False, surf_nt=nphi, surf_np=ntheta,
+        src_nt=nphi, src_np=ntheta, trg_nt=nphi, trg_np=ntheta, quad_nt=precision.quad_nt, quad_np=precision.quad_np,
+        patch_dim0=precision.patch_dim0, patch_idx=precision.patch_idx)[1]
 
 
 # ---------------------------------------------------------------------------
