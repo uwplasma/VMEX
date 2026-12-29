@@ -146,6 +146,13 @@ def test_single_grid_solve_dispatches_to_the_three_term_fit(monkeypatch):
         freeboundary.solve_free_boundary(inp, external_field="field", three_terms=True, initial_state=object())
 
 
+def test_a_fit_at_its_step_limit_raises():
+    """A real fit that runs out of steps before its root is refused by the solver."""
+    inp, field = _small_vacuum()
+    with pytest.raises(VmecConvergenceError, match="did not converge in 1 steps"):
+        vj.solve_free_boundary(inp, external_field=field, three_terms=vj.ThreeTermsConfig(grid=12, max_steps=1))
+
+
 def test_an_mgrid_table_is_read_tricubically(monkeypatch):
     """Virtual casing samples the field between the table's planes, so the fit never reads one trilinearly."""
     table = np.zeros((1, 4, 4, 4))
