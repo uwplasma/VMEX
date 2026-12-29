@@ -1406,6 +1406,7 @@ def test_bootstrap_kinetic_fixed_boundary(tmp_path):
 def test_bootstrap_kinetic_fixed_boundary_checks(tmp_path, monkeypatch, converged, factors, error, message):
     """The default settings' exit conditions, with planted equilibria and DKX currents."""
     import runpy
+    import warnings
     from contextlib import nullcontext
     from types import ModuleType, SimpleNamespace
 
@@ -1441,8 +1442,10 @@ def test_bootstrap_kinetic_fixed_boundary_checks(tmp_path, monkeypatch, converge
     monkeypatch.setenv("MPLBACKEND", "Agg")
     monkeypatch.delenv("VMEX_EXAMPLES_CI", raising=False)
     monkeypatch.chdir(tmp_path)
-    with nullcontext() if error is None else pytest.raises(error, match=message):
-        runpy.run_path(str(EXAMPLES / "bootstrap_kinetic_fixed_boundary.py"))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        with nullcontext() if error is None else pytest.raises(error, match=message):
+            runpy.run_path(str(EXAMPLES / "bootstrap_kinetic_fixed_boundary.py"))
 
 
 @pytest.mark.full  # nightly: optional optimizer interoperability, cold JAX compilation

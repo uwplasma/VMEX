@@ -146,7 +146,11 @@ def kinetic_current(equilibrium, s_eval, _):
 
 
 def mismatch(j_vmex, j_dkx):
-    return float(np.sqrt(np.mean((j_vmex - j_dkx) ** 2) / np.mean(j_dkx**2)))
+    """Relative rms difference between VMEX and DKX <j.B>."""
+    denom = float(np.mean(j_dkx**2))
+    if not np.isfinite(denom) or denom <= 0.0:
+        raise RuntimeError("a current is zero or not finite")
+    return float(np.sqrt(np.mean((j_vmex - j_dkx) ** 2) / denom))
 
 
 ### Update the current ########################################################
