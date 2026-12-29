@@ -1709,6 +1709,7 @@ def test_nearax_to_vmex_optimization_example(tmp_path):
     out = _run_example(script, tmp_path, timeout=600)
     assert "NEARAX solve" in out
     assert "Initial VMEX solve" in out
+    assert "min_|iota|=" in out
     assert not (tmp_path / "nearax_to_vmex_optimization_summary.png").exists()
     match = re.search(
         r"NEARAX seed \(VMEX\):.*QS=([0-9.eE+-]+).*?Optimized\s+\(VMEX\):.*QS=([0-9.eE+-]+)",

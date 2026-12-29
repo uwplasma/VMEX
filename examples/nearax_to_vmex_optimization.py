@@ -1,16 +1,19 @@
 #!/usr/bin/env python
 """Seed a fixed-boundary VMEX optimization from a NEARAX near-axis equilibrium.
 
-Constructs a second-order quasi-axisymmetric near-axis expansion with NEARAX
+Constructs a third-order quasi-axisymmetric near-axis expansion with NEARAX
 (Landreman & Sengupta, J. Plasma Phys. 85, 815850601, 2019, section 5.1) at
-modest aspect ratio, maps the finite-radius boundary directly into an
-in-memory VMEX ``VmecInput``, verifies the fixed-boundary equilibrium against
-the near-axis rotational transform, and runs a short differentiable VMEX
-least-squares optimization for two-term quasisymmetry while preserving aspect
-ratio and rotational transform.
+modest aspect ratio, where third-order flux-surface consistency gives a closer
+initial match to VMEX than second order. Maps the finite-radius boundary into
+an in-memory VMEX ``VmecInput``, verifies the fixed-boundary equilibrium
+against the near-axis rotational transform, and runs a short differentiable
+VMEX least-squares optimization for two-term quasisymmetry. The optimization
+targets the seed aspect ratio and penalizes ``min |iota|`` below 98% of the
+near-axis magnitude rather than fixing the rotational transform.
 
-Install the optional NEARAX package before running this script:
-``python -m pip install "nearax @ git+https://github.com/uwplasma/NEARAX"``.
+Install the optional NEARAX package (not included in ``vmex[all]``) before
+running this script:
+``python -m pip install git+https://github.com/uwplasma/NEARAX.git``.
 Pass ``--plot`` on the command line to save a compact summary figure to the
 working directory.
 
@@ -18,9 +21,13 @@ To adapt this script to another symmetry class from NEARAX:
 - Quasi-helical symmetry: pass a helical-axis ``nearax.Qsc`` seed and set
   ``HELICITY_N`` to the signed frame helicity ``sG * spsi * near_axis.helicity``.
 - Quasi-isodynamic symmetry: construct a first-order seed with ``nearax.Qic``
-  and replace ``QuasisymmetryRatioResidual`` with
-  ``vmex.core.qi.ConstructedQIResidual`` (with higher ``NTOR`` and iteration
-  limits for the pinch-point geometry).
+  (first-order ``Qic`` has no ``r_singularity`` attribute, so drop that check),
+  increase ``NTOR`` and the solver iteration limits for the pinch-point
+  geometry, replace ``QuasisymmetryRatioResidual`` with
+  ``vmex.core.qi.ConstructedQIResidual``, evaluate totals with
+  ``total_state(state, runtime)`` or ``total(eq)`` instead of ``total(wout)``,
+  and replace the ``qs.profile(wout)`` panel in the optional plot because
+  ``ConstructedQIResidual`` has no ``profile(wout)`` method.
 """
 
 import os
@@ -36,19 +43,19 @@ jax.config.update("jax_enable_x64", True)
 
 import numpy as np
 
-import vmex as vj
 from vmex import optimize as opt
+from vmex.core.plotting import surface_rz
 
-# Second-order QA near-axis configuration (Landreman & Sengupta 2019, sec. 5.1):
+# Third-order QA near-axis configuration (Landreman & Sengupta 2019, sec. 5.1):
 NFP = 2
 AXIS_RC = [1.0, 0.155, 0.0102]
 AXIS_ZS = [0.0, 0.154, 0.0111]
 ETABAR = 0.64
 B2C = -0.00322
-ORDER = "r2"
+ORDER = "r3"
 NPHI = 61
 
-# Finite minor radius [m] (well below r_singularity ~ 0.226 m, aspect ~ 9.8):
+# Finite minor radius [m] (well below r_singularity ~ 0.226 m, aspect ~ 9.7):
 RADIUS = 0.10
 NTHETA_NEARAX = 24
 
@@ -66,12 +73,12 @@ HELICITY_N = 0
 
 # Differentiable optimization controls:
 MAX_MODE = 3
-MAX_NFEV = 10
+MAX_NFEV = 12
 PARAMETER_STEP = 0.02
 MAX_PARAMETER_CHANGE = 5.0
 ESS_ALPHA = 1.2
 IOTA_FLOOR_FRACTION = 0.98
-IOTA_WEIGHT = 10.0
+IOTA_WEIGHT = 20.0
 
 # Finer radial verification solve of both seed and optimized boundaries:
 VERIFY_NS = 31
@@ -85,6 +92,7 @@ PLOT_PATH = Path("nearax_to_vmex_optimization_summary.png")
 # VMEX_EXAMPLES_CI=1 runs a short smoke pass for automated verification:
 ci_smoke = os.environ.get("VMEX_EXAMPLES_CI") == "1"
 if ci_smoke:
+    MPOL = 4
     MAX_MODE = 1
     MAX_NFEV = 4
     STAGE_NS = 15
@@ -101,14 +109,14 @@ try:
 except ImportError as error:
     raise ImportError(
         "Install the optional NEARAX package to run this example: "
-        "python -m pip install \"nearax @ git+https://github.com/uwplasma/NEARAX\""
+        "python -m pip install git+https://github.com/uwplasma/NEARAX.git"
     ) from error
 
 t_start = time.perf_counter()
 
 ### 1. Build the near-axis equilibrium with NEARAX ############################
 
-print("Constructing second-order QA near-axis equilibrium with NEARAX...")
+print(f"Constructing {ORDER} QA near-axis equilibrium with NEARAX...")
 t_na = time.perf_counter()
 near_axis = nearax.Qsc(
     rc=AXIS_RC,
@@ -153,7 +161,7 @@ seed_input = replace(nearax_problem.input, delt=0.5).change_resolution(
     mpol=MPOL,
     ntor=NTOR,
     ntheta=2 * MPOL + 6,
-    nzeta=2 * MPOL + 4,
+    nzeta=2 * NTOR + 4,
 )
 
 ### 3. Converge the initial fixed-boundary VMEX equilibrium ###################
@@ -166,12 +174,14 @@ seed_fres = max(float(seed_eq.wout.fsqr), float(seed_eq.wout.fsqz), float(seed_e
 qs = opt.QuasisymmetryRatioResidual(SURFACES, helicity_m=HELICITY_M, helicity_n=HELICITY_N)
 seed_aspect = float(opt.aspect_ratio(seed_eq.state, seed_eq.runtime))
 seed_axis_iota = float(seed_eq.wout.iotaf[0])
+seed_min_iota = float(opt.min_abs_iota(seed_eq.state, seed_eq.runtime))
 seed_mean_iota = float(opt.mean_iota(seed_eq.state, seed_eq.runtime))
 seed_qs = float(qs.total(seed_eq.wout))
 print(
     f"Initial VMEX solve ({time.perf_counter() - t_seed:.2f} s): "
     f"max force residual = {seed_fres:.2e}, "
     f"aspect = {seed_aspect:.4f}, "
+    f"min |iota| = {seed_min_iota:.6f}, "
     f"axis iota = {seed_axis_iota:.6f} (near-axis {na_iota_vmec:.6f}), "
     f"mean iota = {seed_mean_iota:.6f}, "
     f"QS total = {seed_qs:.6e}"
@@ -186,7 +196,11 @@ objective_terms = [
     (opt.min_abs_iota, opt.at_least(iota_floor), IOTA_WEIGHT),
 ]
 
-print(f"\nRunning differentiable VMEX optimization (max_mode={MAX_MODE}, max_nfev={MAX_NFEV})...")
+print(
+    f"\nRunning differentiable VMEX optimization (max_mode={MAX_MODE}, "
+    f"max_nfev={MAX_NFEV}, aspect_target={seed_aspect:.4f}, "
+    f"min_|iota|_floor={iota_floor:.6f})..."
+)
 t_opt = time.perf_counter()
 problem = opt.VmecProblem.from_tuples(
     seed_input,
@@ -257,19 +271,24 @@ seed_v_qs = float(qs.total(verify_seed_eq.wout))
 opt_v_qs = float(qs.total(verify_opt_eq.wout))
 seed_v_aspect = float(opt.aspect_ratio(verify_seed_eq.state, verify_seed_eq.runtime))
 opt_v_aspect = float(opt.aspect_ratio(verify_opt_eq.state, verify_opt_eq.runtime))
+seed_v_min_iota = float(opt.min_abs_iota(verify_seed_eq.state, verify_seed_eq.runtime))
+opt_v_min_iota = float(opt.min_abs_iota(verify_opt_eq.state, verify_opt_eq.runtime))
 seed_v_iota = float(opt.mean_iota(verify_seed_eq.state, verify_seed_eq.runtime))
 opt_v_iota = float(opt.mean_iota(verify_opt_eq.state, verify_opt_eq.runtime))
 
-print(f"Verification solves ({verify_seconds:.2f} s):")
+print(
+    f"Verification solves ({verify_seconds:.2f} s, "
+    f"min |iota| floor = {iota_floor:.6f}, axis_iota shown for comparison only):"
+)
 print(
     f"  NEARAX seed (VMEX): max_fres={seed_v_fres:.2e}, aspect={seed_v_aspect:.4f}, "
-    f"axis_iota={float(verify_seed_eq.wout.iotaf[0]):.6f}, mean_iota={seed_v_iota:.6f}, "
-    f"QS={seed_v_qs:.6e}"
+    f"min_|iota|={seed_v_min_iota:.6f}, axis_iota={float(verify_seed_eq.wout.iotaf[0]):.6f}, "
+    f"mean_iota={seed_v_iota:.6f}, QS={seed_v_qs:.6e}"
 )
 print(
     f"  Optimized   (VMEX): max_fres={opt_v_fres:.2e}, aspect={opt_v_aspect:.4f}, "
-    f"axis_iota={float(verify_opt_eq.wout.iotaf[0]):.6f}, mean_iota={opt_v_iota:.6f}, "
-    f"QS={opt_v_qs:.6e}"
+    f"min_|iota|={opt_v_min_iota:.6f}, axis_iota={float(verify_opt_eq.wout.iotaf[0]):.6f}, "
+    f"mean_iota={opt_v_iota:.6f}, QS={opt_v_qs:.6e}"
 )
 print(f"QS reduction factor: {seed_v_qs / opt_v_qs:.2f}x")
 print(f"Total elapsed: {time.perf_counter() - t_start:.2f} s")
@@ -282,25 +301,29 @@ if SAVE_PLOT:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    def _boundary_rz(inp: vj.VmecInput, phi: float, ntheta: int = 160):
-        theta = np.linspace(0.0, 2.0 * np.pi, ntheta)
-        r_vals = np.zeros_like(theta)
-        z_vals = np.zeros_like(theta)
-        for m in range(inp.mpol):
-            for n in range(-inp.ntor, inp.ntor + 1):
-                angle = m * theta - n * inp.nfp * phi
-                r_vals += inp.rbc[n + inp.ntor, m] * np.cos(angle)
-                z_vals += inp.zbs[n + inp.ntor, m] * np.sin(angle)
-        return r_vals, z_vals
+    theta_grid = np.linspace(0.0, 2.0 * np.pi, 160)
+    phi_cuts = np.array([0.0, np.pi / NFP])
+    r_seed, z_seed = surface_rz(verify_seed_eq.wout, s_index=-1, theta=theta_grid, phi=phi_cuts)
+    r_opt, z_opt = surface_rz(verify_opt_eq.wout, s_index=-1, theta=theta_grid, phi=phi_cuts)
 
     fig, axes = plt.subplots(1, 3, figsize=(11.5, 3.6))
 
-    for phi_idx, (phi, style) in enumerate(((0.0, "-"), (np.pi / NFP, "--"))):
-        r0, z0 = _boundary_rz(verify_seed_input, phi)
-        r1, z1 = _boundary_rz(verify_opt_input, phi)
+    for phi_idx, style in enumerate(("-", "--")):
         phi_label = r"$\phi = 0$" if phi_idx == 0 else r"$\phi = \pi / N_{\mathrm{fp}}$"
-        axes[0].plot(r0, z0, color="tab:blue", linestyle=style, label=f"NEARAX seed ({phi_label})")
-        axes[0].plot(r1, z1, color="tab:orange", linestyle=style, label=f"VMEX opt ({phi_label})")
+        axes[0].plot(
+            r_seed[:, phi_idx],
+            z_seed[:, phi_idx],
+            color="tab:blue",
+            linestyle=style,
+            label=f"NEARAX seed ({phi_label})",
+        )
+        axes[0].plot(
+            r_opt[:, phi_idx],
+            z_opt[:, phi_idx],
+            color="tab:orange",
+            linestyle=style,
+            label=f"VMEX opt ({phi_label})",
+        )
     axes[0].set_aspect("equal")
     axes[0].set_xlabel("R [m]")
     axes[0].set_ylabel("Z [m]")

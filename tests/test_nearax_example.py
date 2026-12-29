@@ -1,19 +1,98 @@
-"""Lightweight contract and geometry tests for the NEARAX-to-VMEX example."""
+"""Contract and stand-in execution tests for the NEARAX-to-VMEX example."""
 
 from __future__ import annotations
 
 import os
+import runpy
 import subprocess
 import sys
+import types
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
 import vmex as vj
-from vmex import optimize as opt
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "examples" / "nearax_to_vmex_optimization.py"
+
+
+def _make_nearax_standin() -> types.ModuleType:
+    """Return a minimal nearax stand-in matching the Qsc and to_vmex_problem contract."""
+    module = types.ModuleType("nearax")
+
+    def qsc(*, rc, zs, nfp, etabar, B2c, order, nphi):
+        del etabar, B2c, nphi
+        return SimpleNamespace(
+            inputs=SimpleNamespace(sG=1, spsi=1, nfp=nfp, order=order),
+            iota=-0.420473,
+            r_singularity=0.2258,
+            rc=rc,
+            zs=zs,
+        )
+
+    def to_vmex_problem(
+        solution,
+        *,
+        r,
+        ntheta,
+        mpol,
+        ntor,
+        ns_array,
+        ftol,
+        max_iterations,
+        qs_surfaces,
+    ):
+        del ntheta, qs_surfaces
+        vmec_mpol = mpol + 1
+        rbc = np.zeros((2 * ntor + 1, vmec_mpol), dtype=float)
+        zbs = np.zeros((2 * ntor + 1, vmec_mpol), dtype=float)
+        rbc[ntor + 0, 0] = 1.0
+        rbc[ntor + 1, 0] = 0.155
+        zbs[ntor + 1, 0] = -0.154
+        rbc[ntor + 0, 1] = float(r)
+        zbs[ntor + 0, 1] = float(r)
+        rbc[ntor - 1, 1] = -0.25 * float(r)
+        zbs[ntor - 1, 1] = 0.25 * float(r)
+        am = np.zeros(21, dtype=float)
+        ac = np.zeros(21, dtype=float)
+        ac[0] = 1.0
+        inp = vj.VmecInput(
+            lasym=False,
+            lfreeb=False,
+            nfp=solution.inputs.nfp,
+            mpol=vmec_mpol,
+            ntor=ntor,
+            ns_array=np.asarray(ns_array, dtype=int),
+            ftol_array=np.full(len(ns_array), float(ftol)),
+            niter_array=np.full(len(ns_array), int(max_iterations), dtype=int),
+            delt=0.9,
+            tcon0=2.0,
+            phiedge=float(np.pi * r**2),
+            pres_scale=1.0,
+            am=am,
+            ncurr=1,
+            ac=ac,
+            curtor=0.0,
+            raxis_c=np.asarray(solution.rc, dtype=float),
+            raxis_s=np.zeros(len(solution.rc), dtype=float),
+            zaxis_c=np.zeros(len(solution.zs), dtype=float),
+            zaxis_s=-np.asarray(solution.zs, dtype=float),
+            rbc=rbc,
+            rbs=np.zeros_like(rbc),
+            zbc=np.zeros_like(zbs),
+            zbs=zbs,
+        )
+        boundary = SimpleNamespace(
+            maximum_R_reconstruction_error=5.0e-4,
+            maximum_Z_reconstruction_error=6.0e-4,
+        )
+        return SimpleNamespace(input=inp, boundary=boundary)
+
+    module.Qsc = qsc
+    module.to_vmex_problem = to_vmex_problem
+    return module
 
 
 def test_nearax_example_reports_missing_dependency(tmp_path: Path) -> None:
@@ -40,80 +119,25 @@ def test_nearax_example_reports_missing_dependency(tmp_path: Path) -> None:
     assert "uwplasma/NEARAX" in proc.stderr
 
 
-def test_nearax_boundary_input_and_qs_objective() -> None:
-    """In-memory boundary Fourier arrays build a converged VMEX equilibrium and QS Jacobian."""
-    nfp, mpol, ntor = 2, 4, 3
-    rbc = np.zeros((2 * ntor + 1, mpol), dtype=float)
-    zbs = np.zeros((2 * ntor + 1, mpol), dtype=float)
+def test_nearax_example_runs_with_standin(tmp_path: Path, monkeypatch) -> None:
+    """Run the actual example under VMEX_EXAMPLES_CI=1 with a minimal nearax stand-in."""
+    monkeypatch.setitem(sys.modules, "nearax", _make_nearax_standin())
+    monkeypatch.setenv("VMEX_EXAMPLES_CI", "1")
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--plot"])
+    monkeypatch.chdir(tmp_path)
 
-    # Compact stellarator-symmetric QA boundary in NEARAX/VMEC (2*ntor+1, mpol) layout.
-    rbc[ntor + 0, 0] = 1.0
-    rbc[ntor + 1, 0] = 0.155
-    zbs[ntor + 1, 0] = -0.154
-    rbc[ntor + 0, 1] = 0.10
-    zbs[ntor + 0, 1] = 0.10
-    rbc[ntor - 1, 1] = -0.025
-    zbs[ntor - 1, 1] = 0.025
+    ns = runpy.run_path(str(SCRIPT))
 
-    am = np.zeros(21, dtype=float)
-    ac = np.zeros(21, dtype=float)
-    ac[0] = 1.0
-    inp = vj.VmecInput(
-        lasym=False,
-        lfreeb=False,
-        nfp=nfp,
-        mpol=mpol,
-        ntor=ntor,
-        ns_array=np.array([11]),
-        ftol_array=np.array([1.0e-10]),
-        niter_array=np.array([3000]),
-        delt=0.5,
-        tcon0=2.0,
-        phiedge=float(np.pi * 0.10**2),
-        pres_scale=1.0,
-        am=am,
-        ncurr=1,
-        ac=ac,
-        curtor=0.0,
-        raxis_c=np.array([1.0, 0.155]),
-        raxis_s=np.zeros(2),
-        zaxis_c=np.zeros(2),
-        zaxis_s=np.array([0.0, -0.154]),
-        rbc=rbc,
-        rbs=np.zeros_like(rbc),
-        zbc=np.zeros_like(zbs),
-        zbs=zbs,
-    ).change_resolution(mpol=mpol, ntor=ntor, ntheta=2 * mpol + 6, nzeta=2 * ntor + 4)
-
-    eq = opt.solve_equilibrium(inp, raise_on_max_iterations=True)
-    max_fres = max(float(eq.wout.fsqr), float(eq.wout.fsqz), float(eq.wout.fsql))
-    assert max_fres <= 1.0e-10
-
-    qs = opt.QuasisymmetryRatioResidual(np.linspace(0.25, 1.0, 3), helicity_m=1, helicity_n=0)
-    qs_val = float(qs.total(eq.wout))
-    aspect = float(opt.aspect_ratio(eq.state, eq.runtime))
-    iota_mean = float(opt.mean_iota(eq.state, eq.runtime))
-    assert np.isfinite(qs_val) and qs_val > 0.0
-    assert 6.0 < aspect < 15.0
-    assert np.isfinite(iota_mean) and abs(iota_mean) > 0.05
-
-    terms = [
-        (qs, 0.0, 1.0),
-        (opt.aspect_ratio, aspect, 1.0),
-    ]
-    problem = opt.VmecProblem.from_tuples(
-        inp,
-        terms,
-        max_mode=1,
-        vary_major_radius=False,
-        use_ess=True,
-        restart_from=eq,
-        progress=False,
-        evaluation_progress=False,
-    )
-    residual = problem.residual(problem.x0)
-    jacobian = problem.residual_jac(problem.x0)
-    assert residual.ndim == 1 and np.all(np.isfinite(residual))
-    assert jacobian.shape == (residual.size, problem.x0.size)
-    assert np.all(np.isfinite(jacobian))
-    assert float(np.linalg.norm(jacobian)) > 0.0
+    seed_input = ns["seed_input"]
+    mpol, ntor = ns["MPOL"], ns["NTOR"]
+    assert mpol != ntor  # Ensures nzeta is verified independently of mpol.
+    assert seed_input.mpol == mpol
+    assert seed_input.ntor == ntor
+    assert seed_input.ntheta == 2 * mpol + 6
+    assert seed_input.nzeta == 2 * ntor + 4
+    assert ns["seed_v_fres"] <= ns["VERIFY_FTOL"]
+    assert ns["opt_v_fres"] <= ns["VERIFY_FTOL"]
+    assert float(ns["result"].cost) < float(ns["cost_initial"])
+    assert np.isfinite(ns["opt_v_qs"]) and ns["opt_v_qs"] < ns["seed_v_qs"]
+    plot_path = tmp_path / "nearax_to_vmex_optimization_summary.png"
+    assert plot_path.is_file() and plot_path.stat().st_size > 5_000
