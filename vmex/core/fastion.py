@@ -100,7 +100,10 @@ def _proxies(data, budget, s):
 
 def fast_ion_from_state(state, rt, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, budget=None,
                         mboz: int = 12, nboz: int = 9) -> dict:
-    """``gamma_c``, ``gamma_alpha`` and ``f_trapped`` at ``surfaces`` of a solved state (traceable)."""
+    """``gamma_c``, ``gamma_alpha`` and ``f_trapped`` at ``surfaces`` of a solved state (traceable).
+
+    No setting is known to resolve the gradient of ``gamma_alpha``; only :class:`GammaAlpha` warns about it.
+    """
     _neo_imports()
     from neo_jax import booz_xform_to_boozerdata_jax
 
@@ -141,11 +144,32 @@ def fast_ion_from_wout(wout, surfaces: Sequence[float] = (0.35, 0.6, 0.85), *, b
     return {"gamma_c": gc, "gamma_alpha": ga, "f_trapped": ft, "s": np.asarray(used)}
 
 
+_gamma_alpha_gradient_warned = False
+
+
+@jax.custom_jvp
+def _warn_if_differentiated(rows):
+    """``rows`` unchanged; the first derivative taken through it in a process warns."""
+    return rows
+
+
+@_warn_if_differentiated.defjvp
+def _warn_if_differentiated_jvp(primals, tangents):
+    global _gamma_alpha_gradient_warned
+    if not _gamma_alpha_gradient_warned:
+        _gamma_alpha_gradient_warned = True
+        warnings.warn("gradient of Gamma_alpha: no setting is known to resolve this gradient. It can be wrong by a "
+                      "factor of two to three and in sign; use the value of Gamma_alpha to compare designs. See "
+                      "'Fast-ion confinement' in docs/reference/objectives.rst.", RuntimeWarning, stacklevel=2)
+    return primals[0], tangents[0]
+
+
 class GammaC(_ResidualTerm):
     """Least-squares term: one ``Gamma_c`` row per surface, cost the weighted sum of squares.
 
     The gradient isn't resolved at the default 64 nodes per piece of a well: it
-    was 1.6 to 2 times the slope on finer grids in the one case measured.
+    was 1.6 to 2 times the slope on finer grids in the one case measured.  Use
+    at least 128 (``FastIonBudget.n_well``) and check the result on a finer grid.
     """
 
     key = "gamma_c"
@@ -178,6 +202,11 @@ class GammaAlpha(GammaC):
     """The same term for ``Gamma_alpha`` (Velasco et al. 2021, eq. 25), the lost fraction of trapped particles.
 
     Report its value; its gradient changes sign with the grid, so don't optimize it.
+    The first derivative taken through this term gives a ``RuntimeWarning``.
     """
 
     key = "gamma_alpha"
+
+    def residuals_state(self, state, rt):
+        """Weighted rows of the proxy."""
+        return _warn_if_differentiated(super().residuals_state(state, rt))

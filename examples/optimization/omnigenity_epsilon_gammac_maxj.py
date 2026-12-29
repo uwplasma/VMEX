@@ -12,7 +12,7 @@ construction: every evaluation is a converged hot-restarted equilibrium.
 
 Policy: optimize ``GammaC``, report its value before and after.  Its gradient isn't resolved at the
 default grid (see "Fast-ion confinement" in the objectives reference), so judge the result by the value
-on a finer grid.  Minimizing the proxy does not promise zero prompt orbit losses -- certify a design with collisionless tracing
+on a finer grid (``GammaC(..., budget=FastIonBudget(n_well=128))`` or more).  Minimizing the proxy does not promise zero prompt orbit losses -- certify a design with collisionless tracing
 (``examples/vmex_essos_workflow.py``) before quoting loss fractions.  The
 bootstrap-consistent current profile is frozen during this refinement; see
 ``QA_maxJ_continuation.py`` for the self-consistent Redl loop.
@@ -76,7 +76,8 @@ ACTION = dict(nalpha=7, points_per_period=32, num_periods=8,
               max_wells=20, quadrature_order=24)
 
 # Research resolution. Gamma_c moves by <1 % under budget doublings except the
-# number of lines (docs/explanation/confinement.rst); quote the budget with any
+# number of lines and n_well (1.5 to 2.1 % from 64 to 128 where measured;
+# docs/explanation/confinement.rst, docs/reference/objectives.rst); quote the budget with any
 # number taken from this script:
 #   MAX_MODE, MAXITER = 3, 40
 #   GC_BUDGET = FastIonBudget(n_lines=32, n_transits=6)
