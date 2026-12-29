@@ -60,6 +60,8 @@ spline profiles and shows they agree:
 
 - **`SPRES_PED`**. Pressure is held constant for `s > SPRES_PED`. The
   default 1.0 disables it; a stale value silently flattens the edge pressure.
+  `s` is the toroidal flux also when `APHI` spaces the surfaces unevenly in
+  flux; VMEC2000 compares the mesh position there.
 - **`BLOAT`**. Rescales where the pressure and current profiles are
   evaluated (`x = min(|s BLOAT|, 1)`; iota is not affected, as in VMEC2000).
   Leave it at 1.0 unless you are matching a VMEC2000 run that used it.
