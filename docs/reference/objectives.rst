@@ -460,8 +460,9 @@ Nemov et al. 2008, eq. 61), so the least-squares cost is the weighted sum
 of ``Gamma_c**2``.  ``Gamma_c`` is a proxy rather than a loss law: Velasco
 et al. 2021 (section 5.4) validate ``Gamma_alpha`` as the predictor of the
 prompt-loss fraction, and :class:`~vmex.core.fastion.GammaAlpha` returns
-that quantity (eq. 25, ripple wells ignored), between zero and the trapped
-fraction.  Both are differentiable through the implicit solve, with the limit
+a smoothed estimate of the fraction of all births on lost trapped orbits
+(eq. 25, ripple wells ignored), between zero and the trapped fraction.
+Both can be differentiated through the implicit solve, with the limit
 :ref:`below <fast-ion-gradient-resolution>`; use
 ``forward_ftol=1e-14`` and ``adjoint_tol=1e-13`` so the adjoint is accepted
 and accurate.  The numerical budget is a
@@ -483,12 +484,34 @@ the convergence numbers are on :doc:`/explanation/confinement`:
 Stellarator-symmetric states with ``iota != 0`` on the target surfaces
 (surfaces through ``iota ~ 0`` return NaN rather than a plausible number).
 
+A separate :class:`~vmex.core.fastion.DriftAlignment` term uses the optional
+``neo_jax.fastion.drift_alignment`` kernel. It needs a build providing that
+function. The older ``neo-jax==1.3.2`` still supports both Gamma terms.
+
+.. code-block:: python
+
+   from vmex.core.fastion import DriftAlignment
+   term = DriftAlignment([0.35, 0.6, 0.85], floor=0.01, budget=FastIonBudget())
+   rows = term(eq)
+   diagnostics = term.compute_state(eq.state, eq.runtime)
+
+This term integrates :math:`n^2/(n^2+d^2+\delta^2)` over trapped births,
+where :math:`n,d` are the radial and precessional drift integrals divided
+by the same bounce weight. The denominator is regular at joint zeros.
+Vary the positive ``floor`` :math:`\delta` in those units independently
+of the grid. The example value is illustrative. The cost is a weighted
+sum of squared scores. Check the same-grid trapped fraction in
+``diagnostics["f_trapped"]``. The score omits event order and distance to
+the edge, so validate candidate improvements with orbit following.
+
 .. _fast-ion-gradient-resolution:
 
 .. warning::
 
-   The gradients of both proxies aren't resolved at the default 64 nodes per
-   piece of a well (a well is cut into up to three pieces).  On that same grid
+   The measurements below use the two-cut rule of ``neo-jax==1.3.2``.
+   They do not establish convergence for a different kernel or budget.
+   With that rule both gradients were unresolved at 64 nodes per
+   piece of a well (up to three pieces).  On that same grid
    the ``Gamma_c`` gradient agrees with differences of the value to 1 to 3 %
    where it was checked: it holds the points where wells are cut fixed.
    ``Gamma_alpha`` has corners, where the slope differs on the two sides.
@@ -548,7 +571,7 @@ Stellarator-symmetric states with ``iota != 0`` on the target surfaces
    0.5 % from 16 to 32 lines; the gradient itself wasn't checked this way.  For
    ``Gamma_alpha`` the same slopes change by a factor of two to three from 128
    to 256 nodes.
-   To optimize ``Gamma_c``, use at least 128 nodes (``FastIonBudget(n_well=128)``)
+   With the two-cut rule, use at least 128 nodes for ``Gamma_c`` (``FastIonBudget(n_well=128)``)
    and check the optimized boundary by comparing values on a finer grid.
    The first derivative taken through :class:`~vmex.core.fastion.GammaAlpha`
    gives a ``RuntimeWarning``.  One configuration and one direction were measured.

@@ -56,14 +56,18 @@ def test_adapter_values_ordering_and_bounds(li383):
 def test_gradient_through_the_solve_matches_converged_finite_differences(proxy, tolerance):
     """Reverse mode vs central differences of the re-solved value on nfp4_QH_warm_start (ns = 31, iota -1.05).
 
-    Default budget, s = 0.48, ``rbc[ntor + 1, 1]``, step 3e-6.  Measured: Gamma_c AD 0.69424 against FD 0.69282
+    Default budget, s = 0.48, ``rbc[ntor + 1, 1]``. With the legacy two-cut rule
+    and step 3e-6, measured: Gamma_c AD 0.69424 against FD 0.69282
     (0.2 %); larger steps leave the local slope (0.7034 at 1e-5, 0.8333 at 3e-5) because the value has bumps of
     about 5e-4 relative over coefficient changes of 3e-5 (docs/explanation/confinement.rst).
     Gamma_alpha: AD -4.2691 against FD -4.3977 (2.9 %) and -4.9074 at 1e-5.
     """
     inp = VmecInput.from_file(DATA / "input.nfp4_QH_warm_start")
     params = im.params_from_input(inp, device=None)
-    index, step = (int(inp.ntor) + 1, 1), 3e-6
+    # On the all-extrema rule the 3e-6 secant spans a change in the local
+    # slope. Keep the same error bounds and check the smaller neighbourhood.
+    index = (int(inp.ntor) + 1, 1)
+    step = 1e-7 if FastIonBudget().n_split is None else 3e-6
 
     def objective(p):
         sol = im.run(inp, p, ns=31, ftol=1e-14, max_iterations=20000, adjoint_tol=1e-13, device=None)
@@ -160,3 +164,34 @@ def test_first_gradient_of_gamma_alpha_warns_once_and_is_unchanged(monkeypatch):
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             np.testing.assert_allclose(route(), expected)
+
+
+def test_drift_alignment_adapter(li383, monkeypatch):
+    """Exercise the optional entry point even on CI with neo-jax 1.3.2."""
+    import neo_jax.fastion as kernels
+
+    assert opt.DriftAlignment is fastion.DriftAlignment
+    for bad in [0., -.1, np.nan, np.inf]:
+        with pytest.raises(ValueError, match="floor"):
+            fastion.DriftAlignment(floor=bad)
+    term = opt.DriftAlignment([.5], floor=.01, budget=FAST, weights=[4.])
+    if hasattr(kernels, "drift_alignment"):
+        actual = term.compute_state(li383.state, li383.runtime)
+        assert 0. < float(actual["drift_alignment"][0]) < float(actual["f_trapped"][0]) < 1.
+
+    def stand_in(data, floor, budget, *, return_trapped):
+        assert budget == FAST and return_trapped
+        return jnp.asarray([floor]), jnp.asarray([.5])
+
+    # The compiled function captures the imported kernel and the static floor.
+    fastion._kernel.cache_clear()
+    try:
+        monkeypatch.delattr(kernels, "drift_alignment", raising=False)
+        with pytest.raises(ImportError, match="neo_jax.fastion.drift_alignment"):
+            term(li383)
+        monkeypatch.setattr(kernels, "drift_alignment", stand_in, raising=False)
+        np.testing.assert_allclose(term(li383), [.02])
+        other = opt.DriftAlignment([.5], floor=.03, budget=FAST)
+        np.testing.assert_allclose(other(li383), [.03])
+    finally:
+        fastion._kernel.cache_clear()

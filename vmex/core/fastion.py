@@ -26,7 +26,7 @@ from .neoclassical import _half_mesh, _neo_boozer_data, _neo_imports, _state_boo
 from .omnigenity import _ResidualTerm
 from .postprocess import nearest_flux_rows, normalized_flux_nodes, set_boozer_flux_nodes
 
-__all__ = ["GammaAlpha", "GammaC", "fast_ion_from_state", "fast_ion_from_wout"]
+__all__ = ["DriftAlignment", "GammaAlpha", "GammaC", "fast_ion_from_state", "fast_ion_from_wout"]
 
 
 def _rows(s_half, surfaces) -> list[np.ndarray]:
@@ -41,13 +41,25 @@ def _rows(s_half, surfaces) -> list[np.ndarray]:
 
 
 @functools.lru_cache(maxsize=32)
-def _kernel(xm, xn, nfp, budget):
+def _kernel(xm, xn, nfp, budget, floor=None):
     """One jitted kernel per mode table and budget; the mode numbers stay concrete as the kernel needs."""
     from neo_jax import BoozerData
     from neo_jax.fastion import fast_ion_proxies
 
-    return jax.jit(lambda arrays: fast_ion_proxies(
-        BoozerData(ixm=np.asarray(xm), ixn=np.asarray(xn), nfp=nfp, **arrays), budget))
+    if floor is not None:
+        try:
+            from neo_jax.fastion import drift_alignment
+        except ImportError as exc:
+            raise ImportError("DriftAlignment requires a neo-jax build with neo_jax.fastion.drift_alignment") from exc
+
+    @jax.jit
+    def evaluate(arrays):
+        data = BoozerData(ixm=np.asarray(xm), ixn=np.asarray(xn), nfp=nfp, **arrays)
+        if floor is not None:
+            return drift_alignment(data, floor, budget, return_trapped=True)
+        return fast_ion_proxies(data, budget)
+
+    return evaluate
 
 
 def _concrete(values):
@@ -66,7 +78,7 @@ def _surface_trapped_fraction(bmnc, bmns, xm, xn, nfp, n=128):
     return float(np.sum(np.sqrt(1 - b / b.max()) / b**2) / np.sum(1 / b**2))
 
 
-def _proxies(data, budget, s):
+def _proxies(data, budget, s, *, floor=None):
     arrays = {f.name: getattr(data, f.name) for f in dataclasses.fields(data)
               if f.name not in ("ixm", "ixn", "nfp") and getattr(data, f.name) is not None}
     tables = _concrete(arrays.values())
@@ -76,7 +88,7 @@ def _proxies(data, budget, s):
 
     # Concrete tables raise unset well slots to the field (a set max_wells below its count raises ValueError).
     bud = size_budget(data, budget or FastIonBudget())
-    kernel = _kernel(tuple(np.asarray(data.ixm).tolist()), tuple(np.asarray(data.ixn).tolist()), int(data.nfp), bud)
+    kernel = _kernel(tuple(np.asarray(data.ixm).tolist()), tuple(np.asarray(data.ixn).tolist()), int(data.nfp), bud, floor)
     out = tuple(v[0] for v in kernel(arrays))
     values = _concrete(out)
     if values is not None:
@@ -87,12 +99,11 @@ def _proxies(data, budget, s):
         bmns = 0 * arrays["bmnc"] if data.bmns is None else data.bmns
         surface = _surface_trapped_fraction(np.asarray(arrays["bmnc"])[2], np.asarray(bmns)[2],
                                             np.asarray(data.ixm, float), np.asarray(data.ixn, float), int(data.nfp))
-        ratio = float(values[2]) / surface
+        ratio = float(values[-1]) / surface
         note = (f"at s = {s:.4g} (iota = {float(np.asarray(data.iota)[2]):.3g}) the trapped fraction on the field "
                 f"lines is {ratio:.3g} of the surface value (Velasco et al. 2021 eq. 24)")
         if ratio < 0.5:
-            raise ValueError(f"the field lines do not sample the surface: {note}; Gamma_c and Gamma_alpha "
-                             "are not defined there")
+            raise ValueError(f"the field lines do not sample the surface: {note}; fast-ion proxies are not defined there")
         if ratio < 0.9:
             warnings.warn(f"{note}; raise FastIonBudget.n_transits", RuntimeWarning, stacklevel=3)
     return out
@@ -104,6 +115,10 @@ def fast_ion_from_state(state, rt, surfaces: Sequence[float] = (0.35, 0.6, 0.85)
 
     No setting is known to resolve the gradient of ``gamma_alpha``; only :class:`GammaAlpha` warns about it.
     """
+    return _from_state(state, rt, surfaces, budget, mboz, nboz)
+
+
+def _from_state(state, rt, surfaces, budget, mboz, nboz, *, floor=None):
     _neo_imports()
     from neo_jax import booz_xform_to_boozerdata_jax
 
@@ -113,7 +128,10 @@ def fast_ion_from_state(state, rt, surfaces: Sequence[float] = (0.35, 0.6, 0.85)
         used.append(s_half[rows[2]])
         booz = _state_boozer(state, rt, s_half[rows], mboz, nboz)
         out.append(_proxies(booz_xform_to_boozerdata_jax(
-            booz, mode_first=False, mode_indices=np.arange(len(booz["ixm_b"]))), budget, s_half[rows[2]]))
+            booz, mode_first=False, mode_indices=np.arange(len(booz["ixm_b"]))), budget, s_half[rows[2]], floor=floor))
+    if floor is not None:
+        score, ft = (jnp.stack(v) for v in zip(*out))
+        return {"drift_alignment": score, "f_trapped": ft, "s": np.asarray(used)}
     gc, ga, ft = (jnp.stack(v) for v in zip(*out))
     return {"gamma_c": gc, "gamma_alpha": ga, "f_trapped": ft, "s": np.asarray(used)}
 
@@ -167,9 +185,9 @@ def _warn_if_differentiated_jvp(primals, tangents):
 class GammaC(_ResidualTerm):
     """Least-squares term: one ``Gamma_c`` row per surface, cost the weighted sum of squares.
 
-    The gradient isn't resolved at the default 64 nodes per piece of a well: it
-    was 1.6 to 2 times the slope on finer grids in the one case measured.  Use
-    at least 128 (``FastIonBudget.n_well``) and check the result on a finer grid.
+    With the two-cut rule of neo-jax 1.3.2 the gradient at 64 nodes per piece
+    was 1.6 to 2 times the slope on finer grids in one case. Check both the
+    well quadrature and the field-line sampling with the installed kernel.
     """
 
     key = "gamma_c"
@@ -199,7 +217,9 @@ class GammaC(_ResidualTerm):
 
 
 class GammaAlpha(GammaC):
-    """The same term for ``Gamma_alpha`` (Velasco et al. 2021, eq. 25), the lost fraction of trapped particles.
+    """The same term for ``Gamma_alpha`` (Velasco et al. 2021, eq. 25), smoothed by NEO_JAX.
+
+    This estimates births on lost trapped orbits as a fraction of all births.
 
     Report its value; its gradient changes sign with the grid, so don't optimize it.
     The first derivative taken through this term gives a ``RuntimeWarning``.
@@ -210,3 +230,26 @@ class GammaAlpha(GammaC):
     def residuals_state(self, state, rt):
         """Weighted rows of the proxy."""
         return _warn_if_differentiated(super().residuals_state(state, rt))
+
+
+class DriftAlignment(GammaC):
+    """Trapped-orbit average of the regularized radial drift penalty, normalized to all births.
+
+    Supply a positive ``floor`` in the common units of the bounce-averaged drifts.
+    Check sensitivity to it and to the numerical budget. This term measures
+    misalignment and does not predict a loss probability. Requires the optional
+    ``neo_jax.fastion.drift_alignment`` kernel.
+    """
+
+    key = "drift_alignment"
+
+    def __init__(self, surfaces=(0.35, 0.6, 0.85), *, floor: float, weights=None, budget=None,
+                 mboz: int = 12, nboz: int = 9):
+        super().__init__(surfaces, weights=weights, budget=budget, mboz=mboz, nboz=nboz)
+        if not np.isfinite(floor) or floor <= 0:
+            raise ValueError("floor must be finite and positive")
+        self.floor = float(floor)
+
+    def compute_state(self, state, rt) -> dict:
+        """Return the alignment penalty, same-grid trapped fraction and actual flux rows."""
+        return _from_state(state, rt, self.surfaces, self.budget, self.mboz, self.nboz, floor=self.floor)
