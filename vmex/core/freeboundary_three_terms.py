@@ -235,8 +235,8 @@ class InterfaceFit:
             return jnp.concatenate([(jnp.sqrt(surface.weights)[None] * surface.residual_rows(external_field)).ravel(),
                                     ((G - G_coil) / G_coil)[None]])
 
-        def columns(function, q, Q):  # the derivative of function(q) along every column of Q
-            return jax.lax.map(lambda dq: jax.jvp(function, (q,), (dq,))[1], Q.T, batch_size=COLUMN_BATCH).T
+        def columns(function, q, Q, batch=COLUMN_BATCH):  # derivative along Q's columns, one by one if batch is None
+            return jax.lax.map(lambda dq: jax.jvp(function, (q,), (dq,))[1], Q.T, batch_size=batch).T
 
         self.config, self.deck, self.max_mode = config, deck, (int(inp.mpol) - 1, int(inp.ntor))
         self.field_from_parameters, self.interface = field_from_parameters, interface
@@ -254,7 +254,7 @@ class InterfaceFit:
 
         self.rows = jax.jit(rows)
         self._row_jacobian = jax.jit(lambda q, Q, x: columns(lambda z: rows(z, x), q, Q))
-        self._row_curvature = jax.jit(lambda q, Q, x, r: Q.T @ columns(lambda z: grad_q(z, x, r), q, Q))
+        self._row_curvature = jax.jit(lambda q, Q, x, r: Q.T @ columns(lambda z: grad_q(z, x, r), q, Q, batch=None))
         self._grad_q, self._probe = jax.jit(grad_q), jax.jit(jax.grad(probe, has_aux=True))
         self._points = jax.jit(_boundary_points(deck, self.max_mode))
         self._displacement = np.asarray(jax.jacfwd(self._points)(jnp.asarray(self.x0), 0.0))  # (2, points, b.size)
