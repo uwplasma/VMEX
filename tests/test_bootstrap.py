@@ -1166,6 +1166,16 @@ def test_dkx_bootstrap_helpers_and_mismatch(monkeypatch, capsys) -> None:
         wout=SimpleNamespace(fsqr=1.0e-12, fsqz=1.0e-12, fsql=1.0e-12, Aminor_p=1.2),
     )
 
+    # Eager surface validation (empty, non-1D, out-of-range, NaN, non-increasing)
+    for bad in ([], [[0.2, 0.5]], [0.0, 0.5], [0.5, 1.0], [np.nan]):
+        with pytest.raises(ValueError, match="surfaces"):
+            dkx_bootstrap_current(eq_ok, profiles, bad)
+        with pytest.raises(ValueError, match="surfaces"):
+            dkx_current_model(profiles, bad)
+    for non_inc in ([0.5, 0.5], [0.7, 0.3]):
+        with pytest.raises(ValueError, match="strictly increasing"):
+            dkx_current_model(profiles, non_inc)
+
     # Missing dkx raises clean ImportError
     monkeypatch.setitem(sys.modules, "dkx", None)
     monkeypatch.setitem(sys.modules, "dkx.bootstrap", None)
@@ -1227,6 +1237,13 @@ def test_dkx_bootstrap_helpers_and_mismatch(monkeypatch, capsys) -> None:
     vals = model(eq_ok, np.array([0.0, 0.25, 0.5, 0.75, 1.0]), None)
     assert vals[0] == pytest.approx(0.0, abs=1e-9) and vals[-1] == pytest.approx(0.0, abs=1e-9)
     assert vals[1] == pytest.approx(-1.0e4) and vals[3] == pytest.approx(-1.0e4)
+
+    # Scalar surface support in both helpers
+    j_one, er_one = dkx_bootstrap_current(eq_ok, profiles, 0.5, er_initial=-5.0)
+    np.testing.assert_allclose(j_one, [-1.0e4])
+    np.testing.assert_allclose(er_one, [-6.0])
+    scalar_model = dkx_current_model(profiles, 0.5, er_initial=-5.0)
+    assert scalar_model(eq_ok, np.array([0.5]), None)[0] == pytest.approx(-1.0e4)
 
     # Unconverged E_r root raises
     state_cfg["unconverged"] = (0,)

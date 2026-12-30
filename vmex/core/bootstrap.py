@@ -1131,6 +1131,19 @@ def bootstrap_rms_mismatch(j_vmex, j_model) -> float:
     return float(np.sqrt(np.mean((jv - jm) ** 2) / denom))
 
 
+def _validate_dkx_surfaces(surfaces, *, strictly_increasing: bool = False) -> np.ndarray:
+    arr = np.asarray(surfaces, dtype=float)
+    if arr.ndim == 0:
+        arr = arr.reshape(1)
+    if arr.ndim != 1 or arr.size == 0:
+        raise ValueError("surfaces must be a non-empty 1-D sequence of interior flux labels in (0, 1)")
+    if not np.all(np.isfinite(arr)) or np.any((arr <= 0.0) | (arr >= 1.0)):
+        raise ValueError("surfaces must be finite values strictly inside (0, 1)")
+    if strictly_increasing and np.any(np.diff(arr) <= 0.0):
+        raise ValueError("surfaces must be strictly increasing for PCHIP interpolation")
+    return arr
+
+
 def _per_surface(value, count: int, name: str) -> np.ndarray:
     arr = np.asarray(value, dtype=float)
     if arr.ndim == 0:
@@ -1160,6 +1173,7 @@ def dkx_bootstrap_current(
     ``er_initial``, scalar or per-surface), or evaluates at ``prescribed_er``.
     Requires the optional ``dkx`` extra (``pip install "vmex[neoclassical]"``).
     """
+    s_arr = _validate_dkx_surfaces(surfaces)
     try:
         from dkx.bootstrap import KineticBootstrapMismatch
     except ImportError as error:
@@ -1175,7 +1189,6 @@ def dkx_bootstrap_current(
     ):
         raise RuntimeError(f"the equilibrium did not reach its force tolerance: {residuals}")
 
-    s_arr = np.atleast_1d(np.asarray(surfaces, dtype=float))
     grid = dict(DEFAULT_DKX_RESOLUTION if resolution is None else resolution)
     boz_m = int(grid.pop("mboz", mboz))
     boz_n = boz_m if nboz is None else int(nboz)
@@ -1237,7 +1250,7 @@ def dkx_current_model(
     """
     from scipy.interpolate import PchipInterpolator
 
-    s_arr = np.atleast_1d(np.asarray(surfaces, dtype=float))
+    s_arr = _validate_dkx_surfaces(surfaces, strictly_increasing=True)
 
     def _model(equilibrium, s_eval, _redl_jr):
         j_dkx, _ = dkx_bootstrap_current(
