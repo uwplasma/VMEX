@@ -15,8 +15,8 @@ fixed-boundary VMEX rotational transform against the near-axis value, and runs
 a short differentiable VMEX least-squares optimization for two-term
 quasisymmetry that targets the seed aspect ratio and penalizes `min |iota|`
 below 98% of the near-axis magnitude rather than fixing the transform. Set
-`SAVE_PLOT = True` near the top of the script to write a compact summary
-figure.
+`SAVE_PLOT = True` near the top of the script to write VMEX summary and
+cross-section figures via `vmex.plot_wout`.
 
 All runnable examples live under this single `examples/` tree. Running them needs Python 3.11 or newer (the optimization examples pass `callback=` to SciPy's `least_squares`, which needs SciPy 1.16; `QA_optimization.py` and `pwO_optimization.py` call `vmex.optimize.scipy_least_squares`, which also passes it on SciPy 1.15); the package itself supports Python 3.10. The default install includes the coil and exterior-field dependencies. Install
 `vmex[all]` for every example.

@@ -19,32 +19,32 @@ SCRIPT = ROOT / "examples" / "nearax_to_vmex_optimization.py"
 
 
 def _make_nearax_standin() -> types.ModuleType:
-    """Return a minimal nearax stand-in matching the Qsc and to_vmex_problem contract."""
+    """Return a minimal nearax stand-in matching Qsc.from_paper and to_vmex_problem."""
     module = types.ModuleType("nearax")
 
-    def qsc(*, rc, zs, nfp, etabar, B2c, order, nphi):
-        del etabar, B2c, nphi
-        return SimpleNamespace(
-            inputs=SimpleNamespace(sG=1, spsi=1, nfp=nfp, order=order),
-            iota=-0.420473,
-            r_singularity=0.2258,
-            rc=rc,
-            zs=zs,
-        )
+    class _Qsc:
+        @staticmethod
+        def from_paper(name: str, **_kwargs):
+            return SimpleNamespace(
+                inputs=SimpleNamespace(sG=1, spsi=1, nfp=2, order="r3", name=name),
+                iota=-0.420473,
+                r_singularity=0.2258,
+                rc=[1.0, 0.155, 0.0102],
+                zs=[0.0, 0.154, 0.0111],
+            )
 
     def to_vmex_problem(
         solution,
         *,
         r,
-        ntheta,
         mpol,
         ntor,
         ns_array,
         ftol,
-        max_iterations,
         qs_surfaces,
+        **_kwargs,
     ):
-        del ntheta, qs_surfaces
+        del qs_surfaces
         vmec_mpol = mpol + 1
         rbc = np.zeros((2 * ntor + 1, vmec_mpol), dtype=float)
         zbs = np.zeros((2 * ntor + 1, vmec_mpol), dtype=float)
@@ -66,7 +66,7 @@ def _make_nearax_standin() -> types.ModuleType:
             ntor=ntor,
             ns_array=np.asarray(ns_array, dtype=int),
             ftol_array=np.full(len(ns_array), float(ftol)),
-            niter_array=np.full(len(ns_array), int(max_iterations), dtype=int),
+            niter_array=np.full(len(ns_array), 4000, dtype=int),
             delt=0.9,
             tcon0=2.0,
             phiedge=float(np.pi * r**2),
@@ -84,13 +84,9 @@ def _make_nearax_standin() -> types.ModuleType:
             zbc=np.zeros_like(zbs),
             zbs=zbs,
         )
-        boundary = SimpleNamespace(
-            maximum_R_reconstruction_error=5.0e-4,
-            maximum_Z_reconstruction_error=6.0e-4,
-        )
-        return SimpleNamespace(input=inp, boundary=boundary)
+        return SimpleNamespace(input=inp)
 
-    module.Qsc = qsc
+    module.Qsc = _Qsc
     module.to_vmex_problem = to_vmex_problem
     return module
 
@@ -100,7 +96,7 @@ def test_nearax_example_reports_missing_dependency(tmp_path: Path) -> None:
     blocker = tmp_path / "blocker"
     blocker.mkdir()
     (blocker / "nearax.py").write_text(
-        "raise ModuleNotFoundError(\"No module named \x27nearax\x27\")\n",
+        "raise ModuleNotFoundError(\"No module named 'nearax'\")\n",
         encoding="utf-8",
     )
     env = dict(os.environ, JAX_ENABLE_X64="1")
@@ -139,9 +135,11 @@ def test_nearax_example_runs_with_standin(tmp_path: Path, monkeypatch) -> None:
     assert seed_input.ntor == ntor
     assert seed_input.ntheta == 2 * mpol + 6
     assert seed_input.nzeta == 2 * ntor + 4
-    assert ns["seed_v_fres"] <= ns["VERIFY_FTOL"]
-    assert ns["opt_v_fres"] <= ns["VERIFY_FTOL"]
-    assert float(ns["result"].cost) < float(ns["cost_initial"])
-    assert np.isfinite(ns["opt_v_qs"]) and ns["opt_v_qs"] < ns["seed_v_qs"]
-    plot_path = tmp_path / "nearax_to_vmex_optimization_summary.png"
-    assert plot_path.is_file() and plot_path.stat().st_size > 5_000
+    for key in ("verify_seed_eq", "verify_opt_eq"):
+        wout = ns[key].wout
+        assert max(float(wout.fsqr), float(wout.fsqz), float(wout.fsql)) <= ns["VERIFY_FTOL"]
+    seed_qs, opt_qs = ns["seed_v"]["QS total"], ns["opt_v"]["QS total"]
+    assert np.isfinite(opt_qs) and opt_qs < seed_qs
+    for suffix in ("summary", "surfaces"):
+        plot_path = tmp_path / f"{ns['OUTPUT_NAME']}_{suffix}.png"
+        assert plot_path.is_file() and plot_path.stat().st_size > 5_000

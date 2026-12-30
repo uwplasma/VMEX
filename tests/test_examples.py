@@ -1707,12 +1707,12 @@ def test_nearax_to_vmex_optimization_example(tmp_path):
     pytest.importorskip("nearax")
     script = EXAMPLES / "nearax_to_vmex_optimization.py"
     out = _run_example(script, tmp_path, timeout=600)
-    assert "NEARAX solve" in out
-    assert "Initial VMEX solve" in out
-    assert "min_|iota|=" in out
-    assert not (tmp_path / "nearax_to_vmex_optimization_summary.png").exists()
+    assert "NEARAX (r2 section 5.1)" in out
+    assert "[NEARAX seed (stage)]" in out
+    assert "min |iota| =" in out
+    assert not (tmp_path / "nearax_to_vmex_optimized_summary.png").exists()
     match = re.search(
-        r"NEARAX seed \(VMEX\):.*QS=([0-9.eE+-]+).*?Optimized\s+\(VMEX\):.*QS=([0-9.eE+-]+)",
+        r"\[NEARAX seed \(verified\)\] QS total = ([0-9.eE+-]+).*?\[VMEX optimized \(verified\)\] QS total = ([0-9.eE+-]+)",
         out,
         re.DOTALL,
     )
