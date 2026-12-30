@@ -1136,3 +1136,105 @@ def test_bootstrap_derivatives_group_repeated_half_flux(monkeypatch):
     with pytest.raises(ValueError, match="distinct"):
         current(jnp.ones_like(half))
     assert np.isnan(jax.jit(current)(np.ones_like(half))).all()
+
+
+def test_dkx_bootstrap_helpers_and_mismatch(monkeypatch, capsys) -> None:
+    """Cover dkx_bootstrap_current, dkx_current_model, and bootstrap_rms_mismatch."""
+    import sys
+    from types import ModuleType, SimpleNamespace
+
+    from vmex.core.bootstrap import (
+        KineticProfiles,
+        bootstrap_rms_mismatch,
+        dkx_bootstrap_current,
+        dkx_current_model,
+    )
+
+    assert bootstrap_rms_mismatch([10.0, -20.0], [10.0, -20.0]) == pytest.approx(0.0)
+    assert bootstrap_rms_mismatch([11.0, -20.0], [10.0, -20.0]) == pytest.approx(1.0 / np.sqrt(500.0))
+    with pytest.raises(ValueError, match="same shape"):
+        bootstrap_rms_mismatch([1.0], [1.0, 2.0])
+    with pytest.raises(RuntimeError, match="zero or not finite"):
+        bootstrap_rms_mismatch([1.0], [0.0])
+
+    profiles = KineticProfiles(np.array([1.0e20, -1.0e20]), np.array([1.0e4, -1.0e4]), np.array([1.0e4, -1.0e4]))
+    eq_ok = SimpleNamespace(
+        inp=SimpleNamespace(ftol_array=np.array([1.0e-10])),
+        state=None,
+        runtime=None,
+        result=SimpleNamespace(converged=True),
+        wout=SimpleNamespace(fsqr=1.0e-12, fsqz=1.0e-12, fsql=1.0e-12, Aminor_p=1.2),
+    )
+
+    # Missing dkx raises clean ImportError
+    monkeypatch.setitem(sys.modules, "dkx", None)
+    monkeypatch.setitem(sys.modules, "dkx.bootstrap", None)
+    with pytest.raises(ImportError, match="neoclassical"):
+        dkx_bootstrap_current(eq_ok, profiles, (0.25,))
+
+    calls = []
+    state_cfg = {"unconverged": (), "current": -1.0e4}
+
+    class FakeKinetic:
+        def __init__(self, prof, surfaces, **kwargs):
+            calls.append((surfaces, kwargs))
+            self.unconverged = state_cfg["unconverged"]
+
+        def roots(self, _state, _rt):
+            return [[-6.0]]
+
+        def current_profiles(self, _state, _rt, roots=None):
+            return None, None, [state_cfg["current"]]
+
+    mod = ModuleType("dkx.bootstrap")
+    mod.KineticBootstrapMismatch = FakeKinetic
+    monkeypatch.setitem(sys.modules, "dkx", ModuleType("dkx"))
+    monkeypatch.setitem(sys.modules, "dkx.bootstrap", mod)
+
+    # Unconverged equilibrium is refused
+    eq_bad = SimpleNamespace(
+        inp=SimpleNamespace(ftol_array=np.array([1.0e-10])),
+        state=None,
+        runtime=None,
+        result=SimpleNamespace(converged=False),
+        wout=SimpleNamespace(fsqr=1.0e-6, fsqz=1.0e-6, fsql=1.0e-6, Aminor_p=1.2),
+    )
+    with pytest.raises(RuntimeError, match="force tolerance"):
+        dkx_bootstrap_current(eq_bad, profiles, (0.25,))
+
+    # Mismatched er_initial length raises ValueError
+    with pytest.raises(ValueError, match="er_initial"):
+        dkx_bootstrap_current(eq_ok, profiles, (0.25, 0.75), er_initial=(-1.0,))
+
+    # Ambipolar scalar er_initial + verbose
+    j_amb, er_amb = dkx_bootstrap_current(
+        eq_ok, profiles, (0.25, 0.75), er_initial=-5.0, mboz=8, verbose=True
+    )
+    np.testing.assert_allclose(j_amb, [-1.0e4, -1.0e4])
+    np.testing.assert_allclose(er_amb, [-6.0, -6.0])
+    assert "DKX <j.B>" in capsys.readouterr().out
+
+    # Prescribed per-surface E_r
+    j_pre, er_pre = dkx_bootstrap_current(
+        eq_ok, profiles, (0.25, 0.75), prescribed_er=(-4.0, -8.0), resolution={"Ntheta": 9, "mboz": 6}
+    )
+    np.testing.assert_allclose(j_pre, [-1.0e4, -1.0e4])
+    np.testing.assert_allclose(er_pre, [-4.0, -8.0])
+    assert calls[-1][1]["mboz"] == 6 and calls[-1][1]["er_kV_per_m"] == -8.0
+
+    # dkx_current_model PCHIP interpolation pinned to 0 at s = 0 and 1
+    model = dkx_current_model(profiles, (0.25, 0.75), er_initial=(-3.0, -9.0))
+    vals = model(eq_ok, np.array([0.0, 0.25, 0.5, 0.75, 1.0]), None)
+    assert vals[0] == pytest.approx(0.0, abs=1e-9) and vals[-1] == pytest.approx(0.0, abs=1e-9)
+    assert vals[1] == pytest.approx(-1.0e4) and vals[3] == pytest.approx(-1.0e4)
+
+    # Unconverged E_r root raises
+    state_cfg["unconverged"] = (0,)
+    with pytest.raises(RuntimeError, match="no ambipolar E_r"):
+        dkx_bootstrap_current(eq_ok, profiles, (0.25,))
+
+    # Zero / non-finite current raises
+    state_cfg["unconverged"] = ()
+    state_cfg["current"] = 0.0
+    with pytest.raises(RuntimeError, match="DKX solve failed"):
+        dkx_bootstrap_current(eq_ok, profiles, (0.25,))

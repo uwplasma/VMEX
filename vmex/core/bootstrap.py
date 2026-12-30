@@ -93,6 +93,9 @@ __all__ = [
     "RedlBootstrapMismatch",
     "BootstrapPicardResult",
     "self_consistent_bootstrap",
+    "bootstrap_rms_mismatch",
+    "dkx_bootstrap_current",
+    "dkx_current_model",
 ]
 
 Array = Any
@@ -1104,3 +1107,151 @@ def self_consistent_bootstrap(
     return BootstrapPicardResult(
         input=inp, equilibrium=eq, converged=converged,
         iterations=len(history), history=tuple(history))
+
+
+#: Default drift-kinetic grid for :func:`dkx_bootstrap_current`.
+DEFAULT_DKX_RESOLUTION: dict[str, int] = {
+    "Ntheta": 13,
+    "Nzeta": 31,
+    "Nxi": 40,
+    "Nx": 5,
+    "NL": 4,
+}
+
+
+def bootstrap_rms_mismatch(j_vmex, j_model) -> float:
+    """Relative RMS difference ``rms(j_vmex - j_model) / rms(j_model)``."""
+    jv = np.asarray(j_vmex, dtype=float)
+    jm = np.asarray(j_model, dtype=float)
+    if jv.shape != jm.shape or jv.size == 0:
+        raise ValueError("j_vmex and j_model must be non-empty arrays with the same shape")
+    denom = float(np.mean(jm**2))
+    if not (np.all(np.isfinite(jv)) and np.all(np.isfinite(jm)) and np.isfinite(denom) and denom > 0.0):
+        raise RuntimeError("a current is zero or not finite")
+    return float(np.sqrt(np.mean((jv - jm) ** 2) / denom))
+
+
+def _per_surface(value, count: int, name: str) -> np.ndarray:
+    arr = np.asarray(value, dtype=float)
+    if arr.ndim == 0:
+        return np.full(count, float(arr), dtype=float)
+    if arr.shape != (count,):
+        raise ValueError(f"{name} must be a scalar or have length {count}, got shape {arr.shape}")
+    return arr
+
+
+def dkx_bootstrap_current(
+    equilibrium,
+    profiles: KineticProfiles,
+    surfaces,
+    *,
+    resolution: dict[str, int] | None = None,
+    mboz: int = 10,
+    nboz: int | None = None,
+    er_initial: Any = 0.0,
+    er_tol: float = 0.05,
+    prescribed_er: Any = None,
+    spectral_angles: bool = True,
+    verbose: bool = False,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Evaluate DKX ``<j.B>`` [A T/m^2] and ``E_r`` [kV/m] one surface at a time.
+
+    Solves for the ambipolar ``E_r`` when ``prescribed_er is None`` (starting from
+    ``er_initial``, scalar or per-surface), or evaluates at ``prescribed_er``.
+    Requires the optional ``dkx`` extra (``pip install "vmex[neoclassical]"``).
+    """
+    try:
+        from dkx.bootstrap import KineticBootstrapMismatch
+    except ImportError as error:
+        raise ImportError(
+            'dkx_bootstrap_current requires DKX: pip install "vmex[neoclassical]"'
+        ) from error
+
+    residuals = [float(getattr(equilibrium.wout, name)) for name in ("fsqr", "fsqz", "fsql")]
+    ftol = float(np.ravel(equilibrium.inp.ftol_array)[-1])
+    if not (
+        equilibrium.result.converged
+        and all(np.isfinite(x) and 0.0 <= x <= ftol for x in residuals)
+    ):
+        raise RuntimeError(f"the equilibrium did not reach its force tolerance: {residuals}")
+
+    s_arr = np.atleast_1d(np.asarray(surfaces, dtype=float))
+    grid = dict(DEFAULT_DKX_RESOLUTION if resolution is None else resolution)
+    boz_m = int(grid.pop("mboz", mboz))
+    boz_n = boz_m if nboz is None else int(nboz)
+    er_guess = _per_surface(er_initial, s_arr.size, "er_initial")
+    er_fixed = None if prescribed_er is None else _per_surface(prescribed_er, s_arr.size, "prescribed_er")
+
+    state, runtime = equilibrium.state, equilibrium.runtime
+    minor_radius = float(equilibrium.wout.Aminor_p)
+    currents, fields = [], []
+    for i, s in enumerate(s_arr):
+        field = (
+            dict(ambipolar=True, er_initial=float(er_guess[i]), er_tol=float(er_tol))
+            if er_fixed is None
+            else dict(er_kV_per_m=float(er_fixed[i]))
+        )
+        kinetic = KineticBootstrapMismatch(
+            profiles,
+            (float(s),),
+            resolution=grid,
+            minor_radius=minor_radius,
+            spectral_angles=bool(spectral_angles),
+            mboz=boz_m,
+            nboz=boz_n,
+            **field,
+        )
+        roots = None
+        if er_fixed is None:
+            roots = kinetic.roots(state, runtime)
+            if kinetic.unconverged:
+                raise RuntimeError(f"no ambipolar E_r found at s = {float(s)}")
+        j_val = float(kinetic.current_profiles(state, runtime, roots=roots)[2][0])
+        er_val = float(roots[0][0]) if er_fixed is None else float(er_fixed[i])
+        if verbose:
+            print(f"  s = {float(s):.3f}: E_r {er_val:+.3f} kV/m, DKX <j.B> {j_val / 1e3:+.3f} kA T/m^2")
+        if not np.isfinite([j_val, er_val]).all() or j_val == 0.0:
+            raise RuntimeError(f"the DKX solve failed at s = {float(s)}")
+        currents.append(j_val)
+        fields.append(er_val)
+    return np.asarray(currents, dtype=float), np.asarray(fields, dtype=float)
+
+
+def dkx_current_model(
+    profiles: KineticProfiles,
+    surfaces,
+    *,
+    resolution: dict[str, int] | None = None,
+    mboz: int = 10,
+    nboz: int | None = None,
+    er_initial: Any = 0.0,
+    er_tol: float = 0.05,
+    spectral_angles: bool = True,
+    verbose: bool = False,
+):
+    """Return a ``current_model`` callable for :func:`self_consistent_bootstrap`.
+
+    Evaluates :func:`dkx_bootstrap_current` on ``surfaces`` and interpolates onto
+    the Picard radial grid with a monotone cubic (PCHIP) pinned to 0 at ``s = 0``
+    and ``s = 1``.
+    """
+    from scipy.interpolate import PchipInterpolator
+
+    s_arr = np.atleast_1d(np.asarray(surfaces, dtype=float))
+
+    def _model(equilibrium, s_eval, _redl_jr):
+        j_dkx, _ = dkx_bootstrap_current(
+            equilibrium,
+            profiles,
+            s_arr,
+            resolution=resolution,
+            mboz=mboz,
+            nboz=nboz,
+            er_initial=er_initial,
+            er_tol=er_tol,
+            spectral_angles=spectral_angles,
+            verbose=verbose,
+        )
+        return PchipInterpolator(np.r_[0.0, s_arr, 1.0], np.r_[0.0, j_dkx, 0.0])(s_eval)
+
+    return _model

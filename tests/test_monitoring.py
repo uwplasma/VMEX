@@ -213,6 +213,16 @@ def test_bootstrap_plot_and_small_optimization_movie(tmp_path, monkeypatch) -> N
     bootstrap = vj.plot_bootstrap_current(
         tmp_path / "bootstrap.png", object(), Mismatch())
     assert bootstrap.is_file() and bootstrap.stat().st_size > 0
+    bootstrap_ka = vj.plot_bootstrap_current(
+        tmp_path / "bootstrap_ka.png",
+        surfaces=[0.2, 0.5, 0.8],
+        equilibrium_current=[-1.0e4, -2.0e4, -1.0e4],
+        model_current=[-1.02e4, -1.98e4, -1.01e4],
+        model_label="DKX",
+    )
+    assert bootstrap_ka.is_file() and bootstrap_ka.stat().st_size > 0
+    with np.testing.assert_raises_regex(ValueError, "pass either mismatch"):
+        vj.plot_bootstrap_current(tmp_path / "bad_boot.png")
 
     class Surface:
         area_element = np.ones((4, 5))

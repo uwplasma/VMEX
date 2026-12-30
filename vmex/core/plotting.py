@@ -321,60 +321,47 @@ def plot_optimization_movie(
     return path
 
 
-def plot_bootstrap_current(path: str | Path, equilibrium, mismatch, *, dpi: int = _DPI) -> Path:
-    """Compare the equilibrium's ``<J.B>`` with the Redl bootstrap model.
+def plot_bootstrap_current(
+    path: str | Path,
+    equilibrium=None,
+    mismatch=None,
+    *,
+    surfaces=None,
+    equilibrium_current=None,
+    model_current=None,
+    model_label: str = "Redl bootstrap",
+    dpi: int = _DPI,
+) -> Path:
+    """Compare the equilibrium's ``<J.B>`` with a bootstrap-current model.
 
-    A single 6.2 by 4.0 inch panel with ``s = psi/psi_edge`` on the abscissa
-    and the flux-surface-averaged parallel current
-    ``<J.B>`` on the ordinate in MA T m^-2 (the underlying values are in
-    A T m^-2 and are divided by ``1e6`` for the plot).  Two series are drawn
-    on the surfaces the ``mismatch`` term itself samples: the equilibrium's
-    own current (circles, solid) from the WOUT ``jdotb`` profile, and the
-    Redl analytic bootstrap prediction (squares, dashed) from the term's
-    kinetic profiles and helicity.  A zero line marks the sign change.
-
-    The annotation box reports the RMS of the pointwise difference divided by
-    the larger peak magnitude of the two series, as a percentage.  That is a
-    display statistic for reading the figure. It is *not* the objective's
-    ``f_boot``, which uses the self-normalizing simsopt/paper denominator; see
-    :class:`~vmex.core.bootstrap.RedlBootstrapMismatch`.
-
-    Parameters
-    ----------
-    path:
-        Destination image file.
-    equilibrium:
-        Anything ``mismatch.current_profiles`` accepts: an
-        :class:`~vmex.core.optimize.Equilibrium`, a
-        :class:`~vmex.core.wout.WoutData`, or a path to a ``wout_*.nc``.
-    mismatch:
-        A :class:`~vmex.core.bootstrap.RedlBootstrapMismatch`.  It owns the
-        radial sampling, the kinetic profiles, and the helicity, so the figure
-        shows exactly the surfaces the objective is scored on.
-    dpi:
-        Output resolution, default 200.
-
-    Returns
-    -------
-    The written ``path`` as a :class:`~pathlib.Path`.  Rendering uses the Agg
-    backend and the module's publication rcParams; the figure is closed after
-    saving and nothing is displayed.
+    Accepts either ``(equilibrium, mismatch)`` (e.g. a
+    :class:`~vmex.core.bootstrap.RedlBootstrapMismatch`, evaluated in
+    MA T m^-2) or precomputed ``surfaces``, ``equilibrium_current``, and
+    ``model_current`` arrays in A T m^-2 (auto-scaled to kA T m^-2 when below
+    0.1 MA T m^-2).
     """
-    surfaces, equilibrium_current, redl_current = mismatch.current_profiles(equilibrium)
+    if mismatch is not None:
+        surfaces, equilibrium_current, model_current = mismatch.current_profiles(equilibrium)
+        unit_scale, unit_label = 1.0e6, r"MA T m$^{-2}$"
+    else:
+        if surfaces is None or equilibrium_current is None or model_current is None:
+            raise ValueError("pass either mismatch or (surfaces, equilibrium_current, model_current)")
+        peak = float(np.max(np.abs(np.r_[equilibrium_current, model_current])))
+        unit_scale, unit_label = (1.0e3, r"kA T m$^{-2}$") if peak < 1.0e5 else (1.0e6, r"MA T m$^{-2}$")
     surfaces = np.asarray(surfaces, dtype=float)
-    equilibrium_current = np.asarray(equilibrium_current, dtype=float) / 1.0e6
-    redl_current = np.asarray(redl_current, dtype=float) / 1.0e6
-    difference = equilibrium_current - redl_current
+    equilibrium_current = np.asarray(equilibrium_current, dtype=float) / unit_scale
+    model_current = np.asarray(model_current, dtype=float) / unit_scale
+    difference = equilibrium_current - model_current
     rms = float(np.sqrt(np.mean(difference**2)))
-    scale = max(float(np.max(np.abs(np.r_[equilibrium_current, redl_current]))), 1.0e-30)
+    scale = max(float(np.max(np.abs(np.r_[equilibrium_current, model_current]))), 1.0e-30)
     plt = _import_matplotlib()
     with _rc_context():
         figure, axis = plt.subplots(figsize=(6.2, 4.0))
         axis.plot(surfaces, equilibrium_current, "o-", label="VMEX equilibrium")
-        axis.plot(surfaces, redl_current, "s--", label="Redl bootstrap")
+        axis.plot(surfaces, model_current, "s--", label=model_label)
         axis.axhline(0.0, color="0.35", linewidth=0.8)
         axis.set(xlabel=r"$s=\psi/\psi_{\rm edge}$",
-                 ylabel=r"$\langle\mathbf{J}\!\cdot\!\mathbf{B}\rangle$ [MA T m$^{-2}$]")
+                 ylabel=rf"$\langle\mathbf{{J}}\!\cdot\!\mathbf{{B}}\rangle$ [{unit_label}]")
         axis.text(0.03, 0.95, f"normalized RMS mismatch = {rms / scale:.2%}",
                   transform=axis.transAxes, fontsize=9, va="top",
                   bbox={"facecolor": "white", "edgecolor": "0.8", "alpha": 0.85})

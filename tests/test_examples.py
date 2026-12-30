@@ -1379,32 +1379,26 @@ def test_low_bootstrap_optimization_examples(script_name, output, dependency, tm
         assert re.search(r"<j\.B> inconsistency \(rms, VMEX vs DKX\): [0-9.]+", out)
 
 
-@pytest.mark.full  # weekly: two equilibria, one current update and one refinement on a coarse DKX grid
+@pytest.mark.full  # weekly: two equilibria and one current update on a coarse DKX grid
 def test_bootstrap_kinetic_fixed_boundary(tmp_path):
     pytest.importorskip("booz_xform_jax")
     pytest.importorskip("dkx")
     _run_example(EXAMPLES / "bootstrap_kinetic_fixed_boundary.py", tmp_path, timeout=1800)
     record = json.loads((tmp_path / "QI_bootstrap_kinetic.json").read_text())
-    assert list(record["mismatch"]) == ["base", "Nx 5 to 6"]
-    (vmex,), (dkx,), (pair,) = record["vmex"], record["dkx"], record["refinements"]
-    change = pair["refined"][0] / pair["base"][0] - 1
-    assert pair["base"] == pytest.approx([dkx]) and abs(change) > 1e-3
-    assert record["change"] == pytest.approx([change])
-    assert record["mismatch"]["base"] == pytest.approx(abs(vmex / dkx - 1))
-    assert record["mismatch"]["Nx 5 to 6"] == pytest.approx(abs(vmex / (dkx * (1 + change)) - 1))
+    (vmex_j,), (dkx_j,) = record["vmex"], record["dkx"]
+    assert record["rms_mismatch"] == pytest.approx(abs(vmex_j / dkx_j - 1))
     assert (tmp_path / "input.QI_bootstrap_kinetic").exists()
     assert (tmp_path / "wout_QI_bootstrap_kinetic.nc").exists()
     assert (tmp_path / "QI_bootstrap_kinetic.png").exists()
 
 
-@pytest.mark.parametrize(("converged", "factors", "error", "message"), [
-    (True, {}, None, None),
-    (False, {}, RuntimeError, "did not stop changing"),
-    (True, {"Nx": 0.5, "Nxi": 0.5}, RuntimeError, "zero or not finite"),
-    # the changes cancel in the end, the limit is only passed in between
-    (True, {"Nxi": 1.08, "Ntheta": 0.92}, SystemExit, "does not match DKX"),
+@pytest.mark.parametrize(("converged", "dkx_current", "error", "message"), [
+    (True, -1.0e4, None, None),
+    (False, -1.0e4, RuntimeError, "did not stop changing"),
+    (True, 0.0, RuntimeError, "DKX solve failed"),
+    (True, -1.1e4, SystemExit, "does not match DKX"),
 ])
-def test_bootstrap_kinetic_fixed_boundary_checks(tmp_path, monkeypatch, converged, factors, error, message):
+def test_bootstrap_kinetic_fixed_boundary_checks(tmp_path, monkeypatch, converged, dkx_current, error, message):
     """The default settings' exit conditions, with planted equilibria and DKX currents."""
     import runpy
     import warnings
@@ -1415,13 +1409,11 @@ def test_bootstrap_kinetic_fixed_boundary_checks(tmp_path, monkeypatch, converge
     from vmex import optimize
     from vmex.core import bootstrap
 
-    refined = {"Nx": 8, "Nxi": 80, "Ntheta": 21}
-
     class Kinetic:
         unconverged = ()
 
-        def __init__(self, profiles, surfaces, *, resolution, **_):
-            self.current = -1.0e4 * np.prod([f for k, f in factors.items() if resolution[k] == refined[k]])
+        def __init__(self, profiles, surfaces, **_):
+            self.current = dkx_current
 
         def current_profiles(self, state, runtime, roots=None):
             return None, None, [self.current]
