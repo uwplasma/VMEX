@@ -151,7 +151,7 @@ Options
    * - ``--stability-families Q ...`` / ``--stability-resolution NRHO MPOL NTOR``
      - Families ``q`` of ``n = q + NFP k`` (toroidal mode numbers ``n`` when
        ``NTOR = 0``; default every family, or ``n = 1 2 3``), and the radial
-       shells and bandwidth of the displacement (default ``10 5 4``, or
+       shells and bandwidth of the displacement (default ``16 8 4``, or
        ``32 12 0`` when ``NTOR = 0``).
    * - ``--stability-ballooning {profile,scan,off}``
      - The infinite-n ballooning check run before AGNI. ``profile`` (default)

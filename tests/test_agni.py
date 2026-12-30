@@ -170,6 +170,15 @@ def test_dshape_matches_agni_benchmark(tmp_path, capsys):
     assert gamma2 == pytest.approx([2.7706e-4, 2.7911e-4], rel=0.05)
 
 
+def test_default_resolution_and_cli_help():
+    """Stellarators default to (16, 8, 4), tokamaks keep (32, 12, 0), and CLI help matches."""
+    from vmex.core.cli import build_parser
+
+    assert agni.DEFAULT_RESOLUTION == {"stellarator": (16, 8, 4), "tokamak": (32, 12, 0)}
+    help_text = " ".join(build_parser().format_help().split())
+    assert "16 8 4 for stellarators, 32 12 0 for tokamaks" in help_text
+
+
 def test_larger_space_hint():
     """After "no instability" the example is given only where it is larger than the basis used."""
     example = "for example --stability-resolution 16 8 4."
@@ -183,13 +192,13 @@ def test_larger_space_hint():
 @needs_agni
 @pytest.mark.full
 def test_finite_beta_qi_families(tmp_path):
-    """NFP = 4 QI at twice its pressure (beta 5 %): families 0 and 1 unstable, family 2 not, at the defaults."""
+    """NFP = 4 QI at twice its pressure (beta 5 %): all three families are unstable at the defaults."""
     wout = _solve(tmp_path, DATA / "input.nfp4_QI_finite_beta", pres_scale=2.0, ns_array=np.asarray([13, 25, 45]),
                   ftol_array=np.asarray([1e-10, 1e-11, 1e-12]), niter_array=np.asarray([5000, 10000, 40000]))
     rows = agni.run_stability(wout, tmp_path, reconverge=False, emit=lambda *a: None)
     gamma2 = [row["gamma2"] for row in rows]
-    assert gamma2[:2] == pytest.approx([5.509e-4, 7.680e-4], rel=0.02) and gamma2[2] < 1e-9
-    assert [row["result"] for row in rows] == ["unstable", "unstable", "no instability in the represented space"]
+    assert gamma2 == pytest.approx([8.924e-4, 2.018e-3, 8.419e-5], rel=0.02)
+    assert [row["result"] for row in rows] == ["unstable", "unstable", "unstable"]
 
 
 @pytest.fixture(scope="module")

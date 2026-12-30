@@ -507,7 +507,7 @@ def make_agni_map(
 
 #: Default ``(n_rho, mpol, ntor)`` of the displacement: radial Lobatto shells and
 #: the Fourier bandwidth.  ``ntor`` is 0 for an axisymmetric equilibrium.
-DEFAULT_RESOLUTION = {"stellarator": (10, 5, 4), "tokamak": (32, 12, 0)}
+DEFAULT_RESOLUTION = {"stellarator": (16, 8, 4), "tokamak": (32, 12, 0)}
 _AUTOMORPHISM = {"eps": 0.02, "x_0": 0.6, "m_1": 2.5, "m_2": 3.0}  # inner cutoff rho = eps
 _NOISE_FLOOR = 1e-9  # |gamma^2| below this is round-off, not a growth rate
 

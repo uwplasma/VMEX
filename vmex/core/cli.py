@@ -553,7 +553,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "for an axisymmetric equilibrium (default: every family; n = 1 2 3).")
     p.add_argument("--stability-resolution", type=int, nargs=3, default=None, metavar=("NRHO", "MPOL", "NTOR"),
                    help="--stability radial shells and displacement bandwidth "
-                        "(default: 10 5 4 for stellarators, 32 12 0 for tokamaks).")
+                        "(default: 16 8 4 for stellarators, 32 12 0 for tokamaks).")
     p.add_argument("--stability-ballooning", choices=("off", "profile", "scan"), default="profile",
                    help="--stability infinite-n ballooning check, run before AGNI: lambda per surface and the "
                         "most unstable eigenfunction in *_ballooning.png (profile, default), plus lambda against "
