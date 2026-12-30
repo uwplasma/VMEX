@@ -633,3 +633,316 @@ def test_free_boundary_check_can_use_more_modes_than_the_optimized_deck(harness,
         ss.VmecError("stop here")))
     *_, held = ss.verify_design(h.joint, np.ones(5), prefix="test", ns=31, free_mpol=8, verbose=False)
     assert seen == [{"mpol": 8, "ntor": 8, "ntheta": 32, "nzeta": 32}] and "error" in held
+
+
+def test_normal_field_helpers_match_analytic_values_and_ad(monkeypatch):
+    surface = NS(
+        gamma=jnp.zeros((2, 2, 3)),
+        unitnormal=jnp.broadcast_to(jnp.array([0.0, 0.0, 1.0]), (2, 2, 3)),
+        area_element=jnp.array([[1.0, 3.0], [1.0, 3.0]]),
+    )
+    monkeypatch.setattr(
+        ss,
+        "coil_field",
+        lambda alpha: (
+            lambda pts: jnp.broadcast_to(jnp.stack([jnp.asarray(3.0), jnp.asarray(0.0), alpha]), pts.shape)
+        ),
+    )
+    alpha = jnp.asarray(4.0)
+    bn = ss.normalized_normal_field(alpha, surface)
+    np.testing.assert_allclose(bn, 4.0 / 5.0, rtol=1e-12)
+    rms = ss.normal_field_rms(alpha, surface)
+    np.testing.assert_allclose(rms, 4.0 / 5.0, rtol=1e-12)
+    grad_ad = float(jax.grad(lambda a: ss.normal_field_rms(a, surface))(alpha))
+    eps = 1e-6
+    grad_fd = (
+        float(ss.normal_field_rms(alpha + eps, surface))
+        - float(ss.normal_field_rms(alpha - eps, surface))
+    ) / (2 * eps)
+    assert grad_ad == pytest.approx(grad_fd, rel=1e-7)
+
+
+def test_boundary_surface_from_state_scatters_modes_differentiably(monkeypatch):
+    from vmex.core import implicit as im
+
+    captured = {}
+    surfaces = ModuleType("essos.surfaces")
+
+    def fake_surface(rbc, zbs, nfp, *, nphi, ntheta):
+        captured["args"] = (nfp, nphi, ntheta)
+        return NS(rbc=rbc, zbs=zbs)
+
+    surfaces.surfacerzfourier_from_boundary = fake_surface
+    monkeypatch.setitem(sys.modules, "essos", ModuleType("essos"))
+    monkeypatch.setitem(sys.modules, "essos.surfaces", surfaces)
+    monkeypatch.setattr(im, "_edge_physical", lambda state, rt: (state[0], None, None, state[1]))
+    runtime = NS(modes=NS(m=np.array([0, 1, 1]), n=np.array([0, 0, 1])))
+
+    def loss(rmnc_zmns):
+        surf = ss.boundary_surface_from_state(rmnc_zmns, runtime, 2, nphi=9, ntheta=8)
+        return jnp.sum(surf.rbc**2) + 2.0 * jnp.sum(surf.zbs**2)
+
+    state = jnp.array([[1.0, 0.2, 0.1], [0.0, 0.2, -0.1]])
+    surf = ss.boundary_surface_from_state(state, runtime, 2, nphi=9, ntheta=8)
+    assert captured["args"] == (2, 9, 8)
+    assert surf.rbc.shape == (3, 2)
+    assert float(surf.rbc[1, 0]) == pytest.approx(1.0)
+    assert float(surf.rbc[2, 1]) == pytest.approx(0.1)
+    assert float(surf.zbs[2, 1]) == pytest.approx(-0.1)
+    grad = np.asarray(jax.grad(loss)(state))
+    np.testing.assert_allclose(grad[0], 2.0 * np.asarray(state[0]), rtol=1e-12)
+    np.testing.assert_allclose(grad[1], 4.0 * np.asarray(state[1]), rtol=1e-12)
+
+
+def test_rejected_trial_penalty_matches_finite_differences():
+    u = np.array([0.3, -0.4, 0.5])
+    val, grad = ss.rejected_trial_penalty(u, 12.0)
+    dist = np.linalg.norm(u)
+    assert val == pytest.approx(12.0 * (1.0 + dist) ** 2, rel=1e-12)
+    eps = 1e-7
+    fd = np.array([
+        (ss.rejected_trial_penalty(u + eps * e, 12.0)[0]
+         - ss.rejected_trial_penalty(u - eps * e, 12.0)[0]) / (2 * eps)
+        for e in np.eye(u.size)
+    ])
+    np.testing.assert_allclose(grad, fd, rtol=1e-7)
+    val0, grad0 = ss.rejected_trial_penalty(np.zeros(3), 5.0)
+    assert val0 == pytest.approx(5.0) and np.all(grad0 == 0.0)
+
+
+def test_coil_geometry_metrics_handles_multi_and_single_coil():
+    coils_two = NS(
+        gamma=np.array([[[0.0, 0.0, 0.5], [1.0, 0.0, 0.5]],
+                        [[0.0, 2.0, 0.5], [1.0, 2.0, 0.5]]]),
+        curvature=np.array([[1.5, 4.5], [2.0, 3.0]]),
+        length=np.array([5.1, 5.2]),
+        dofs_currents=np.array([1.0, 1.0]),
+    )
+    surface = NS(gamma=np.array([[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]]))
+    metrics = ss.coil_geometry_metrics(coils_two, surface)
+    assert metrics["coil-surface distance"] == pytest.approx(0.5)
+    assert metrics["coil-coil distance"] == pytest.approx(2.0)
+    assert metrics["maximum curvature"] == pytest.approx(4.5)
+    np.testing.assert_allclose(metrics["coil lengths"], [5.1, 5.2])
+
+    coils_one = NS(
+        gamma=coils_two.gamma[:1],
+        curvature=coils_two.curvature[:1],
+        length=np.array([5.1, 9.9]),
+        dofs_currents=np.array([1.0]),
+    )
+    single = ss.coil_geometry_metrics(coils_one, surface, n_unique=1)
+    assert single["coil-coil distance"] == float("inf")
+    np.testing.assert_allclose(single["coil lengths"], [5.1])
+
+
+def test_make_coil_fit_value_and_grad_matches_finite_differences(monkeypatch):
+    class Coils:
+        dofs_curves = np.array([0.4, -0.2])
+        dofs_currents = np.array([1.0])
+
+        def __init__(self, shape=None):
+            if shape is not None:
+                self.dofs_curves = shape
+
+        def with_dofs(self, dofs):
+            return Coils(dofs[:2])
+
+    surface = NS(gamma=jnp.zeros((1, 1, 3)), unitnormal=jnp.zeros((1, 1, 3)), area_element=jnp.ones((1, 1)))
+    monkeypatch.setattr(ss, "normal_field_rms", lambda coils, surf: 0.02 + 0.05 * jnp.sum(coils.dofs_curves**2))
+    def penalty(coils, surf):
+        return jnp.array([jnp.sum(coils.dofs_curves**2)])
+    vg = ss.make_coil_fit_value_and_grad(
+        Coils(), surface, penalty, normal_field_limit=0.01, constraint_weight=10.0, scale=0.05,
+    )
+    u = np.array([0.2, -0.3])
+    val, grad = vg(u)
+    assert np.isfinite(float(val))
+    eps = 1e-6
+    fd = np.array([(float(vg(u + eps * e)[0]) - float(vg(u - eps * e)[0])) / (2 * eps) for e in np.eye(2)])
+    np.testing.assert_allclose(grad, fd, rtol=1e-6)
+
+
+@pytest.mark.parametrize("use_vc", [False, True])
+def test_evaluate_fixed_boundary_design_supports_vacuum_and_virtual_casing(harness, monkeypatch, use_vc):
+    h = harness
+    h.final_coils.length = np.array([4.0, 4.5])
+    monkeypatch.setattr(ss.opt, "solve_equilibrium", lambda inp, **kw: h.fine)
+    monkeypatch.setattr(ss, "normalized_normal_field", lambda coils, surf: np.array([[0.01, 0.02]]))
+    h.Surface.area_element = np.array([[1.0, 3.0]])
+    final_input, eq, surface, metrics = ss.evaluate_fixed_boundary_design(
+        h.joint.problem, np.array([0.1, 0.2]), h.final_coils,
+        ns=31, ftol=1e-10, n_unique=2, use_virtual_casing=use_vc, vc_digits=4, verbose=False,
+    )
+    assert eq is h.fine and isinstance(surface, h.Surface)
+    np.testing.assert_array_equal(final_input.ns_array, [31])
+    assert metrics["B.n/B RMS"] == pytest.approx(np.sqrt(0.25 * 0.01**2 + 0.75 * 0.02**2))
+    assert metrics["B.n/B max"] == pytest.approx(0.02)
+    assert metrics["min |iota|"] == pytest.approx(0.45)
+    assert metrics["aspect"] == pytest.approx(6.0)
+    assert metrics["beta"] == pytest.approx(0.005)
+    assert metrics["verification solve converged"] is True
+
+
+def test_verify_free_boundary_builds_context_and_wout(harness, monkeypatch):
+    from vmex.core import implicit as im
+
+    seen = {}
+
+    class FakeArray:
+        def devices(self):
+            return {"cpu:0"}
+
+    free_res = NS(
+        converged=np.array([True, True]),
+        state=NS(R_cos=FakeArray()),
+        fsqr=1e-13, fsqz=2e-13, fsql=3e-13, iterations=12, vacuum=NS(delbsq=1e-3),
+    )
+    monkeypatch.setattr(ss.vj, "solve_free_boundary_multigrid", lambda inp, **kw: (seen.update(solve=kw), free_res)[1])
+    monkeypatch.setattr(im, "params_from_input", lambda inp: "params")
+    monkeypatch.setattr(ss.vj, "make_free_boundary_config", lambda inp, fld, **kw: (seen.update(cfg=kw), NS(implicit="impl"))[1])
+    monkeypatch.setattr(im, "runtime_from_params", lambda params, impl: (params, impl))
+    monkeypatch.setattr(ss.vj, "wout_from_state", lambda **kw: NS(wout_kw=kw))
+    final_input, res, ctx, wout = ss.verify_free_boundary(
+        harness.deck, harness.final_coils, ns_array=[16, 51], ftol=1e-12, niter=4000, verbose=False,
+    )
+    assert res is free_res and ctx == ("params", "impl")
+    np.testing.assert_array_equal(final_input.ns_array, [16, 51])
+    assert seen["cfg"] == {"ns": 51, "device": "cpu:0"}
+    assert wout.wout_kw["niter"] == 12
+
+
+def test_evaluate_target_checks_and_build_single_stage_report(capsys):
+    unmet = ss.evaluate_target_checks(
+        [("iota", 0.40, 0.42, "below"), ("aspect", 6.2, 6.0, "above"), ("nan_metric", np.nan, 1.0, "above")],
+        converged=False,
+        convergence_message="solve stalled",
+    )
+    assert len(unmet) == 4 and "solve stalled" in unmet
+    with pytest.raises(ValueError, match="side must be"):
+        ss.evaluate_target_checks([("x", 1.0, 2.0, "invalid")])
+
+    geometry = {
+        "coil lengths": np.array([5.0, 5.1]),
+        "coil-surface distance": 0.16,
+        "coil-coil distance": 0.18,
+        "maximum curvature": 6.5,
+    }
+    summary, misses = ss.build_single_stage_report(
+        "demo.py",
+        smoke=False,
+        optimization_seconds=12.34,
+        seed={"QA total": 1e-2},
+        final_values={"QA total": 1e-3, "max |iota|": 0.435},
+        geometry=geometry,
+        minimum_iota=0.43,
+        aspect=5.95,
+        converged=True,
+        iota_floor=0.42,
+        iota_ceiling=0.44,
+        maximum_iota=0.435,
+        aspect_limit=6.0,
+        coil_surface_distance_limit=0.15,
+        coil_distance_limit=0.17,
+        curvature_limit=7.0,
+        normal_field_rms=0.005,
+        normal_field_max=0.012,
+        normal_field_limit=0.01,
+        delbsq=0.005,
+        delbsq_limit=0.02,
+        wall_field=(0.85, 0.90, 0.08, 0.07),
+        beta=0.005,
+        target_beta=0.005,
+        beta_tolerance=0.1,
+        extra_summary={"trials": 5},
+        extra_final={"custom": 1},
+    )
+    out = capsys.readouterr().out
+    assert misses == [] and summary["met"] is True and summary["trials"] == 5
+    assert summary["final"]["custom"] == 1 and summary["final"]["peak wall field"] == 0.85
+    assert "area-weighted RMS" in out and "DEL-BSQ" in out and "Peak |B| on the wall shell" in out
+    assert "Volume-average beta" in out
+
+    # Also cover the RMS-only (no max) normal-field formatting branch.
+    ss.print_single_stage_metrics(
+        geometry, minimum_iota=0.43, aspect=5.95, iota_floor=0.42, aspect_limit=6.0,
+        coil_surface_distance_limit=0.15, coil_distance_limit=0.17, curvature_limit=7.0,
+        normal_field_rms=0.004, normal_field_limit=0.01,
+    )
+    assert "B.n/B: RMS = 0.400%" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("make_movie", "prewritten_wout"), [(False, False), (True, True)])
+def test_write_single_stage_outputs_writes_all_expected_artifacts(
+    harness, monkeypatch, tmp_path, capsys, make_movie, prewritten_wout,
+):
+    h = harness
+    monkeypatch.setattr(ss.vj, "write_wout", lambda path, wout: h.events.append(("wout", path)) or path)
+    monkeypatch.setattr(ss.vj, "plot_optimization_objects", lambda *a: h.events.append(("plot_obj", a[0])))
+    monkeypatch.setattr(ss.vj, "plot_wout", lambda path, outdir: {"summary": f"{path}_summary.png"})
+    monkeypatch.setattr(ss, "coil_field", lambda coils: ("field", coils))
+    surf0, surf1 = h.Surface(), h.Surface()
+    wout_arg = "existing_wout.nc" if prewritten_wout else None
+    returned = ss.write_single_stage_outputs(
+        h.deck, "wout_obj", h.joint.coils, h.final_coils, surf0, surf1, h.joint.monitor,
+        prefix="demo",
+        summary={"met": True},
+        summary_path="demo_summary.json",
+        wout_path=wout_arg,
+        objective_title="Demo terms",
+        plot_wout_figures=not prewritten_wout,
+        make_movie=make_movie,
+        surface_color="absB",
+        movie_objects=h.joint.objects_from_x,
+        x0=h.joint.x0,
+        scales=h.joint.scales,
+        plasma_problem=h.joint.problem,
+        nphi=17,
+        ntheta=16,
+    )
+    assert returned == ("existing_wout.nc" if prewritten_wout else "wout_demo_optimized.nc")
+    assert Path("demo_summary.json").is_file()
+    assert Path("input.demo_optimized").is_file()
+    assert Path("coils_demo_optimized.json").is_file()
+    assert ("plot_obj", "demo_optimization.png") in h.events
+    assert ("history", "demo_objectives.csv") in h.events
+    movies = [row for row in h.events if isinstance(row, tuple) and row[0] == "movie"]
+    assert bool(movies) == make_movie
+    if make_movie:
+        assert movies[0][3]["external_field"]((surf1, h.final_coils)) == ("field", h.final_coils)
+    out = capsys.readouterr().out
+    assert ("_summary.png" in out) == (not prewritten_wout)
+
+
+def test_single_stage_problem_value_and_grad_caches_and_rejects_failed_trials(harness, monkeypatch):
+    h = harness
+    h.seed.solver_context = "seed context"
+    h.joint.problem.metadata = {"term_slices": [("qs", 0, 2)]}
+    monkeypatch.setattr(ss.jax, "jit", lambda fn: fn)
+    monkeypatch.setattr(ss.jax, "value_and_grad", lambda fn, **kw: fn)
+    h.joint.problem.jax_objective_from_state = lambda *a, **kw: None
+    joint = ss.SingleStageProblem(
+        h.joint.problem, h.joint.coils, lambda c, s: np.ones(4),
+        nphi=17, ntheta=16, iota_floor=0.4, aspect_limit=7.0, normal_field_limit=0.03,
+    )
+    joint.monitor = NS(cache_evaluation=lambda u, v, g, terms: (float(v), np.asarray(g)))
+    status = [0]
+    joint._plasma_vg = lambda u, m: ((2.0, (np.array([1.0, 1.0]), np.array([0.0, 0.0, 0.0]), status[0])), np.ones(5))
+    joint._coil_vg = lambda u: ((2.0, np.array([0.5, 0.5, 0.5, 0.5])), np.ones(5))
+
+    u0 = np.zeros(5)
+    v1, g1 = joint.value_and_grad(u0)
+    assert v1 == pytest.approx(1.0) and joint.counts == {"trials": 1, "rejected": 0}
+    np.testing.assert_allclose(g1, np.full(5, 0.5))
+    # Cached hit at identical u does not increment trials.
+    v_cached, _ = joint.value_and_grad(u0)
+    assert v_cached == pytest.approx(1.0) and joint.counts["trials"] == 1
+
+    # Failed equilibrium returns rejected_trial_penalty and increments rejected count.
+    status[0] = 1
+    u1 = np.array([1.0, 0.0, 0.0, 0.0, 0.0])
+    v_rej, g_rej = joint.value_and_grad(u1)
+    expected_v, expected_g = ss.rejected_trial_penalty(u1, joint.rejected_trial_cost)
+    assert v_rej == pytest.approx(expected_v)
+    np.testing.assert_allclose(g_rej, expected_g)
+    assert joint.counts == {"trials": 2, "rejected": 1}
