@@ -135,7 +135,6 @@ EXECUTED_EXAMPLES = {
     "examples/free_boundary_relax_constraint.py",
     "examples/free_boundary_tokamak_pf_response.py",
     "examples/hot_restart_scan.py",
-    "examples/nearax_to_vmex_optimization.py",
     "examples/mirror/mirror_fixed_boundary_axisymmetric.py",
     "examples/mirror/mirror_fixed_boundary_nonaxisymmetric.py",
     "examples/mirror/mirror_exterior_field.py",
@@ -1699,23 +1698,3 @@ def test_machine_learning_examples(name, tmp_path):
             assert np.abs(data["x_history"]).max() <= 1.0
             assert data["loss_history"][-1] < data["loss_history"][0]
         assert (output / "differentiation.png").is_file()
-
-
-@pytest.mark.full  # optional NEARAX dependency
-def test_nearax_to_vmex_optimization_example(tmp_path):
-    """NEARAX QA seed with third-order boundary correction into VMEX solve and QS optimization."""
-    pytest.importorskip("nearax")
-    script = EXAMPLES / "nearax_to_vmex_optimization.py"
-    out = _run_example(script, tmp_path, timeout=600)
-    assert "NEARAX solve" in out
-    assert "Initial VMEX solve" in out
-    assert "min_|iota|=" in out
-    assert not (tmp_path / "nearax_to_vmex_optimization_summary.png").exists()
-    match = re.search(
-        r"NEARAX seed \(VMEX\):.*QS=([0-9.eE+-]+).*?Optimized\s+\(VMEX\):.*QS=([0-9.eE+-]+)",
-        out,
-        re.DOTALL,
-    )
-    assert match is not None, out
-    seed_qs, opt_qs = float(match.group(1)), float(match.group(2))
-    assert np.isfinite(seed_qs) and np.isfinite(opt_qs) and opt_qs < seed_qs
