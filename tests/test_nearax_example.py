@@ -138,6 +138,10 @@ def test_nearax_example_runs_with_standin(tmp_path: Path, monkeypatch) -> None:
     for key in ("verify_seed_eq", "verify_opt_eq"):
         wout = ns[key].wout
         assert max(float(wout.fsqr), float(wout.fsqz), float(wout.fsql)) <= ns["VERIFY_FTOL"]
+    assert np.isclose(ns["na_iota"], 0.420473)
+    assert np.isclose(ns["iota_floor"], abs(ns["na_iota"]) * ns["IOTA_FLOOR_FRACTION"])
+    iota_term = ns["objective_terms"][2]
+    assert iota_term[1] == vj.optimize.at_least(ns["iota_floor"])
     seed_qs, opt_qs = ns["seed_v"]["QS total"], ns["opt_v"]["QS total"]
     assert np.isfinite(opt_qs) and opt_qs < seed_qs
     for suffix in ("summary", "surfaces"):
