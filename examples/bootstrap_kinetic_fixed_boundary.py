@@ -3,7 +3,7 @@
 
 The plasma boundary and pressure profile stay fixed as in the input deck.
 ``self_consistent_bootstrap`` alternates fixed-boundary VMEX solves with
-``dkx_current_model`` (``pip install "vmex[neoclassical]"``, DKX >= 3.1.0),
+``dkx_current_model`` (``pip install "vmex[neoclassical]"``),
 which evaluates DKX's ambipolar ``<j.B>`` one surface at a time to keep memory
 low.  The converged current profile is then verified on a finer radial grid.
 """
