@@ -44,7 +44,7 @@ def boundary_surface_from_state(equilibrium_state, runtime, nfp, *, nphi, ntheta
     from essos.surfaces import surfacerzfourier_from_boundary
     from . import implicit as im
 
-    rmnc, _, _, zmns = im._edge_physical(equilibrium_state, runtime)
+    rmnc, rmns, zmnc, zmns = im._edge_physical(equilibrium_state, runtime)
     modes = runtime.modes
     ntor = int(np.max(np.abs(modes.n)))
     rows = jnp.asarray(np.asarray(modes.n) + ntor)
@@ -52,11 +52,23 @@ def boundary_surface_from_state(equilibrium_state, runtime, nfp, *, nphi, ntheta
     shape = (2 * ntor + 1, int(np.max(modes.m)) + 1)
     rbc = jnp.zeros(shape).at[rows, cols].set(rmnc)
     zbs = jnp.zeros(shape).at[rows, cols].set(zmns)
+    setup = getattr(runtime, "setup", None)
+    if bool(getattr(setup, "lasym", False)):
+        rbs = jnp.zeros(shape).at[rows, cols].set(rmns)
+        zbc = jnp.zeros(shape).at[rows, cols].set(zmnc)
+        return surfacerzfourier_from_boundary(
+            rbc, zbs, nfp, nphi=nphi, ntheta=ntheta, rbs=rbs, zbc=zbc
+        )
     return surfacerzfourier_from_boundary(rbc, zbs, nfp, nphi=nphi, ntheta=ntheta)
 
 
 def rejected_trial_penalty(u, scale):
-    """Smooth finite cost and exact gradient for a trial without a certified equilibrium."""
+    """Finite rejection cost ``scale * (1 + ||u||)^2`` and gradient for a failed trial.
+
+    Smooth for ``u != 0`` with exact gradient ``2 * scale * (1 + ||u||) * u / ||u||``.
+    At ``u = 0`` the function has a conical kink (directional derivative
+    ``2 * scale * ||d||`` along ``d``) and returns the zero subgradient ``0``.
+    """
     u = np.asarray(u, dtype=float)
     distance = float(np.linalg.norm(u))
     value = float(scale) * (1.0 + distance) ** 2
@@ -475,9 +487,14 @@ def evaluate_fixed_boundary_design(
     final_input, final_equilibrium = verify_fixed_boundary(
         plasma_problem, x_boundary, ns=ns, ftol=ftol, niter=niter, verbose=verbose,
     )
+    surface_kwargs = {}
+    if getattr(final_input, "lasym", False):
+        if getattr(final_input, "rbs", None) is None or getattr(final_input, "zbc", None) is None:
+            raise ValueError("Asymmetric input (lasym=True) requires rbs and zbc boundary tables")
+        surface_kwargs = {"rbs": jnp.asarray(final_input.rbs), "zbc": jnp.asarray(final_input.zbc)}
     surface_final = surfacerzfourier_from_boundary(
         jnp.asarray(final_input.rbc), jnp.asarray(final_input.zbs),
-        final_input.nfp, nphi=nphi, ntheta=ntheta,
+        final_input.nfp, nphi=nphi, ntheta=ntheta, **surface_kwargs,
     )
     if use_virtual_casing:
         final_data = vc.surface_field_data_from_state(
@@ -584,12 +601,15 @@ def evaluate_target_checks(
     """Evaluate ``(name, value, limit, side)`` checks and return unmet descriptions.
 
     ``side`` is ``"below"`` for lower limits (``value >= limit``) or ``"above"``
-    for upper limits (``value <= limit``). Nonfinite values always fail.
+    for upper limits (``value <= limit``). Nonfinite values always fail, and
+    nonfinite limits raise ``ValueError``.
     """
     unmet = []
     for name, value, limit, side in checks:
         if side not in ("below", "above"):
             raise ValueError(f"side must be 'below' or 'above', got {side!r}")
+        if not np.isfinite(limit):
+            raise ValueError(f"limit for {name!r} must be finite, got {limit!r}")
         failed = (not np.isfinite(value)) or (value < limit if side == "below" else value > limit)
         if failed:
             unmet.append(f"{name} {value:.4g} {side} the {limit:.4g} limit")
@@ -725,8 +745,11 @@ def build_single_stage_report(
     checks = [("minimum |iota|", minimum_iota, iota_floor, "below")]
     targets = {"min |iota| >=": iota_floor}
     final = {**final_values, "min |iota|": minimum_iota, "aspect": aspect}
-    if iota_ceiling is not None and maximum_iota is not None:
-        checks.append(("maximum |iota|", maximum_iota, iota_ceiling, "above"))
+    if maximum_iota is not None:
+        final["max |iota|"] = maximum_iota
+        if iota_ceiling is not None:
+            checks.append(("maximum |iota|", maximum_iota, iota_ceiling, "above"))
+            targets["max |iota| <="] = iota_ceiling
     checks.append(("aspect ratio", aspect, aspect_limit, "above"))
     targets["aspect <="] = aspect_limit
     if normal_field_rms is not None and normal_field_limit is not None:
@@ -738,6 +761,7 @@ def build_single_stage_report(
     if delbsq is not None and delbsq_limit is not None:
         checks.append(("DEL-BSQ", delbsq, delbsq_limit, "above"))
         targets["DEL-BSQ <="] = delbsq_limit
+        final["DEL-BSQ"] = delbsq
     checks.extend([
         ("minimum coil-surface distance", geometry["coil-surface distance"],
          coil_surface_distance_limit, "below"),

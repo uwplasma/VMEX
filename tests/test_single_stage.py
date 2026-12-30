@@ -31,6 +31,8 @@ class Deck:
     delt: float = 1.
     rbc: object = field(default_factory=lambda: np.ones((3, 2)))
     zbs: object = field(default_factory=lambda: np.zeros((3, 2)))
+    rbs: object = None
+    zbc: object = None
     am: object = field(default_factory=lambda: np.array([1., -1.]))
     ac: object = field(default_factory=lambda: np.array([0., 1.]))
     ns_array: object = field(default_factory=lambda: np.array([17]))
@@ -694,6 +696,38 @@ def test_boundary_surface_from_state_scatters_modes_differentiably(monkeypatch):
     np.testing.assert_allclose(grad[1], 4.0 * np.asarray(state[1]), rtol=1e-12)
 
 
+def test_boundary_surface_from_state_carries_asymmetric_modes_differentiably(monkeypatch):
+    from vmex.core import implicit as im
+
+    surfaces = ModuleType("essos.surfaces")
+    surfaces.surfacerzfourier_from_boundary = lambda rbc, zbs, nfp, *, nphi, ntheta, rbs=None, zbc=None: NS(
+        rbc=rbc, zbs=zbs, rbs=rbs, zbc=zbc,
+    )
+    monkeypatch.setitem(sys.modules, "essos", ModuleType("essos"))
+    monkeypatch.setitem(sys.modules, "essos.surfaces", surfaces)
+    monkeypatch.setattr(im, "_edge_physical", lambda state, rt: (state[0], state[1], state[2], state[3]))
+    runtime = NS(modes=NS(m=np.array([0, 1, 1]), n=np.array([0, 0, 1])), setup=NS(lasym=True))
+
+    state = jnp.array([
+        [1.0, 0.2, 0.1],
+        [0.0, 0.03, -0.02],
+        [0.01, -0.04, 0.05],
+        [0.0, 0.2, -0.1],
+    ])
+    surf = ss.boundary_surface_from_state(state, runtime, 2, nphi=9, ntheta=8)
+    assert surf.rbs is not None and surf.zbc is not None
+    assert float(surf.rbs[2, 1]) == pytest.approx(-0.02)
+    assert float(surf.zbc[1, 0]) == pytest.approx(0.01)
+
+    def loss(coeffs):
+        s = ss.boundary_surface_from_state(coeffs, runtime, 2, nphi=9, ntheta=8)
+        return jnp.sum(s.rbc**2) + 2.0 * jnp.sum(s.rbs**2) + 3.0 * jnp.sum(s.zbc**2) + 4.0 * jnp.sum(s.zbs**2)
+
+    grad = np.asarray(jax.grad(loss)(state))
+    for i, weight in enumerate((2.0, 4.0, 6.0, 8.0)):
+        np.testing.assert_allclose(grad[i], weight * np.asarray(state[i]), rtol=1e-12)
+
+
 def test_rejected_trial_penalty_matches_finite_differences():
     u = np.array([0.3, -0.4, 0.5])
     val, grad = ss.rejected_trial_penalty(u, 12.0)
@@ -784,6 +818,34 @@ def test_evaluate_fixed_boundary_design_supports_vacuum_and_virtual_casing(harne
     assert metrics["verification solve converged"] is True
 
 
+def test_evaluate_fixed_boundary_design_passes_asymmetric_harmonics_and_validates(harness, monkeypatch):
+    h = harness
+    h.final_coils.length = np.array([4.0, 4.5])
+    monkeypatch.setattr(ss.opt, "solve_equilibrium", lambda inp, **kw: h.fine)
+    monkeypatch.setattr(ss, "normalized_normal_field", lambda coils, surf: np.array([[0.01, 0.02]]))
+    h.Surface.area_element = np.array([[1.0, 3.0]])
+    rbs = np.full_like(h.deck.rbc, 0.02)
+    zbc = np.full_like(h.deck.zbs, -0.03)
+    asym_deck = replace(h.deck, lasym=True, rbs=rbs, zbc=zbc)
+    h.joint.problem.input_from_x = lambda x: asym_deck
+
+    ss.evaluate_fixed_boundary_design(
+        h.joint.problem, np.array([0.1, 0.2]), h.final_coils,
+        ns=31, ftol=1e-10, n_unique=2, verbose=False,
+    )
+    surface_call = [row for row in h.events if isinstance(row, tuple) and row[0] == "surface"][-1]
+    np.testing.assert_allclose(surface_call[4]["rbs"], rbs)
+    np.testing.assert_allclose(surface_call[4]["zbc"], zbc)
+
+    missing_deck = replace(h.deck, lasym=True)
+    h.joint.problem.input_from_x = lambda x: missing_deck
+    with pytest.raises(ValueError, match="rbs and zbc"):
+        ss.evaluate_fixed_boundary_design(
+            h.joint.problem, np.array([0.1, 0.2]), h.final_coils,
+            ns=31, ftol=1e-10, n_unique=2, verbose=False,
+        )
+
+
 def test_verify_free_boundary_builds_context_and_wout(harness, monkeypatch):
     from vmex.core import implicit as im
 
@@ -821,6 +883,9 @@ def test_evaluate_target_checks_and_build_single_stage_report(capsys):
     assert len(unmet) == 4 and "solve stalled" in unmet
     with pytest.raises(ValueError, match="side must be"):
         ss.evaluate_target_checks([("x", 1.0, 2.0, "invalid")])
+    for bad_limit in (np.nan, np.inf, -np.inf):
+        with pytest.raises(ValueError, match="must be finite"):
+            ss.evaluate_target_checks([("x", 1.0, bad_limit, "above")])
 
     geometry = {
         "coil lengths": np.array([5.0, 5.1]),
@@ -833,7 +898,7 @@ def test_evaluate_target_checks_and_build_single_stage_report(capsys):
         smoke=False,
         optimization_seconds=12.34,
         seed={"QA total": 1e-2},
-        final_values={"QA total": 1e-3, "max |iota|": 0.435},
+        final_values={"QA total": 1e-3},
         geometry=geometry,
         minimum_iota=0.43,
         aspect=5.95,
@@ -859,6 +924,10 @@ def test_evaluate_target_checks_and_build_single_stage_report(capsys):
     )
     out = capsys.readouterr().out
     assert misses == [] and summary["met"] is True and summary["trials"] == 5
+    assert summary["targets"]["max |iota| <="] == pytest.approx(0.44)
+    assert summary["final"]["max |iota|"] == pytest.approx(0.435)
+    assert summary["targets"]["DEL-BSQ <="] == pytest.approx(0.02)
+    assert summary["final"]["DEL-BSQ"] == pytest.approx(0.005)
     assert summary["final"]["custom"] == 1 and summary["final"]["peak wall field"] == 0.85
     assert "area-weighted RMS" in out and "DEL-BSQ" in out and "Peak |B| on the wall shell" in out
     assert "Volume-average beta" in out
