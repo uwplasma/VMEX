@@ -844,7 +844,9 @@ def solve_free_boundary_multigrid(
     fixed-boundary deck at the interior's resolution, ``result.three_terms.input``,
     with ``result.three_terms`` set and ``result.vacuum = None``.  Only the
     ladder, external-field, ``raise_on_max_iterations``, ``verbose`` and
-    ``device`` arguments apply.
+    ``device`` arguments apply.  A restart, ``gamma``, ``tcon0`` and position
+    control raise, and the other arguments, which steer NESTOR's iteration and
+    the compilation, have no effect.
 
     ``prefetch_compile`` and its default are those of :func:`solve_multigrid`;
     it overlaps compilation with iteration on cold runs.  A free-boundary rung selects among several lanes (first force
@@ -870,7 +872,8 @@ def solve_free_boundary_multigrid(
                                       "passing initial_state/restart_from")
         from .freeboundary_three_terms import _on_ladder
         return _on_ladder(inp, three_terms, ns_array=ns_array, ftol_array=ftol_array, niter_array=niter_array,
-                          raise_unconverged=raise_on_max_iterations, mgrid_path=mgrid_path,
+                          raise_unconverged=raise_on_max_iterations, position_control=position_control,
+                          deck_only=dict(gamma=gamma, tcon0=tcon0), mgrid_path=mgrid_path,
                           external_field=external_field, verbose=verbose, device=device)
     from .position_control import resolve_position_control
     position_control = resolve_position_control(position_control, inp)

@@ -25,12 +25,12 @@ wout = result.equilibrium.wout
 accept: an mgrid field, an ESSOS coil field or a `xyz -> B` callable. Without
 `external_field` the deck's `MGRID_FILE` is read.
 
-The free-boundary solvers take the same solve as an option, as they take
-`position_control=`:
+The free-boundary solvers take the same solve as an option:
 
 ```python
 result = vj.solve_free_boundary_multigrid(inp, external_field=field, three_terms=True)
 print(result.three_terms.residuals)
+wout = vj.wout_from_result(inp, result)
 ```
 
 A deck with `LTHREE_TERMS = T` needs no argument, so `vmex input.case` runs
@@ -55,16 +55,17 @@ alone leaves open.
 
 The conditions fix the boundary's shape but hardly its poloidal angle: about
 half of the steps in the Fourier coefficients only slide points along the
-surface. No extra rows fix the angle. The fit goes to a stationary point of the
-squared residual (the cost) in every coefficient near its start. This is the
-gauge-free root: no choice of poloidal angle enters it.
+surface. No extra rows fix the angle. The fit goes to a minimum of the squared
+residual (the cost) in every coefficient near its start. This is the gauge-free
+root: no choice of poloidal angle enters it.
 
 The search is one loop of Newton steps:
 
 1. Each step uses the exact Jacobian and stays in a trust region. It is tried
    straight and with its sliding part applied as an exact shift of the poloidal
    angle; the better one is taken if it lowers the cost, and the region shrinks
-   if neither does.
+   if neither does. At a saddle of the cost the step goes along its negative
+   curvature.
 2. The curvature of the residuals is left out at first and measured when the
    steps no longer lower the cost as predicted. One measurement costs two
    equilibrium solves and adjoints per boundary coefficient, as much as 10 to 16
@@ -72,14 +73,15 @@ The search is one loop of Newton steps:
 3. Close to the root a step changes the cost by less than its rounding noise.
    The curvature is measured there, unless it was measured next to it, and the
    last steps go on until the next one is negligible, so the boundary follows a
-   coil change of any size.
+   coil change of any size. A fit whose last boundary is not a minimum of the
+   cost ends as not converged.
 
 The fit finds a root near its start; `initial_boundary=` starts it from
 another boundary. The cost can have several minima along the poloidal-angle
 directions, with nearly the same surface: on the Landreman-Paul QA with a
 boundary of `m <= 3`, `|n| <= 4`, those found from different starts lie within
 0.5 mm of each other, with residuals within 3 %. `result.converged` says the
-fit reached a stationary point. At finite resolution the residuals stop at a
+fit reached a minimum. At finite resolution the residuals stop at a
 floor set by the resolution, so check `result.residuals` too.
 
 ## Optimize coils on the three-term free boundary
@@ -127,6 +129,8 @@ runs it on the Landreman-Paul QA coils.
   REQUIRED` and exit code 2.
 
 The edge pressure must vanish, since a nonzero edge pressure needs a sheet
-current, and `lasym = T` decks are not supported. The free-boundary implicit
+current, and `lasym = T` decks are not supported. The fit finds the plasma's
+position in the field as given, so `position_control=` and `LPOSITION_CONTROL`
+are refused. `gamma` and `tcon0` are taken from the deck, not as arguments. The free-boundary implicit
 differentiation (`vj.make_free_boundary_config`) covers NESTOR only and
 refuses an `LTHREE_TERMS` deck; use `vj.ThreeTermsDesign` instead.

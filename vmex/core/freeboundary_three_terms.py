@@ -63,8 +63,9 @@ MODEL_ERROR = 0.5
 S_PASSES = 10
 #: The last Newton steps need an ``S`` measured within this distance of the boundary.
 S_RANGE = 1e-5
-#: The cost's noise hides a decrease below this share of it.
-COST_NOISE = 1e-9
+#: Noise of the rows at first, ``|dr|`` between two solves of one boundary.  It hides a decrease of the cost below
+#: ``|r| |dr|``.
+ROW_NOISE = 4e-13
 #: The root is converged once the full Newton step is below this size, or below ``S_RANGE`` and more than half the last
 #: one, which is the gradient's own noise.
 STEP_TOL = 1e-10
@@ -112,8 +113,8 @@ class ThreeTermsResult:
     """A three-term solve.
 
     ``residuals`` is the :class:`~vmex.core.virtual_casing.InterfaceReport` of
-    the solution.  ``converged`` says the Newton steps reached a stationary
-    point of the cost (:data:`STEP_TOL`); it need not be the free boundary, so check
+    the solution.  ``converged`` says the Newton steps reached a minimum of the
+    cost (:data:`STEP_TOL`); it need not be the free boundary, so check
     ``residuals`` too.  ``input`` is the free boundary as a fixed-boundary deck
     at the interior's resolution and ``equilibrium`` its equilibrium; ``cost``
     is ``1/2 |r|^2`` there, after ``nfev`` trial boundaries and ``njev``
@@ -331,41 +332,51 @@ class InterfaceFit:
         """The gauge-free root from the boundary ``b`` in the field of ``x``.
 
         Newton steps on ``H = J^T J + S``, starting with the ``S`` given, that
-        of a nearby root or 0.  Each pass does one of four things:
+        of a nearby root or 0.  Each pass does one of five things:
 
-        1. While the cost can judge a step (:data:`COST_NOISE`), it takes a
-           trust-region step.  The step is tried straight and by
-           :meth:`retract`, and the better one is taken if it lowers the cost.
-           ``S`` is measured when it no longer predicts the decrease.
+        1. While the cost can judge a step (:data:`ROW_NOISE`), it takes a
+           trust-region step, which leaves a saddle along its negative
+           curvature.  The step is tried straight and by :meth:`retract`, and
+           the better one is taken if it lowers the cost.  ``S`` is measured
+           when it no longer predicts the decrease.
         2. A step's decrease is second order in its size, so it drowns in the
            cost's noise well before the root, where the gradient still resolves
-           the step.  From there on it needs ``S`` measured nearby
-           (:data:`S_RANGE`), and measures it if it is not.
-        3. It stops if the next full Newton step is negligible
+           the step.  A step shorter than :data:`S_RANGE` that does not lower
+           the cost shows that the noise is larger than assumed, and raises it.
+           From there on it needs ``S`` measured nearby (:data:`S_RANGE`), and
+           measures it if it is not.
+        3. It gives up where ``H`` is not positive, since a Newton step does not
+           lead to a minimum there.
+        4. It stops, converged, if the next full Newton step is negligible
            (:data:`STEP_TOL`).
-        4. Otherwise it takes that step.
+        5. Otherwise it takes that step.
 
         Returns ``converged``, ``stop`` (why it ended), ``nfev``, ``njev``, the
         :meth:`linearize` ``point`` it ended at and its ``S``.
         """
         point, nfev, njev = self.linearize(b, x), 1, 1
         converged, stop = False, f"did not converge in {self.config.max_steps} steps (max_steps)"
-        radius = RADIUS
+        radius, noise = RADIUS, ROW_NOISE
         last_size = np.inf
         S_age, S_distance = 0, np.inf  # passes and distance since S was measured
         for step in range(int(self.config.max_steps)):
             curvature, U = np.linalg.eigh(self.scales[:, None] * (point.J.T @ point.J + S) * self.scales)
+            curvature[np.abs(curvature) <= curvature.size * np.finfo(float).eps * np.abs(curvature).max()] = 0.0
             gradient = U.T @ (self.scales * point.gradient)
-            newton = -gradient / curvature
-            size = float(np.linalg.norm(newton))
-            newton_decrease = 0.5 * float(np.sum(np.abs(gradient * newton)))
+            if curvature[0] > 0.0:
+                newton = -gradient / curvature
+                size, newton_decrease = float(np.linalg.norm(newton)), -0.5 * float(gradient @ newton)
+            else:  # no minimum to step to
+                size, newton_decrease = np.inf, 0.0
             c, decrease = _trust_region_step(curvature, gradient, radius)
             length = float(np.linalg.norm(c))
             S_age += 1
             if verbose:
                 print(f"[three_terms] {step:3d}: cost {point.cost:.6e}, full Newton step {size:.1e}, "
                       f"trust region {radius:.1e}, {S_distance:.1e} from the last measured S")
-            if max(newton_decrease, decrease) > COST_NOISE * point.cost:  # 1. a trust-region step
+            # the noise of the rows that would hide this step's decrease
+            hidden_by = max(newton_decrease, decrease) / np.sqrt(2.0 * point.cost) if point.cost > 0.0 else 0.0
+            if hidden_by > noise:  # 1. a trust-region step
                 p = self.scales * (U @ c)
                 trials = [point.b + p, self.retract(point.b, p)]
                 costs = [self.cost(trial, x) for trial in trials]
@@ -383,7 +394,9 @@ class InterfaceFit:
                     S_age, S_distance = 0, 0.0
                 elif not taken:
                     radius = 0.25 * length
-                    if radius < STEP_TOL:
+                    if length <= S_RANGE and np.isfinite(costs[best]):
+                        noise = hidden_by
+                    elif radius < STEP_TOL:
                         stop = "did not converge: no step from its last boundary lowers the cost"
                         break
                 if ratio > 0.75 and length > 0.99 * radius:
@@ -391,10 +404,13 @@ class InterfaceFit:
             elif S_distance > S_RANGE:  # 2. measure S
                 S = self.measure_curvature(point, x)
                 S_age, S_distance = 0, 0.0
-            elif size <= STEP_TOL or 0.5 * last_size < size <= S_RANGE:  # 3. stop
+            elif curvature[0] <= 0.0:  # 3. give up
+                stop = "did not converge: its last boundary is not a minimum of the cost"
+                break
+            elif size <= STEP_TOL or 0.5 * last_size < size <= S_RANGE:  # 4. stop
                 converged, stop = True, "converged"
                 break
-            else:  # 4. a full Newton step
+            else:  # 5. a full Newton step
                 point = self.linearize(point.b + self.scales * (U @ newton), x)
                 nfev, njev = nfev + 1, njev + 1
                 S_distance += size
@@ -421,6 +437,9 @@ def _starting_equilibrium(inp: VmecInput, initial_boundary: VmecInput | None):
 
     if bool(inp.lasym):
         raise NotImplementedError("the three-term free boundary supports lasym = False only")
+    if bool(inp.lposition_control):
+        raise NotImplementedError("the three-term free boundary has no position control: it finds the plasma's "
+                                  "position in the field as given; set LPOSITION_CONTROL = F")
     error = _edge_pressure_error(inp)
     if error:
         raise ValueError(error)
@@ -460,8 +479,10 @@ def _boundary_points(deck: VmecInput, max_mode):
 
 def _trust_region_step(curvature, gradient, radius):
     """``(c, decrease)``: the minimizer ``c`` of ``gradient . c + c . diag(curvature) . c / 2`` with
-    ``|c| <= radius``, in the Hessian's eigenbasis, and the decrease it predicts (Moré and Sorensen 1983: the shift
-    ``mu`` of ``c = -gradient / (curvature + mu)`` found by bisection)."""
+    ``|c| <= radius``, in the Hessian's eigenbasis (``curvature`` ascending), and the decrease it predicts (Moré and
+    Sorensen 1983: the shift ``mu`` of ``c = -gradient / (curvature + mu)`` found by bisection).  With a negative
+    curvature it always reaches ``radius``, along the lowest one if the gradient has no part there (their hard case).
+    The decrease is a sum of terms that are not negative, and 0 only if ``c`` is."""
     def step(shift):
         return -gradient / (curvature + shift)
 
@@ -475,17 +496,26 @@ def _trust_region_step(curvature, gradient, radius):
             low, high = (middle, high) if np.linalg.norm(step(middle)) > radius else (low, middle)
         shift = high
     c = step(shift)
-    return c, -float(gradient @ c + 0.5 * c @ (curvature * c))
+    if curvature[0] < 0.0:
+        c[0] = np.copysign(np.sqrt(max(radius**2 - c[1:] @ c[1:], 0.0)), c[0])
+    return c, float(np.sum(c**2 * (0.5 * curvature + shift)))
 
 
 def _on_ladder(inp: VmecInput, config: ThreeTermsConfig, *, ns_array, ftol_array, niter_array, raise_unconverged,
-               **solve_kwargs):
+               position_control, deck_only, **solve_kwargs):
     """``three_terms=`` of the free-boundary solvers: the fit on their ladder, returned as the fitted boundary's
     :class:`~vmex.core.solver.SolveResult` with ``three_terms`` set.  A fit that did not converge raises, or with
-    ``raise_unconverged`` false has ``converged`` False and VMEC's ``more_iter_flag``, whatever its interior's."""
+    ``raise_unconverged`` false has ``converged`` False and VMEC's ``more_iter_flag``, whatever its interior's.
+    ``deck_only`` holds the arguments that must be ``None``, since the fit takes them from the deck."""
     from .errors import MORE_ITER_FLAG, VmecConvergenceError
+    from .position_control import resolve_position_control
 
-    ladder = replace(inp, ns_array=np.asarray(inp.ns_array if ns_array is None else ns_array),
+    passed = [name for name, value in deck_only.items() if value is not None]
+    if passed:
+        raise NotImplementedError(f"three_terms takes {' and '.join(passed)} from the deck; set it on inp instead of "
+                                  "passing it")
+    ladder = replace(inp, lposition_control=resolve_position_control(position_control, inp) is not None,
+                     ns_array=np.asarray(inp.ns_array if ns_array is None else ns_array),
                      ftol_array=np.asarray(inp.ftol_array if ftol_array is None else ftol_array),
                      niter_array=np.asarray(inp.niter_array if niter_array is None else niter_array))
     fit = solve_free_boundary_three_terms(ladder, config, **solve_kwargs)

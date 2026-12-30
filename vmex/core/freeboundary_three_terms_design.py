@@ -43,7 +43,8 @@ class ThreeTermsDesign:
 
     ``inp`` is the free-boundary deck; its boundary, or that of
     ``initial_boundary``, starts the first fit, and every later fit starts from
-    ``start``, the last trial's root (set it to start the next fit elsewhere).
+    ``start``, the last trial's root.  Set it to start the next fit elsewhere:
+    nothing of the last root, its curvature or its value, is then used.
     ``field_from_parameters(x)`` is the external field, traceable in ``x``.
     ``objective(state, runtime, x)`` is a scalar, traceable in the
     fixed-boundary equilibrium of the root (its state and runtime, as
@@ -70,8 +71,7 @@ class ThreeTermsDesign:
         config = tt.ThreeTermsConfig() if config is None else config
         self.fit = tt.InterfaceFit(inp, field_from_parameters, config, initial_boundary=initial_boundary, device=device)
         self.verbose, self.best, self.start = bool(verbose), None, self.fit.x0.copy()
-        self._cache, self._highest = None, -np.inf
-        self._curvature: Any = 0.0  # the last root's S, where the next fit begins
+        self._last, self._highest = None, -np.inf  # the last trial that succeeded, and the highest value
         rows, state_runtime_status = self.fit.rows, self.fit.state_runtime_status
 
         def pullback(q, Q, x, r, mu):  # F_x^T mu = r_x^T (J mu) + M_x^T mu, in one reverse pass
@@ -92,11 +92,12 @@ class ThreeTermsDesign:
         from .errors import VmecConvergenceError, VmecError, VmecNumericalError
 
         x = np.asarray(x, dtype=float)
-        if self._cache is not None and self._cache[0] == x.tobytes():
-            return self._cache[1], self._cache[2].copy()
+        last = self._last if self._last is not None and np.array_equal(self.start, self._last.b) else None
+        if last is not None and np.array_equal(x, last.x):
+            return last.value, last.gradient.copy()
         xj = jnp.asarray(x)
         try:
-            fit = self.fit.root(self.start, xj, self._curvature, verbose=self.verbose)
+            fit = self.fit.root(self.start, xj, 0.0 if last is None else last.S, verbose=self.verbose)
             if not fit.converged:
                 raise VmecConvergenceError(f"the three-term fit {fit.stop}")
             result, root = self.fit.result(fit, xj), fit.point
@@ -114,8 +115,9 @@ class ThreeTermsDesign:
             warnings.warn(f"the coil trial failed and gets the penalty: {error}", RuntimeWarning, stacklevel=2)
             d = x - self.best.x
             return self._highest + PENALTY * (1.0 + float(d @ d)), 2.0 * PENALTY * d
-        self.start, self._curvature = root.b.copy(), fit.S
+        self.start = root.b.copy()
         if self.best is None or value < self.best.value:
             self.best = SimpleNamespace(x=x.copy(), value=value, result=result)
-        self._cache, self._highest = (x.tobytes(), value, gradient), max(self._highest, value)
+        self._last = SimpleNamespace(x=x.copy(), b=root.b, S=fit.S, value=value, gradient=gradient)
+        self._highest = max(self._highest, value)
         return value, gradient.copy()

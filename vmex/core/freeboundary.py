@@ -2278,7 +2278,8 @@ def solve_free_boundary(
             inp, three_terms, ns_array=[ns],
             ftol_array=[float(np.ravel(inp.ftol_array)[0]) if ftol is None else float(ftol)],
             niter_array=[int(np.ravel(inp.niter_array)[0]) if max_iterations is None else int(max_iterations)],
-            raise_unconverged=error_on_no_convergence, mgrid_path=mgrid_path, external_field=external_field,
+            raise_unconverged=error_on_no_convergence, position_control=position_control,
+            deck_only=dict(gamma=gamma, tcon0=tcon0), mgrid_path=mgrid_path, external_field=external_field,
             verbose=verbose, device=device)
     if resolution is None:
         if initial_state is None:

@@ -81,6 +81,32 @@ def test_edge_pressure_and_asymmetric_decks_are_refused():
         ftt.solve_free_boundary_three_terms(edge, external_field=lambda xyz: xyz)
 
 
+def test_options_the_fit_does_not_have_are_refused(monkeypatch):
+    """Position control, as an argument or in the deck, and the arguments the fit takes from the deck raise in both
+    free-boundary solvers and in the fit itself.  ``position_control=False`` turns the deck's off."""
+    from vmex.core import freeboundary
+
+    inp = _deck("input.LandremanPaul2021_QA_lowres", 3, 11)
+    held, options = replace(inp, lposition_control=True), dict(external_field=lambda xyz: xyz, three_terms=True)
+    with pytest.raises(NotImplementedError, match="position control"):
+        ftt.solve_free_boundary_three_terms(held, external_field=lambda xyz: xyz)
+    for solve in (freeboundary.solve_free_boundary, vj.solve_free_boundary_multigrid):
+        with pytest.raises(NotImplementedError, match="position control"):
+            solve(inp, position_control=vj.PositionControl(), **options)
+        with pytest.raises(NotImplementedError, match="position control"):
+            solve(held, **options)
+        with pytest.raises(NotImplementedError, match="gamma and tcon0 from the deck"):
+            solve(inp, gamma=0.0, tcon0=0.5, **options)
+
+    def first_solve(deck):
+        raise InterruptedError
+
+    monkeypatch.setattr("vmex.core.optimize.solve_equilibrium", first_solve)
+    for solve in (freeboundary.solve_free_boundary, vj.solve_free_boundary_multigrid):
+        with pytest.raises(InterruptedError):  # past every check
+            solve(held, position_control=False, **options)
+
+
 def test_interior_and_boundary_modes():
     """The interior is two modes finer in ``mpol`` and ``ntor``; the boundary unknowns are every mode of the deck,
     the pair ``(mpol - 1, ntor)``, which ``make_problem`` takes as ``max_mode``."""
@@ -171,41 +197,92 @@ def test_an_mgrid_table_is_read_tricubically(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# the search, on the rows r(b) = (b_0, b_1^2 - 1, 0.1): minima at b = (0, +-1), a saddle at (0, 0)
+# the search, on the rows r(b) = (b_0, bend b_1^2 - height, floor), by default (b_0, b_1^2 - 1, 0.1): minima at
+# b = (0, +-1), a saddle at (0, 0)
 # ---------------------------------------------------------------------------
 
 
 class _TwoVariableFit(ftt.InterfaceFit):
     """:meth:`InterfaceFit.root` on two variables."""
 
-    def __init__(self, max_steps=100):
+    def __init__(self, max_steps=100, bend=1.0, height=1.0, floor=0.1):
         self.config, self.scales, self.measured = vj.ThreeTermsConfig(max_steps=max_steps), np.ones(2), []
+        self.bend, self.height, self.floor = bend, height, floor
 
     def cost(self, b, x):
         return self.linearize(b, x).cost
 
     def linearize(self, b, x):
-        r, J = np.array([b[0], b[1]**2 - 1.0, 0.1]), np.array([[1.0, 0.0], [0.0, 2.0 * b[1]], [0.0, 0.0]])
+        r = np.array([b[0], self.bend * b[1]**2 - self.height, self.floor])
+        J = np.array([[1.0, 0.0], [0.0, 2.0 * self.bend * b[1]], [0.0, 0.0]])
         return SimpleNamespace(b=np.array(b), r=r, J=J, cost=0.5 * float(r @ r), gradient=J.T @ r)
 
     def measure_curvature(self, point, x):
         self.measured.append(point.b)
-        return np.diag([0.0, 2.0 * point.r[1]])
+        return np.diag([0.0, 2.0 * self.bend * point.r[1]])
 
     def retract(self, b, p):
         return b + p
 
 
 def test_search_ends_at_a_minimum_and_leaves_a_saddle():
-    """From a far start, and from next to the saddle with the exact curvature there, where the Newton step is tiny."""
-    for start in ([0.5, 3.0], [0.0, 1e-7]):
-        fit = _TwoVariableFit()
-        S = 0.0 if start[0] else fit.measure_curvature(fit.linearize(start, None), None)
-        root = fit.root(np.array(start), None, S)
-        assert root.converged
-        np.testing.assert_allclose(np.abs(root.point.b), [0.0, 1.0], atol=1e-9)
-        np.testing.assert_allclose(root.S, 0.0, atol=1e-4)
+    """From a far start, from the saddle, from next to it, where the Newton step is tiny, and along the line where the
+    gradient leads to it; with the exact curvature of the start and without."""
+    for start in ([0.5, 3.0], [0.0, 0.0], [0.0, 1e-7], [0.3, 0.0]):
+        for measured in (False, True):
+            fit = _TwoVariableFit()
+            S = fit.measure_curvature(fit.linearize(start, None), None) if measured else 0.0
+            root = fit.root(np.array(start), None, S)
+            assert root.converged, (start, measured)
+            np.testing.assert_allclose(np.abs(root.point.b), [0.0, 1.0], atol=1e-9)
+            np.testing.assert_allclose(root.S, 0.0, atol=1e-4)
     assert not _TwoVariableFit(max_steps=2).root(np.array([0.5, 3.0]), None).converged
+
+
+def test_search_converges_where_the_rows_vanish():
+    """At an irrational root the rows end at their rounding, and the cost at the square of it."""
+    for start in ([0.5, 3.0], [0.0, 1e-3], [0.0, np.sqrt(2.0)]):
+        root = _TwoVariableFit(height=2.0, floor=0.0).root(np.array(start), None)
+        assert root.converged and root.point.cost < 1e-28, start
+        np.testing.assert_allclose(np.abs(root.point.b), [0.0, np.sqrt(2.0)], atol=1e-12)
+
+
+def test_search_learns_the_noise_of_the_cost():
+    """No trial's cost is low enough here, as if the rows were noisier than ``ROW_NOISE``.  A step this short can only
+    fail by noise, so the gradient takes over and the search still ends at the minimum."""
+    fit = _TwoVariableFit()
+    fit.cost = lambda b, x: fit.linearize(b, x).cost + 1e-11
+    root = fit.root(np.array([1e-6, 1.0]), None)
+    assert root.converged and root.nfev < 10
+    np.testing.assert_allclose(root.point.b, [0.0, 1.0], atol=1e-10)
+
+
+def test_search_gives_up_without_a_minimum():
+    """The rows do not depend on ``b_1``: the curvature is 0 there, and the search ends after the other direction
+    without dividing by it."""
+    for start in ([0.5, 3.0], [0.0, 0.0]):
+        with np.errstate(divide="raise", invalid="raise"):
+            root = _TwoVariableFit(bend=0.0).root(np.array(start), None)
+        assert not root.converged and "not a minimum" in root.stop and root.njev <= 5
+        np.testing.assert_allclose(root.point.b, [0.0, start[1]], atol=1e-12)
+
+
+def test_trust_region_step_is_the_minimizer():
+    """No step in the region has a lower model than the one returned, whose decrease is that model's and positive, for
+    positive, zero and negative curvatures, with and without a gradient along the lowest."""
+    rng = np.random.default_rng(0)
+    others = rng.standard_normal((3, 4000))
+    others *= rng.random(4000) ** (1.0 / 3.0) / np.linalg.norm(others, axis=0)
+    for lowest in (1.0, 1e-9, 0.0, -1e-9, -2.0):
+        for slope in (1.0, 1e-14, 0.0):
+            curvature, gradient, radius = np.array([lowest, 2.0, 30.0]), np.array([slope, 0.3, -0.1]), 0.05
+            c, decrease = ftt._trust_region_step(curvature, gradient, radius)
+            model = lambda c: gradient @ c + 0.5 * curvature @ c**2  # noqa: E731
+            assert np.linalg.norm(c) <= radius * (1.0 + 1e-9) and decrease > 0.0
+            assert decrease == pytest.approx(-model(c), rel=1e-9)
+            assert model(c) <= model(radius * others).min() + 1e-15, (lowest, slope)
+    c, decrease = ftt._trust_region_step(np.array([-2.0, 1.0]), np.zeros(2), 0.1)
+    assert abs(c[0]) == pytest.approx(0.1) and decrease == pytest.approx(0.01)
 
 
 def test_search_stops_when_every_step_fails():
@@ -337,7 +414,8 @@ def coil_design():
 
 def test_small_vacuum_design_gradient(coil_design, monkeypatch):
     """The design gradient at the gauge-free root matches central differences of the objective at re-solved roots, at a
-    small coil step too, where the cost barely changes, and a repeated point is served from the cache."""
+    small coil step too, where the cost barely changes.  A repeated point is served from the cache, unless ``start``
+    was set elsewhere, whose fit then starts without the last root's curvature."""
     design = coil_design
     _, gradient = design.value_and_grad(np.zeros(1))
     assert design.best.result.converged
@@ -351,8 +429,14 @@ def test_small_vacuum_design_gradient(coil_design, monkeypatch):
         plus, minus = value(h), value(-h)
         assert gradient[0] == pytest.approx((plus - minus) / (2.0 * h), rel=1e-4), h
 
-    monkeypatch.setattr(design.fit, "root", None)  # a repeated point needs no fit
-    assert design.value_and_grad(np.array([-h]))[0] == minus
+    x, fits = np.array([-h]), []
+    root = design.fit.root(design.start, jnp.asarray(x))
+    monkeypatch.setattr(design.fit, "root", lambda b, x, S, **kwargs: fits.append((b.copy(), S)) or root)
+    assert design.value_and_grad(x)[0] == minus and not fits
+    design.start = design.fit.x0.copy()
+    assert design.value_and_grad(x)[0] == pytest.approx(minus, rel=1e-6)
+    (b, S), = fits
+    assert np.array_equal(b, design.fit.x0) and np.all(S == 0.0)
 
 
 def test_failed_coil_trials_get_the_penalty(coil_design, monkeypatch):
@@ -370,7 +454,7 @@ def test_failed_coil_trials_get_the_penalty(coil_design, monkeypatch):
         return (300.0 * value, status), jax.tree.map(lambda g: 300.0 * g, gradient)
 
     monkeypatch.setattr(design, "_objective", scaled)
-    design.start, design.best, design._cache, design._highest = design.fit.x0.copy(), None, None, -np.inf
+    design.start, design.best, design._last, design._highest = design.fit.x0.copy(), None, None, -np.inf
     monkeypatch.setattr(design.fit, "config", short)
     assert not design.fit.root(design.start, jnp.zeros(1)).converged  # a real fit at its limit
     with pytest.raises(VmecConvergenceError, match="did not converge in 1 steps"):
@@ -469,8 +553,8 @@ def test_vacuum_free_boundary_agrees_with_nestor():
 
 @pytest.mark.full
 def test_solver_option_writes_a_wout_at_the_interior_resolution():
-    """``three_terms=`` of the multigrid solver returns the fitted boundary's equilibrium, whose wout is built from
-    ``result.three_terms.input``, and lowers B.n and the sheet current of the deck's own equilibrium."""
+    """``three_terms=`` of the multigrid solver returns the fitted boundary's equilibrium, whose wout has the
+    interior's modes, and lowers B.n and the sheet current of the deck's own equilibrium."""
     inp, field = _small_vacuum()
     interior = replace(ftt.interior_input(inp), lfreeb=False)
     design = _report(interior, opt.solve_equilibrium(interior), field)
@@ -478,7 +562,7 @@ def test_solver_option_writes_a_wout_at_the_interior_resolution():
                                               three_terms=vj.ThreeTermsConfig(grid=12))
     fit = result.three_terms
     assert result.vacuum is None and result.converged == fit.converged
-    wout = vj.wout_from_result(fit.input, result)
+    wout = vj.wout_from_result(inp, result)
     assert (int(wout.mpol), int(wout.ntor)) == (inp.mpol + 2, inp.ntor + 2)
     assert fit.residuals.normal < design.normal and fit.residuals.sheet_current < design.sheet_current
 
