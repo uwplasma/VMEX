@@ -376,6 +376,9 @@ def wout_from_result(inp, result, *, state=None, **overrides) -> WoutData:
 
     ``inp``
         Every physics and metadata field: geometry, profiles, resolution.
+        A three-term free boundary (``result.three_terms``) has its state on
+        its own finer deck, ``result.three_terms.input``, which is then used
+        instead.
     ``result``
         The converged state (``result.state``) and the run's own record of
         it -- the three force residuals ``fsqr``/``fsqz``/``fsql``, the
@@ -396,8 +399,9 @@ def wout_from_result(inp, result, *, state=None, **overrides) -> WoutData:
     ``mgrid_mode``, or ``input_extension`` -- and wins over the value taken
     from ``result``.
     """
+    three_terms = getattr(result, "three_terms", None)
     fields = dict(
-        inp=inp,
+        inp=inp if three_terms is None else three_terms.input,
         state=result.state if state is None else state,
         fsqr=float(result.fsqr),
         fsqz=float(result.fsqz),

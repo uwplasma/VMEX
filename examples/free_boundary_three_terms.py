@@ -78,6 +78,6 @@ nestor = solve_equilibrium(interior_input(replace(nestor_inp, lfreeb=False, rbc=
 print(summary("NESTOR", nestor))
 
 result = vj.solve_free_boundary_multigrid(inp, external_field=field)  # follows the deck's LTHREE_TERMS
-wout = vj.wout_from_result(result.three_terms.input, result)  # on the interior's resolution, two modes finer than inp
+wout = vj.wout_from_result(inp, result)  # on the interior's resolution, two modes finer than inp
 vj.write_wout(f"wout_{OUTPUT_NAME}.nc", wout)
 print(summary("three terms", wout) + f"; {lcfs_distance_mm(wout, nestor):.2f} mm from NESTOR")
