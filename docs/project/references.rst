@@ -24,8 +24,6 @@ If you use VMEX in published work, please cite the article and the repository:
      url    = {https://github.com/uwplasma/vmex}
    }
 
-GitHub's "Cite this repository" button reads the same entries from ``CITATION.cff``.
-
 Background
 ----------
 
