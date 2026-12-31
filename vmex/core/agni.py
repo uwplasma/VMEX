@@ -507,7 +507,7 @@ def make_agni_map(
 
 #: Default ``(n_rho, mpol, ntor)`` of the displacement: radial Lobatto shells and
 #: the Fourier bandwidth.  ``ntor`` is 0 for an axisymmetric equilibrium.
-DEFAULT_RESOLUTION = {"stellarator": (10, 5, 4), "tokamak": (32, 12, 0)}
+DEFAULT_RESOLUTION = {"stellarator": (16, 8, 4), "tokamak": (32, 12, 0)}
 _AUTOMORPHISM = {"eps": 0.02, "x_0": 0.6, "m_1": 2.5, "m_2": 3.0}  # inner cutoff rho = eps
 _NOISE_FLOOR = 1e-9  # |gamma^2| below this is round-off, not a growth rate
 
@@ -523,6 +523,14 @@ def _basis(resolution: tuple[int, int, int]):
     n_zeta = 4 * -(-(2 * ntor + 14) // 4) if ntor else 1
     return ag.Basis(n_rho, 2 * mpol + 16, n_zeta, radial="lobatto", automorphism=_AUTOMORPHISM,
                     mpol=mpol, ntor=ntor or None, restrict=True)
+
+
+def _report_matrix(name, r, dtype, emit):
+    """Report storage for the dense operator just before allocation."""
+    gb = np.dtype(dtype).itemsize * r**2 / 1e9
+    emit(f"   {name}: operator {r} x {r} {np.dtype(dtype).name}, {gb:.3g} GB before workspace.")
+    if gb >= 5:
+        emit("   WARNING: the matrix and solver workspace may exhaust a 16 GB machine.")
 
 
 def _top_mode(eq, basis, family: int, axisym: bool, emit):
@@ -550,7 +558,7 @@ def _top_mode(eq, basis, family: int, axisym: bool, emit):
         U = jax.jit(lambda: asm.represented_basis(op, diffmat))()
         expand, reduce, r = (lambda y: U @ y), (lambda x: U.conj().T @ x), U.shape[1]
     name = f"n = {family}" if axisym else f"family {family}"
-    emit(f"   {name}: operator {r} x {r} {'complex' if np.dtype(dtype).kind == 'c' else 'real'}")
+    _report_matrix(name, r, dtype, emit)
     columns = jax.jit(jax.vmap(lambda j: reduce(op["Ax"](expand(jnp.zeros(r, dtype).at[j].set(1))))))
     H = np.empty((r, r), dtype=dtype)
     for j in range(0, r, 32):
@@ -657,14 +665,9 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     basis = _basis(resolution)
     nodes, _ = basis.nodes_and_diffmat(nfp, 0)
     shape = (basis.n_rho, basis.n_theta, basis.n_zeta)
-    size = 3 * resolution[0] * (2 * resolution[1] + 1) * (2 * resolution[2] + 1)
-    gigabytes = 1.0 + 16 * size ** 2 / 1e9 + 3.4e-4 * np.prod(shape)  # measured: the complex H and the matvec batches
-    seconds = len(families) * 2.5 * (size / 2600) ** 3  # measured on a 10-core laptop
     emit(f" AGNI finite-n ideal-MHD stability, conducting wall at the boundary: {Path(wout_path).name}")
     emit(f"   resolution: {resolution[0]} radial shells over {_AUTOMORPHISM['eps']} <= rho <= 1, "
-         f"bandwidth (mpol, ntor) = {resolution[1:]}, nodes {shape}; about {gigabytes:.1f} GB, {seconds:.0f} s")
-    if gigabytes > 16 or seconds > 300:
-        emit("   WARNING: this resolution is far above a laptop budget (2 minutes, 16 GB)")
+         f"bandwidth (mpol, ntor) = {resolution[1:]}, nodes {shape}")
     agni_map = make_agni_map(runtime, nodes, inp=inp, force_balance=True)
     eq, extras = _checked(agni_map, (state, runtime))
     emit(f"   mapped to AGNI nodes, a = {float(eq.a):.4g} m ({time.perf_counter() - t0:.1f} s)")

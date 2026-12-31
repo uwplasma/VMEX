@@ -199,7 +199,9 @@ class GammaC(_ResidualTerm):
 
 
 class GammaAlpha(GammaC):
-    """The same term for ``Gamma_alpha`` (Velasco et al. 2021, eq. 25), the lost fraction of trapped particles.
+    """Smoothed ``Gamma_alpha`` (Velasco et al. 2021, eq. 25).
+
+    Estimate the fraction of all births on the surface predicted to be lost on trapped orbits.
 
     Report its value; its gradient changes sign with the grid, so don't optimize it.
     The first derivative taken through this term gives a ``RuntimeWarning``.

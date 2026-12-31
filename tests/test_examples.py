@@ -1653,8 +1653,9 @@ def test_fieldline_example_uses_vmex_virtual_casing_and_actual_essos_coils() -> 
 def test_single_stage_examples_use_general_surface_output_and_movie_colors() -> None:
     vacuum = (EXAMPLES / "optimization" / "single_stage_optimization.py").read_text()
     finite = (EXAMPLES / "optimization" / "single_stage_optimization_finite_beta.py").read_text()
-    assert "from pyevtk" not in finite
-    assert "surface_initial.to_vtk" in finite
+    helper = (REPO / "vmex" / "core" / "single_stage.py").read_text()
+    assert "from pyevtk" not in finite and "from pyevtk" not in helper
+    assert "write_single_stage_outputs" in finite and "surface_initial.to_vtk" in helper
     for source in (vacuum, finite):
         assert "MOVIE_SURFACE_COLOR" in source and "surface_color=" in source
 
@@ -1770,12 +1771,12 @@ def test_nearax_to_vmex_optimization_example(tmp_path):
     pytest.importorskip("nearax")
     script = EXAMPLES / "nearax_to_vmex_optimization.py"
     out = _run_example(script, tmp_path, timeout=600)
-    assert "NEARAX solve" in out
-    assert "Initial VMEX solve" in out
-    assert "min_|iota|=" in out
-    assert not (tmp_path / "nearax_to_vmex_optimization_summary.png").exists()
+    assert "NEARAX (r2 section 5.1)" in out
+    assert "[NEARAX seed (stage)]" in out
+    assert "min |iota| =" in out
+    assert not (tmp_path / "nearax_to_vmex_optimized_summary.png").exists()
     match = re.search(
-        r"NEARAX seed \(VMEX\):.*QS=([0-9.eE+-]+).*?Optimized\s+\(VMEX\):.*QS=([0-9.eE+-]+)",
+        r"\[NEARAX seed \(verified\)\] QS total = ([0-9.eE+-]+).*?\[VMEX optimized \(verified\)\] QS total = ([0-9.eE+-]+)",
         out,
         re.DOTALL,
     )

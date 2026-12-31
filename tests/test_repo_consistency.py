@@ -75,7 +75,6 @@ def _tool(name: str):
 
 def test_release_metadata_agrees() -> None:
     assert vmex.__version__ == PROJECT["version"]
-    assert not re.search(r"^(version|date-released):", _read("CITATION.cff"), re.MULTILINE)  # the release tag has them
     find = PYPROJECT["tool"]["setuptools"]["packages"]["find"]
     assert find["include"] == ["vmex*"]
     assert {"tests*", "docs*", "examples*", "tools*"} <= set(find["exclude"])

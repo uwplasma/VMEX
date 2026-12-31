@@ -7,6 +7,7 @@ use ESSOS and, at finite beta, virtual casing.
 from dataclasses import dataclass, replace
 import gc
 import json
+from pathlib import Path
 import time
 
 import jax
@@ -20,10 +21,59 @@ from .errors import VmecError
 
 
 def coil_field(coils):
-    """Batched Cartesian Biot–Savart field, preserving the point-array shape."""
+    """Batched Cartesian Biot-Savart field, preserving the point-array shape."""
     from essos.fields import BiotSavart
     field = BiotSavart(coils)
     return lambda points: jax.vmap(field.B)(points.reshape(-1, 3)).reshape(points.shape)
+
+
+def normalized_normal_field(coils, surface):
+    """Coil Biot-Savart ``B.n / |B|`` evaluated on an ESSOS surface."""
+    B = coil_field(coils)(surface.gamma)
+    return jnp.sum(B * surface.unitnormal, axis=2) / jnp.linalg.norm(B, axis=2)
+
+
+def normal_field_rms(coils, surface):
+    """Area-weighted RMS of ``B.n / |B|`` from ``coils`` on ``surface``."""
+    weights = surface.area_element / jnp.sum(surface.area_element)
+    return jnp.sqrt(jnp.sum(weights * normalized_normal_field(coils, surface) ** 2))
+
+
+def boundary_surface_from_state(equilibrium_state, runtime, nfp, *, nphi, ntheta):
+    """Build an ESSOS surface from the edge Fourier modes of a solved VMEX state."""
+    from essos.surfaces import surfacerzfourier_from_boundary
+    from . import implicit as im
+
+    rmnc, rmns, zmnc, zmns = im._edge_physical(equilibrium_state, runtime)
+    modes = runtime.modes
+    ntor = int(np.max(np.abs(modes.n)))
+    rows = jnp.asarray(np.asarray(modes.n) + ntor)
+    cols = jnp.asarray(np.asarray(modes.m))
+    shape = (2 * ntor + 1, int(np.max(modes.m)) + 1)
+    rbc = jnp.zeros(shape).at[rows, cols].set(rmnc)
+    zbs = jnp.zeros(shape).at[rows, cols].set(zmns)
+    setup = getattr(runtime, "setup", None)
+    if bool(getattr(setup, "lasym", False)):
+        rbs = jnp.zeros(shape).at[rows, cols].set(rmns)
+        zbc = jnp.zeros(shape).at[rows, cols].set(zmnc)
+        return surfacerzfourier_from_boundary(
+            rbc, zbs, nfp, nphi=nphi, ntheta=ntheta, rbs=rbs, zbc=zbc
+        )
+    return surfacerzfourier_from_boundary(rbc, zbs, nfp, nphi=nphi, ntheta=ntheta)
+
+
+def rejected_trial_penalty(u, scale):
+    """Finite rejection cost ``scale * (1 + ||u||)^2`` and gradient for a failed trial.
+
+    Smooth for ``u != 0`` with exact gradient ``2 * scale * (1 + ||u||) * u / ||u||``.
+    At ``u = 0`` the function has a conical kink (directional derivative
+    ``2 * scale * ||d||`` along ``d``) and returns the zero subgradient ``0``.
+    """
+    u = np.asarray(u, dtype=float)
+    distance = float(np.linalg.norm(u))
+    value = float(scale) * (1.0 + distance) ** 2
+    gradient = 2.0 * float(scale) * (1.0 + distance) * u / max(distance, 1e-300)
+    return value, gradient
 
 
 def _resample_coils(coils, n_segments):
@@ -251,11 +301,15 @@ class SingleStageProblem:
     ``value_and_grad`` takes scaled increments around ``x0``. VC precision is
     planned once on the seed and held fixed during differentiation. A failed
     equilibrium receives a finite rejection cost above the normalized seed.
+    ``term_names`` labels the problem's objective terms in the history, in order.
     """
+
+    term_names = None
 
     def __init__(self, problem, coils, coil_penalty, *, nphi, ntheta,
                  iota_floor, aspect_limit, normal_field_limit, constraint_weight=1e3,
-                 jump_limit=None, vc_digits=4, boundary_scale=0.02, coil_scale=0.05, rejected_trial_cost=10):
+                 jump_limit=None, vc_digits=4, boundary_scale=0.02, coil_scale=0.05, rejected_trial_cost=10,
+                 term_names=None):
         self.problem, self.coils, self.coil_penalty = problem, coils, coil_penalty
         self.nphi, self.ntheta, self.vc_digits = nphi, ntheta, vc_digits
         self.n_boundary = problem.x0.size
@@ -271,6 +325,7 @@ class SingleStageProblem:
         self.monitor = opt.OptimizationMonitor(problem)
         self.counts, self._cached = {"trials": 0, "rejected": 0}, {}
         self.rejected_trial_cost = rejected_trial_cost
+        self.term_names = term_names
 
         self.constraint_names = ["min |iota|", "aspect", "B.n/B RMS"] + (
             [] if jump_limit is None else ["|B|^2 jump RMS"])
@@ -330,17 +385,17 @@ class SingleStageProblem:
         if int(np.asarray(status)) != 0:
             self.counts["rejected"] += 1
             self._penalty = None
-            distance, cost = float(np.linalg.norm(u)), self.rejected_trial_cost
-            value = cost * (1 + distance)**2
-            gradient = 2 * cost * (1 + distance) * u / max(distance, 1e-300)
+            value, gradient = rejected_trial_penalty(u, self.rejected_trial_cost)
             print(f"  trial {self.counts['trials']}: no certified equilibrium, rejected", flush=True)
         else:
             (coil_value, costs), coil_gradient = self._coil_vg(jnp.asarray(u))
             total = float(plasma_value + coil_value)
             cache.setdefault("scale", 1 / total if total > 0 else 1.0)
             scale = cache["scale"]
+            slices = self.problem.metadata["term_slices"]
+            names = self.term_names or [name for name, *_ in slices]
             terms = {name: 0.5 * float(rows[start:stop] @ rows[start:stop])
-                     for name, start, stop in self.problem.metadata["term_slices"]}
+                     for name, (_, start, stop) in zip(names, slices, strict=True)}
             self._penalty = np.asarray(penalty)
             terms["iota/aspect/B.n penalty"] = float(np.sum(self._penalty))
             terms.update(zip(("coil length", "coil curvature", "coil separation",
@@ -372,6 +427,476 @@ class SingleStageProblem:
 
 def _clearance(gamma, points):
     return min(float(cKDTree(points).query(c)[0].min()) for c in gamma)
+
+
+def coil_geometry_metrics(coils, surface, *, n_unique=None):
+    """Compute coil-surface clearance, coil-coil spacing, max curvature, and unique lengths."""
+    gamma = np.asarray(coils.gamma)
+    points = np.asarray(surface.gamma).reshape(-1, 3)
+    surface_distance = _clearance(gamma, points)
+    coil_distance = (
+        min(
+            float(cKDTree(gamma[i]).query(gamma[j])[0].min())
+            for i in range(len(gamma))
+            for j in range(i + 1, len(gamma))
+        )
+        if len(gamma) > 1
+        else float("inf")
+    )
+    count = coils.dofs_currents.size if n_unique is None else int(n_unique)
+    return {
+        "coil-surface distance": surface_distance,
+        "coil-coil distance": coil_distance,
+        "maximum curvature": float(np.max(np.asarray(coils.curvature))),
+        "coil lengths": np.asarray(coils.length[:count], dtype=float),
+    }
+
+
+def verify_fixed_boundary(plasma_problem, x_boundary, *, ns, ftol, niter=8000, verbose=True):
+    """Re-solve an optimized fixed-boundary equilibrium on a finer radial grid.
+
+    Returns ``(final_input, final_equilibrium)``.
+    """
+    equilibrium = plasma_problem.equilibrium_from_x(x_boundary)
+    final_input = replace(
+        plasma_problem.input_from_x(x_boundary),
+        ns_array=np.array([int(ns)]),
+        ftol_array=np.array([ftol]),
+        niter_array=np.array([int(niter)]),
+    )
+    final_equilibrium = opt.solve_equilibrium(
+        final_input, initial_state=equilibrium.solution, verbose=verbose,
+    )
+    return final_input, final_equilibrium
+
+
+def evaluate_fixed_boundary_design(
+    plasma_problem,
+    x_boundary,
+    coils_final,
+    *,
+    ns,
+    ftol,
+    n_unique=None,
+    niter=8000,
+    nphi=61,
+    ntheta=64,
+    use_virtual_casing=False,
+    vc_digits=4,
+    verbose=True,
+):
+    """Re-solve a fixed-boundary design finely and compute field and coil metrics.
+
+    Returns ``(final_input, final_equilibrium, surface_final, metrics)``.
+    """
+    from essos.surfaces import surfacerzfourier_from_boundary
+
+    final_input, final_equilibrium = verify_fixed_boundary(
+        plasma_problem, x_boundary, ns=ns, ftol=ftol, niter=niter, verbose=verbose,
+    )
+    surface_kwargs = {}
+    if getattr(final_input, "lasym", False):
+        if getattr(final_input, "rbs", None) is None or getattr(final_input, "zbc", None) is None:
+            raise ValueError("Asymmetric input (lasym=True) requires rbs and zbc boundary tables")
+        surface_kwargs = {"rbs": jnp.asarray(final_input.rbs), "zbc": jnp.asarray(final_input.zbc)}
+    surface_final = surfacerzfourier_from_boundary(
+        jnp.asarray(final_input.rbc), jnp.asarray(final_input.zbs),
+        final_input.nfp, nphi=nphi, ntheta=ntheta, **surface_kwargs,
+    )
+    if use_virtual_casing:
+        final_data = vc.surface_field_data_from_state(
+            final_input, final_equilibrium.solution,
+            runtime=final_equilibrium.solver_context, nphi=nphi, ntheta=ntheta,
+        )
+        normal_field, area, _ = map(
+            np.asarray,
+            total_normal_field(
+                final_input, coils_final, final_equilibrium.solution,
+                final_equilibrium.solver_context, nphi, ntheta,
+                vc.plan_vc_precision(final_data, digits=vc_digits), digits=vc_digits,
+            ),
+        )
+    else:
+        normal_field = np.asarray(normalized_normal_field(coils_final, surface_final))
+        area = np.asarray(surface_final.area_element)
+        area = area / area.sum()
+    geometry = coil_geometry_metrics(coils_final, surface_final, n_unique=n_unique)
+    metrics = {
+        **geometry,
+        "B.n/B RMS": float(np.sqrt(np.sum(area * normal_field**2))),
+        "B.n/B max": float(np.max(np.abs(normal_field))),
+        "min |iota|": float(opt.min_abs_iota(final_equilibrium.state, final_equilibrium.runtime)),
+        "aspect": float(opt.aspect_ratio(final_equilibrium.state, final_equilibrium.runtime)),
+        "beta": float(opt.volume_average_beta(final_equilibrium.state, final_equilibrium.runtime)),
+        "verification solve converged": bool(np.all(np.asarray(final_equilibrium.result.converged))),
+    }
+    return final_input, final_equilibrium, surface_final, metrics
+
+
+def make_coil_fit_value_and_grad(
+    coils_circular,
+    surface_seed,
+    coil_penalty,
+    *,
+    normal_field_limit,
+    constraint_weight,
+    scale,
+):
+    """Return a compiled NumPy ``(value, gradient)`` callable for a frozen-boundary coil pre-fit.
+
+    The coil Fourier coefficients are ``x_circular + scale * u``.
+    """
+    x_circular = jnp.asarray(np.asarray(coils_circular.dofs_curves).ravel())
+    scales = jnp.full(x_circular.size, scale)
+
+    def objective(u):
+        coils = coils_circular.with_dofs(
+            jnp.concatenate((x_circular + scales * u, coils_circular.dofs_currents))
+        )
+        normal = 1.0 - normal_field_rms(coils, surface_seed) / normal_field_limit
+        return jnp.sum(coil_penalty(coils, surface_seed)) + hinge(normal[None], constraint_weight)
+
+    compiled = jax.jit(jax.value_and_grad(objective))
+    return lambda u: tuple(map(np.asarray, compiled(jnp.asarray(u))))
+
+
+def verify_free_boundary(inp, coils, *, ns_array, ftol, niter=8000, verbose=True):
+    """Run a cold free-boundary verification solve in ``coils``'s Biot-Savart field.
+
+    Returns ``(final_input, free_result, final_context, wout)``.
+    """
+    from essos.fields import BiotSavart
+    from . import implicit as im
+
+    ns_list = [int(n) for n in ns_array]
+    final_input = replace(
+        inp,
+        ns_array=np.array(ns_list),
+        ftol_array=np.full(len(ns_list), ftol),
+        niter_array=np.full(len(ns_list), int(niter)),
+    )
+    field_final = BiotSavart(coils)
+    free_result = vj.solve_free_boundary_multigrid(
+        final_input, external_field=field_final, verbose=verbose,
+        raise_on_max_iterations=False,
+    )
+    final_context = im.runtime_from_params(
+        im.params_from_input(final_input),
+        vj.make_free_boundary_config(
+            final_input,
+            field_final,
+            ns=ns_list[-1],
+            device=next(iter(free_result.state.R_cos.devices())),
+        ).implicit,
+    )
+    wout = vj.wout_from_state(
+        inp=final_input,
+        state=free_result.state,
+        fsqr=free_result.fsqr,
+        fsqz=free_result.fsqz,
+        fsql=free_result.fsql,
+        niter=free_result.iterations,
+        converged=free_result.converged,
+        vacuum_output=free_result.vacuum,
+    )
+    return final_input, free_result, final_context, wout
+
+
+def evaluate_target_checks(
+    checks,
+    *,
+    converged=True,
+    convergence_message="the verification solve did not converge",
+):
+    """Evaluate ``(name, value, limit, side)`` checks and return unmet descriptions.
+
+    ``side`` is ``"below"`` for lower limits (``value >= limit``) or ``"above"``
+    for upper limits (``value <= limit``). An infinite limit switches a check
+    off. Nonfinite values and NaN limits always fail.
+    """
+    unmet = []
+    for name, value, limit, side in checks:
+        if side not in ("below", "above"):
+            raise ValueError(f"side must be 'below' or 'above', got {side!r}")
+        met = value >= limit if side == "below" else value <= limit
+        if not (np.isfinite(value) and met):
+            unmet.append(f"{name} {value:.4g} {side} the {limit:.4g} limit")
+    if not converged:
+        unmet.append(convergence_message)
+    return unmet
+
+
+def print_single_stage_metrics(
+    geometry,
+    *,
+    minimum_iota,
+    aspect,
+    iota_floor,
+    aspect_limit,
+    coil_surface_distance_limit,
+    coil_distance_limit,
+    curvature_limit,
+    normal_field_rms=None,
+    normal_field_max=None,
+    normal_field_limit=None,
+    normal_field_label="B.n/B",
+    delbsq=None,
+    delbsq_limit=None,
+    beta=None,
+    target_beta=None,
+    beta_tolerance=None,
+    wall_field=None,
+):
+    """Print coil, field, and equilibrium diagnostics against their target limits."""
+    print(f"Coil lengths = {geometry['coil lengths']}")
+    if normal_field_rms is not None:
+        if normal_field_max is not None:
+            print(
+                f"{normal_field_label}: area-weighted RMS = {100 * normal_field_rms:.3f}%, "
+                f"max = {100 * normal_field_max:.3f}% (target RMS <= "
+                f"{100 * normal_field_limit:.1f}%; the maximum is reported, not optimized)"
+            )
+        else:
+            print(
+                f"{normal_field_label}: RMS = {100 * normal_field_rms:.3f}% "
+                f"(target <= {100 * normal_field_limit:.1f}%)"
+            )
+    if delbsq is not None:
+        print(
+            f"Pressure jump across the free boundary (DEL-BSQ) = {delbsq:.2e} "
+            f"(target <= {delbsq_limit:.0e})"
+        )
+    print(
+        f"Minimum coil-surface distance = {geometry['coil-surface distance']:.4f} m "
+        f"(target >= {coil_surface_distance_limit:.4f} m)"
+    )
+    print(
+        f"Minimum coil-coil distance = {geometry['coil-coil distance']:.4f} m "
+        f"(target >= {coil_distance_limit:.4f} m)"
+    )
+    print(
+        f"Maximum curvature = {geometry['maximum curvature']:.4f} 1/m "
+        f"(target <= {curvature_limit:.4f} 1/m)"
+    )
+    if wall_field is not None:
+        peak, limit, boundary_dist, coil_dist = wall_field
+        print(
+            f"Peak |B| on the wall shell = {peak:.4f} T (target <= {limit:.4f} T); "
+            f"shell is {boundary_dist:.3f} m from the free boundary "
+            f"and {coil_dist:.3f} m from the coils"
+        )
+    print(f"Minimum |iota| = {minimum_iota:.4f} (target >= {iota_floor:.4f})")
+    print(f"Aspect ratio = {aspect:.4f} (target <= {aspect_limit:.4f})")
+    if beta is not None:
+        print(
+            f"Volume-average beta = {100 * beta:.4f}% (target {100 * target_beta:.2f}% "
+            f"within {100 * beta_tolerance:.0f}%)"
+        )
+
+
+def build_single_stage_report(
+    example,
+    *,
+    smoke,
+    optimization_seconds,
+    seed,
+    final_values,
+    geometry,
+    minimum_iota,
+    aspect,
+    converged,
+    iota_floor,
+    aspect_limit,
+    coil_surface_distance_limit,
+    coil_distance_limit,
+    curvature_limit,
+    convergence_message="the verification solve did not converge",
+    iota_ceiling=None,
+    maximum_iota=None,
+    normal_field_rms=None,
+    normal_field_max=None,
+    normal_field_limit=None,
+    normal_field_label="B.n/B",
+    delbsq=None,
+    delbsq_limit=None,
+    wall_field=None,
+    beta=None,
+    target_beta=None,
+    beta_tolerance=None,
+    extra_summary=None,
+    extra_final=None,
+):
+    """Print metrics, check targets, and assemble the JSON summary dictionary.
+
+    Returns ``(summary, unmet)``.
+    """
+    print_single_stage_metrics(
+        geometry,
+        minimum_iota=minimum_iota,
+        aspect=aspect,
+        iota_floor=iota_floor,
+        aspect_limit=aspect_limit,
+        coil_surface_distance_limit=coil_surface_distance_limit,
+        coil_distance_limit=coil_distance_limit,
+        curvature_limit=curvature_limit,
+        normal_field_rms=normal_field_rms,
+        normal_field_max=normal_field_max,
+        normal_field_limit=normal_field_limit,
+        normal_field_label=normal_field_label,
+        delbsq=delbsq,
+        delbsq_limit=delbsq_limit,
+        beta=beta,
+        target_beta=target_beta,
+        beta_tolerance=beta_tolerance,
+        wall_field=wall_field,
+    )
+    checks = [("minimum |iota|", minimum_iota, iota_floor, "below")]
+    targets = {"min |iota| >=": iota_floor}
+    final = {**final_values, "min |iota|": minimum_iota, "aspect": aspect}
+    if maximum_iota is not None:
+        final["max |iota|"] = maximum_iota
+        if iota_ceiling is not None:
+            checks.append(("maximum |iota|", maximum_iota, iota_ceiling, "above"))
+            targets["max |iota| <="] = iota_ceiling
+    checks.append(("aspect ratio", aspect, aspect_limit, "above"))
+    targets["aspect <="] = aspect_limit
+    if normal_field_rms is not None and normal_field_limit is not None:
+        checks.append(("B.n/B RMS", normal_field_rms, normal_field_limit, "above"))
+        targets["B.n/B RMS <="] = normal_field_limit
+        final["B.n/B RMS"] = normal_field_rms
+        if normal_field_max is not None:
+            final["B.n/B max"] = normal_field_max
+    if delbsq is not None and delbsq_limit is not None:
+        checks.append(("DEL-BSQ", delbsq, delbsq_limit, "above"))
+        targets["DEL-BSQ <="] = delbsq_limit
+        final["DEL-BSQ"] = delbsq
+    checks.extend([
+        ("minimum coil-surface distance", geometry["coil-surface distance"],
+         coil_surface_distance_limit, "below"),
+        ("minimum coil-coil distance", geometry["coil-coil distance"],
+         coil_distance_limit, "below"),
+        ("maximum curvature", geometry["maximum curvature"], curvature_limit, "above"),
+    ])
+    targets.update({
+        "coil-surface distance >=": coil_surface_distance_limit,
+        "coil-coil distance >=": coil_distance_limit,
+        "maximum curvature <=": curvature_limit,
+    })
+    final.update({
+        "coil-surface distance": geometry["coil-surface distance"],
+        "coil-coil distance": geometry["coil-coil distance"],
+        "maximum curvature": geometry["maximum curvature"],
+    })
+    if wall_field is not None:
+        peak, limit, boundary_dist, coil_dist = wall_field
+        checks.append(("peak wall field", peak, limit, "above"))
+        targets["peak wall field <="] = limit
+        final.update({
+            "peak wall field": peak,
+            "wall-boundary distance": boundary_dist,
+            "wall-coil distance": coil_dist,
+        })
+    if beta is not None and target_beta is not None and beta_tolerance is not None:
+        low, high = target_beta * (1.0 - beta_tolerance), target_beta * (1.0 + beta_tolerance)
+        checks.extend([("beta", beta, low, "below"), ("beta", beta, high, "above")])
+        targets["beta"] = [low, high]
+        final["beta"] = beta
+    if extra_final:
+        final.update(extra_final)
+    final["verification solve converged"] = converged
+    unmet = evaluate_target_checks(
+        checks, converged=converged, convergence_message=convergence_message,
+    )
+    summary = {
+        "example": example,
+        "smoke": smoke,
+        "optimization_seconds": round(optimization_seconds, 1),
+        **(extra_summary or {}),
+        "seed": seed,
+        "final": final,
+        "targets": targets,
+        "unmet": unmet,
+        "met": not unmet,
+    }
+    return summary, unmet
+
+
+def write_single_stage_outputs(
+    final_input,
+    wout,
+    coils_initial,
+    coils_final,
+    surface_initial,
+    surface_final,
+    monitor,
+    *,
+    prefix,
+    summary=None,
+    summary_path=None,
+    wout_path=None,
+    objective_title="Single-stage objective terms",
+    plot_wout_figures=True,
+    make_movie=False,
+    surface_color="absB",
+    movie_objects=None,
+    x0=None,
+    scales=None,
+    plasma_problem=None,
+    nphi=None,
+    ntheta=None,
+):
+    """Write equilibrium, coil, VTK, JSON summary, and comparison plot artifacts.
+
+    Returns the written wout path. Pass ``wout_path`` when the caller already
+    wrote ``wout_<prefix>_optimized.nc`` (for example to build a free-boundary
+    ESSOS surface from it).
+    """
+    from essos.fields import BiotSavart
+
+    if summary is not None and summary_path is not None:
+        Path(summary_path).write_text(json.dumps(summary, indent=2) + "\n")
+    input_path = final_input.to_indata(f"input.{prefix}_optimized")
+    if wout_path is None:
+        wout_path = vj.write_wout(f"wout_{prefix}_optimized.nc", wout)
+    coils_json = f"coils_{prefix}_optimized.json"
+    coils_final.to_json(coils_json)
+    surface_initial.to_vtk(f"surface_{prefix}_initial", field=BiotSavart(coils_initial))
+    coils_initial.to_vtk(f"coils_{prefix}_initial")
+    surface_final.to_vtk(f"surface_{prefix}_optimized", field=BiotSavart(coils_final))
+    coils_final.to_vtk(f"coils_{prefix}_optimized")
+    print(f"Wrote {input_path}\nWrote {wout_path}")
+    extra = f" and {summary_path}" if summary is not None and summary_path is not None else ""
+    print(f"Wrote {coils_json}{extra}")
+    print("Wrote initial and optimized surface/coils VTK files")
+
+    print("Plotting results...")
+    vj.plot_optimization_objects(
+        f"{prefix}_optimization.png",
+        ("Initial", surface_initial, coils_initial),
+        ("Optimized", surface_final, coils_final),
+    )
+    monitor.save(f"{prefix}_objectives.csv")
+    monitor.plot(f"{prefix}_objectives.png", title=objective_title)
+    print(f"Wrote {prefix}_optimization.png")
+    print(f"Wrote {prefix}_objectives.csv and {prefix}_objectives.png")
+    if make_movie and movie_objects is not None:
+        print("Making movie of accepted iterates...")
+        monitor.movie_surface_coils(
+            f"{prefix}_optimization.gif",
+            movie_objects,
+            x0=x0,
+            scales=scales,
+            surface_color=surface_color,
+            plasma_problem=plasma_problem,
+            external_field=lambda objects: coil_field(objects[1]),
+            nphi=nphi,
+            ntheta=ntheta,
+            cmap="jet",
+        )
+    if plot_wout_figures:
+        for path in vj.plot_wout(wout_path, ".").values():
+            print(f"Wrote {path}")
+    return wout_path
 
 
 def verify_design(joint, u, *, prefix, ns=101, ftol=1e-12, free_ns=(16, 51), free_ftol=1e-12,

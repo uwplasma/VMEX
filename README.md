@@ -450,13 +450,15 @@ solved equilibrium or a WOUT: the energy principle with a conducting wall at the
 unstable mode of each toroidal mode family (`n = q + NFP k`; one `n` per family for a tokamak). It prints `gamma^2`
 per family in units of `(v_A/a)^2`, positive when unstable, and draws `xi^rho` of each family's mode at three toroidal
 planes. The current density is solved from force balance and `div J = 0` on each flux surface, as TERPSICHORE does,
-so a vacuum gives no drive. At the defaults the QI and DSHAPE decks below take 20 to 80 s and 1.5 to 2 GB on a laptop
-([guide](docs/howto/global-stability.md)).
+so a vacuum gives no drive. The stellarator default uses 16 radial shells and Fourier limits of 8 and 4.
+The [guide](docs/howto/global-stability.md) gives measured costs and explains how to check convergence.
 
 ```console
 vmex examples/data/input.DSHAPE_iota_axis_098 --stability
 vmex examples/data/input.nfp4_QI_finite_beta --stability
 ```
+
+The stellarator figure uses the smaller basis `--stability-resolution 10 5 4`.
 
 ![vmex --stability: xi^rho of the n = 1, 2, 3 modes of AGNI's DSHAPE tokamak at three toroidal angles](docs/_static/figures/readme_stability_tokamak.webp) ![vmex --stability: xi^rho of the three distinct toroidal families of the finite-beta NFP = 4 QI at three planes of a field period](docs/_static/figures/readme_stability_stellarator.webp)
 
@@ -689,4 +691,4 @@ then the [API](https://vmex.readthedocs.io/en/latest/reference/api/basic.html),
 [troubleshooting](https://vmex.readthedocs.io/en/latest/howto/troubleshoot.html) pages. For development,
 `pip install -e ".[dev]"` and `python tools/preflight.py --static`. Report issues with the input deck
 and `vmex --doctor` output. See the [license](LICENSE) and the [archived plan](https://github.com/uwplasma/VMEX/blob/35a5158f47bfb9d17bd4092ff518facda54cb0af/plan.md).
-If you use VMEX, please cite [Single-Shot Single-Stage Stellarators](https://arxiv.org/abs/2611.29090) (P. F. Gil, L. Fu, R. Jorge and A. A. Kaptanoglu, arXiv:2611.29090, 2026) and this repository; BibTeX entries are on the [references page](https://vmex.readthedocs.io/en/latest/project/references.html) and in [CITATION.cff](CITATION.cff).
+If you use VMEX, please cite [Single-Shot Single-Stage Stellarators](https://arxiv.org/abs/2611.29090) (P. F. Gil, L. Fu, R. Jorge and A. A. Kaptanoglu, arXiv:2611.29090, 2026) and this repository; BibTeX entries are on the [references page](https://vmex.readthedocs.io/en/latest/project/references.html).

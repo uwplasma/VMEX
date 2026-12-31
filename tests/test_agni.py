@@ -170,6 +170,23 @@ def test_dshape_matches_agni_benchmark(tmp_path, capsys):
     assert gamma2 == pytest.approx([2.7706e-4, 2.7911e-4], rel=0.05)
 
 
+def test_default_resolution_and_cli_help():
+    """Stellarators default to (16, 8, 4), tokamaks keep (32, 12, 0), and CLI help matches."""
+    from vmex.core.cli import build_parser
+
+    assert agni.DEFAULT_RESOLUTION == {"stellarator": (16, 8, 4), "tokamak": (32, 12, 0)}
+    help_text = " ".join(build_parser().format_help().split())
+    assert "16 8 4 for stellarators, 32 12 0 for tokamaks" in help_text
+
+
+@pytest.mark.parametrize("dtype, gb, warn", [(np.float64, "3.2", False), (np.complex128, "6.4", True)])
+def test_matrix_storage_warning(dtype, gb, warn):
+    lines = []
+    agni._report_matrix("family 1", 20000, dtype, lines.append)
+    assert f"{gb} GB" in lines[0]
+    assert any("WARNING" in line for line in lines) == warn
+
+
 def test_larger_space_hint():
     """After "no instability" the example is given only where it is larger than the basis used."""
     example = "for example --stability-resolution 16 8 4."
@@ -183,13 +200,13 @@ def test_larger_space_hint():
 @needs_agni
 @pytest.mark.full
 def test_finite_beta_qi_families(tmp_path):
-    """NFP = 4 QI at twice its pressure (beta 5 %): families 0 and 1 unstable, family 2 not, at the defaults."""
+    """NFP = 4 QI at twice its pressure (beta 5 %): all three families are unstable at the defaults."""
     wout = _solve(tmp_path, DATA / "input.nfp4_QI_finite_beta", pres_scale=2.0, ns_array=np.asarray([13, 25, 45]),
                   ftol_array=np.asarray([1e-10, 1e-11, 1e-12]), niter_array=np.asarray([5000, 10000, 40000]))
     rows = agni.run_stability(wout, tmp_path, reconverge=False, emit=lambda *a: None)
     gamma2 = [row["gamma2"] for row in rows]
-    assert gamma2[:2] == pytest.approx([5.509e-4, 7.680e-4], rel=0.02) and gamma2[2] < 1e-9
-    assert [row["result"] for row in rows] == ["unstable", "unstable", "no instability in the represented space"]
+    assert gamma2 == pytest.approx([8.924e-4, 2.018e-3, 8.419e-5], rel=0.02)
+    assert [row["result"] for row in rows] == ["unstable", "unstable", "unstable"]
 
 
 @pytest.fixture(scope="module")
@@ -454,9 +471,13 @@ def test_top_mode_is_the_lowest_eigenpair_of_the_restricted_operator(deck, mappe
     if not shells:  # without represented_shells, represented_basis writes U out
         monkeypatch.delattr(agnimhd.assemble, "represented_shells", raising=False)
         monkeypatch.setattr(agnimhd.assemble, "represented_basis", lambda op, diffmat: jnp.asarray(U))
-    gamma2, v, residual, op = agni._top_mode(eq, basis, 1, False, lambda *a: None)
+    lines = []
+    gamma2, v, residual, op = agni._top_mode(eq, basis, 1, False, lines.append)
     A = np.asarray(jax.vmap(op["Ax"], out_axes=1)(jnp.eye(op["n_keep"], dtype=U.dtype)))
-    lam, y = np.linalg.eigh(U.conj().T @ A @ U)
+    H = U.conj().T @ A @ U
+    r = U.shape[1]
+    assert f"{r} x {r} {H.dtype.name}, {H.nbytes / 1e9:.3g} GB" in lines[0]
+    lam, y = np.linalg.eigh(H)
     assert gamma2 == pytest.approx(-lam[0], rel=1e-9, abs=1e-12) and residual < 1e-9 * np.abs(lam).max()
     assert abs(np.vdot(U @ y[:, 0], v)) == pytest.approx(1.0, rel=1e-8)  # the same unit eigenvector
 
@@ -767,7 +788,7 @@ def test_density_weights_the_kinetic_energy_on_every_node(deck, mapped):
 @needs_agni
 @pytest.mark.full  # one ns = 51 finite-beta solve and three dense eigensolves
 def test_density_rescales_an_isolated_unstable_mode():
-    """The NFP 4 QI deck's family 0 is unstable (gamma^2 ~ 2.7e-4).  gamma^2 = -min dW/K, so a uniform weight
+    """The NFP 4 QI deck's family 0 is unstable.  gamma^2 = -min dW/K, so a uniform weight
     of 4 on the kinetic energy K divides gamma^2 by 4 and keeps the mode; a profile keeps it unstable."""
     inp = dataclasses.replace(VmecInput.from_file(DATA / "input.nfp4_QI_finite_beta"), ns_array=np.asarray([51]),
                               ftol_array=np.asarray([1e-12]), niter_array=np.asarray([10000]))

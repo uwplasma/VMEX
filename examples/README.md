@@ -15,11 +15,10 @@ fixed-boundary VMEX rotational transform against the near-axis value, and runs
 a short differentiable VMEX least-squares optimization for two-term
 quasisymmetry that targets the seed aspect ratio and penalizes `min |iota|`
 below 98% of the near-axis magnitude rather than fixing the transform. Set
-`SAVE_PLOT = True` near the top of the script to write a compact summary
-figure.
+`SAVE_PLOT = True` near the top of the script to write VMEX summary and
+cross-section figures via `vmex.plot_wout`.
 
-All runnable examples live under this single `examples/` tree. Running them needs Python 3.11 or newer (the optimization examples pass `callback=` to SciPy's `least_squares`, which needs SciPy 1.16; `QA_optimization.py` and `pwO_optimization.py` call `vmex.optimize.scipy_least_squares`, which also passes it on SciPy 1.15); the package itself supports Python 3.10. The default install includes the coil and exterior-field dependencies. Install
-`vmex[all]` for every example.
+All runnable examples live under this single `examples/` tree. Running them needs Python 3.11 or newer (the optimization examples pass `callback=` to SciPy's `least_squares`, which needs SciPy 1.16; `QA_optimization.py` and `pwO_optimization.py` call `vmex.optimize.scipy_least_squares`, which also passes it on SciPy 1.15); the package itself supports Python 3.10. The default install includes the coil and exterior-field dependencies. Install `vmex[all]` for every example except the optional `nearax` and `qsc`/`qicna` near-axis scripts, which list their separate installs above.
 
 `free_boundary_mgrid.py` and `free_boundary_beta_scan.py` also need
 `data/mgrid_cth_like.nc`, a release asset rather than a tracked file; install it
@@ -193,8 +192,9 @@ the default.
   Lagrangian, and `single_stage_optimization_least_squares.py` *(preview)*
   keeps the terms as a residual vector for a bounded Gauss-Newton (TRF) solve.
   All three vary a prescribed boundary and coil Fourier coefficients and none
-  calls a free-boundary solve. Each is self-contained, so one file can be read
-  and modified without opening another.
+  calls a free-boundary solve. Each file holds its targets, objective and
+  optimizer call. The checks, summary, plots and VTK files come from
+  `vmex.core.single_stage`.
   `single_stage_optimization_QA_QH_QI.py` *(preview)* runs the full pipeline from a seed
   deck for the family set in `FAMILY`: a plasma-only mode ladder, a coil fit to the
   frozen boundary, then one joint solve in which the quasisymmetry (or constructed QI)
