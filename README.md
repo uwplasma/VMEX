@@ -450,13 +450,15 @@ solved equilibrium or a WOUT: the energy principle with a conducting wall at the
 unstable mode of each toroidal mode family (`n = q + NFP k`; one `n` per family for a tokamak). It prints `gamma^2`
 per family in units of `(v_A/a)^2`, positive when unstable, and draws `xi^rho` of each family's mode at three toroidal
 planes. The current density is solved from force balance and `div J = 0` on each flux surface, as TERPSICHORE does,
-so a vacuum gives no drive. At the defaults the QI and DSHAPE decks below take 20 to 80 s and 1.5 to 2 GB on a laptop
-([guide](docs/howto/global-stability.md)).
+so a vacuum gives no drive. The stellarator default uses 16 radial shells and Fourier limits of 8 and 4.
+The [guide](docs/howto/global-stability.md) gives measured costs and explains how to check convergence.
 
 ```console
 vmex examples/data/input.DSHAPE_iota_axis_098 --stability
 vmex examples/data/input.nfp4_QI_finite_beta --stability
 ```
+
+The stellarator figure uses the smaller basis `--stability-resolution 10 5 4`.
 
 ![vmex --stability: xi^rho of the n = 1, 2, 3 modes of AGNI's DSHAPE tokamak at three toroidal angles](docs/_static/figures/readme_stability_tokamak.webp) ![vmex --stability: xi^rho of the three distinct toroidal families of the finite-beta NFP = 4 QI at three planes of a field period](docs/_static/figures/readme_stability_stellarator.webp)
 

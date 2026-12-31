@@ -33,14 +33,13 @@ vmex wout_case.nc --stability --stability-ballooning scan  # add the field-line 
 vmex wout_case.nc --stability --stability-ballooning off   # AGNI only
 ```
 
-A WOUT is first re-converged at its own `ns` (a few iterations for a WOUT
-written by VMEX; `--stability-no-reconverge` skips this). The ballooning check
-runs next and prints one row per surface (below). Each AGNI stage then prints a
-line: the re-convergence with its force residual before and after, the
-resolution with a memory estimate, the mapping to AGNI's nodes, the size and
-eigenvalue of each family's operator, and the figure. The output ends with one row per family and `case_finite_n.png` beside the
-WOUT, or in `--outdir` (shown below for `--stability-resolution 10 5 4`, where
-QI family 2 misses the instability and prints the larger-basis note):
+VMEX first reconverges a WOUT at its own `ns` unless you pass
+`--stability-no-reconverge`. The ballooning check prints one row per surface.
+AGNI reports the resolution, mapping, operator sizes and eigenvalues.
+Its memory and time estimates depend on the basis and can differ from the
+measured costs below. It saves `case_finite_n.png` beside the WOUT or in
+`--outdir`. With `--stability-resolution 10 5 4`, QI family 2 misses the
+instability and triggers a suggestion to use a larger basis.
 
 ```text
  family                                   gamma^2  residual  rho_peak  result
@@ -153,17 +152,18 @@ stellarators and one vacuum, matching it within `15 %` is not proof of basis
 convergence. The inner cutoff 0.02 is measured: at 0.001 the vacuum QH gives
 `gamma^2 ~ 1e-8` on the innermost shell, circular tokamak `n = 1` shifts to
 `rho = 0.045`, and DSHAPE `n = 2, 3` rise 5 to 6 % to `2.94e-4` at 48 shells while QI
-moves under 0.4 %. On 4 CPU threads, three QI families at `16 8 4` take 74 to 139 s
-each (`315 s`, ~5.3 min total, `2.40 GiB` peak RSS); measured WOUT runs:
+moves under 0.4 %.
+The stellarator timings cover seven family solves on four CPU threads (668 s,
+2.40 GiB peak RSS across the sweep). DSHAPE peaked at 1.6 GB on a 10-core laptop.
 
-| case | `gamma^2` | time | peak memory |
-|---|---|---|---|
-| quick-start vacuum QH (`ns = 16`, `16 8 4`, 4 CPU threads) | `<= 2.50e-10` | part of 668 s 7-family sweep | 2.40 GiB |
-| `input.nfp4_QI_finite_beta` at twice its pressure (`16 8 4`, 4 CPU threads) | `8.924e-4`, `2.018e-3`, `8.419e-5` | 315 s (~5.3 min) | 2.40 GiB |
-| AGNI's DSHAPE case, `n = 1, 2, 3` (`32 12 0`, 10-core laptop, continuum check) | `6.4e-6`, `2.771e-4`, `2.886e-4` | 79 s | 1.6 GB |
+| WOUT case | `gamma^2` | time |
+|---|---|---|
+| quick-start vacuum QH (`ns = 16`, `16 8 4`) | `<= 2.50e-10` | 278 s |
+| `input.nfp4_QI_finite_beta` at twice its pressure (`16 8 4`) | `8.924e-4`, `2.018e-3`, `8.419e-5` | 315 s |
+| AGNI's QH, family 0 (`16 8 4`) | `8.491e-5` | 75 s |
+| AGNI's DSHAPE case, `n = 1, 2, 3` (`32 12 0`, continuum check) | `6.4e-6`, `2.771e-4`, `2.886e-4` | 79 s |
 
-For a quick exploratory pass, `--stability-resolution 10 5 4` takes 17 to 20 s
-on a 10-core laptop (3 to 7 s per family), at the risk of missing modes like QI family 2.
+The faster `--stability-resolution 10 5 4` can miss modes such as QI family 2.
 
 Each family's operator is built column by column from AGNI's matrix-free
 operator on the represented space and diagonalized as a dense `r x r` matrix,
