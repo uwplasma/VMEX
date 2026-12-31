@@ -36,8 +36,8 @@ vmex wout_case.nc --stability --stability-ballooning off   # AGNI only
 VMEX first reconverges a WOUT at its own `ns` unless you pass
 `--stability-no-reconverge`. The ballooning check prints one row per surface.
 AGNI reports the resolution, mapping, operator sizes and eigenvalues.
-Its memory and time estimates depend on the basis and can differ from the
-measured costs below. It saves `case_finite_n.png` beside the WOUT or in
+The storage figure covers one dense complex128 matrix. Peak memory also
+includes work arrays and compiled code. It saves `case_finite_n.png` beside the WOUT or in
 `--outdir`. With `--stability-resolution 10 5 4`, QI family 2 misses the
 instability and triggers a suggestion to use a larger basis.
 

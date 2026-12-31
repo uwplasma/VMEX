@@ -179,6 +179,26 @@ def test_default_resolution_and_cli_help():
     assert "16 8 4 for stellarators, 32 12 0 for tokamaks" in help_text
 
 
+@needs_agni
+@pytest.mark.parametrize("nfp, shells, gb", [(4, 16, "0.863"), (10, 16, "0.863"), (4, 100, "33.7")])
+def test_matrix_storage_before_assembly(tmp_path, monkeypatch, nfp, shells, gb):
+    """Changing the number of families leaves the size of one matrix unchanged."""
+    from types import SimpleNamespace
+
+    inp = SimpleNamespace(nfp=nfp, ntor=4)
+    monkeypatch.setattr(agni, "_equilibrium", lambda *a: (inp, None, None))
+
+    def stop(*args, **kwargs):
+        raise StopIteration
+
+    monkeypatch.setattr(agni, "make_agni_map", stop)
+    lines = []
+    with pytest.raises(StopIteration):
+        agni.run_stability("wout_case.nc", tmp_path, resolution=(shells, 8, 4), ballooning="off", emit=lines.append)
+    assert any(f"complex128 matrix takes {gb} GB" in line for line in lines)
+    assert any("WARNING" in line for line in lines) == (shells == 100)
+
+
 def test_larger_space_hint():
     """After "no instability" the example is given only where it is larger than the basis used."""
     example = "for example --stability-resolution 16 8 4."
@@ -776,7 +796,7 @@ def test_density_weights_the_kinetic_energy_on_every_node(deck, mapped):
 @needs_agni
 @pytest.mark.full  # one ns = 51 finite-beta solve and three dense eigensolves
 def test_density_rescales_an_isolated_unstable_mode():
-    """The NFP 4 QI deck's family 0 is unstable (gamma^2 ~ 2.7e-4).  gamma^2 = -min dW/K, so a uniform weight
+    """The NFP 4 QI deck's family 0 is unstable.  gamma^2 = -min dW/K, so a uniform weight
     of 4 on the kinetic energy K divides gamma^2 by 4 and keeps the mode; a profile keeps it unstable."""
     inp = dataclasses.replace(VmecInput.from_file(DATA / "input.nfp4_QI_finite_beta"), ns_array=np.asarray([51]),
                               ftol_array=np.asarray([1e-12]), niter_array=np.asarray([10000]))

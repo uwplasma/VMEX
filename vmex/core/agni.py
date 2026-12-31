@@ -658,13 +658,13 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     nodes, _ = basis.nodes_and_diffmat(nfp, 0)
     shape = (basis.n_rho, basis.n_theta, basis.n_zeta)
     size = 3 * resolution[0] * (2 * resolution[1] + 1) * (2 * resolution[2] + 1)
-    gigabytes = 1.0 + 16 * size ** 2 / 1e9 + 3.4e-4 * np.prod(shape)  # measured: the complex H and the matvec batches
-    seconds = len(families) * 2.5 * (size / 2600) ** 3  # measured on a 10-core laptop
+    matrix_gb = 16 * size**2 / 1e9
     emit(f" AGNI finite-n ideal-MHD stability, conducting wall at the boundary: {Path(wout_path).name}")
     emit(f"   resolution: {resolution[0]} radial shells over {_AUTOMORPHISM['eps']} <= rho <= 1, "
-         f"bandwidth (mpol, ntor) = {resolution[1:]}, nodes {shape}; about {gigabytes:.1f} GB, {seconds:.0f} s")
-    if gigabytes > 16 or seconds > 300:
-        emit("   WARNING: this resolution is far above a laptop budget (2 minutes, 16 GB)")
+         f"bandwidth (mpol, ntor) = {resolution[1:]}, nodes {shape}")
+    emit(f"   One {size} x {size} complex128 matrix takes {matrix_gb:.3g} GB before workspace.")
+    if matrix_gb > 16:
+        emit("   WARNING: a single complex128 matrix exceeds 16 GB at this resolution.")
     agni_map = make_agni_map(runtime, nodes, inp=inp, force_balance=True)
     eq, extras = _checked(agni_map, (state, runtime))
     emit(f"   mapped to AGNI nodes, a = {float(eq.a):.4g} m ({time.perf_counter() - t0:.1f} s)")
