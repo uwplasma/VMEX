@@ -59,7 +59,7 @@ RADIUS = 0.1
 ACCEPT = 0.1
 #: The curvature ``S`` is out of date when a step's actual decrease misses the predicted one by more than this fraction.
 MODEL_ERROR = 0.5
-#: Measuring ``S`` costs 10 to 16 Jacobians, so an out-of-date one is used for at least this many passes first.
+#: Measuring ``S`` costs 25 Jacobians or more, so an out-of-date one is used for at least this many passes first.
 S_PASSES = 10
 #: The last Newton steps need an ``S`` measured within this distance of the boundary.
 S_RANGE = 1e-5
@@ -67,7 +67,7 @@ S_RANGE = 1e-5
 #: ``|r| |dr|``.
 ROW_NOISE = 4e-13
 #: The root is converged once the full Newton step is below this size, or below ``S_RANGE`` and more than half the last
-#: one, which is the gradient's own noise.
+#: one with the same ``S``, which is the gradient's own noise.
 STEP_TOL = 1e-10
 #: Central-difference step of the curvature probes, relative to each boundary coordinate's ESS scale.
 PROBE_STEP = 1e-4
@@ -357,7 +357,7 @@ class InterfaceFit:
         point, nfev, njev = self.linearize(b, x), 1, 1
         converged, stop = False, f"did not converge in {self.config.max_steps} steps (max_steps)"
         radius, noise = RADIUS, ROW_NOISE
-        last_size = np.inf
+        last_size = np.inf  # the last full Newton step with this S
         S_age, S_distance = 0, np.inf  # passes and distance since S was measured
         for step in range(int(self.config.max_steps)):
             curvature, U = np.linalg.eigh(self.scales[:, None] * (point.J.T @ point.J + S) * self.scales)
@@ -391,7 +391,7 @@ class InterfaceFit:
                 outdated = np.isfinite(ratio) and abs(ratio - 1.0) > MODEL_ERROR and S_distance > 0.0
                 if outdated and S_age >= S_PASSES:
                     S = self.measure_curvature(point, x)
-                    S_age, S_distance = 0, 0.0
+                    S_age, S_distance, last_size = 0, 0.0, np.inf
                 elif not taken:
                     radius = 0.25 * length
                     if length <= S_RANGE and np.isfinite(costs[best]):
@@ -403,7 +403,7 @@ class InterfaceFit:
                     radius *= 2.0
             elif S_distance > S_RANGE:  # 2. measure S
                 S = self.measure_curvature(point, x)
-                S_age, S_distance = 0, 0.0
+                S_age, S_distance, last_size = 0, 0.0, np.inf
             elif curvature[0] <= 0.0:  # 3. give up
                 stop = "did not converge: its last boundary is not a minimum of the cost"
                 break

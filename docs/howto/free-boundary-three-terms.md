@@ -40,7 +40,7 @@ resolution (`result.three_terms.input`). An mgrid table is interpolated
 tricubically, whatever its `order`. `examples/free_boundary_three_terms.py`
 runs it on the Landreman-Paul QA plasma in its ESSOS coils
 (`examples/data/input.LandremanPaul2021_QA_three_terms`). The solve takes about
-160 s on an RTX 5090, and about 300 s the first time, when it also compiles.
+140 s on an RTX 5090, and about 290 s the first time, when it also compiles.
 
 ## What the solve does
 
@@ -68,8 +68,8 @@ The search is one loop of Newton steps:
    curvature.
 2. The curvature of the residuals is left out at first and measured when the
    steps no longer lower the cost as predicted. One measurement costs two
-   equilibrium solves and adjoints per boundary coefficient, as much as 10 to 16
-   Jacobians, so an outdated one is used for at least ten steps first.
+   equilibrium solves and adjoints per boundary coefficient, as much as 25 to
+   105 Jacobians, so an outdated one is used for at least ten steps first.
 3. Close to the root a step changes the cost by less than its rounding noise.
    The curvature is measured there, unless it was measured next to it, and the
    last steps go on until the next one is negligible, so the boundary follows a

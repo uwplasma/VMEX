@@ -257,6 +257,27 @@ def test_search_learns_the_noise_of_the_cost():
     np.testing.assert_allclose(root.point.b, [0.0, 1.0], atol=1e-10)
 
 
+def test_search_forgets_the_last_step_when_the_curvature_is_measured_again():
+    """The slope is ``b_1`` up to 1.9e-5 and twice as steep beyond.  The first Newton step, 1.45e-5, ends at 9.5e-6,
+    where the curvature is measured again.  The next step is more than half as long and below ``S_RANGE``, but it goes
+    to the minimum: only two steps with the same curvature show the gradient's noise."""
+    fit, bend = _TwoVariableFit(), 1.9e-5
+
+    def linearize(b, x):  # rows so large that their noise hides every step
+        slope = np.array([b[0], b[1] + max(b[1] - bend, 0.0)])
+        return SimpleNamespace(b=np.array(b), r=np.array([1e3]), J=np.zeros((1, 2)), cost=5e5, gradient=slope)
+
+    def measure_curvature(point, x):
+        fit.measured.append(point.b[1])
+        return np.diag([1.0, 2.0 if point.b[1] > bend else 1.0])
+
+    fit.linearize, fit.measure_curvature = linearize, measure_curvature
+    root = fit.root(np.array([0.0, 2.4e-5]), None)
+    assert root.converged
+    np.testing.assert_allclose(fit.measured, [2.4e-5, 9.5e-6], rtol=1e-9)
+    np.testing.assert_allclose(root.point.b, 0.0, atol=1e-15)
+
+
 def test_search_gives_up_without_a_minimum():
     """The rows do not depend on ``b_1``: the curvature is 0 there, and the search ends after the other direction
     without dividing by it."""
