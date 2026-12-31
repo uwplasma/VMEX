@@ -2350,6 +2350,10 @@ def test_least_squares_jacobian_rejects_a_trial_whose_anchor_misses(monkeypatch)
     inp = _ladder_input()
     terms = [(opt.aspect_ratio, 4.0, 1.0), (opt.mean_iota, 0.3, 1.0)]
     problem = opt.VmecProblem.from_tuples(inp, terms, max_mode=1, progress=False)
+    # The ladder test can leave this exact trial already refined on the same worker.
+    cfg = problem.metadata["config"]
+    for memo in (im._LAST_SOLVE, im._LAST_REFINED, im._HOT_CACHE, im._PERTURB_SEED, im._LAST_REFINEMENT_CORRECTION):
+        memo.pop(cfg, None)
     for name in ("_REFINE_BLOCK_MAX_STEPS", "_REFINE_MAX_STEPS", "_REFINE_RESTARTS"):
         monkeypatch.setattr(im, name, 0)
     trial = problem.x0 + 0.01 * problem.scales
