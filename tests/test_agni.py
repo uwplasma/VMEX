@@ -179,24 +179,12 @@ def test_default_resolution_and_cli_help():
     assert "16 8 4 for stellarators, 32 12 0 for tokamaks" in help_text
 
 
-@needs_agni
-@pytest.mark.parametrize("nfp, shells, gb", [(4, 16, "0.863"), (10, 16, "0.863"), (4, 100, "33.7")])
-def test_matrix_storage_before_assembly(tmp_path, monkeypatch, nfp, shells, gb):
-    """Changing the number of families leaves the size of one matrix unchanged."""
-    from types import SimpleNamespace
-
-    inp = SimpleNamespace(nfp=nfp, ntor=4)
-    monkeypatch.setattr(agni, "_equilibrium", lambda *a: (inp, None, None))
-
-    def stop(*args, **kwargs):
-        raise StopIteration
-
-    monkeypatch.setattr(agni, "make_agni_map", stop)
+@pytest.mark.parametrize("dtype, gb, warn", [(np.float64, "3.2", False), (np.complex128, "6.4", True)])
+def test_matrix_storage_warning(dtype, gb, warn):
     lines = []
-    with pytest.raises(StopIteration):
-        agni.run_stability("wout_case.nc", tmp_path, resolution=(shells, 8, 4), ballooning="off", emit=lines.append)
-    assert any(f"complex128 matrix takes {gb} GB" in line for line in lines)
-    assert any("WARNING" in line for line in lines) == (shells == 100)
+    agni._report_matrix("family 1", 20000, dtype, lines.append)
+    assert f"{gb} GB" in lines[0]
+    assert any("WARNING" in line for line in lines) == warn
 
 
 def test_larger_space_hint():
@@ -483,9 +471,13 @@ def test_top_mode_is_the_lowest_eigenpair_of_the_restricted_operator(deck, mappe
     if not shells:  # without represented_shells, represented_basis writes U out
         monkeypatch.delattr(agnimhd.assemble, "represented_shells", raising=False)
         monkeypatch.setattr(agnimhd.assemble, "represented_basis", lambda op, diffmat: jnp.asarray(U))
-    gamma2, v, residual, op = agni._top_mode(eq, basis, 1, False, lambda *a: None)
+    lines = []
+    gamma2, v, residual, op = agni._top_mode(eq, basis, 1, False, lines.append)
     A = np.asarray(jax.vmap(op["Ax"], out_axes=1)(jnp.eye(op["n_keep"], dtype=U.dtype)))
-    lam, y = np.linalg.eigh(U.conj().T @ A @ U)
+    H = U.conj().T @ A @ U
+    r = U.shape[1]
+    assert f"{r} x {r} {H.dtype.name}, {H.nbytes / 1e9:.3g} GB" in lines[0]
+    lam, y = np.linalg.eigh(H)
     assert gamma2 == pytest.approx(-lam[0], rel=1e-9, abs=1e-12) and residual < 1e-9 * np.abs(lam).max()
     assert abs(np.vdot(U @ y[:, 0], v)) == pytest.approx(1.0, rel=1e-8)  # the same unit eigenvector
 

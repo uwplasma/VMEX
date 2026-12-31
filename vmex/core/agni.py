@@ -525,6 +525,14 @@ def _basis(resolution: tuple[int, int, int]):
                     mpol=mpol, ntor=ntor or None, restrict=True)
 
 
+def _report_matrix(name, r, dtype, emit):
+    """Report storage for the dense operator just before allocation."""
+    gb = np.dtype(dtype).itemsize * r**2 / 1e9
+    emit(f"   {name}: operator {r} x {r} {np.dtype(dtype).name}, {gb:.3g} GB before workspace.")
+    if gb >= 5:
+        emit("   WARNING: the matrix and solver workspace may exhaust a 16 GB machine.")
+
+
 def _top_mode(eq, basis, family: int, axisym: bool, emit):
     """``(gamma2, v, residual, op)`` of the most unstable mode of one family, by a dense eigensolve.
 
@@ -550,7 +558,7 @@ def _top_mode(eq, basis, family: int, axisym: bool, emit):
         U = jax.jit(lambda: asm.represented_basis(op, diffmat))()
         expand, reduce, r = (lambda y: U @ y), (lambda x: U.conj().T @ x), U.shape[1]
     name = f"n = {family}" if axisym else f"family {family}"
-    emit(f"   {name}: operator {r} x {r} {'complex' if np.dtype(dtype).kind == 'c' else 'real'}")
+    _report_matrix(name, r, dtype, emit)
     columns = jax.jit(jax.vmap(lambda j: reduce(op["Ax"](expand(jnp.zeros(r, dtype).at[j].set(1))))))
     H = np.empty((r, r), dtype=dtype)
     for j in range(0, r, 32):
@@ -657,14 +665,9 @@ def run_stability(wout_path, outdir, *, families=None, resolution=None, reconver
     basis = _basis(resolution)
     nodes, _ = basis.nodes_and_diffmat(nfp, 0)
     shape = (basis.n_rho, basis.n_theta, basis.n_zeta)
-    size = 3 * resolution[0] * (2 * resolution[1] + 1) * (2 * resolution[2] + 1)
-    matrix_gb = 16 * size**2 / 1e9
     emit(f" AGNI finite-n ideal-MHD stability, conducting wall at the boundary: {Path(wout_path).name}")
     emit(f"   resolution: {resolution[0]} radial shells over {_AUTOMORPHISM['eps']} <= rho <= 1, "
          f"bandwidth (mpol, ntor) = {resolution[1:]}, nodes {shape}")
-    emit(f"   One {size} x {size} complex128 matrix takes {matrix_gb:.3g} GB before workspace.")
-    if matrix_gb > 16:
-        emit("   WARNING: a single complex128 matrix exceeds 16 GB at this resolution.")
     agni_map = make_agni_map(runtime, nodes, inp=inp, force_balance=True)
     eq, extras = _checked(agni_map, (state, runtime))
     emit(f"   mapped to AGNI nodes, a = {float(eq.a):.4g} m ({time.perf_counter() - t0:.1f} s)")

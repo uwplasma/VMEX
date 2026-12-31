@@ -36,8 +36,10 @@ vmex wout_case.nc --stability --stability-ballooning off   # AGNI only
 VMEX first reconverges a WOUT at its own `ns` unless you pass
 `--stability-no-reconverge`. The ballooning check prints one row per surface.
 AGNI reports the resolution, mapping, operator sizes and eigenvalues.
-The storage figure covers one dense complex128 matrix. Peak memory also
-includes work arrays and compiled code. It saves `case_finite_n.png` beside the WOUT or in
+Each family reports the storage for its dense matrix before allocation.
+The warning starts at 5 GB per matrix to leave room on a 16 GB machine
+for solver work arrays, the equilibrium and compiled code. Peak memory can
+exceed that budget even below the warning threshold. VMEX saves `case_finite_n.png` beside the WOUT or in
 `--outdir`. With `--stability-resolution 10 5 4`, QI family 2 misses the
 instability and triggers a suggestion to use a larger basis.
 
@@ -166,12 +168,14 @@ The stellarator timings cover seven family solves on four CPU threads (668 s,
 The faster `--stability-resolution 10 5 4` can miss modes such as QI family 2.
 
 Each family's operator is built column by column from AGNI's matrix-free
-operator on the represented space and diagonalized as a dense `r x r` matrix,
-`r = 3 NRHO (2 MPOL + 1)(2 NTOR + 1)`; it takes `16 r^2` bytes when complex. With
+operator on the represented space and diagonalized as a dense `r x r` matrix.
+AGNI supplies the rank `r` after boundary constraints and the family-specific
+mode restriction. The matrix takes `8 r^2` bytes for float64 and `16 r^2` for
+complex128. With
 the AGNI commit above the represented basis itself is never formed (a release that
 writes it out more than doubles the memory at `(8, 7)`). On the QI case at
 twice its pressure, one family at `(8, 7)` peaks at 3.8 GB and 81 s and at
-`(10, 9)` (`r = 11970`) at 6.0 GB and 4 min on a 36-core Linux workstation, so the
+`(10, 9)` at 6.0 GB and 4 min on a 36-core Linux workstation, so the
 cubic cost of the eigensolve, not memory, limits the bandwidth. AGNI's matrix-free
 Jacobi-Davidson solver (`eigensolver="jd"`) needs a shift above `gamma^2` and a
 penalty instead of the restriction to the represented space; at `10 5 4`
