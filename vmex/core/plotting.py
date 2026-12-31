@@ -338,7 +338,8 @@ def plot_bootstrap_current(
     :class:`~vmex.core.bootstrap.RedlBootstrapMismatch`, evaluated in
     MA T m^-2) or precomputed ``surfaces``, ``equilibrium_current``, and
     ``model_current`` arrays in A T m^-2 (auto-scaled to kA T m^-2 when below
-    0.1 MA T m^-2).
+    0.1 MA T m^-2). The annotation is ``rms(VMEX - model) / rms(model)``, the
+    definition of :func:`~vmex.core.bootstrap.bootstrap_rms_mismatch`.
     """
     if mismatch is not None:
         surfaces, equilibrium_current, model_current = mismatch.current_profiles(equilibrium)
@@ -353,7 +354,7 @@ def plot_bootstrap_current(
     model_current = np.asarray(model_current, dtype=float) / unit_scale
     difference = equilibrium_current - model_current
     rms = float(np.sqrt(np.mean(difference**2)))
-    scale = max(float(np.max(np.abs(np.r_[equilibrium_current, model_current]))), 1.0e-30)
+    scale = max(float(np.sqrt(np.mean(model_current**2))), 1.0e-30)
     plt = _import_matplotlib()
     with _rc_context():
         figure, axis = plt.subplots(figsize=(6.2, 4.0))
@@ -362,7 +363,7 @@ def plot_bootstrap_current(
         axis.axhline(0.0, color="0.35", linewidth=0.8)
         axis.set(xlabel=r"$s=\psi/\psi_{\rm edge}$",
                  ylabel=rf"$\langle\mathbf{{J}}\!\cdot\!\mathbf{{B}}\rangle$ [{unit_label}]")
-        axis.text(0.03, 0.95, f"normalized RMS mismatch = {rms / scale:.2%}",
+        axis.text(0.03, 0.95, f"rms(VMEX - model) / rms(model) = {rms / scale:.2%}",
                   transform=axis.transAxes, fontsize=9, va="top",
                   bbox={"facecolor": "white", "edgecolor": "0.8", "alpha": 0.85})
         axis.legend(frameon=True, loc="best")

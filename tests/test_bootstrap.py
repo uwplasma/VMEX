@@ -1194,7 +1194,7 @@ def test_dkx_bootstrap_helpers_and_mismatch(monkeypatch, capsys) -> None:
             return [[-6.0]]
 
         def current_profiles(self, _state, _rt, roots=None):
-            return None, None, [state_cfg["current"]]
+            return [calls[-1][0][0] + state_cfg.get("shift", 0.0)], None, [state_cfg["current"]]
 
     mod = ModuleType("dkx.bootstrap")
     mod.KineticBootstrapMismatch = FakeKinetic
@@ -1217,20 +1217,24 @@ def test_dkx_bootstrap_helpers_and_mismatch(monkeypatch, capsys) -> None:
         dkx_bootstrap_current(eq_ok, profiles, (0.25, 0.75), er_initial=(-1.0,))
 
     # Ambipolar scalar er_initial + verbose
-    j_amb, er_amb = dkx_bootstrap_current(
+    s_amb, j_amb, er_amb = dkx_bootstrap_current(
         eq_ok, profiles, (0.25, 0.75), er_initial=-5.0, mboz=8, verbose=True
     )
+    np.testing.assert_allclose(s_amb, [0.25, 0.75])
     np.testing.assert_allclose(j_amb, [-1.0e4, -1.0e4])
+    assert calls[-1][1]["collision_model"] == "fokker_planck"  # conserves momentum
     np.testing.assert_allclose(er_amb, [-6.0, -6.0])
     assert "DKX <j.B>" in capsys.readouterr().out
 
     # Prescribed per-surface E_r
-    j_pre, er_pre = dkx_bootstrap_current(
-        eq_ok, profiles, (0.25, 0.75), prescribed_er=(-4.0, -8.0), resolution={"Ntheta": 9, "mboz": 6}
+    _, j_pre, er_pre = dkx_bootstrap_current(
+        eq_ok, profiles, (0.25, 0.75), prescribed_er=(-4.0, -8.0), resolution={"Ntheta": 9, "mboz": 6},
+        collision_model="pas+momentum_correction",
     )
     np.testing.assert_allclose(j_pre, [-1.0e4, -1.0e4])
     np.testing.assert_allclose(er_pre, [-4.0, -8.0])
     assert calls[-1][1]["mboz"] == 6 and calls[-1][1]["er_kV_per_m"] == -8.0
+    assert calls[-1][1]["collision_model"] == "pas+momentum_correction"
 
     # dkx_current_model PCHIP interpolation pinned to 0 at s = 0 and 1
     model = dkx_current_model(profiles, (0.25, 0.75), er_initial=(-3.0, -9.0))
@@ -1238,8 +1242,19 @@ def test_dkx_bootstrap_helpers_and_mismatch(monkeypatch, capsys) -> None:
     assert vals[0] == pytest.approx(0.0, abs=1e-9) and vals[-1] == pytest.approx(0.0, abs=1e-9)
     assert vals[1] == pytest.approx(-1.0e4) and vals[3] == pytest.approx(-1.0e4)
 
+    # The interpolation nodes are the surfaces DKX used, not the requested ones
+    state_cfg["shift"] = 0.01
+    vals = dkx_current_model(profiles, (0.25, 0.75), collision_model="pas")(eq_ok, np.array([0.25, 0.26, 0.76]), None)
+    assert calls[-1][1]["collision_model"] == "pas"
+    assert vals[0] != pytest.approx(-1.0e4) and vals[1:] == pytest.approx([-1.0e4, -1.0e4])
+    state_cfg["shift"] = 0.0
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeKinetic, "current_profiles", lambda *_, **__: ([0.5], None, [-1.0e4]))
+        with pytest.raises(ValueError, match="same half-mesh point"):
+            dkx_current_model(profiles, (0.49, 0.51))(eq_ok, np.array([0.5]), None)
+
     # Scalar surface support in both helpers
-    j_one, er_one = dkx_bootstrap_current(eq_ok, profiles, 0.5, er_initial=-5.0)
+    _, j_one, er_one = dkx_bootstrap_current(eq_ok, profiles, 0.5, er_initial=-5.0)
     np.testing.assert_allclose(j_one, [-1.0e4])
     np.testing.assert_allclose(er_one, [-6.0])
     scalar_model = dkx_current_model(profiles, 0.5, er_initial=-5.0)
@@ -1255,3 +1270,27 @@ def test_dkx_bootstrap_helpers_and_mismatch(monkeypatch, capsys) -> None:
     state_cfg["current"] = 0.0
     with pytest.raises(RuntimeError, match="DKX solve failed"):
         dkx_bootstrap_current(eq_ok, profiles, (0.25,))
+
+
+def test_kinetic_profiles_follow_the_deck_pressure() -> None:
+    from dataclasses import replace
+
+    from vmex.core.bootstrap import ELEMENTARY_CHARGE, kinetic_profiles_from_pressure
+    from vmex.core.input import VmecInput
+
+    deck = VmecInput.from_file(Path(__file__).parents[1] / "examples/data/input.QI_nfp2_beta1p5")
+    ne = 2.0e20 * np.array([1, 0, 0, 0, 0, -1.0])
+    profiles = kinetic_profiles_from_pressure(deck, ne)
+    s = np.linspace(0.0, 1.0, 7)
+    value = np.polynomial.polynomial.polyval
+    np.testing.assert_allclose(
+        2 * ELEMENTARY_CHARGE * value(s, profiles.ne_coeffs) * value(s, profiles.Te_coeffs),
+        deck.pres_scale * value(s, deck.am), rtol=1e-12, atol=1e-6)
+    np.testing.assert_array_equal(profiles.Te_coeffs, profiles.Ti_coeffs)
+    with pytest.raises(ValueError, match="does not divide"):
+        kinetic_profiles_from_pressure(deck, 2.0e20 * np.array([1, 0, -1.0]) + [0, 1e19, 0])
+    with pytest.raises(ValueError, match="must not be zero"):
+        kinetic_profiles_from_pressure(replace(deck, pres_scale=0.0), ne)
+    for change in ({"pmass_type": "two_power"}, {"gamma": 5 / 3}, {"spres_ped": 0.5}, {"bloat": 1.1}):
+        with pytest.raises(ValueError, match="not a plain power series"):
+            kinetic_profiles_from_pressure(replace(deck, **change), ne)

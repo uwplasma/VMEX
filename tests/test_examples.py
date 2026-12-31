@@ -1379,7 +1379,7 @@ def test_low_bootstrap_optimization_examples(script_name, output, dependency, tm
         assert re.search(r"<j\.B> inconsistency \(rms, VMEX vs DKX\): [0-9.]+", out)
 
 
-@pytest.mark.full  # weekly: two equilibria and one current update on a coarse DKX grid
+@pytest.mark.full  # runs in the weekly examples lane: three equilibria and three DKX evaluations
 def test_bootstrap_kinetic_fixed_boundary(tmp_path):
     pytest.importorskip("booz_xform_jax")
     pytest.importorskip("dkx")
@@ -1413,10 +1413,10 @@ def test_bootstrap_kinetic_fixed_boundary_checks(tmp_path, monkeypatch, converge
         unconverged = ()
 
         def __init__(self, profiles, surfaces, **_):
-            self.current = dkx_current
+            self.surfaces, self.current = surfaces, dkx_current
 
         def current_profiles(self, state, runtime, roots=None):
-            return None, None, [self.current]
+            return self.surfaces, None, [self.current]
 
         def roots(self, state, runtime):
             return [[-5.0]]

@@ -59,7 +59,9 @@ the default.
     the Shafranov shift (magnetic-axis motion), and Mercier `DMerc` stability.
   - `bootstrap_kinetic_fixed_boundary.py` (`pip install "vmex[neoclassical]"`), converge a
     finite-beta QI fixed-boundary equilibrium to DKX's ambipolar bootstrap current with
-    `self_consistent_bootstrap` and `dkx_current_model`, then verify on a finer radial grid.
+    `self_consistent_bootstrap` and `dkx_current_model`. DKX uses the full Fokker-Planck
+    collision operator, which conserves momentum. The check is on a finer radial grid,
+    at surfaces between those that built the current.
   - `force_balance_polishing.py`, enable the optional, VMEC-safe polishing
     directive on the bundled shaped tokamak, inspect its independent
     certificate, and save/plot the WOUT before and after the correction.
