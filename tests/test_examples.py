@@ -120,6 +120,7 @@ UNTESTED_EXAMPLES = {
 #: their symmetric namesakes: none of them had ever run, and
 #: ``QH_optimization.py`` exited non-zero when it finally did.
 EXECUTED_EXAMPLES = {
+    "examples/bootstrap_kinetic_fixed_boundary.py",
     "examples/machine_learning/database_optimization.py",
     "examples/machine_learning/differentiable_optimization.py",
     "examples/epsilon_effective.py",
@@ -1376,6 +1377,68 @@ def test_low_bootstrap_optimization_examples(script_name, output, dependency, tm
     if script_name == "QI_optimization_bootstrap_er.py":
         # the example asserts its own consistency limit; the report line is the evidence
         assert re.search(r"<j\.B> inconsistency \(rms, VMEX vs DKX\): [0-9.]+", out)
+
+
+@pytest.mark.full  # runs in the weekly examples lane: three equilibria and three DKX evaluations
+def test_bootstrap_kinetic_fixed_boundary(tmp_path):
+    pytest.importorskip("booz_xform_jax")
+    pytest.importorskip("dkx")
+    _run_example(EXAMPLES / "bootstrap_kinetic_fixed_boundary.py", tmp_path, timeout=1800)
+    record = json.loads((tmp_path / "QI_bootstrap_kinetic.json").read_text())
+    (vmex_j,), (dkx_j,) = record["vmex"], record["dkx"]
+    assert record["rms_mismatch"] == pytest.approx(abs(vmex_j / dkx_j - 1))
+    assert (tmp_path / "input.QI_bootstrap_kinetic").exists()
+    assert (tmp_path / "wout_QI_bootstrap_kinetic.nc").exists()
+    assert (tmp_path / "QI_bootstrap_kinetic.png").exists()
+
+
+@pytest.mark.parametrize(("converged", "dkx_current", "error", "message"), [
+    (True, -1.0e4, None, None),
+    (False, -1.0e4, RuntimeError, "did not stop changing"),
+    (True, 0.0, RuntimeError, "DKX solve failed"),
+    (True, -1.1e4, SystemExit, "does not match DKX"),
+])
+def test_bootstrap_kinetic_fixed_boundary_checks(tmp_path, monkeypatch, converged, dkx_current, error, message):
+    """The default settings' exit conditions, with planted equilibria and DKX currents."""
+    import runpy
+    import warnings
+    from contextlib import nullcontext
+    from types import ModuleType, SimpleNamespace
+
+    import vmex
+    from vmex import optimize
+    from vmex.core import bootstrap
+
+    class Kinetic:
+        unconverged = ()
+
+        def __init__(self, profiles, surfaces, **_):
+            self.surfaces, self.current = surfaces, dkx_current
+
+        def current_profiles(self, state, runtime, roots=None):
+            return self.surfaces, None, [self.current]
+
+        def roots(self, state, runtime):
+            return [[-5.0]]
+
+    module = ModuleType("dkx.bootstrap")
+    module.KineticBootstrapMismatch = Kinetic
+    monkeypatch.setitem(sys.modules, "dkx", ModuleType("dkx"))
+    monkeypatch.setitem(sys.modules, "dkx.bootstrap", module)
+    monkeypatch.setattr(bootstrap, "self_consistent_bootstrap", lambda inp, *_, **__: SimpleNamespace(
+        converged=converged, input=inp, history=[{"curtor": -1.0}]))
+    monkeypatch.setattr(bootstrap, "vmec_j_dot_B", lambda *_, surfaces: np.full(len(surfaces), -1.0e4))
+    monkeypatch.setattr(optimize, "solve_equilibrium", lambda inp, **_: SimpleNamespace(
+        inp=inp, state=None, runtime=None, result=SimpleNamespace(converged=True),
+        wout=SimpleNamespace(fsqr=0.0, fsqz=0.0, fsql=0.0, Aminor_p=1.0)))
+    monkeypatch.setattr(vmex, "write_wout", lambda path, _: path)
+    monkeypatch.setenv("MPLBACKEND", "Agg")
+    monkeypatch.delenv("VMEX_EXAMPLES_CI", raising=False)
+    monkeypatch.chdir(tmp_path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        with nullcontext() if error is None else pytest.raises(error, match=message):
+            runpy.run_path(str(EXAMPLES / "bootstrap_kinetic_fixed_boundary.py"))
 
 
 @pytest.mark.full  # nightly: optional optimizer interoperability, cold JAX compilation

@@ -7,6 +7,8 @@ examples, tests, and documentation.
 - `input.DSHAPE_iota_axis_098`: the DSHAPE boundary at `R0 = 4` m with
   `iota(0) = 0.978` and finite pressure, the tokamak of AGNI's DSHAPE stability
   benchmark (`vmex --stability`).
+- `input.QI_nfp2_beta1p5`: a QI boundary with two field periods and 1.5 % beta, and a
+  starting current for `bootstrap_kinetic_fixed_boundary.py`.
 - `ESSOS_biot_savart_LandremanPaulQA.json`: vacuum coils for the low-resolution
   Landreman--Paul QA boundary. All three coil files use the public
   `dofs_curves` / `dofs_currents` schema supported by ESSOS 0.16.
