@@ -187,8 +187,9 @@ the default.
   Lagrangian, and `single_stage_optimization_least_squares.py` *(preview)*
   keeps the terms as a residual vector for a bounded Gauss-Newton (TRF) solve.
   All three vary a prescribed boundary and coil Fourier coefficients and none
-  calls a free-boundary solve. Each is self-contained, so one file can be read
-  and modified without opening another.
+  calls a free-boundary solve. Each file holds its targets, objective and
+  optimizer call. The checks, summary, plots and VTK files come from
+  `vmex.core.single_stage`.
   `single_stage_optimization_QA_QH_QI.py` *(preview)* runs the full pipeline from a seed
   deck for the family set in `FAMILY`: a plasma-only mode ladder, a coil fit to the
   frozen boundary, then one joint solve in which the quasisymmetry (or constructed QI)

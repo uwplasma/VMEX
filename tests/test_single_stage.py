@@ -883,9 +883,9 @@ def test_evaluate_target_checks_and_build_single_stage_report(capsys):
     assert len(unmet) == 4 and "solve stalled" in unmet
     with pytest.raises(ValueError, match="side must be"):
         ss.evaluate_target_checks([("x", 1.0, 2.0, "invalid")])
-    for bad_limit in (np.nan, np.inf, -np.inf):
-        with pytest.raises(ValueError, match="must be finite"):
-            ss.evaluate_target_checks([("x", 1.0, bad_limit, "above")])
+    # An infinite limit is no limit; NaN limits and values never pass.
+    assert ss.evaluate_target_checks([("x", 1.0, np.inf, "above"), ("x", 1.0, -np.inf, "below")]) == []
+    assert len(ss.evaluate_target_checks([("x", 1.0, np.nan, "above"), ("x", np.inf, np.inf, "above")])) == 2
 
     geometry = {
         "coil lengths": np.array([5.0, 5.1]),
@@ -993,8 +993,10 @@ def test_single_stage_problem_value_and_grad_caches_and_rejects_failed_trials(ha
     joint = ss.SingleStageProblem(
         h.joint.problem, h.joint.coils, lambda c, s: np.ones(4),
         nphi=17, ntheta=16, iota_floor=0.4, aspect_limit=7.0, normal_field_limit=0.03,
+        term_names=("quasisymmetry",),
     )
-    joint.monitor = NS(cache_evaluation=lambda u, v, g, terms: (float(v), np.asarray(g)))
+    seen = {}
+    joint.monitor = NS(cache_evaluation=lambda u, v, g, terms: (seen.update(terms), (float(v), np.asarray(g)))[1])
     status = [0]
     joint._plasma_vg = lambda u, m: ((2.0, (np.array([1.0, 1.0]), np.array([0.0, 0.0, 0.0]), status[0])), np.ones(5))
     joint._coil_vg = lambda u: ((2.0, np.array([0.5, 0.5, 0.5, 0.5])), np.ones(5))
@@ -1003,6 +1005,7 @@ def test_single_stage_problem_value_and_grad_caches_and_rejects_failed_trials(ha
     v1, g1 = joint.value_and_grad(u0)
     assert v1 == pytest.approx(1.0) and joint.counts == {"trials": 1, "rejected": 0}
     np.testing.assert_allclose(g1, np.full(5, 0.5))
+    assert seen["quasisymmetry"] == pytest.approx(0.25) and "qs" not in seen
     # Cached hit at identical u does not increment trials.
     v_cached, _ = joint.value_and_grad(u0)
     assert v_cached == pytest.approx(1.0) and joint.counts["trials"] == 1

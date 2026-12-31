@@ -80,6 +80,7 @@ REJECTED_TRIAL_COST = 10.0
 
 # Variable bounds, optimizer budgets, surface grid, and virtual-casing digits:
 PARAMETER_BOUND = 3.0
+COIL_SCALE = 0.05  # change of a coil Fourier coefficient per unit of its variable
 MAXITER = 12
 MAX_TRIALS = 35
 COIL_FIT_MAXITER = 200
@@ -104,6 +105,8 @@ started = time.perf_counter()
 ### Set up the seed boundary and pre-fit coils ################################
 
 inp = vj.VmecInput.from_file(INPUT_FILE)
+if inp.lasym:
+    raise SystemExit("This example needs a stellarator-symmetric deck (LASYM = F).")
 rbc, zbs = inp.rbc.copy(), inp.zbs.copy()
 rbc[inp.ntor, 1] = zbs[inp.ntor, 1] = SEED_MINOR_RADIUS
 rbc[inp.ntor + 1, 1], zbs[inp.ntor + 1, 1] = SEED_ELLIPSE, -SEED_ELLIPSE
@@ -121,7 +124,7 @@ curves0 = CreateEquallySpacedCurves(
     n_segments=N_SEGMENTS, nfp=NFP, stellsym=STELLSYM)
 coils_circular = Coils(curves0, np.full(N_COILS, COIL_CURRENT))
 x_coils_circular = np.asarray(curves0.dofs).ravel()
-coil_scales = np.full(x_coils_circular.size, 0.05)
+coil_scales = np.full(x_coils_circular.size, COIL_SCALE)
 coil_penalty = ss.CoilPenalty(
     LENGTH_TARGET, CURVATURE_OBJECTIVE_LIMIT, COIL_DISTANCE_CONSTRAINT,
     COIL_SURFACE_DISTANCE_CONSTRAINT, LENGTH_WEIGHT, CURVATURE_WEIGHT,
@@ -131,7 +134,8 @@ coil_penalty = ss.CoilPenalty(
 print("Running single_stage_optimization_finite_beta.py")
 coil_fit_vg = ss.make_coil_fit_value_and_grad(
     coils_circular, surface_seed, coil_penalty,
-    normal_field_limit=NORMAL_FIELD_CONSTRAINT, constraint_weight=CONSTRAINT_WEIGHT)
+    normal_field_limit=NORMAL_FIELD_CONSTRAINT, constraint_weight=CONSTRAINT_WEIGHT,
+    scale=COIL_SCALE)
 coil_fit = minimize(
     coil_fit_vg, np.zeros_like(x_coils_circular), jac=True, method="L-BFGS-B",
     bounds=[(-PARAMETER_BOUND, PARAMETER_BOUND)] * x_coils_circular.size,
@@ -164,7 +168,8 @@ joint = ss.SingleStageProblem(
     plasma_problem, coils0, coil_penalty, nphi=NPHI, ntheta=NTHETA,
     iota_floor=IOTA_CONSTRAINT, aspect_limit=ASPECT_CONSTRAINT,
     normal_field_limit=NORMAL_FIELD_CONSTRAINT, constraint_weight=CONSTRAINT_WEIGHT,
-    vc_digits=VC_DIGITS, rejected_trial_cost=REJECTED_TRIAL_COST)
+    vc_digits=VC_DIGITS, coil_scale=COIL_SCALE, rejected_trial_cost=REJECTED_TRIAL_COST,
+    term_names=("quasisymmetry", "beta"))
 rbc0, zbs0 = plasma_problem.boundary_from_x(plasma_problem.x0)
 
 ### Run joint L-BFGS-B optimization ###########################################

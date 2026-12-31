@@ -91,6 +91,8 @@ started = time.perf_counter()
 ### Set up the equilibrium and initial coils ##################################
 
 inp = vj.VmecInput.from_file(INPUT_FILE)
+if inp.lasym:
+    raise SystemExit("This example needs a stellarator-symmetric deck (LASYM = F).")
 rbc, zbs = inp.rbc.copy(), inp.zbs.copy()
 rbc[inp.ntor, 1] = zbs[inp.ntor, 1] = SEED_MINOR_RADIUS
 rbc[inp.ntor + 1, 1], zbs[inp.ntor + 1, 1] = SEED_ELLIPSE, -SEED_ELLIPSE

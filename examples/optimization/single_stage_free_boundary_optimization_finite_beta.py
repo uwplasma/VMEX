@@ -86,6 +86,7 @@ CONSTRAINT_WEIGHT = 1.0e3
 
 # Variable bounds, trial free-boundary grid, and optimizer budgets:
 PARAMETER_BOUND = 3.0
+COIL_SCALE = 0.05  # change of a coil Fourier coefficient per unit of its variable
 NS = 16
 FTOL = 1.0e-10
 NITER = 1500
@@ -113,6 +114,8 @@ started = time.perf_counter()
 ### Set up the seed boundary and pre-fit coils ################################
 
 inp = vj.VmecInput.from_file(INPUT_FILE)
+if inp.lasym:
+    raise SystemExit("This example needs a stellarator-symmetric deck (LASYM = F).")
 rbc, zbs = inp.rbc.copy(), inp.zbs.copy()
 rbc[inp.ntor, 1] = zbs[inp.ntor, 1] = SEED_MINOR_RADIUS
 rbc[inp.ntor + 1, 1], zbs[inp.ntor + 1, 1] = SEED_ELLIPSE, -SEED_ELLIPSE
@@ -129,7 +132,7 @@ curves0 = CreateEquallySpacedCurves(
     n_segments=N_SEGMENTS, nfp=NFP, stellsym=STELLSYM)
 coils_circular = Coils(curves0, np.full(N_COILS, COIL_CURRENT))
 x_circular = np.asarray(curves0.dofs).ravel()
-scales = np.full(x_circular.size, 0.05)
+scales = np.full(x_circular.size, COIL_SCALE)
 coil_penalty = ss.CoilPenalty(
     LENGTH_TARGET, CURVATURE_OBJECTIVE_LIMIT, COIL_DISTANCE_CONSTRAINT,
     COIL_SURFACE_DISTANCE_CONSTRAINT, LENGTH_WEIGHT, CURVATURE_WEIGHT,
@@ -143,7 +146,8 @@ def coils_from_x(x):
 print("Running single_stage_free_boundary_optimization_finite_beta.py")
 coil_fit_vg = ss.make_coil_fit_value_and_grad(
     coils_circular, surface_seed, coil_penalty,
-    normal_field_limit=NORMAL_FIELD_CONSTRAINT, constraint_weight=CONSTRAINT_WEIGHT)
+    normal_field_limit=NORMAL_FIELD_CONSTRAINT, constraint_weight=CONSTRAINT_WEIGHT,
+    scale=COIL_SCALE)
 coil_fit = minimize(
     coil_fit_vg, np.zeros_like(x_circular), jac=True, method="L-BFGS-B",
     bounds=[(-PARAMETER_BOUND, PARAMETER_BOUND)] * x_circular.size,

@@ -301,11 +301,13 @@ class SingleStageProblem:
     ``value_and_grad`` takes scaled increments around ``x0``. VC precision is
     planned once on the seed and held fixed during differentiation. A failed
     equilibrium receives a finite rejection cost above the normalized seed.
+    ``term_names`` labels the problem's objective terms in the history, in order.
     """
 
     def __init__(self, problem, coils, coil_penalty, *, nphi, ntheta,
                  iota_floor, aspect_limit, normal_field_limit, constraint_weight=1e3,
-                 jump_limit=None, vc_digits=4, boundary_scale=0.02, coil_scale=0.05, rejected_trial_cost=10):
+                 jump_limit=None, vc_digits=4, boundary_scale=0.02, coil_scale=0.05, rejected_trial_cost=10,
+                 term_names=None):
         self.problem, self.coils, self.coil_penalty = problem, coils, coil_penalty
         self.nphi, self.ntheta, self.vc_digits = nphi, ntheta, vc_digits
         self.n_boundary = problem.x0.size
@@ -321,6 +323,7 @@ class SingleStageProblem:
         self.monitor = opt.OptimizationMonitor(problem)
         self.counts, self._cached = {"trials": 0, "rejected": 0}, {}
         self.rejected_trial_cost = rejected_trial_cost
+        self.term_names = term_names
 
         self.constraint_names = ["min |iota|", "aspect", "B.n/B RMS"] + (
             [] if jump_limit is None else ["|B|^2 jump RMS"])
@@ -387,8 +390,10 @@ class SingleStageProblem:
             total = float(plasma_value + coil_value)
             cache.setdefault("scale", 1 / total if total > 0 else 1.0)
             scale = cache["scale"]
+            slices = self.problem.metadata["term_slices"]
+            names = self.term_names or [name for name, *_ in slices]
             terms = {name: 0.5 * float(rows[start:stop] @ rows[start:stop])
-                     for name, start, stop in self.problem.metadata["term_slices"]}
+                     for name, (_, start, stop) in zip(names, slices, strict=True)}
             self._penalty = np.asarray(penalty)
             terms["iota/aspect/B.n penalty"] = float(np.sum(self._penalty))
             terms.update(zip(("coil length", "coil curvature", "coil separation",
@@ -533,9 +538,12 @@ def make_coil_fit_value_and_grad(
     *,
     normal_field_limit,
     constraint_weight,
-    scale=0.05,
+    scale,
 ):
-    """Return a compiled NumPy ``(value, gradient)`` callable for a frozen-boundary coil pre-fit."""
+    """Return a compiled NumPy ``(value, gradient)`` callable for a frozen-boundary coil pre-fit.
+
+    The coil Fourier coefficients are ``x_circular + scale * u``.
+    """
     x_circular = jnp.asarray(np.asarray(coils_circular.dofs_curves).ravel())
     scales = jnp.full(x_circular.size, scale)
 
@@ -601,17 +609,15 @@ def evaluate_target_checks(
     """Evaluate ``(name, value, limit, side)`` checks and return unmet descriptions.
 
     ``side`` is ``"below"`` for lower limits (``value >= limit``) or ``"above"``
-    for upper limits (``value <= limit``). Nonfinite values always fail, and
-    nonfinite limits raise ``ValueError``.
+    for upper limits (``value <= limit``). An infinite limit switches a check
+    off. Nonfinite values and NaN limits always fail.
     """
     unmet = []
     for name, value, limit, side in checks:
         if side not in ("below", "above"):
             raise ValueError(f"side must be 'below' or 'above', got {side!r}")
-        if not np.isfinite(limit):
-            raise ValueError(f"limit for {name!r} must be finite, got {limit!r}")
-        failed = (not np.isfinite(value)) or (value < limit if side == "below" else value > limit)
-        if failed:
+        met = value >= limit if side == "below" else value <= limit
+        if not (np.isfinite(value) and met):
             unmet.append(f"{name} {value:.4g} {side} the {limit:.4g} limit")
     if not converged:
         unmet.append(convergence_message)
