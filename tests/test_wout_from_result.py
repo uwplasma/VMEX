@@ -97,6 +97,22 @@ def test_state_argument_exports_a_different_state():
                               np.asarray(wout_from_result(inp, result).rmnc))
 
 
+def test_a_three_term_result_brings_its_own_deck():
+    """Its state has more modes than the caller's deck, which is accepted in place of ``result.three_terms.input``."""
+    from types import SimpleNamespace
+
+    from vmex.core.freeboundary_three_terms import interior_input
+
+    inp = vj.VmecInput.from_file(DATA / "input.solovev")
+    finer = interior_input(inp)
+    result = vj.solve_multigrid(finer, verbose=False)
+    expected = wout_from_result(finer, result)
+    result = dataclasses.replace(result, three_terms=SimpleNamespace(input=finer))
+    assert int(expected.mpol) == int(inp.mpol) + 2
+    _assert_same_wout(wout_from_result(inp, result), expected)
+    _assert_same_wout(wout_from_result(finer, result), expected)
+
+
 def test_overrides_win_over_the_values_taken_from_the_result():
     inp, result = _solve_fixed()
     produced = wout_from_result(inp, result, niter=4321, converged=False,

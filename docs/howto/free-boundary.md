@@ -190,7 +190,12 @@ factor runs on CPU by design ({doc}`run-on-gpu`).
 2. Check the plasma and vacuum fields separately. Both must be tangent to
    the surface, with $B_{out}^2-B_{in}^2=2\mu_0 p_{edge}$. At zero edge
    pressure the magnitudes can agree while the tangential directions differ.
-   For a comparison without a surface current, check the vector jump too.
+   For a comparison without a surface current, check the vector jump too:
+   `vj.PlasmaVacuumInterface.from_wout(wout).report(field)` gives the RMS of
+   $\mathbf B_{out}\cdot\mathbf n$, the pressure-balance jump and the sheet
+   current $\mathbf n\times(\mathbf B_{out}-\mathbf B_{in})$, each relative
+   to $|\mathbf B_{in}|$. A NESTOR boundary satisfies the first two but may
+   carry a sheet current.
 3. Keep the same resolution and start from the free state. Compare the
    interior force residuals before iterating. Fixed boundary normally uses
    the edge spectral constraint scaled by normalized flux $s$ as its

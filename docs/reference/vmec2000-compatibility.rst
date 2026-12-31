@@ -341,6 +341,16 @@ Multigrid ladder and stepping
      - VMEX extension
      - Highest helical harmonic controlled (``0`` is the uniform vertical field
        only; at most ``NTOR``).  Experimental.
+   * - ``LTHREE_TERMS``
+     - ``F``
+     - VMEX extension
+     - Free boundary only.  Minimizes all three plasma-vacuum interface
+       conditions (``B . n = 0``, pressure balance and no sheet current;
+       virtual casing) instead of running NESTOR, and reports the interface
+       residuals in the run log and ``result.three_terms``.  The wout holds the
+       fitted boundary's equilibrium at the interior's resolution.  An explicit
+       ``three_terms=`` argument of the free-boundary solvers overrides it.
+       See :doc:`/howto/free-boundary-three-terms`.
    * - ``PRE_NITER``
      - N/A
      - rejected when active with 2-D GMRES

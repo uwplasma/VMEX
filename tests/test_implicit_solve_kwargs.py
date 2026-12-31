@@ -107,6 +107,14 @@ def test_implicit_problem_passes_host_roots_to_terms():
     np.testing.assert_allclose(jac[0], 2.0 * jac[1], rtol=1e-8, atol=1e-12)
     assert Doubled.calls >= 1
 
+    shared = []  # a term with host roots must not differentiate itself: its ``columns`` would not get them
+    Doubled.residuals_state.columns = lambda *args: shared.append(args)
+    alone = opt.VmecProblem.from_tuples(
+        inp, [(Doubled().residuals_state, 0.0, 1.0)], max_mode=1, device="cpu",
+        implicit_jacobian_method="block_tridiagonal")
+    np.testing.assert_allclose(alone.residual_jac(alone.x0)[0], jac[0], rtol=1e-8, atol=1e-12)
+    assert not shared
+
 
 class _AxisRoot:
     """Toy ambipolar term: the 'root' is the magnetic axis radius of the state, so the row

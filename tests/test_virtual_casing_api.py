@@ -127,3 +127,23 @@ def test_surface_field_from_a_live_state_takes_the_state_spectra():
     B = np.asarray(surface.B_total)
     assert B.shape == (3, 4, 5)
     assert np.all(np.isfinite(B)) and np.max(np.abs(B)) > 0.0
+
+
+def test_external_field_with_b_cyl_is_evaluated_in_cylindrical_components():
+    """Any field with an mgrid field's ``b_cyl(r, phi, z)`` method (an ESSOS ``BiotSavart`` field has one) is
+    converted to Cartesian components; anything neither ``b_cyl`` nor callable is refused."""
+    import jax.numpy as jnp
+    import pytest
+
+    class Toroidal:
+        def b_cyl(self, r, phi, z):
+            return 0.1 + 0.0 * r, 0.7 / r, 0.2 + 0.0 * z
+
+    phi = jnp.linspace(0.0, 1.0, 3)[:, None] * jnp.ones((1, 2))
+    gamma = jnp.stack([1.5 * jnp.cos(phi), 1.5 * jnp.sin(phi), 0.1 + 0.0 * phi])
+    B = virtual_casing.external_B_cartesian(Toroidal(), gamma)
+    expected = jnp.stack([0.1 * jnp.cos(phi) - 0.7 / 1.5 * jnp.sin(phi),
+                          0.1 * jnp.sin(phi) + 0.7 / 1.5 * jnp.cos(phi), 0.2 + 0.0 * phi])
+    assert float(jnp.max(jnp.abs(B - expected))) < 1e-14
+    with pytest.raises(TypeError, match="b_cyl"):
+        virtual_casing.external_B_cartesian(object(), gamma)

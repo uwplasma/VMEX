@@ -1135,16 +1135,21 @@ def l_grad_b_excess_state(
 # ===========================================================================
 
 
-def _dof_modes(inp: VmecInput, max_mode: int) -> list[tuple[int, int]]:
+def _dof_modes(inp: VmecInput, max_mode: int | tuple[int, int]) -> list[tuple[int, int]]:
     """Canonical (m, n) list for the boundary dofs at ``max_mode``.
+
+    ``max_mode`` caps ``m`` and ``|n|`` alike, or as a pair ``(m_max, n_max)``
+    caps them apart (``(mpol - 1, ntor)`` is every mode of the deck); the
+    deck's ``mpol - 1`` and ``ntor`` cap both.
 
     ``m = 0`` keeps only ``n >= 1`` (negative-``n`` m=0 cosine modes are
     redundant, the m=0 sine modes are their sign flips, and ``RBC(0, 0)`` (the major radius)
     stays fixed to remove the trivial scale direction,
     exactly like the simsopt QS examples fix the major radius).
     """
-    m_max = min(int(max_mode), int(inp.mpol) - 1)
-    n_max = min(int(max_mode), int(inp.ntor))
+    m_cap, n_cap = max_mode if isinstance(max_mode, tuple) else (max_mode, max_mode)
+    m_max = min(int(m_cap), int(inp.mpol) - 1)
+    n_max = min(int(n_cap), int(inp.ntor))
     out: list[tuple[int, int]] = []
     for m in range(0, m_max + 1):
         for n in range(-n_max, n_max + 1):
@@ -1169,7 +1174,7 @@ def _n_boundary_families(inp: VmecInput) -> int:
 
 
 def boundary_dof_names(
-    inp: VmecInput, max_mode: int, *, vary_major_radius: bool = False,
+    inp: VmecInput, max_mode: int | tuple[int, int], *, vary_major_radius: bool = False,
 ) -> list[str]:
     """Human-readable labels ("RBC(n,m)" / "ZBS(n,m)", INDATA index order).
 
@@ -1186,7 +1191,7 @@ def boundary_dof_names(
 
 
 def pack_boundary(
-    inp: VmecInput, max_mode: int, *, vary_major_radius: bool = False,
+    inp: VmecInput, max_mode: int | tuple[int, int], *, vary_major_radius: bool = False,
 ) -> np.ndarray:
     """Flat boundary-dof vector (see :func:`_dof_modes`).
 
@@ -1210,7 +1215,7 @@ def pack_boundary(
 
 
 def boundary_arrays_from_x(
-    inp: VmecInput, x, max_mode: int, *, vary_major_radius: bool = False,
+    inp: VmecInput, x, max_mode: int | tuple[int, int], *, vary_major_radius: bool = False,
 ) -> tuple[Array, ...]:
     """Traceable boundary coefficient arrays reconstructed from ``x``.
 
@@ -1235,7 +1240,7 @@ def boundary_arrays_from_x(
 
 
 def unpack_boundary(
-    inp: VmecInput, x, max_mode: int, *, vary_major_radius: bool = False,
+    inp: VmecInput, x, max_mode: int | tuple[int, int], *, vary_major_radius: bool = False,
 ) -> VmecInput:
     """New :class:`VmecInput` with the boundary dofs ``x`` applied.
 
@@ -1420,7 +1425,7 @@ def _least_squares_weight(weight: Any, semantics: str) -> float | np.ndarray:
 
 
 def _ess_scale(
-    inp: VmecInput, max_mode: int, alpha: float, *, vary_major_radius: bool = False,
+    inp: VmecInput, max_mode: int | tuple[int, int], alpha: float, *, vary_major_radius: bool = False,
 ) -> np.ndarray:
     """Exponential Spectral Scaling (ESS) trust-region weights per dof.
 
@@ -1448,9 +1453,9 @@ class _Dofs:
     scales its vector through this one object.
     """
 
-    def __init__(self, inp: VmecInput, max_mode: int, vary_major_radius: bool,
+    def __init__(self, inp: VmecInput, max_mode: int | tuple[int, int], vary_major_radius: bool,
                  current_dofs: int | None):
-        self.inp, self.max_mode = inp, int(max_mode)
+        self.inp, self.max_mode = inp, _mode_cap(max_mode)
         self.vary_major_radius = bool(vary_major_radius)
         self.k, self.ac_scale = _current_dof_setup(inp, current_dofs)
         self.nboundary = (_n_boundary_families(inp) * len(_dof_modes(inp, max_mode))
@@ -1717,7 +1722,7 @@ def make_problem(
     *,
     objective_terms: Sequence[tuple[Callable, float, Any]] | None = None,
     loss: Callable | None = None,
-    max_mode: int = 1,
+    max_mode: int | tuple[int, int] = 1,
     vary_major_radius: bool = False,
     x0: np.ndarray | None = None,
     current_dofs: int | None = None,
@@ -1848,7 +1853,7 @@ def make_problem(
             inp,
             objective_terms=list(objective_terms or ()),
             loss=loss,
-            max_mode=int(max_mode),
+            max_mode=_mode_cap(max_mode),
             vary_major_radius=bool(vary_major_radius),
             x0=x0,
             current_dofs=current_dofs,
@@ -1894,7 +1899,7 @@ def make_problem(
             f"implicit_jacobian_method must be one of {choices}; "
             f"got {implicit_jacobian_method!r}"
         ) from exc
-    max_mode = int(max_mode)
+    max_mode = _mode_cap(max_mode)
     dofs = _Dofs(inp, max_mode, vary_major_radius, current_dofs)
     scales = dofs.ess_scales(ess_alpha) if use_ess else None
     problem = _run_with_progress(
@@ -1947,6 +1952,11 @@ def make_problem(
     problem.metadata["max_fsq_ratio"] = float(max_fsq_ratio)
     problem.metadata["refine_tol"] = float(refine_tol)
     return problem
+
+
+def _mode_cap(max_mode: Any) -> int | tuple[int, int]:
+    """One stage's ``max_mode``: an int, or an ``(m_max, n_max)`` pair."""
+    return tuple(int(v) for v in max_mode) if np.ndim(max_mode) else int(max_mode)
 
 
 def _max_mode_schedule(max_mode: int | Sequence[int]) -> list[int]:
@@ -2423,7 +2433,7 @@ def _least_squares_implicit(
     objective_terms: Sequence[tuple[Callable, float, Any]],
     inp: VmecInput,
     *,
-    max_mode: int,
+    max_mode: int | tuple[int, int],
     vary_major_radius: bool = False,
     x0: np.ndarray | None,
     current_dofs: int | None = None,
@@ -2551,6 +2561,7 @@ def _least_squares_implicit(
         adjoint_maxiter=adjoint_maxiter,
         max_fsq_ratio=max_fsq_ratio,
         refine_tol=refine_tol,
+        hot_restart_m0=solve_kwargs.get("hot_restart_m0", "linear"),
     )
     # Pin the residual/Jacobian graphs to the fastest device for this path
     # (the GPU for the block Jacobian when it is the default backend, else the
@@ -2594,7 +2605,7 @@ def _least_squares_implicit(
               in zip(objective_terms, terms)),
         (None if scalar_objective is None
          else _problem_callable_token(scalar_objective)),
-        int(max_mode), bool(vary_major_radius),
+        _mode_cap(max_mode), bool(vary_major_radius),
         None if current_dofs is None else int(current_dofs),
         x0.shape,
         (jac_chunk_size if jac_chunk_size is None
@@ -2951,9 +2962,12 @@ def _least_squares_implicit(
         F = imp.residual_fn(cfg, frozen, mask_const)
         z_star = P(frozen)
 
-        def G(z, prm):
+        def equilibrium(z, prm):
             rt_p = imp.runtime_from_params(prm, cfg)
-            return term_rows(imp._assemble(z, rt_p, frozen, P, edge), rt_p, data)
+            return imp._assemble(z, rt_p, frozen, P, edge), rt_p
+
+        def G(z, prm):
+            return term_rows(*equilibrium(z, prm), data)
 
         def Fz(dz):
             return jax.jvp(lambda z: F(z, params), (z_star,), (dz,))[1]
@@ -2975,7 +2989,7 @@ def _least_squares_implicit(
         def column_of(dz, tp):
             return jax.jvp(G, (z_star, params), (P(dz), tp))[1]
 
-        return Fz, tangent_of, rhs_of, column_of, (params, frozen, P, z_star)
+        return Fz, tangent_of, rhs_of, column_of, (params, frozen, P, z_star), equilibrium
 
     # The Jacobian certifies its columns against its own tolerance: a
     # least-squares Jacobian only has to point a trust-region step, while the
@@ -2997,7 +3011,7 @@ def _least_squares_implicit(
         ``ndof``): they are the R25.4 perturbation warm-start linearization,
         already paid for by the column solves.
         """
-        Fz, tangent_of, rhs_of, column_of, _ = _jac_parts(x, state, data)
+        Fz, tangent_of, rhs_of, column_of, *_ = _jac_parts(x, state, data)
 
         def response(rhs):
             dz, krylov = imp._adjoint_solve(
@@ -3034,6 +3048,12 @@ def _least_squares_implicit(
     else:
         probe_chunk = chunk
 
+    # A single term may differentiate itself along all the columns at once: ``fun.columns(equilibrium, point,
+    # tangents)`` with ``fun(*equilibrium(*point))`` the term, ``tangents`` stacked first and the rows raveled.
+    # Not for a term with host roots, which ``fun.columns`` does not get.
+    term_columns = (getattr(objective_terms[0][0], "columns", None)
+                    if len(objective_terms) == 1 and bands[0] is None and root_owners[0] is None else None)
+
     def jacobian_rows_block(x: jnp.ndarray, state, data, bands=None, columns=None):
         """``jacobian_rows`` via one block-tridiagonal factorization (R25.2).
 
@@ -3047,7 +3067,7 @@ def _least_squares_implicit(
         omits them and the graph builds its own.  ``columns`` selects the dofs
         (default all) when the host splits the column chunks over threads.
         """
-        _, tangent_of, _, column_of, (params, frozen, _, _) = \
+        _, tangent_of, _, column_of, (params, frozen, P, z_star), equilibrium = \
             _jac_parts(x, state, data)
         stack = tangent_stack if columns is None else tuple(t[columns] for t in tangent_stack)
         tangent_batch = jax.vmap(tangent_of)(stack)
@@ -3064,6 +3084,10 @@ def _least_squares_implicit(
             tp = tangent_of(tp_stack)
             return column_of(dz, tp), dz
 
+        if term_columns is not None:
+            cols = data["weights"][0] * term_columns(
+                equilibrium, (z_star, params), (jax.vmap(P)(dz0), tangent_batch))
+            return jnp.transpose(cols), dz0, _linear_response_summary(report)
         # lax.map, not a vmapped chunk: jaxlib 0.6 algsimp miscompiles the batched jvp.
         cols, dz_cols = jax.lax.map(column, (stack, dz0))
         return jnp.transpose(cols), dz_cols, _linear_response_summary(report)
@@ -3090,7 +3114,7 @@ def _least_squares_implicit(
         width = ndof if chunk is None else chunk
         chunks = ndof // width
         split = max((k for k in range(1, imp.probe_workers(cfg) + 1) if chunks % k == 0), default=1)
-        if jac_impl is not jacobian_rows_block or ndof % width or split == 1:
+        if jac_impl is not jacobian_rows_block or term_columns is not None or ndof % width or split == 1:
             return jac_jit(x, state, roots, bands)
         slices = np.split(np.arange(ndof), split)
         with concurrent.futures.ThreadPoolExecutor(split) as pool:
@@ -3794,6 +3818,7 @@ def _least_squares_implicit(
                 "input": inp,
                 "jax_state_runtime": jax_state_runtime,
                 "jax_state_runtime_status": jax_state_runtime_status,
+                "certified_trial": certified_trial,
                 "host_state_runtime": host_state_runtime,
                 "jax_residual_from_state": functools.partial(
                     term_rows, data=problem_data),

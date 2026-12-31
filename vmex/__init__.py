@@ -133,11 +133,21 @@ links to the module that documents it.
 - :class:`~vmex.core.position_control.PositionControl`, opt-in feedback on a
   vertical field that holds a plasma at a target radius in a free-boundary
   solve (``position_control=`` of the free-boundary solvers)
+- :func:`~vmex.core.freeboundary_three_terms.solve_free_boundary_three_terms` /
+  :class:`~vmex.core.freeboundary_three_terms.ThreeTermsConfig` /
+  :class:`~vmex.core.freeboundary_three_terms.ThreeTermsResult`, free boundary
+  minimizing the three plasma-vacuum interface conditions (no edge sheet
+  current); also ``three_terms=`` of the free-boundary solvers and the deck's
+  ``LTHREE_TERMS``
+- :class:`~vmex.core.freeboundary_three_terms_design.ThreeTermsDesign`, an
+  objective's value and exact gradient in coil parameters at the three-term
+  free boundary, for single-stage coil optimization
 - :class:`~vmex.core.extender.MagneticField`, base JAX field with explicit
   and stored-point evaluation;
   :class:`~vmex.core.extender.VmecInteriorField`, field inside the plasma;
   :class:`~vmex.core.extender.VmecExtender`, field outside the plasma surface
 - :class:`~vmex.core.virtual_casing.PlasmaVacuumInterface` /
+  :class:`~vmex.core.virtual_casing.InterfaceReport` /
   :func:`~vmex.core.virtual_casing.surface_field_data_from_state` /
   :func:`~vmex.core.virtual_casing.surface_field_data_from_high_order` /
   :func:`~vmex.core.virtual_casing.surface_field_data_from_wout`.
@@ -295,6 +305,10 @@ _LAZY_ATTRS: dict[str, tuple[str, str | None]] = {
     "MgridData": (".core.mgrid", "MgridData"),
     "MgridField": (".core.mgrid", "MgridField"),
     "PositionControl": (".core.position_control", "PositionControl"),
+    "ThreeTermsConfig": (".core.freeboundary_three_terms", "ThreeTermsConfig"),
+    "ThreeTermsDesign": (".core.freeboundary_three_terms_design", "ThreeTermsDesign"),
+    "ThreeTermsResult": (".core.freeboundary_three_terms", "ThreeTermsResult"),
+    "solve_free_boundary_three_terms": (".core.freeboundary_three_terms", "solve_free_boundary_three_terms"),
     "read_mgrid": (".core.mgrid", "read_mgrid"),
     "tabulate_cartesian_field": (".core.mgrid", "tabulate_cartesian_field"),
     "write_mgrid": (".core.mgrid", "write_mgrid"),
@@ -303,6 +317,7 @@ _LAZY_ATTRS: dict[str, tuple[str, str | None]] = {
     "VmecExtender": (".core.extender", "VmecExtender"),
     "PlasmaVacuumInterface": (
         ".core.virtual_casing", "PlasmaVacuumInterface"),
+    "InterfaceReport": (".core.virtual_casing", "InterfaceReport"),
     "surface_field_data_from_state": (
         ".core.virtual_casing", "surface_field_data_from_state"),
     "surface_field_data_from_high_order": (

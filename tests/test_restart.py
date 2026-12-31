@@ -594,3 +594,35 @@ def test_warm_started_solve_differentiates_against_finite_differences():
     direction = jnp.zeros_like(x0).at[0].set(1.0)
     fd = (value_at(x0 + h * direction) - value_at(x0 - h * direction)) / (2 * h)
     assert float(gradient[0]) == pytest.approx(fd, rel=1e-4)
+
+
+def test_hot_restart_shift_moves_every_surface_by_the_boundary_m0_change():
+    """``m0="shift"`` moves every surface, the axis included, by the boundary's m = 0 change; the default
+    ``"linear"`` ramps it in ``s`` from a fixed axis.  Both land the edge on the new boundary.  The implicit
+    configuration carries the mode to its trial solves."""
+    from vmex.core import implicit
+
+    inp = dataclasses.replace(VmecInput.from_file(DATA / "input.circular_tokamak"), ns_array=[9])
+    resolution = solver.resolution_from_input(inp)
+    state = solver._initial_state(solver.prepare_runtime(inp, resolution).setup)
+    rbc = np.array(inp.rbc, dtype=float)
+    rbc[inp.ntor, 0] += 0.1
+    rt = solver.prepare_runtime(dataclasses.replace(inp, rbc=rbc), resolution)
+    k = int(np.flatnonzero((np.asarray(rt.modes.m) == 0) & (np.asarray(rt.modes.n) == 0))[0])
+    before = np.asarray(state.R_cos)[:, k]
+    shifted = np.asarray(solver.hot_restart_state(rt, state, "shift").R_cos)[:, k] - before
+    linear = np.asarray(solver.hot_restart_state(rt, state).R_cos)[:, k] - before
+    np.testing.assert_allclose(shifted, 0.1, rtol=0, atol=1e-14)
+    assert abs(linear[0]) < 1e-14 and linear[-1] == pytest.approx(0.1, abs=1e-14)
+    with pytest.raises(ValueError, match="hot_restart_m0"):
+        solver.hot_restart_state(rt, state, "cubic")
+    assert implicit.make_config(inp, hot_restart_m0="shift").hot_restart_m0 == "shift"
+    assert implicit.make_config(inp).hot_restart_m0 == "linear"
+    # a converged state of the old boundary restarts on the shifted one, on one grid and on the ladder
+    from vmex.core.multigrid import solve_multigrid
+
+    moved = dataclasses.replace(inp, rbc=rbc, niter_array=[3000], ftol_array=[1e-10])
+    cold = solver.solve(inp, ftol=1e-10, max_iterations=3000)
+    assert solver.solve(moved, ftol=1e-10, max_iterations=3000, initial_state=cold.state,
+                        hot_restart_m0="shift").converged
+    assert solve_multigrid(moved, initial_state=cold.state, hot_restart_m0="shift").converged

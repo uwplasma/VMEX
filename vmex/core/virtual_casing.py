@@ -58,8 +58,6 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
-from .mgrid import MgridField
-
 if TYPE_CHECKING:
     from virtual_casing_jax import VmecSurfaceFieldData
 
@@ -90,7 +88,8 @@ class _StandInSurfaceFieldData:
 # ``virtual_casing_jax`` (uwplasma/virtual_casing_jax) is imported on
 # first use, not here: importing it builds JAX arrays, which starts the JAX
 # backends, and ``import vmex`` must leave device setup to the caller.
-_VCJ_NAMES = ("ExteriorFieldConfig", "VirtualCasingExteriorField", "VmecSurfaceFieldData")
+_VCJ_NAMES = ("ExteriorFieldConfig", "VirtualCasingExteriorField", "VmecSurfaceFieldData",
+              "compute_internal_B_jvp_columns_functional")
 _VCJ: dict = {}
 
 
@@ -730,6 +729,16 @@ def plasma_field_on_boundary(
     return field.B_plasma_on_surface(**kwargs)
 
 
+def plasma_field_columns(gamma, B_total, d_gamma, d_B_total, *, nfp: int, digits: int, precision) -> jax.Array:
+    """Derivative of :func:`plasma_field_on_boundary` along many tangents ``(columns, 3, nphi, ntheta)`` at once."""
+    _require_vcj()
+    nphi, ntheta = gamma.shape[1:]
+    return _vcj()["compute_internal_B_jvp_columns_functional"](
+        gamma, B_total, d_gamma, d_B_total, digits=digits, nfp=nfp, half_period=False, surf_nt=nphi, surf_np=ntheta,
+        src_nt=nphi, src_np=ntheta, trg_nt=nphi, trg_np=ntheta, quad_nt=precision.quad_nt, quad_np=precision.quad_np,
+        patch_dim0=precision.patch_dim0, patch_idx=precision.patch_idx)[1]
+
+
 # ---------------------------------------------------------------------------
 # Achieved accuracy of the direct off-surface schedule
 # ---------------------------------------------------------------------------
@@ -858,7 +867,8 @@ def external_B_cartesian(
     Dispatches on the external-field type, staying differentiable in its dofs:
 
     - :class:`~vmex.core.mgrid.MgridField` -> trilinear mgrid (diff. in
-      ``extcur``),
+      ``extcur``), or any field with the same ``b_cyl(r, phi, z)`` method,
+      such as an ESSOS ``BiotSavart`` field,
     - a plain callable ``xyz(..., 3) -> B(..., 3)`` (e.g. an ESSOS ``Coils``
       Biot-Savart field, ``lambda pts: coils.B(pts)``; diff. in its own dofs).
 
@@ -867,7 +877,7 @@ def external_B_cartesian(
 
     x, y, z = gamma[0], gamma[1], gamma[2]
 
-    if isinstance(external_field, MgridField):
+    if hasattr(external_field, "b_cyl"):
         r = jnp.sqrt(x * x + y * y)
         phi = jnp.arctan2(y, x) if phi_grid is None else phi_grid[:, None]
         Br, Bphi, Bz = external_field.b_cyl(r, phi, z)
@@ -882,13 +892,27 @@ def external_B_cartesian(
         return jnp.moveaxis(B, -1, 0) if B.shape[-1] == 3 else B
 
     raise TypeError(
-        f"external_field must be an MgridField or callable, got {type(external_field).__name__}"
+        f"external_field must have b_cyl (e.g. an MgridField) or be callable, got {type(external_field).__name__}"
     )
 
 
 # ---------------------------------------------------------------------------
 # Prescribed plasma-vacuum interface
 # ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class InterfaceReport:
+    """Area-weighted RMS of the three interface conditions, each relative to ``|B_in|``.
+
+    ``normal`` is ``B_out . n``, ``pressure`` is ``(|B_out|^2 - |B_in|^2 - 2 mu0 p) / 2`` and
+    ``sheet_current`` is ``|n x (B_out - B_in)| = mu0 |K|``.  All three vanish on a free boundary
+    without a sheet current (Conlin et al. 2024, arXiv:2412.05680, Section 3, Eqs. 2-4).
+    """
+
+    normal: float
+    pressure: float
+    sheet_current: float
 
 
 @dataclass(frozen=True)
@@ -917,6 +941,9 @@ class PlasmaVacuumInterface:
         ``|B_total|^2`` (internal side) on the boundary ``(nphi, ntheta)``.
     p_edge:
         Edge pressure [Pa] for the pressure-balance residual (0 at a true LCFS).
+    B_in:
+        Internal-side total field ``(3, nphi, ntheta)``, for the sheet current
+        (``None`` on an interface built without it).
     """
 
     gamma: jax.Array
@@ -928,6 +955,7 @@ class PlasmaVacuumInterface:
     Bin_mag2: jax.Array
     p_edge: float
     nfp: int
+    B_in: jax.Array | None = None
 
     # -- constructors ---------------------------------------------------------
 
@@ -967,7 +995,8 @@ class PlasmaVacuumInterface:
             virtual_casing_field=virtual_casing_field,
         )
         Bn_plasma = jnp.sum(B_plasma * normal, axis=0)
-        Bin_mag2 = jnp.sum(jnp.asarray(surface_data.B_total) ** 2, axis=0)
+        B_in = jnp.asarray(surface_data.B_total)
+        Bin_mag2 = jnp.sum(B_in**2, axis=0)
         return cls(
             gamma=gamma,
             normal=normal,
@@ -978,6 +1007,7 @@ class PlasmaVacuumInterface:
             Bin_mag2=Bin_mag2,
             p_edge=float(p_edge),
             nfp=int(surface_data.nfp),
+            B_in=B_in,
         )
 
     @classmethod
@@ -1043,6 +1073,39 @@ class PlasmaVacuumInterface:
 
         Bout2 = jnp.sum(self.total_B_out(external_field) ** 2, axis=0)
         return Bout2 - self.Bin_mag2 - 2.0 * MU0 * self.p_edge
+
+    def sheet_current_residual(self, external_field: Any) -> jax.Array:
+        """Tangential jump ``n x (B_out - B_in) = mu0 K``, ``(3, nphi, ntheta)``.
+
+        Zero on a free boundary without a sheet current.  A NESTOR boundary
+        satisfies the normal and pressure-balance conditions but not this one.
+        """
+
+        if self.B_in is None:
+            raise ValueError("the sheet current needs B_in: build the interface with from_surface_data")
+        return jnp.cross(self.normal, self.total_B_out(external_field) - self.B_in, axis=0)
+
+    def residual_rows(self, external_field: Any) -> jax.Array:
+        """The three conditions relative to ``|B_in|``, ``(5, nphi, ntheta)``.
+
+        Rows: ``B_out . n``, the pressure-balance jump over ``2 |B_in|``, and
+        the three Cartesian components of ``n x (B_out - B_in)``, each divided
+        by ``|B_in|``.  Traceable in the external field.
+        """
+
+        scale = jnp.sqrt(self.Bin_mag2)
+        normal = self.bnormal_residual(external_field) / scale
+        pressure = self.pressure_balance_residual(external_field) / (2.0 * self.Bin_mag2)
+        sheet = self.sheet_current_residual(external_field) / scale
+        return jnp.concatenate([normal[None], pressure[None], sheet])
+
+    def report(self, external_field: Any) -> InterfaceReport:
+        """RMS of the three conditions relative to ``|B_in|`` (an :class:`InterfaceReport`)."""
+
+        normal, pressure, *sheet = np.asarray(self.residual_rows(external_field))
+        rms = [float(np.sqrt(np.sum(np.asarray(self.weights) * square)))
+               for square in (normal**2, pressure**2, np.sum(np.square(sheet), axis=0))]
+        return InterfaceReport(*rms)
 
     # -- scalar objectives (weighted mean squares) ----------------------------
 
