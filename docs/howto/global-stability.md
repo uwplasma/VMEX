@@ -35,12 +35,10 @@ vmex wout_case.nc --stability --stability-ballooning off   # AGNI only
 
 VMEX first reconverges a WOUT at its own `ns` unless you pass
 `--stability-no-reconverge`. The ballooning check prints one row per surface.
-AGNI reports the resolution, mapping, operator sizes and eigenvalues.
-Each family reports the storage for its dense matrix before allocation.
-The warning starts at 5 GB per matrix to leave room on a 16 GB machine
-for solver work arrays, the equilibrium and compiled code. Peak memory can
-exceed that budget even below the warning threshold. VMEX saves `case_finite_n.png` beside the WOUT or in
-`--outdir`. With `--stability-resolution 10 5 4`, QI family 2 misses the
+AGNI reports each dense matrix before allocation. A warning at 5 GB leaves
+room for workspace and compiled code on a 16 GB machine, though smaller
+matrices can also exhaust memory. VMEX saves `case_finite_n.png` beside
+the WOUT or in `--outdir`. With `--stability-resolution 10 5 4`, QI family 2 misses the
 instability and triggers a suggestion to use a larger basis.
 
 ```text
@@ -167,11 +165,9 @@ The stellarator timings cover seven family solves on four CPU threads (668 s,
 
 The faster `--stability-resolution 10 5 4` can miss modes such as QI family 2.
 
-Each family's operator is built column by column from AGNI's matrix-free
-operator on the represented space and diagonalized as a dense `r x r` matrix.
-AGNI supplies the rank `r` after boundary constraints and the family-specific
-mode restriction. The matrix takes `8 r^2` bytes for float64 and `16 r^2` for
-complex128. With
+AGNI supplies the rank `r` after boundary and family restrictions.
+VMEX builds the dense operator by columns and diagonalizes it.
+Storage is `8 r^2` bytes for float64 or `16 r^2` for complex128. With
 the AGNI commit above the represented basis itself is never formed (a release that
 writes it out more than doubles the memory at `(8, 7)`). On the QI case at
 twice its pressure, one family at `(8, 7)` peaks at 3.8 GB and 81 s and at
