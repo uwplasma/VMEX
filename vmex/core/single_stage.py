@@ -304,6 +304,8 @@ class SingleStageProblem:
     ``term_names`` labels the problem's objective terms in the history, in order.
     """
 
+    term_names = None
+
     def __init__(self, problem, coils, coil_penalty, *, nphi, ntheta,
                  iota_floor, aspect_limit, normal_field_limit, constraint_weight=1e3,
                  jump_limit=None, vc_digits=4, boundary_scale=0.02, coil_scale=0.05, rejected_trial_cost=10,
