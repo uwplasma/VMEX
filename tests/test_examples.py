@@ -1590,8 +1590,9 @@ def test_fieldline_example_uses_vmex_virtual_casing_and_actual_essos_coils() -> 
 def test_single_stage_examples_use_general_surface_output_and_movie_colors() -> None:
     vacuum = (EXAMPLES / "optimization" / "single_stage_optimization.py").read_text()
     finite = (EXAMPLES / "optimization" / "single_stage_optimization_finite_beta.py").read_text()
-    assert "from pyevtk" not in finite
-    assert "surface_initial.to_vtk" in finite
+    helper = (REPO / "vmex" / "core" / "single_stage.py").read_text()
+    assert "from pyevtk" not in finite and "from pyevtk" not in helper
+    assert "write_single_stage_outputs" in finite and "surface_initial.to_vtk" in helper
     for source in (vacuum, finite):
         assert "MOVIE_SURFACE_COLOR" in source and "surface_color=" in source
 
