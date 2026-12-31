@@ -942,10 +942,10 @@ examples.
 Fast-ion confinement proxies
 ----------------------------
 
-Ripple wells let trapped energetic particles drift radially: where the
-contours of the second adiabatic invariant :math:`J(s,\alpha,\lambda)` cross flux
-surfaces, ions born on a superbanana leave the device within a few bounce
-times.  The bounce-averaged drifts are derivatives of :math:`J`: the radial
+Where the contours of the second adiabatic invariant :math:`J(s,\alpha,\lambda)` cross flux
+surfaces, trapped ions can drift towards the edge. The local inclination
+alone does not determine whether or when they reach it. The bounce-averaged
+drifts are derivatives of :math:`J`: the radial
 drift is :math:`\partial_\alpha J` and the poloidal precession is
 :math:`\partial_s J`.  In Boozer coordinates a field line is
 :math:`\theta=\alpha+\iota\varphi`, :math:`\mathrm dl=(G+\iota I)\,\mathrm d\varphi/B`,
@@ -985,8 +985,11 @@ present with its smooth window weight and outward or inward through smoothstep
 thresholds of half-width 0.2 around :math:`\gamma_c^*=0.2` (zero below 0 and
 above :math:`-0.4` respectively, so an omnigenous field loses nothing).  Events
 are deposited as mass with cubic B-spline weights on a periodic :math:`\alpha`
-grid, a bin of mass :math:`m` is crossed with probability :math:`e^{-5m}`, and
-the probability that the first event met going up or down in :math:`\alpha` is
+grid. NEO_JAX 1.3.2 sums the contributions from the sampled lines before
+applying the hazard. At the default hazard, the survival probability for
+a bin of mass :math:`m` is :math:`e^{-5m}`. Changing the number of lines or
+transits can therefore change the event probabilities. The probability
+that the first event met going up or down in :math:`\alpha` is
 outward follows from the competing hazards; each well mixes the two directions
 with its own smooth precession direction.  Averaging :math:`\gamma_c^*` per bin
 before thresholding would make any sliver of a well a full-strength event, so the
@@ -1006,13 +1009,16 @@ reached) and 1.8e-3 / 6.9e-4 / 7.0e-4 / 6.9e-4 on ``LandremanPaul2021_QA_lowres`
 Boozer series) split at its stationary points into monotone pieces, so bounce
 points are exact roots (the effective-ripple primitives of
 :mod:`neo_jax.ripple`).  The pitch integral is split at the critical levels of
-each line, plus equispaced panels; each well is cut at its stationary points
-and every piece takes a sine-mapped Gauss rule (64 nodes, which resolves the
-square-root ends and the near-singular humps); the well integrals are evaluated on the
-panel nodes and interpolated to a dense rule on which :math:`\gamma_c^2` (which
-has narrow resonances where :math:`\partial_sJ` vanishes) is integrated.  The
-panel edges move with the field, so their Leibniz terms are differentiated
-exactly; for :math:`\Gamma_\alpha` the panels are bounded by the critical levels
+each line, plus equispaced panels. By default NEO_JAX 1.3.2 splits each
+well at up to two interior stationary points and uses a sine-mapped
+Gauss rule with 64 nodes per piece. A merged well can contain more
+stationary points. Check convergence in ``n_well`` separately from pitch
+and field-line resolution.
+
+The well integrals are evaluated at the panel nodes and interpolated to
+a dense rule for integrating :math:`\gamma_c^2`, which has narrow resonances
+where :math:`\partial_sJ` vanishes. Panel edges move with the field on
+regular branches. For :math:`\Gamma_\alpha` the panels use the critical levels
 of every line.  The kernel's drift integrals are checked against finite
 differences of :math:`J` itself in NEO_JAX's ``tests/test_fastion.py``.
 

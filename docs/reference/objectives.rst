@@ -457,11 +457,13 @@ Fast-ion confinement (Gamma_c, Gamma_alpha)
 :class:`~vmex.core.fastion.GammaC` returns one ``Gamma_c`` row per flux
 surface (Velasco et al. 2021, eqs. 14-16, the Boozer-coordinate form of
 Nemov et al. 2008, eq. 61), so the least-squares cost is the weighted sum
-of ``Gamma_c**2``.  ``Gamma_c`` is a proxy rather than a loss law: Velasco
-et al. 2021 (section 5.4) validate ``Gamma_alpha`` as the predictor of the
-prompt-loss fraction, and :class:`~vmex.core.fastion.GammaAlpha` returns
-that quantity (eq. 25, ripple wells ignored), between zero and the trapped
-fraction.  Both are differentiable through the implicit solve, with the limit
+of ``Gamma_c**2``.  ``Gamma_c`` measures how far the contours of the
+second adiabatic invariant tilt away from the flux surface.
+:class:`~vmex.core.fastion.GammaAlpha` estimates the fraction of all births
+on the surface that are on trapped orbits predicted to be lost. It smooths
+the prompt-loss criterion of Velasco et al. (2021, eq. 25) and ignores
+ripple wells. Its value lies between zero and the trapped fraction.
+Both proxies support differentiation through the implicit solve, with the limit
 :ref:`below <fast-ion-gradient-resolution>`; use
 ``forward_ftol=1e-14`` and ``adjoint_tol=1e-13`` so the adjoint is accepted
 and accurate.  The numerical budget is a
