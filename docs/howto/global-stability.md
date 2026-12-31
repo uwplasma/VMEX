@@ -33,13 +33,13 @@ vmex wout_case.nc --stability --stability-ballooning scan  # add the field-line 
 vmex wout_case.nc --stability --stability-ballooning off   # AGNI only
 ```
 
-A WOUT is first re-converged at its own `ns` (a few iterations for a WOUT
-written by VMEX; `--stability-no-reconverge` skips this). The ballooning check
-runs next and prints one row per surface (below). Each AGNI stage then prints a
-line: the re-convergence with its force residual before and after, the
-resolution with a memory estimate, the mapping to AGNI's nodes, the size and
-eigenvalue of each family's operator, and the figure. The output ends with one
-row per family and `case_finite_n.png` beside the WOUT, or in `--outdir`:
+VMEX first reconverges a WOUT at its own `ns` unless you pass
+`--stability-no-reconverge`. The ballooning check prints one row per surface.
+AGNI reports the resolution, mapping, operator sizes and eigenvalues.
+Its memory and time estimates depend on the basis and can differ from the
+measured costs below. It saves `case_finite_n.png` beside the WOUT or in
+`--outdir`. With `--stability-resolution 10 5 4`, QI family 2 misses the
+instability and triggers a suggestion to use a larger basis.
 
 ```text
  family                                   gamma^2  residual  rho_peak  result
@@ -141,24 +141,29 @@ from `examples/data`, the decks of the README's AGNI figures.
 over `0.02 <= rho <= 1` and the Fourier bandwidth of the displacement, which is
 restricted to the represented space; the angular nodes are `2 MPOL + 16` and
 about `2 NTOR + 14` per period, since fewer alias the equilibrium coefficients
-into spurious growth. Defaults are `10 5 4` for stellarators and `32 12 0` when
-`NTOR = 0`. The inner cutoff 0.02 is measured: at AGNI's default of 0.001 the
-vacuum QH gives `gamma^2` of about `1e-8` in every family on the innermost
-interior shell, the circular tokamak's `n = 1` continuum mode gives way to a mode
-at `rho = 0.045`, and DSHAPE `n = 2, 3` rise to `2.94e-4` at 48 shells, 5 to 6 %
-above AGNI's benchmark, while the QI families move by less than 0.4 %. The
-near-axis lobe of the DSHAPE `n = 2` mode stays at `rho = 0.04` for every cutoff
-from 0.01 down to 0.0003. Measured on a 10-core laptop, from the WOUT:
+into spurious growth. Defaults are `16 8 4` for stellarators and `32 12 0` when
+`NTOR = 0`. On `input.nfp4_QI_finite_beta` at twice its pressure, `10 8 4` misses
+family 2 (`-6.16e-8`), `12 8 4` gives `1.232e-6` (`-98.7 %`), and `16 8 4` gives
+`8.419e-5` (`-9.43 %` vs the `9.296e-5` finer-shell reference on `16 8 4`), within
+`15 %` across all three QI families (`8.924e-4`, `2.018e-3`, `8.419e-5`) and AGNI's
+QH (`8.491e-5`, `-2.47 %` vs `8.706e-5`), with the vacuum quick-start QH `<= 2.50e-10`.
+Because that reference is `16 8 4` on finer energy shells across two unstable
+stellarators and one vacuum, matching it within `15 %` is not proof of basis
+convergence. The inner cutoff 0.02 is measured: at 0.001 the vacuum QH gives
+`gamma^2 ~ 1e-8` on the innermost shell, circular tokamak `n = 1` shifts to
+`rho = 0.045`, and DSHAPE `n = 2, 3` rise 5 to 6 % to `2.94e-4` at 48 shells while QI
+moves under 0.4 %.
+The stellarator timings cover seven family solves on four CPU threads (668 s,
+2.40 GiB peak RSS across the sweep). DSHAPE peaked at 1.6 GB on a 10-core laptop.
 
-| case | `gamma^2` | time | peak memory |
-|---|---|---|---|
-| quick-start vacuum QH (`vmex --test --stability`, solve and `--plot` figures included) | below `1e-10` | 20 s | 3.0 GB |
-| `input.nfp4_QI_finite_beta` at twice its pressure, from the WOUT | the table above | 17 s | 2.0 GB |
-| AGNI's DSHAPE case, `n = 1, 2, 3`, from the WOUT, with the continuum check | `6.4e-6`, `2.771e-4`, `2.886e-4` | 79 s | 1.6 GB |
+| WOUT case | `gamma^2` | time |
+|---|---|---|
+| quick-start vacuum QH (`ns = 16`, `16 8 4`) | `<= 2.50e-10` | 278 s |
+| `input.nfp4_QI_finite_beta` at twice its pressure (`16 8 4`) | `8.924e-4`, `2.018e-3`, `8.419e-5` | 315 s |
+| AGNI's QH, family 0 (`16 8 4`) | `8.491e-5` | 75 s |
+| AGNI's DSHAPE case, `n = 1, 2, 3` (`32 12 0`, continuum check) | `6.4e-6`, `2.771e-4`, `2.886e-4` | 79 s |
 
-Of these, the dense eigensolves take 3 to 7 s per family, the mapping to AGNI's
-nodes 1 to 4 s and re-converging a VMEX WOUT under 2 s; the rest is start-up
-and compilation.
+The faster `--stability-resolution 10 5 4` can miss modes such as QI family 2.
 
 Each family's operator is built column by column from AGNI's matrix-free
 operator on the represented space and diagonalized as a dense `r x r` matrix,
@@ -169,8 +174,8 @@ twice its pressure, one family at `(8, 7)` peaks at 3.8 GB and 81 s and at
 `(10, 9)` (`r = 11970`) at 6.0 GB and 4 min on a 36-core Linux workstation, so the
 cubic cost of the eigensolve, not memory, limits the bandwidth. AGNI's matrix-free
 Jacobi-Davidson solver (`eigensolver="jd"`) needs a shift above `gamma^2` and a
-penalty instead of the restriction to the represented space; on the default
-basis it gave `7.68e-4` with a penalty of 100, as the dense solve does, in 19 s
+penalty instead of the restriction to the represented space; at `10 5 4`
+it gave `7.68e-4` with a penalty of 100, as the dense solve does, in 19 s
 and 1.8 GB on the laptop against 10 s and 1.3 GB for the dense solve.
 
 `gamma^2` depends on the resolution. On the QI case it rises with the bandwidth
@@ -185,9 +190,9 @@ at a higher bandwidth and with more shells.
 ## Limits
 
 - **No instability found is not a proof of stability.** It means none in the
-  represented space: the bandwidth and shells used, `rho >= 0.02`, and a
-  conducting wall at the boundary, so external modes are not covered. Family 2 of
-  the QI above becomes unstable at `--stability-resolution 16 8 4`.
+  represented space (`rho >= 0.02`, conducting wall, chosen shells and bandwidth).
+  Smaller bases can miss modes (`10 5 4` and `10 8 4` miss QI family 2, `8.419e-5`
+  at `16 8 4`), and the default uses a finite-basis reference, not a converged limit.
 - **Marginal modes at rational surfaces.** Ideal MHD has a continuous spectrum
   that accumulates at `gamma^2 = 0` on each rational surface, and a radial
   discretization can push it slightly positive. A mode localized at a rational
